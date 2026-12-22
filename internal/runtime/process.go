@@ -111,7 +111,7 @@ func (p *Process) Close() {
 	p.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, in := range all {
-		wg.Go(func() { in.halt(10 * time.Second) })
+		wg.Go(func() { in.halt(10 * time.Second); in.log.close() })
 	}
 	wg.Wait()
 }

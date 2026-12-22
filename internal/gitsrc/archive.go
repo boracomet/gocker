@@ -250,10 +250,12 @@ func (x *extractor) place(name string, create func(native string) error) error {
 	}
 	native := filepath.FromSlash(name)
 	err := create(native)
-	if errors.Is(err, fs.ErrExist) {
-		if fi, lerr := x.root.Lstat(native); lerr != nil || fi.IsDir() {
+	if err != nil { // for a folder Windows does not say "exists"
+		if fi, lerr := x.root.Lstat(native); lerr == nil && fi.IsDir() {
 			return errUnsafe(name, "a folder has the same name")
 		}
+	}
+	if errors.Is(err, fs.ErrExist) {
 		if err = x.root.Remove(native); err == nil {
 			err = create(native)
 		}

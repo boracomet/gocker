@@ -175,10 +175,9 @@ func TestProcessRestartsWithGrowingDelay(t *testing.T) {
 	if s.Running {
 		t.Errorf("%+v", s)
 	}
-	logs, _ := p.Logs(context.Background(), in.ID, core.LogOptions{})
-	text, _ := io.ReadAll(logs)
+	text := logText(t, p, in.ID)
 	for _, want := range []string{"exit code 3, starting again in 10ms", "again in 20ms", "again in 40ms", "again in 80ms"} {
-		if !strings.Contains(string(text), want) {
+		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
 	}
@@ -235,9 +234,7 @@ func TestProcessKillsAfterGrace(t *testing.T) {
 	p := newTestProcess(t, t.TempDir())
 	in := buildAndStart(t, p, testApp(self("deaf")))
 	eventually(t, "it is ready", func() bool {
-		logs, _ := p.Logs(context.Background(), in.ID, core.LogOptions{})
-		text, _ := io.ReadAll(logs)
-		return strings.Contains(string(text), "ready")
+		return strings.Contains(logText(t, p, in.ID), "ready")
 	})
 	began := time.Now()
 	if err := p.Stop(context.Background(), in.ID, 100*time.Millisecond); err != nil {

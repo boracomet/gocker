@@ -118,8 +118,8 @@ func (l *logFile) tail(n int) (int64, error) {
 	return pos, nil
 }
 
-// remove ends the log for writers and followers and deletes the files.
-func (l *logFile) remove() {
+// close ends the log for writers and followers; the files stay.
+func (l *logFile) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
@@ -129,9 +129,16 @@ func (l *logFile) remove() {
 	if l.f != nil {
 		l.f.Close()
 	}
+	l.wake()
+}
+
+// remove ends the log and deletes the files.
+func (l *logFile) remove() {
+	l.close()
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	os.Remove(l.path)
 	os.Remove(l.path + ".1")
-	l.wake()
 }
 
 // reader streams the last lines and, with follow, everything that comes until ctx ends.

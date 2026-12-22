@@ -161,19 +161,22 @@ jobs:
       - name: Other Linux distributions
         if: runner.os == 'Linux'
         run: |
-          try() { # <image> <command that brings curl or wget, if needed>
-            echo "== $1"
-            docker run --rm --network host -e GOCKER_BASE_URL -v "$PWD/dist:/dist:ro" "$1" sh -ec "$2
+          try() { # <port> <image> <command that brings curl or wget, if needed>
+            docker run --rm --network host -e GOCKER_BASE_URL -e GOCKER_ADDR=127.0.0.1:$1 -e GOCKER_HTTP=off -e GOCKER_HTTPS=off -v "$PWD/dist:/dist:ro" "$2" sh -ec "$3
               NO_SERVICE=1 sh /dist/install.sh
-              GOCKER_ADDR=127.0.0.1:7999 GOCKER_HTTP=off GOCKER_HTTPS=off gocker > /tmp/log 2>&1 &
-              for _ in \$(seq 60); do GOCKER_ADDR=127.0.0.1:7999 gocker healthcheck && exit 0; sleep 0.5; done
-              cat /tmp/log; exit 1"
+              gocker > /tmp/log 2>&1 &
+              for _ in \$(seq 60); do gocker healthcheck && exit 0; sleep 0.5; done
+              cat /tmp/log; exit 1" > "out-$1" 2>&1 || touch "failed-$1"
+            { echo "== $2"; cat "out-$1"; } > "log-$1"
           }
-          try alpine:latest :
-          try debian:stable-slim 'apt-get -qq update && apt-get -qq install -y curl > /dev/null'
-          try fedora:latest :
-          try archlinux:latest :
-          try opensuse/tumbleweed:latest :
+          try 7991 alpine:latest : &
+          try 7992 debian:stable-slim 'apt-get -qq update && apt-get -qq install -y curl > /dev/null' &
+          try 7993 fedora:latest : &
+          try 7994 archlinux:latest : &
+          try 7995 opensuse/tumbleweed:latest : &
+          wait
+          cat log-799*
+          ! ls failed-*
       - name: Service on Alpine (OpenRC instead of systemd)
         if: runner.os == 'Linux'
         run: |

@@ -107,9 +107,15 @@ main() {
     if [ "$version" = latest ]; then api="$api/latest"; else api="$api/tags/$version"; fi
     curl -fsSL --proto '=https' -K "$tmp/auth" -o "$tmp/release.json" "$api" || fail "cannot read the release; does the token have access to $repo?" "sürüm okunamadı; anahtarın $repo deposuna erişimi var mı?"
     for f in "$file" checksums.txt; do
-      u=$(tr ',' '\n' < "$tmp/release.json" | awk -v name="$f" '
-        /"url": *"[^"]*\/releases\/assets\// { u=$0; sub(/.*"url": *"/, "", u); sub(/".*/, "", u) }
-        /"name": *"/ { n=$0; sub(/.*"name": *"/, "", n); sub(/".*/, "", n); if (n == name) { print u; exit } }')
+      # In the answer the address of a file stands before its name. No awk: some small systems have none.
+      tr ',' '\n' < "$tmp/release.json" > "$tmp/release.txt"
+      u=; address=
+      while read -r line; do
+        case "$line" in
+          *'"url":'*/releases/assets/*) address=${line#*\"url\":}; address=${address#*\"}; address=${address%%\"*} ;;
+          *"\"name\": \"$f\""* | *"\"name\":\"$f\""*) u=$address; break ;;
+        esac
+      done < "$tmp/release.txt"
       [ -n "$u" ] || fail "$f is not part of this release" "$f bu sürümde yok"
       curl -fsSL --proto '=https' --retry 3 -K "$tmp/auth" -H 'Accept: application/octet-stream' -o "$tmp/$f" "$u"
     done
@@ -124,7 +130,7 @@ main() {
     done
   fi
 
-  want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")
+  want=; while read -r sum name; do case "$name" in "$file" | "*$file") want=$sum ;; esac; done < "$tmp/checksums.txt"
   if command -v sha256sum >/dev/null 2>&1; then have=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
   elif command -v shasum >/dev/null 2>&1; then have=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1)
   else have=$(sha256 -q "$tmp/$file"); fi
