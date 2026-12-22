@@ -71,9 +71,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	bus := events.New()
-	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL})
+	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL, Confirm: auth.RequireConfirm()})
 	notes := notify.New(notify.Options{Store: st, Mail: mailer, Audit: st, PanelURL: tun.PanelURL})
-	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, Version: version})
+	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, Version: version, Public: func() bool { return tun.Mode() == "public" }})
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, PanelHost: tun.PanelHost, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, PanelNames: tun.PanelNames, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})

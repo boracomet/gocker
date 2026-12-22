@@ -97,6 +97,17 @@ func localAddr(panel string) string {
 	return net.JoinHostPort(host, port)
 }
 
+// browserAddr is localAddr with a name of the panel's own. Apps run on 127.0.0.1 too, and a browser sends
+// the cookies of one address to every port of it; under this name the panel keeps its cookie to itself.
+func browserAddr(panel string) string {
+	addr := localAddr(panel)
+	host, port, err := net.SplitHostPort(addr)
+	if ip := net.ParseIP(host); err == nil && ip != nil && ip.IsLoopback() {
+		return net.JoinHostPort("gocker.localhost", port)
+	}
+	return addr
+}
+
 func printSetup(ctx context.Context, cfg config.Config) error {
 	s, done, err := people(cfg)
 	if err != nil {
@@ -108,7 +119,7 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	if !needed {
-		fmt.Printf(say("The panel is already set up. Open http://%s and sign in.\n", "Panel zaten kurulu. http://%s adresini açıp giriş yapın.\n"), localAddr(cfg.PanelAddr))
+		fmt.Printf(say("The panel is already set up. Open http://%s and sign in.\n", "Panel zaten kurulu. http://%s adresini açıp giriş yapın.\n"), browserAddr(cfg.PanelAddr))
 		return nil
 	}
 	printWelcome(cfg, token)
@@ -116,7 +127,7 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 }
 
 func printWelcome(cfg config.Config, token string) {
-	addr := localAddr(cfg.PanelAddr)
+	addr := browserAddr(cfg.PanelAddr)
 	_, port, _ := net.SplitHostPort(addr)
 	fmt.Printf(`
   Open this address in your browser to create your account:
@@ -128,6 +139,9 @@ func printWelcome(cfg config.Config, token string) {
   Uzak bir sunucu mu? Önce kendi bilgisayarınızda bunu çalıştırıp açık bırakın:
 
     ssh -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER
+
+  Does the address not open? Write 127.0.0.1 instead of gocker.localhost.
+  Adres açılmıyor mu? gocker.localhost yerine 127.0.0.1 yazın.
 
 `, addr, url.QueryEscape(token), port, port)
 }
