@@ -52,7 +52,7 @@ func New(o Options) *gin.Engine {
 	r := gin.New()
 	r.HandleMethodNotAllowed = true
 	_ = r.SetTrustedProxies(nil) // the address is the TCP peer, never a header
-	r.Use(recovery(), headers(), guardNetwork(o.Net), guardOrigin())
+	r.Use(recovery(), headers(), limitBody(), guardNetwork(o.Net), guardOrigin())
 	if o.Dev {
 		r.Use(gin.LoggerWithWriter(gin.DefaultWriter))
 	}
@@ -100,6 +100,19 @@ func headers() gin.HandlerFunc {
 			h.Set("Cache-Control", "no-store")
 		}
 		c.Next()
+	}
+}
+
+// bodyTime is how long somebody may take to send a request's body.
+var bodyTime = time.Minute
+
+// limitBody gives a slow sender bodyTime. The server itself has no read timeout: Go would also cancel
+// every request that takes longer, such as a live log or a large download.
+func limitBody() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.ContentLength != 0 {
+			_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Now().Add(bodyTime))
+		}
 	}
 }
 
@@ -214,6 +227,7 @@ func Bind(c *gin.Context, v any) bool {
 		err = errors.New("more than one JSON value")
 	}
 	if err == nil {
+		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Time{}) // the body is here, the work may take longer
 		return true
 	}
 	var e *core.Error

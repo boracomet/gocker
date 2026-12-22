@@ -1,11 +1,13 @@
 package httpx
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -89,4 +91,59 @@ func TestGuards(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The time limit for sending a body must not end work or live streams that take longer.
+func TestBodyTimeDoesNotEndLongWork(t *testing.T) {
+	old := bodyTime
+	bodyTime = 150 * time.Millisecond
+	defer func() { bodyTime = old }()
+	owner := &core.Principal{RoleID: core.RoleOwner, Caps: []core.Cap{core.CapAll}}
+	srv := httptest.NewServer(New(Options{Auth: fakeAuth{owner}, Net: fakeNet{}, Modules: []Module{slowMod{}}}))
+	defer srv.Close()
+	addr := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+
+	req, _ := http.NewRequest("POST", addr+"/api/v1/slow", strings.NewReader(`{}`))
+	req.Header.Set("X-Gocker", "1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if b, _ := io.ReadAll(res.Body); res.StatusCode != 200 {
+		t.Fatalf("long work was cancelled: %d %s", res.StatusCode, b)
+	}
+
+	// Somebody who never finishes sending is cut off.
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	go func() { _, _ = pw.Write([]byte(`{`)) }()
+	req, _ = http.NewRequest("POST", addr+"/api/v1/slow", pr)
+	req.Header.Set("X-Gocker", "1")
+	start := time.Now()
+	if res, err := http.DefaultClient.Do(req); err == nil {
+		res.Body.Close()
+		if res.StatusCode == 200 {
+			t.Fatal("an unfinished body was accepted")
+		}
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("a slow sender may hold the connection forever")
+	}
+}
+
+type slowMod struct{}
+
+func (slowMod) Routes(_, api *gin.RouterGroup) {
+	api.POST("/slow", func(c *gin.Context) {
+		if !Bind(c, &struct{}{}) {
+			return
+		}
+		select {
+		case <-c.Request.Context().Done():
+			c.Status(http.StatusGatewayTimeout)
+		case <-time.After(400 * time.Millisecond):
+			OK(c, nil)
+		}
+	})
 }

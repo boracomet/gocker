@@ -51,16 +51,19 @@ func openStore(cfg config.Config) (*store.Store, error) {
 // serve runs everything until ctx ends.
 func serve(ctx context.Context, cfg config.Config) error {
 	debug.SetGCPercent(50) // a little more work for the processor, clearly less memory
-	st, err := openStore(cfg)
-	if err != nil {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
-	defer st.Close()
 	unlock, err := backup.Lock(cfg.DataDir)
 	if err != nil {
 		return fmt.Errorf("another Gocker is already using %s: %w", cfg.DataDir, err)
 	}
 	defer unlock()
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
 
 	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm()})
 	if err != nil {
@@ -108,7 +111,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, PanelHost: tun.PanelHost, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
@@ -128,7 +131,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
 	}
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -221,5 +224,5 @@ func detect(dir string) (gitsrc.Detected, error) {
 	if err != nil {
 		return gitsrc.Detected{}, err
 	}
-	return gitsrc.Detected{Detected: p.Lang, Label: p.Label, Dockerfile: p.HasDockerfile, Port: p.Port, BuildCmd: p.BuildCmd, RunCmd: p.RunCmd, Notes: p.Notes}, nil
+	return gitsrc.Detected{Language: p.Lang, Label: p.Label, Dockerfile: p.HasDockerfile, Port: p.Port, BuildCmd: p.BuildCmd, RunCmd: p.RunCmd, Notes: p.Notes}, nil
 }
