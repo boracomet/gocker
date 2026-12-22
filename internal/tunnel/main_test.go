@@ -3,6 +3,7 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,7 @@ type panel struct {
 	user *core.Principal
 	ip   string // where requests come from
 	host string
+	tls  bool
 
 	taken map[int]bool     // UDP ports in use on this machine
 	live  map[string]int64 // what the running tunnel says, nil = it cannot be asked
@@ -89,6 +91,9 @@ func (p *panel) call(method, path string, in any) (int, []byte) {
 		}
 	}
 	r := httptest.NewRequest(method, "/api/v1"+path, &body)
+	if p.tls {
+		r.TLS = &tls.ConnectionState{}
+	}
 	r.Host, r.RemoteAddr = p.host, netip.AddrPortFrom(netip.MustParseAddr(p.ip), 5000).String()
 	r.Header.Set("X-Gocker", "1")
 	w := httptest.NewRecorder()

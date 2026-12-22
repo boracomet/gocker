@@ -72,13 +72,13 @@ var errSettling = core.Unavailable("not_ready", core.T("The app did not stay up.
 // probe asks once. nil means the app works.
 func probe(ctx context.Context, app core.App, host, addr string) error {
 	if addr == "" {
-		return noPortError(app.Port)
+		return noPortError(app)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if !app.Web {
 		if !portOpen(ctx, addr) {
-			return noPortError(app.Port)
+			return noPortError(app)
 		}
 		return nil
 	}
@@ -99,7 +99,7 @@ func probe(ctx context.Context, app core.App, host, addr string) error {
 				"Something listens on port %d, but it does not answer like a web page. If this app has no web page, turn that off in its settings.",
 				"%d numaralı portu dinleyen bir şey var ama bir web sayfası gibi yanıt vermiyor. Bu uygulamanın web sayfası yoksa ayarlarından bunu kapatın.", app.Port)).With(err)
 		}
-		return noPortError(app.Port).With(err)
+		return noPortError(app).With(err)
 	}
 	_ = res.Body.Close()
 	if app.HealthPath == "" {
@@ -132,10 +132,15 @@ func portOpen(ctx context.Context, addr string) bool {
 	return n > 0 || errors.Is(err, os.ErrDeadlineExceeded)
 }
 
-func noPortError(port int) *core.Error {
+func noPortError(app core.App) *core.Error {
+	if app.Driver == core.DriverProcess {
+		return core.Unavailable("no_answer", core.T(
+			"Nothing answered on the port Gocker chose for this app. An app that runs directly on the machine must listen on 127.0.0.1 and on the port in the PORT variable, for example process.env.PORT. A missing variable can also keep an app from starting.",
+			"Gocker'ın bu uygulama için seçtiği portta yanıt veren olmadı. Doğrudan makinede çalışan bir uygulama 127.0.0.1 adresini ve PORT değişkenindeki portu dinlemelidir, örneğin process.env.PORT. Eksik bir değişken de uygulamanın açılmasını engelleyebilir."))
+	}
 	return core.Unavailable("no_answer", core.Tf(
 		"Nothing answered on port %d. Usually the app listens on another port, or only on localhost: make it listen on 0.0.0.0 and check the port in its settings. A missing variable can also keep an app from starting.",
-		"%d numaralı portta yanıt veren olmadı. Genellikle uygulama başka bir portu ya da yalnızca localhost adresini dinliyordur: 0.0.0.0 adresini dinlemesini sağlayın ve ayarlardaki portu kontrol edin. Eksik bir değişken de uygulamanın açılmasını engelleyebilir.", port))
+		"%d numaralı portta yanıt veren olmadı. Genellikle uygulama başka bir portu ya da yalnızca localhost adresini dinliyordur: 0.0.0.0 adresini dinlemesini sağlayın ve ayarlardaki portu kontrol edin. Eksik bir değişken de uygulamanın açılmasını engelleyebilir.", app.Port))
 }
 
 func diedError(exitCode int) error {

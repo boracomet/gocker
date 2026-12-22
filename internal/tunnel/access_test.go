@@ -237,7 +237,7 @@ func TestWouldLockYouOut(t *testing.T) {
 			}
 			p.open(p.s.o)
 			p.s.interfaces = ifs("127.0.0.1/8", "192.168.1.10/24", "10.0.0.5/16", "100.70.1.2/32")
-			p.ip, p.host = c.ip, "10.77.0.1:7878"
+			p.ip, p.host, p.tls = c.ip, "10.77.0.1:7878", c.from.Mode == modePublic
 			if !c.refused {
 				p.ok("PUT", "/access", c.to, nil)
 				return

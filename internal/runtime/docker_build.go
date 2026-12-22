@@ -34,12 +34,12 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 	if err != nil {
 		return "", err
 	}
-	dir, err := build.SourceDir(r.Dir, r.App.RootDir)
+	dir, plan, err := build.Find(r.Dir, r.App)
 	if err != nil {
 		return "", err
 	}
 	names := buildArgNames(r.Env)
-	dockerfile, skip, err := chooseDockerfile(dir, r.App, names, log)
+	dockerfile, skip, err := chooseDockerfile(dir, plan, r.App, names, log)
 	if err != nil {
 		return "", err
 	}
@@ -107,18 +107,11 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 }
 
 // chooseDockerfile returns the Dockerfile to use and which files stay out of the build.
-func chooseDockerfile(dir string, app core.App, args []string, log io.Writer) (string, skipFunc, error) {
+func chooseDockerfile(dir string, plan build.Plan, app core.App, args []string, log io.Writer) (string, skipFunc, error) {
 	own := app.BuildMethod == core.BuildDockerfile
 	name := app.Dockerfile
-	var plan build.Plan
-	if !own {
-		var err error
-		if plan, err = build.Detect(dir); err != nil {
-			return "", nil, err
-		}
-		if plan.HasDockerfile && app.BuildCmd == "" { // somebody already knows how to build this
-			own, name = true, ""
-		}
+	if !own && plan.HasDockerfile && app.BuildCmd == "" { // somebody already knows how to build this
+		own, name = true, ""
 	}
 	ignore, err := readIgnore(dir)
 	if err != nil {

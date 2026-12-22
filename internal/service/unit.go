@@ -41,6 +41,7 @@ ExecStart=%s serve
 LimitNOFILE=%d
 Restart=always
 RestartSec=2
+KillMode=mixed
 EnvironmentFile=-/etc/sysconfig/gocker
 %s
 [Install]

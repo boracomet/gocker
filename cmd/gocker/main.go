@@ -116,7 +116,11 @@ func run(args []string) error {
 		}
 		cmd, args = args[0], []string{"--help"}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stopOn := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup asks to live on
+		stopOn = append(stopOn, syscall.SIGHUP) // the terminal was closed
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopOn...)
 	defer stop()
 	if handled, err := cli.Run(ctx, cli.Env{Args: append([]string{cmd}, args...), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: version, LocalToken: localToken}); handled {
 		return err

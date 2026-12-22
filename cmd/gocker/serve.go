@@ -81,7 +81,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer process.Close() // its apps are children of this program; the next start brings them back
+	defer process.Close()                                    // its apps are children of this program; the next start brings them back
+	stopHold := context.AfterFunc(ctx, process.HoldRestarts) // the system may stop the apps at the same moment
+	defer stopHold()
 	drivers := map[string]core.Driver{
 		core.DriverDocker:  gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir}),
 		core.DriverProcess: process,
@@ -211,8 +213,8 @@ func extraListeners(ctx context.Context, srv *http.Server, tun *tunnel.Service) 
 				continue
 			}
 			l, err := net.Listen("tcp", a)
+			tun.Listened(a, err) // it logs, and warns the owner when another program has the address
 			if err != nil {
-				slog.Debug("tunnel address not available yet", "addr", a, "err", err)
 				continue
 			}
 			open[a] = l

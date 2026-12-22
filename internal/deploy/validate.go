@@ -175,6 +175,11 @@ func insideRepo(p string) (string, bool) {
 
 // checkLimits compares the limits with this machine.
 func (s *Service) checkLimits(a core.App) error {
+	if a.Driver == core.DriverProcess && (a.MemoryMB != 0 || a.CPUMilli != 0) {
+		return core.Bad("memoryMb", "limits_need_container", core.T(
+			"Limits only work for apps in a container. Write 0 for memory and processor, or run this app with Docker.",
+			"Sınırlar yalnızca konteynerde çalışan uygulamalarda geçerlidir. Bellek ve işlemci için 0 yazın ya da bu uygulamayı Docker ile çalıştırın."))
+	}
 	total := int(s.memTotal >> 20)
 	if a.MemoryMB != 0 && (a.MemoryMB < minMemoryMB || (total > 0 && a.MemoryMB > total)) {
 		if total > 0 {

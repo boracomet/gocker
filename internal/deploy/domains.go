@@ -128,9 +128,12 @@ func (s *Service) newDomain(ctx context.Context, app core.App, host string, http
 	taken := core.Conflict("domain_taken", core.T("This name is already in use here. A name can only lead to one place.", "Bu ad burada zaten kullanılıyor. Bir ad yalnızca tek bir yere götürebilir."))
 	taken.Field = "host"
 	// Browsers send a cookie to every port of a name, so an app under a name of the panel would get its sessions.
-	if s.o.PanelNames != nil && slices.ContainsFunc(s.o.PanelNames(), func(n string) bool {
-		return strings.EqualFold(strings.TrimSuffix(n, "."), host)
-	}) {
+	isPanel := func() bool {
+		return s.o.PanelNames != nil && slices.ContainsFunc(s.o.PanelNames(), func(n string) bool {
+			return strings.EqualFold(strings.TrimSuffix(n, "."), host)
+		})
+	}
+	if isPanel() {
 		return d, taken
 	}
 	have, err := s.st.Domains(ctx, app.ID)
@@ -147,6 +150,9 @@ func (s *Service) newDomain(ctx context.Context, app core.App, host string, http
 		return d, core.ErrNotFound.With(err)
 	} else if err != nil {
 		return d, err
+	}
+	if isPanel() { // the owner has given the panel this name in the meantime
+		return core.Domain{}, errors.Join(taken, s.st.DeleteDomain(ctx, app.ID, d.ID))
 	}
 	return d, nil
 }

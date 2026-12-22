@@ -23,6 +23,7 @@ ExecStart="/opt/my apps/50%%/gocker" serve
 LimitNOFILE=65536
 Restart=always
 RestartSec=2
+KillMode=mixed
 EnvironmentFile=-/etc/sysconfig/gocker
 Environment="GOCKER_ADDR=127.0.0.1:9000"
 Environment="GOCKER_DATA=/srv/my data/100%% \"É\" \\ 'x' $HOME \x7b\x7b.}} \x7b\x7b\x7b` + "`id`" + `"

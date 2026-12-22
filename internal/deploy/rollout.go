@@ -26,6 +26,7 @@ type rollout struct {
 	app  core.App
 	env  []core.EnvVar
 	vols []core.Volume
+	data bool // two copies must not run at the same time
 	drv  core.Driver
 	log  *deployLog
 	old  *core.Deployment // what is live now, nil the first time
@@ -102,10 +103,11 @@ func (r *rollout) do(ctx context.Context) error {
 	if err := r.enter(ctx); err != nil {
 		return err
 	}
+	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if err := r.step(ctx, core.DeployStarting); err != nil {
 		return err
 	}
-	if len(r.vols) > 0 && r.old != nil {
+	if r.data && r.old != nil {
 		return r.replace(ctx)
 	}
 	return r.sideBySide(ctx)
@@ -286,7 +288,7 @@ func (r *rollout) buildEnv() map[string]string {
 
 // sideBySide starts the new version next to the old one and switches when it works.
 func (r *rollout) sideBySide(ctx context.Context) error {
-	if err := r.s.alone(ctx, r.drv, r.app.ID, r.vols, ""); err != nil { // an earlier first version may be half started
+	if err := r.s.alone(ctx, r.drv, r.app.ID, r.data, ""); err != nil { // an earlier first version may be half started
 		return err
 	}
 	inst, err := r.start(ctx)
@@ -304,7 +306,7 @@ func (r *rollout) sideBySide(ctx context.Context) error {
 
 // replace stops the old version first, because two copies must not write to the same data.
 func (r *rollout) replace(ctx context.Context) error {
-	if err := r.s.alone(ctx, r.drv, r.app.ID, r.vols, r.old.InstanceID); err != nil {
+	if err := r.s.alone(ctx, r.drv, r.app.ID, r.data, r.old.InstanceID); err != nil {
 		return err // the running version was not touched
 	}
 	r.say(core.T("This app stores data, so the running version is stopped first.",
@@ -416,7 +418,7 @@ func (r *rollout) discard(ctx context.Context, id string) {
 		}
 	}
 	for _, id := range ids {
-		if len(r.vols) > 0 {
+		if r.data {
 			_ = r.s.halt(ctx, r.drv, id, r.s.tm.dataGrace) // let it close its files; it is removed either way
 		}
 		if err := r.s.take(ctx, r.drv, id); err != nil {

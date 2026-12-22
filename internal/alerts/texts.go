@@ -33,7 +33,7 @@ func firingText(r rule, app string, v float64) (title, body core.Text) {
 	case r.Metric == metricDisk:
 		title = core.T("The disk is almost full", "Disk neredeyse dolu")
 		what = core.T("When it is full, apps and deployments stop working.", "Disk tamamen dolarsa uygulamalar ve yayınlamalar çalışmaz.")
-		do = core.T("Delete apps, data or backups you no longer need, or get a bigger disk.", "Artık gerekmeyen uygulamaları, verileri veya yedekleri silin ya da daha büyük bir disk alın.")
+		do = core.T("Delete apps, data or backups you no longer need, or get a bigger disk. With Docker, this frees what old builds left behind: docker builder prune", "Artık gerekmeyen uygulamaları, verileri veya yedekleri silin ya da daha büyük bir disk alın. Docker kullanıyorsanız eski derlemelerin bıraktıklarını şu komut boşaltır: docker builder prune")
 	case r.Metric == metricMemory:
 		title = core.T("The machine is running out of memory", "Makinenin belleği tükeniyor")
 		what = core.T("Apps may become slow or be stopped by the system.", "Uygulamalar yavaşlayabilir veya sistem tarafından durdurulabilir.")

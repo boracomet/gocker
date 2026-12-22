@@ -58,7 +58,7 @@ func New(o Options) *Service {
 		return c.PanelAddr, c.HTTPSAddr != "off", err
 	}}
 	s.env.private = s.private
-	s.checks = slices.Concat(s.panelChecks(), machineChecks(o.DataDir), networkChecks())
+	s.checks = slices.Concat(s.panelChecks(), s.dockerChecks(), machineChecks(o.DataDir), networkChecks())
 	return s
 }
 

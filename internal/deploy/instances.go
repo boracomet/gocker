@@ -195,8 +195,8 @@ var errNotAlone = core.Conflict("still_running", core.T(
 
 // alone removes every instance of an app that keeps data, except keep. It comes before every start of such an app:
 // two writers can damage a database for good, so when one may still run, nothing is started. The lane must be held.
-func (s *Service) alone(ctx context.Context, drv core.Driver, appID string, vols []core.Volume, keep string) error {
-	if len(vols) == 0 {
+func (s *Service) alone(ctx context.Context, drv core.Driver, appID string, data bool, keep string) error {
+	if !data {
 		return nil
 	}
 	all, err := s.list(ctx, drv)
@@ -226,7 +226,7 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 	if err != nil {
 		return core.Instance{}, err
 	}
-	if err := s.alone(ctx, drv, app.ID, vols, cur.InstanceID); err != nil {
+	if err := s.alone(ctx, drv, app.ID, s.keepsData(ctx, drv, cur.Artifact, vols), cur.InstanceID); err != nil {
 		return core.Instance{}, err
 	}
 	inst, err := drv.StartExisting(ctx, cur.InstanceID)
@@ -408,6 +408,11 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 		}
 		for _, name := range names {
 			if err := drv.RemoveVolume(ctx, app.ID, name); err != nil {
+				return plain(err, "delete_failed", failed)
+			}
+		}
+		if k, ok := drv.(dataKeeper); ok {
+			if err := k.RemoveData(ctx, app.ID); err != nil {
 				return plain(err, "delete_failed", failed)
 			}
 		}

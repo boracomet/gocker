@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,12 +51,17 @@ func (s *Service) twoFactor(ctx context.Context, _ *env) *Check {
 		core.T("Each administrator turns it on in their own profile. You can require it for everyone in the security settings.", "Her yönetici bunu kendi profilinden açar. Güvenlik ayarlarından herkes için zorunlu da yapabilirsiniz.")).at("/settings/profile")
 }
 
-func (s *Service) https(_ context.Context, _ *env) *Check {
+func (s *Service) https(ctx context.Context, _ *env) *Check {
 	title := core.T("Encrypted connection to the panel", "Panele şifreli bağlantı")
 	if s.o.Access == nil {
 		return unreadableDB(title)
 	}
 	if s.o.Access() != "public" {
+		if s.o.Access() == "tunnel" && s.plainNetworks(ctx) {
+			return warn(core.T("The panel is open to networks without encryption", "Panel bazı ağlara şifresiz açık"),
+				core.T("Networks from the list reach the panel over plain http. Somebody in the same network could read a password on its way.", "Listedeki ağlar panele düz http ile ulaşıyor. Aynı ağdaki biri, şifreyi yolda okuyabilir."),
+				core.T("Use the WireGuard tunnel, Tailscale or SSH instead and take these networks off the list.", "Bunun yerine WireGuard tünelini, Tailscale'i ya da SSH'yi kullanın ve bu ağları listeden çıkarın.")).at("/access")
+		}
 		return okay(core.T("The panel is not open to the internet", "Panel internete açık değil"),
 			core.T("Only this machine or your private network can reach it.", "Panele yalnızca bu makineden veya özel ağınızdan ulaşılabilir."))
 	}
@@ -195,4 +201,17 @@ func (s *Service) mail(_ context.Context, _ *env) *Check {
 	return warn(core.T("E-mail is not set up", "E-posta kurulu değil"),
 		core.T("Gocker cannot warn you by mail or send a password reset link.", "Gocker size e-postayla uyarı ya da şifre sıfırlama bağlantısı gönderemez."),
 		core.T("Add your mail server in the mail settings.", "E-posta ayarlarına posta sunucunuzu ekleyin.")).at("/notifications")
+}
+
+// plainNetworks reports whether the allow list holds anything but Tailscale's range, which is encrypted.
+func (s *Service) plainNetworks(ctx context.Context) bool {
+	var access struct {
+		Allow []string `json:"allow"`
+	}
+	_, _ = s.o.Store.Setting(ctx, "access", &access)
+	tailscale := netip.MustParsePrefix("100.64.0.0/10")
+	return slices.ContainsFunc(access.Allow, func(v string) bool {
+		p, err := netip.ParsePrefix(v)
+		return err == nil && (p.Bits() < tailscale.Bits() || !tailscale.Contains(p.Addr()))
+	})
 }
