@@ -1,17 +1,20 @@
 package httpx
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
 )
 
 type fakeAuth struct{ p *core.Principal }
@@ -146,4 +149,65 @@ func (slowMod) Routes(_, api *gin.RouterGroup) {
 			OK(c, nil)
 		}
 	})
+}
+
+type fickleAuth struct {
+	fakeAuth
+	gone *atomic.Bool
+}
+
+func (f fickleAuth) Still(context.Context, *core.Principal) bool { return !f.gone.Load() }
+
+type liveMod struct{ ch chan events.Message }
+
+func (l liveMod) Routes(_, api *gin.RouterGroup) {
+	api.GET("/live", func(c *gin.Context) { Stream(c, l.ch) })
+}
+
+// Somebody who loses their rights must not go on through a request that was already open.
+func TestRightsTakenAway(t *testing.T) {
+	defer func(d time.Duration) { pingEvery = d }(pingEvery)
+	pingEvery = 10 * time.Millisecond
+	var gone atomic.Bool
+	owner := &core.Principal{Caps: []core.Cap{core.CapAll}}
+	srv := httptest.NewServer(New(Options{Auth: fickleAuth{fakeAuth{owner}, &gone}, Modules: []Module{mod{}, liveMod{make(chan events.Message)}}}))
+	defer srv.Close()
+
+	body, slow := io.Pipe()
+	req, _ := http.NewRequest("POST", srv.URL+"/api/v1/change", body)
+	req.Header.Set("X-Gocker", "1")
+	answer := make(chan int, 1)
+	go func() {
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answer <- 0
+			return
+		}
+		res.Body.Close()
+		answer <- res.StatusCode
+	}()
+	_, _ = io.WriteString(slow, `{"name":`)
+	live, err := http.Get(srv.URL + "/api/v1/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Body.Close()
+	first := make([]byte, 6)
+	if _, err := io.ReadFull(live.Body, first); err != nil || string(first) != ": ping" {
+		t.Fatalf("the stream does not run: %q %v", first, err)
+	}
+
+	gone.Store(true)
+	_, _ = io.WriteString(slow, `"x"}`)
+	_ = slow.Close()
+	if code := <-answer; code != http.StatusForbidden {
+		t.Errorf("a change whose body arrived after the rights were taken away: status %d", code)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, live.Body); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the live stream goes on after the rights were taken away")
+	}
 }

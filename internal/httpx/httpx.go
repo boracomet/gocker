@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,7 +21,10 @@ import (
 	"github.com/boracomet/gocker/internal/events"
 )
 
-const principalKey = "gocker.principal"
+const (
+	principalKey = "gocker.principal"
+	stillKey     = "gocker.still"
+)
 
 // MaxBody is the largest JSON body the API reads.
 const MaxBody = 1 << 20
@@ -34,6 +38,12 @@ type Module interface {
 // Authenticator finds the person behind a request. It returns core.ErrUnauthorized when there is none.
 type Authenticator interface {
 	Authenticate(r *http.Request, ip string) (*core.Principal, error)
+}
+
+// Rechecker is an Authenticator that can tell later whether p still has exactly the rights it had when its
+// request began. Asking does not count as activity, so an open page does not keep a session alive.
+type Rechecker interface {
+	Still(ctx context.Context, p *core.Principal) bool
 }
 
 // Options configures New.
@@ -175,8 +185,20 @@ func requireUser(a Authenticator) gin.HandlerFunc {
 			return
 		}
 		c.Set(principalKey, p)
+		if r, ok := a.(Rechecker); ok {
+			c.Set(stillKey, func() bool { return r.Still(c.Request.Context(), p) })
+		}
 	}
 }
+
+// still reports whether the person has kept their rights since the request began. Requests can stay open long
+// enough for an owner to take them away: while a body arrives slowly, and for hours on a live stream.
+func still(c *gin.Context) bool {
+	f, ok := c.Get(stillKey)
+	return !ok || f.(func() bool)()
+}
+
+var errRightsChanged = &core.Error{Status: 403, Code: "rights_changed", Message: core.T("What you may do has just changed. Reload the page.", "Yapabilecekleriniz az önce değişti. Sayfayı yenileyin.")}
 
 // User returns the signed-in person. Only valid on routes of the api group.
 func User(c *gin.Context) *core.Principal {
@@ -228,6 +250,10 @@ func Bind(c *gin.Context, v any) bool {
 	}
 	if err == nil {
 		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Time{}) // the body is here, the work may take longer
+		if !still(c) {
+			Fail(c, errRightsChanged)
+			return false
+		}
 		return true
 	}
 	var e *core.Error
@@ -238,17 +264,23 @@ func Bind(c *gin.Context, v any) bool {
 	return false
 }
 
-// Stream sends server-sent events until the browser leaves, the channel closes or a message with Event "end" was sent.
-// A comment line every 20 seconds keeps the connection open.
+// pingEvery is how often a stream shows that it is alive and checks that the person may still see it.
+var pingEvery = 20 * time.Second
+
+// Stream sends server-sent events until the browser leaves, the channel closes, the person loses their rights
+// or a message with Event "end" was sent.
 func Stream(c *gin.Context, ch <-chan events.Message) {
 	startStream(c)
-	tick := time.NewTicker(20 * time.Second)
+	tick := time.NewTicker(pingEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-c.Request.Context().Done():
 			return
 		case <-tick.C:
+			if !still(c) {
+				return // the browser connects again by itself and is then checked like everybody
+			}
 			if _, err := io.WriteString(c.Writer, ": ping\n\n"); err != nil {
 				return
 			}

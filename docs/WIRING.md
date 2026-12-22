@@ -51,3 +51,5 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 ```
 
 `cli.Run` answers `handled == false` for words it does not know, so `cmd/gocker` can go on with its own commands. `LocalToken` makes an API token directly from the database of this machine, for `gocker login` without an address.
+
+`auth.Service` also implements `httpx.Rechecker`: `Still(ctx, p *core.Principal) bool` is a read-only question whether p has exactly the role, capabilities and grants it had when its request began, the account and session or token are still valid, and the two-step rule is met. `httpx.Bind` asks it after the body arrived, `httpx.Stream` every 20 seconds.
