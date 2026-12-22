@@ -1,0 +1,70 @@
+# How much memory do Gocker, Dokploy and Coolify need while nobody uses them? Each one gets a fresh machine,
+# is installed the way its own documentation says, and is measured with the same script. By hand only
+# (Actions → Benchmark → Run workflow). The results are in docs/BENCHMARK.md.
+name: Benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [bench]
+
+permissions:
+  contents: read
+
+jobs:
+  idle:
+    name: ${{ matrix.product }} (${{ matrix.round }})
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [gocker, dokploy, coolify]
+        round: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.product == 'gocker'
+        with:
+          go-version-file: go.mod
+      - name: Build Gocker as a release does
+        if: matrix.product == 'gocker'
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir dist
+          go build -trimpath -ldflags "-s -w" -o "dist/gocker-linux-$(go env GOARCH)" ./cmd/gocker
+          cp scripts/install.sh dist/
+          (cd dist && sha256sum gocker-* install.sh > checksums.txt)
+          cd dist && nohup python3 -m http.server 48731 > /dev/null 2>&1 &
+          for _ in $(seq 50); do curl -fsS -o /dev/null http://127.0.0.1:48731/checksums.txt && break; sleep 0.2; done
+      - name: An empty machine
+        run: |
+          docker ps -aq | xargs -r docker rm -f
+          docker system prune -af > /dev/null
+          sync
+          echo "DISK=$(python3 -c 'import os; s=os.statvfs("/"); print((s.f_blocks-s.f_bfree)*s.f_frsize)')" >> "$GITHUB_ENV"
+      - name: Install Gocker
+        if: matrix.product == 'gocker'
+        env:
+          GOCKER_BASE_URL: http://127.0.0.1:48731
+        run: curl -fsS "$GOCKER_BASE_URL/install.sh" | sudo --preserve-env=GOCKER_BASE_URL sh
+      - name: Install Dokploy # https://docs.dokploy.com/docs/core/installation
+        if: matrix.product == 'dokploy'
+        run: curl -fsSL https://dokploy.com/install.sh | sudo ADVERTISE_ADDR="$(hostname -I | cut -d' ' -f1)" sh
+      - name: Install Coolify # https://coolify.io/docs/start-with-self-hosted
+        if: matrix.product == 'coolify'
+        run: curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash
+      - name: Measure
+        run: |
+          case ${{ matrix.product }} in
+            gocker) set -- --unit gocker --url http://127.0.0.1:7878/healthz ;;
+            dokploy) set -- --url http://127.0.0.1:3000 ;;
+            coolify) set -- --url http://127.0.0.1:8000 ;;
+          esac
+          sudo python3 bench/measure.py ${{ matrix.product }} "$@" --disk-before "$DISK" | tee result.json
+          { echo '```json'; cat result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: What was running
+        if: always()
+        run: docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'; docker image ls --digests; docker stats --no-stream
