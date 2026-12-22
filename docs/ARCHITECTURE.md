@@ -44,6 +44,6 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 
 ## Access
 
-A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak. Lists contain only what the role may see.
+A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak. Lists contain only what the role may see. Whoever created an app manages it while their role may still create such apps. `core.Principal.LevelOn` is the only place that decides this.
 
 Built-in roles: `owner`, `admin`, `developer`, `viewer` (seeded in `internal/store`). Only an owner may create, change or remove an owner. Nobody can hand out a capability or grant they do not have, or change their own role. The last owner cannot be removed or disabled.

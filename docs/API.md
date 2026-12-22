@@ -153,7 +153,7 @@ People and roles *(users.manage)*
 | Route | Body → answer |
 |---|---|
 | `GET /access` *(network.manage)* | → `{mode: "local"\|"tunnel"\|"public", allow: [cidr], hosts: [string], panelHost, listen: string, yourIp, publicIps: [string]}` |
-| `PUT /access` *(network.manage)* *confirm* | `{mode, allow, hosts, panelHost}`. Refused with 409 `would_lock_you_out` when the caller's own address would no longer be let in; `public` needs `panelHost` and 2FA on the caller's account |
+| `PUT /access` *(network.manage)* *confirm* | `{mode, allow, hosts, panelHost}`. Changing `mode`, `hosts` or `panelHost` needs `*` (403 otherwise), because the links in invitation and password mails point there; `allow` alone needs only *network.manage*. Refused with 409 `would_lock_you_out` when the caller's own address would no longer be let in; `public` needs `panelHost` and 2FA on the caller's account |
 | `GET /tunnel` *(network.manage)* | → `{enabled, serverAddress, network, endpoint, port, publicKey, status: {installed: bool, running: bool, message: Text}, peers: [{id, name, address, createdAt, lastHandshake}], steps: [Step]}` |
 | `POST /tunnel` *(network.manage)* *confirm* | `{endpoint, port?, network?}` prepares the server side → same as GET |
 | `GET /tunnel/server-config?os=` *(network.manage)* *confirm* | → `{config, path, steps: [Step]}` |
@@ -167,12 +167,14 @@ People and roles *(users.manage)*
 
 | Route | Body → answer |
 |---|---|
-| `GET /backups` *(backups.manage)* | → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
-| `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background |
-| `PUT /backups/schedule` *(backups.manage)* | the schedule |
+| `GET /backups` *(backups.manage)* | lists app backups only for apps the person may *manage*, panel backups only for `*` → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
+| `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background. `kind: "panel"` needs `*`: it holds every secret of the panel and its key |
+| `PUT /backups/schedule` *(backups.manage)* | the schedule; `panel` can only be changed by `*`, and `apps` only gains or loses apps the person may *manage* |
 | `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |
 | `POST /backups/:id/restore` *(backups.manage)* *confirm* | app backups only: stops the app, puts its storage back, starts it. Panel backups are restored with `gocker restore <file>` |
 | `DELETE /backups/:id` *(backups.manage)* *confirm* | → `{}` |
+
+Every route with an ID also needs *manage* on that backup's app, or `*` for a panel backup; otherwise it answers 404.
 
 ## Code scan — `internal/scan`
 

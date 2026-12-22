@@ -59,3 +59,28 @@ func TestErrorIs(t *testing.T) {
 		t.Error("errors.Is does not match by code")
 	}
 }
+
+func TestLevelOnOwnApp(t *testing.T) {
+	seesAll := []Grant{{Kind: GrantApp, TargetID: GrantAny, Level: LevelView}}
+	web := App{ID: "a1", Driver: DriverDocker, CreatedBy: "u1"}
+	host := App{ID: "a2", Driver: DriverProcess, CreatedBy: "u1"}
+	for _, c := range []struct {
+		name string
+		p    *Principal
+		app  App
+		want Level
+	}{
+		{"may still create apps", &Principal{UserID: "u1", Caps: []Cap{CapAppsCreate}, Grants: seesAll}, web, LevelManage},
+		{"moved to a smaller role", &Principal{UserID: "u1", Grants: seesAll}, web, LevelView},
+		{"moved to a role without grants", &Principal{UserID: "u1"}, web, LevelNone},
+		{"may no longer run programs on the machine", &Principal{UserID: "u1", Caps: []Cap{CapAppsCreate}, Grants: seesAll}, host, LevelView},
+		{"may run programs on the machine", &Principal{UserID: "u1", Caps: []Cap{CapAppsCreate, CapHostRun}}, host, LevelManage},
+		{"somebody else's app", &Principal{UserID: "u2", Caps: []Cap{CapAppsCreate}}, web, LevelNone},
+		{"an app without a creator", &Principal{Caps: []Cap{CapAppsCreate}}, App{ID: "a3"}, LevelNone},
+		{"nobody", nil, web, LevelNone},
+	} {
+		if got := c.p.LevelOn(c.app); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
