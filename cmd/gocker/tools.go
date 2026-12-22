@@ -17,6 +17,7 @@ import (
 	"github.com/boracomet/gocker/internal/auth"
 	"github.com/boracomet/gocker/internal/backup"
 	"github.com/boracomet/gocker/internal/config"
+	"github.com/boracomet/gocker/internal/core"
 )
 
 // installed finds the panel a command is meant for. Without it, somebody who forgets "sudo" would look at a
@@ -33,9 +34,9 @@ func installed(cfg config.Config) (config.Config, error) {
 		}
 		if _, err := os.Stat(system); err == nil && !has(cfg.DataDir) {
 			if runtime.GOOS == "windows" {
-				return cfg, errors.New(say("Gocker runs as a service here. Open the terminal with \"Run as administrator\" and try again.", "Gocker burada servis olarak çalışıyor. Terminali \"Yönetici olarak çalıştır\" ile açıp yeniden deneyin."))
+				return cfg, core.Conflict("system_service", core.T("Gocker runs as a service here. Open the terminal with \"Run as administrator\" and try again.", "Gocker burada servis olarak çalışıyor. Terminali \"Yönetici olarak çalıştır\" ile açıp yeniden deneyin."))
 			}
-			return cfg, errors.New(say("Gocker runs as a system service here. Run the same command with sudo in front.", "Gocker burada sistem servisi olarak çalışıyor. Aynı komutu başına sudo yazarak çalıştırın."))
+			return cfg, core.Conflict("system_service", core.T("Gocker runs as a system service here. Run the same command with sudo in front.", "Gocker burada sistem servisi olarak çalışıyor. Aynı komutu başına sudo yazarak çalıştırın."))
 		}
 	}
 	return cfg, nil
@@ -77,6 +78,13 @@ func localToken(ctx context.Context) (address, token string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	if cfg, err = existing(cfg); err != nil {
+		return "", "", err
+	}
+	addr, err := findRunning(ctx, cfg) // before a key exists that somebody else could be sent
+	if err != nil {
+		return "", "", err
+	}
 	s, done, err := people(cfg)
 	if err != nil {
 		return "", "", err
@@ -84,7 +92,7 @@ func localToken(ctx context.Context) (address, token string, err error) {
 	defer done()
 	host, _ := os.Hostname()
 	token, err = s.LocalToken(ctx, strings.TrimSpace("gocker "+host))
-	return "http://" + localAddr(cfg.PanelAddr), token, err
+	return "http://" + addr, token, err
 }
 
 // localAddr is the address of the panel as seen from this machine.

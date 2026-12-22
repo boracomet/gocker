@@ -2,7 +2,9 @@ package scan
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,7 +98,7 @@ func TestStopsWithContext(t *testing.T) {
 // In a checkout everything is committed, whatever .gitignore says.
 func TestGitignore(t *testing.T) {
 	files := map[string]string{
-		".git/HEAD": "ref", ".gitignore": "# local\n.env*\n!.env.shared\n/tmp/\n*.key\nlogs/**/x.txt\n",
+		".git/index": gitIndex(2, ".gitignore"), ".gitignore": "# local\n.env*\n!.env.shared\n/tmp/\n*.key\nlogs/**/x.txt\n",
 		".env": "API_KEY=" + random(alnum, 32, 1), ".env.shared": "API_KEY=" + random(alnum, 32, 2), "a/.env": "API_KEY=" + random(alnum, 32, 3),
 		"tmp/a.txt": token(1), "b/tmp/a.txt": token(2), "b/c.key": token(3), "logs/1/2/x.txt": token(4), "logs/y.txt": token(5),
 		"b/.gitignore": "only-here.txt\n", "b/only-here.txt": token(6), "only-here.txt": token(7),
@@ -113,6 +115,73 @@ func TestGitignore(t *testing.T) {
 	}
 	if all := scanFiles(t, files); len(all.Findings) != 10 {
 		t.Errorf("in a checkout:\n%s", brief(all.Findings))
+	}
+}
+
+// gitIndex is Git's list of the files it has, https://git-scm.com/docs/index-format. The names must be sorted.
+func gitIndex(version uint32, names ...string) string {
+	b := binary.BigEndian.AppendUint32([]byte("DIRC"), version)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(names)))
+	last := ""
+	for _, n := range names {
+		entry := append(make([]byte, 60), 0, byte(len(n)))
+		if version == 4 {
+			same := 0
+			for same < len(last) && same < len(n) && last[same] == n[same] {
+				same++
+			}
+			entry = append(entry, byte(len(last)-same)) // enough for names below 128 bytes
+			entry = append(append(entry, n[same:]...), 0)
+		} else {
+			entry = append(append(entry, n...), 0)
+			for len(entry)%8 != 0 {
+				entry = append(entry, 0)
+			}
+		}
+		b, last = append(b, entry...), n
+	}
+	b = append(b, "TREE\x00\x00\x00\x02xx"...)
+	return string(append(b, make([]byte, 20)...))
+}
+
+// One line in .gitignore must not hide a secret that Git already has.
+func TestGitignoreDoesNotHideCommittedFiles(t *testing.T) {
+	files := map[string]string{".gitignore": "*\n", ".env": "API_KEY=" + random(alnum, 32, 1), "src/a.txt": token(1), "src/deep/b.txt": token(2), "src/deep/mine.txt": token(3), "out-of-git/c.txt": token(4)}
+	const committed = "critical src/a.txt\ncritical src/deep/b.txt\nhigh .env"
+	const all = "critical out-of-git/c.txt\ncritical src/a.txt\ncritical src/deep/b.txt\ncritical src/deep/mine.txt\nhigh .env"
+	names := []string{".env", ".gitignore", "src/a.txt", "src/deep/b.txt"}
+	split := gitIndex(2, names...)
+	for name, c := range map[string]struct{ index, want string }{
+		"version 2": {gitIndex(2, names...), committed}, "version 4": {gitIndex(4, names...), committed},
+		"nothing committed": {gitIndex(2), ""},
+		// When we cannot tell, everything is looked at.
+		"cut off": {gitIndex(2, names...)[:200], all}, "no index": {"", all}, "another version": {gitIndex(9, names...), all},
+		"split in two files": {strings.Replace(split, "TREE", "link", 1), all},
+	} {
+		files[".git/index"] = c.index
+		r, err := Dir(context.Background(), folderWith(t, files), DirOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := brief(r.Findings); got != c.want {
+			t.Errorf("%s, got:\n%s\nwant:\n%s", name, got, c.want)
+		}
+	}
+}
+
+func TestManyIgnoreRules(t *testing.T) {
+	many := strings.Repeat("x*\n", maxFileRules)
+	files := map[string]string{".git/index": gitIndex(2), "a/.gitignore": many + "s.txt\n", "a/s.txt": token(1)}
+	for i := range maxRules/maxFileRules + 1 {
+		files[fmt.Sprintf("b%d/.gitignore", i)] = many
+		files[fmt.Sprintf("b%d/x.txt", i)] = token(uint64(i + 2))
+	}
+	r, err := Dir(context.Background(), folderWith(t, files), DirOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := brief(r.Findings); got != "critical a/s.txt\ncritical b5/x.txt" || len(r.Notes) != 2 || !strings.HasPrefix(r.Notes[0].EN, "2 .gitignore files") {
+		t.Errorf("%s\n%v", got, r.Notes)
 	}
 }
 

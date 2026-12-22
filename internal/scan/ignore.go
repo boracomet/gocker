@@ -17,6 +17,9 @@ type ignoreRule struct {
 
 type ignoreRules []ignoreRule
 
+// Every rule takes some kilobytes of memory, and a repository can hold one large file in thousands of folders for free.
+const maxFileRules, maxRules = 1000, 5000
+
 // match reports whether Git leaves the path out. The last line that matches decides.
 func (rules ignoreRules) match(name string, dir bool) bool {
 	for _, r := range slices.Backward(rules) {
@@ -31,7 +34,11 @@ func (rules ignoreRules) match(name string, dir bool) bool {
 func (s *scanner) readIgnore(at folder) ignoreRules {
 	name := filepath.FromSlash(path.Join(at.path, ".gitignore"))
 	st, err := s.root.Lstat(name)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 64<<10 {
+	if err != nil || !st.Mode().IsRegular() {
+		return at.rules
+	}
+	if st.Size() > 64<<10 {
+		s.manyRules++
 		return at.rules
 	}
 	b, err := s.root.ReadFile(name)
@@ -43,7 +50,12 @@ func (s *scanner) readIgnore(at folder) ignoreRules {
 		if r, ok := parseIgnore(at.path, strings.TrimRight(line, "\r\n")); ok {
 			out = append(out, r)
 		}
+		if n := len(out) - len(at.rules); n > maxFileRules || s.rules+n > maxRules {
+			s.manyRules++
+			return at.rules
+		}
 	}
+	s.rules += len(out) - len(at.rules)
 	return out
 }
 

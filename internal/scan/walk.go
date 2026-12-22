@@ -47,9 +47,12 @@ type scanner struct {
 	seen, files int
 	bytes       int64
 	cut         bool
-	ignoring    bool // honour .gitignore
+	ignoring    bool            // honour .gitignore
+	tracked     map[string]bool // what Git has already, whatever .gitignore says
+	rules       int             // lines of .gitignore files kept so far
 
 	bigText, unreadable, loose, ignored int
+	manyRules                           int      // .gitignore files with too many lines
 	broken                              []string // lock files we could not read to the end
 }
 
@@ -60,8 +63,8 @@ func openScanner(dir string, o options) (*scanner, error) {
 	}
 	s := &scanner{o: o, root: root, found: newCollection(), pkgs: newPkgSet(o.lim.packages)}
 	if !o.committed {
-		_, err := root.Lstat(".git")
-		s.ignoring = err == nil
+		s.tracked, err = s.readTracked()
+		s.ignoring = err == nil // without the list we cannot tell what is committed, so everything is looked at
 	}
 	return s, nil
 }
@@ -69,6 +72,7 @@ func openScanner(dir string, o options) (*scanner, error) {
 type folder struct {
 	path  string
 	rules ignoreRules // from the .gitignore files above it
+	out   bool        // .gitignore leaves it out, but Git has some of its files
 }
 
 // walk goes through the folders level by level, so the files that matter most are read before a limit is reached.
@@ -93,14 +97,15 @@ func (s *scanner) walk(ctx context.Context) error {
 				return err
 			}
 			name := path.Join(at.path, e.Name())
-			if s.ignoring && at.rules.match(name, e.IsDir()) {
+			out := s.ignoring && (at.out || at.rules.match(name, e.IsDir()))
+			if out && !s.tracked[name] {
 				s.ignored++
 				continue
 			}
 			switch {
 			case e.IsDir():
 				if !skipDirs[strings.ToLower(e.Name())] {
-					queue = append(queue, folder{name, at.rules})
+					queue = append(queue, folder{name, at.rules, out})
 				}
 			case e.Type().IsRegular(): // links, sockets and devices are never opened
 				if s.seen == s.o.lim.files || s.bytes >= s.o.lim.total {
@@ -286,6 +291,11 @@ func (s *scanner) notes() []core.Text {
 		core.T("%d very large text files were skipped.", "Çok büyük %d metin dosyası atlandı."))
 	add(s.unreadable, core.T("One file or folder could not be read.", "Bir dosya ya da klasör okunamadı."),
 		core.T("%d files or folders could not be read.", "%d dosya ya da klasör okunamadı."))
+	add(s.manyRules, core.T(
+		"One .gitignore file has very many lines, so we did not follow it and looked at everything in its folder.",
+		"Bir .gitignore dosyasında çok fazla satır var; bu yüzden ona uymadık ve klasöründeki her şeye baktık."), core.T(
+		"%d .gitignore files have very many lines, so we did not follow them and looked at everything in their folders.",
+		"%d .gitignore dosyasında çok fazla satır var; bu yüzden onlara uymadık ve klasörlerindeki her şeye baktık."))
 	add(s.ignored, core.T(
 		"One file or folder that .gitignore keeps out of Git was not looked at.",
 		".gitignore'un Git'e girmesini engellediği bir dosya ya da klasöre bakılmadı."), core.T(

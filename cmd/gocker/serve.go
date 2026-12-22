@@ -126,7 +126,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
 		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies},
 	})
-	engine.GET("/healthz", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	var me running // set below, before the first request
+	engine.GET("/healthz", func(c *gin.Context) {
+		if nonce := c.Query("nonce"); nonce != "" && len(nonce) <= 64 {
+			c.Header(proofHeader, me.proof(nonce))
+		}
+		c.String(http.StatusOK, "ok")
+	})
 	handler = engine
 
 	// The address must be free before anything else starts, so a second copy fails with a clear message.
@@ -134,6 +140,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
 	}
+	me, gone, err := announce(cfg, main.Addr().String())
+	if err != nil {
+		_ = main.Close()
+		return err
+	}
+	defer gone()
 	// Live streams stay open for as long as a browser tab does; when Gocker stops, this ends them.
 	streams, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
