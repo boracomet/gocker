@@ -165,6 +165,7 @@ func TestProcessLifecycle(t *testing.T) {
 
 func TestProcessRestartsWithGrowingDelay(t *testing.T) {
 	p := newTestProcess(t, t.TempDir())
+	p.maxDelay = time.Minute // an app that lives longer starts over with a short delay; a busy machine needs a while just to start it
 	in := buildAndStart(t, p, testApp(self("exit")))
 	eventually(t, "it was tried several times", func() bool { return p.state(t, in.ID).Restarts >= 4 })
 	if err := p.Stop(context.Background(), in.ID, time.Second); err != nil {

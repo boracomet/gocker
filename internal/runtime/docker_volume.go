@@ -324,7 +324,7 @@ func copyTar(w *tar.Writer, from io.Reader, rename func(string) (string, error))
 const restoreScript = `set -e
 cd /` + helperMount + `
 new=$1
-if [ ! -e "$new.ok" ]; then rm -rf "$new"; exit 3; fi
+if [ ! -e "$new.ok" ]; then rm -rf "$new"; sleep 1; rm -rf "$new"; exit 3; fi
 rm -f "$new.ok"
 find . -mindepth 1 -maxdepth 1 ! -name "$new" -exec rm -rf {} +
 chown "$(stat -c %u:%g "$new")" .
@@ -356,6 +356,11 @@ func (d *Docker) WriteVolume(ctx context.Context, appID, name string, r io.Reade
 	var readErr error
 	in := newTarPipe(func() {}, func(w *tar.Writer) error {
 		readErr = stageTar(w, source, stage)
+		if readErr != nil && ctx.Err() == nil {
+			// The archive just ends here, without the marker. Breaking the connection instead would let the engine
+			// go on writing for a moment, after the script below has cleaned up.
+			return io.EOF
+		}
 		return readErr
 	})
 	// The plain reader keeps the HTTP client from closing the pipe itself, which could wait for a slow source.

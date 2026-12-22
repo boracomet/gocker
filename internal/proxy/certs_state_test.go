@@ -89,6 +89,7 @@ func (b *bench) after(t *testing.T, d time.Duration) int {
 	b.clock = b.clock.Add(d)
 	was := b.tries.Load()
 	b.round(t.Context())
+	b.busy.Wait() // the news is told a moment after the certificate is there
 	return int(b.tries.Load() - was)
 }
 
@@ -231,6 +232,7 @@ func TestVisitorsShareOneTry(t *testing.T) {
 	}
 	close(release)
 	wg.Wait()
+	b.busy.Wait()
 	if served.Load() != 10 || b.tries.Load() != 1 || b.news.String() != "a.example.com ok" {
 		t.Errorf("%d of 10 served after %d tries, told %s", served.Load(), b.tries.Load(), &b.news)
 	}
