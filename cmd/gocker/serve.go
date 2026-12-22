@@ -30,6 +30,7 @@ import (
 	"github.com/boracomet/gocker/internal/notify"
 	"github.com/boracomet/gocker/internal/proxy"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
+	"github.com/boracomet/gocker/internal/scan"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/security"
 	"github.com/boracomet/gocker/internal/store"
@@ -72,7 +73,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	bus := events.New()
 	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL})
 	notes := notify.New(notify.Options{Store: st, Mail: mailer, Audit: st, PanelURL: tun.PanelURL})
-	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL})
+	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, Version: version})
 	if err != nil {
 		return err
 	}
@@ -80,6 +81,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	defer process.Close() // its apps are children of this program; the next start brings them back
 	drivers := map[string]core.Driver{
 		core.DriverDocker:  gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir}),
 		core.DriverProcess: process,
@@ -103,7 +105,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	front := proxy.New(proxy.Options{
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"),
-		Email:     func() string { return setting(st, "proxy.email") },
+		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
 		PanelHost: hookHost, HookHost: hookHost,
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
@@ -116,12 +118,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 	git.SetDeployer(apps)
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Notify: notes, Audit: st})
-	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir})
+	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
+	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
 
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, about{drivers}, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, mailer, notes, tun, copies},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies},
 	})
 	engine.GET("/healthz", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 	handler = engine
@@ -131,12 +134,15 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
 	}
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
+	// Live streams stay open for as long as a browser tab does; when Gocker stops, this ends them.
+	streams, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
+	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return streams }, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, usage.Run, warn.Run, copies.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, usage.Run, warn.Run, code.Run, copies.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}
@@ -160,7 +166,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	cancel()
 	sctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	_ = srv.Shutdown(sctx) // open live streams are cut when time is up
+	time.AfterFunc(time.Second, cut)
+	_ = srv.Shutdown(sctx)
 	_ = srv.Close()
 	wg.Wait()
 	if errors.Is(err, http.ErrServerClosed) {

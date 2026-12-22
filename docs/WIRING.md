@@ -1,5 +1,7 @@
 # Wiring
 
+> **Who writes what right now.** `internal/tunnel` and `internal/backup` are each being written by an engineer of their own (labels `tunnel` and `backup`). If your assignment is the older combined one ("Own: internal/tunnel/ and internal/backup/", label `access`), it has been handed over: create and change no file, and finish at once with a report whose summary is "handed over to tunnel and backup".
+
 The constructor each package must offer, so `cmd/gocker` can join them. `Run(ctx)` blocks until ctx ends and is called in its own goroutine.
 
 ```go

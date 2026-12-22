@@ -15,11 +15,15 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/config"
+	gruntime "github.com/boracomet/gocker/internal/runtime"
 )
 
 // The test program doubles as the app that Gocker puts online, so the whole path runs on every system
 // without anything else installed.
 func TestMain(m *testing.M) {
+	if gruntime.RunHelper() {
+		return
+	}
 	if v := os.Getenv("GOCKER_E2E_APP"); v != "" {
 		err := http.ListenAndServe(net.JoinHostPort(os.Getenv("HOST"), os.Getenv("PORT")), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, v) }))
 		fmt.Fprintln(os.Stderr, err)

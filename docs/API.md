@@ -92,10 +92,10 @@ People and roles *(users.manage)*
 | `GET /apps` | → `{items: [AppView]}` |
 | `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run* |
 | `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage*, otherwise `""` |
-| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}` |
+| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
-| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. PUT answers `{needsDeploy: true}` |
-| `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` |
+| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine |
+| `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; needs *host.run* too for `driver: "process"` |
 | `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}` |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
 | `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |

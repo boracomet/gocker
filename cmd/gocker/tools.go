@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/auth"
@@ -30,6 +31,34 @@ func people(cfg config.Config) (*auth.Service, func(), error) {
 	return s, func() { _ = st.Close() }, nil
 }
 
+// localToken lets "gocker login" without an address sign in to the panel on this machine.
+func localToken(ctx context.Context) (address, token string, err error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", "", err
+	}
+	s, done, err := people(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	defer done()
+	host, _ := os.Hostname()
+	token, err = s.LocalToken(ctx, strings.TrimSpace("gocker "+host))
+	return "http://" + localAddr(cfg.PanelAddr), token, err
+}
+
+// localAddr is the address of the panel as seen from this machine.
+func localAddr(panel string) string {
+	host, port, err := net.SplitHostPort(panel)
+	if err != nil {
+		return panel
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
 func printSetup(ctx context.Context, cfg config.Config) error {
 	s, done, err := people(cfg)
 	if err != nil {
@@ -41,7 +70,7 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	if !needed {
-		fmt.Printf("The panel is already set up. Open http://%s and sign in.\n", cfg.PanelAddr)
+		fmt.Printf(say("The panel is already set up. Open http://%s and sign in.\n", "Panel zaten kurulu. http://%s adresini açıp giriş yapın.\n"), localAddr(cfg.PanelAddr))
 		return nil
 	}
 	printWelcome(cfg, token)
@@ -49,10 +78,8 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 }
 
 func printWelcome(cfg config.Config, token string) {
-	host, port, _ := net.SplitHostPort(cfg.PanelAddr)
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
+	addr := localAddr(cfg.PanelAddr)
+	_, port, _ := net.SplitHostPort(addr)
 	fmt.Printf(`
   Open this address in your browser to create your account:
   Hesabınızı oluşturmak için bu adresi tarayıcınızda açın:
@@ -64,7 +91,7 @@ func printWelcome(cfg config.Config, token string) {
 
     ssh -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER
 
-`, net.JoinHostPort(host, port), url.QueryEscape(token), port, port)
+`, addr, url.QueryEscape(token), port, port)
 }
 
 // waitAndPrintSetup gives a service that was just started a moment to come up.
@@ -74,7 +101,7 @@ func waitAndPrintSetup(cfg config.Config) error {
 	for healthcheck(ctx, cfg) != nil {
 		select {
 		case <-ctx.Done():
-			return errors.New("the service was installed but the panel does not answer yet; try: gocker service status")
+			return errors.New(say("the service was installed but the panel does not answer yet; try: gocker service status", "servis kuruldu ama panel henüz yanıt vermiyor; deneyin: gocker service status"))
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
@@ -91,7 +118,7 @@ func resetPassword(ctx context.Context, cfg config.Config, email string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("New password for %s: %s\nSign in with it and change it in Settings.\n", email, p)
+	fmt.Printf(say("New password for %s: %s\nSign in with it and change it in Settings.\n", "%s için yeni parola: %s\nBununla giriş yapıp Ayarlar'dan değiştirin.\n"), email, p)
 	return nil
 }
 
@@ -104,7 +131,7 @@ func disableTwoFactor(ctx context.Context, cfg config.Config, email string) erro
 	if err := s.DisableTwoFactor(ctx, email); err != nil {
 		return err
 	}
-	fmt.Printf("Two-step sign-in is off for %s.\n", email)
+	fmt.Printf(say("Two-step sign-in is off for %s.\n", "%s için iki adımlı giriş kapatıldı.\n"), email)
 	return nil
 }
 
@@ -129,7 +156,7 @@ func writeBackup(ctx context.Context, cfg config.Config, file string) (err error
 	if err := backup.New(backup.Options{Store: st, DataDir: cfg.DataDir}).WriteBackup(ctx, f); err != nil {
 		return err
 	}
-	fmt.Printf("Saved to %s. It contains your encryption key: keep it as safe as a password.\n", file)
+	fmt.Printf(say("Saved to %s. It contains your encryption key: keep it as safe as a password.\n", "%s dosyasına kaydedildi. Şifreleme anahtarınızı içerir: bir parola gibi saklayın.\n"), file)
 	return nil
 }
 
@@ -140,20 +167,12 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err := backup.RestorePanel(file, cfg.DataDir); err != nil {
 		return err
 	}
-	fmt.Println("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.")
+	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.", "Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur."))
 	return nil
 }
 
 func healthcheck(ctx context.Context, cfg config.Config) error {
-	_, port, err := net.SplitHostPort(cfg.PanelAddr)
-	if err != nil {
-		return err
-	}
-	host, _, _ := net.SplitHostPort(cfg.PanelAddr)
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/healthz", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+localAddr(cfg.PanelAddr)+"/healthz", nil)
 	if err != nil {
 		return err
 	}

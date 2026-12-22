@@ -3,21 +3,26 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
+	gruntime "github.com/boracomet/gocker/internal/runtime"
 )
 
 // version is set by the release build.
 var version = "dev"
 
-const usage = `Gocker puts your apps online from a web panel.
+const (
+	usageEN = `Gocker puts your apps online from a web panel.
 
   gocker                          start the panel (same as: gocker serve)
   gocker setup-token              show the address and code for the first sign-in
@@ -32,11 +37,49 @@ const usage = `Gocker puts your apps online from a web panel.
 
 Settings come from the environment: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
 GOCKER_HTTP, GOCKER_HTTPS, GOCKER_SECRET. See the README.
+
+With a panel, here or on a server (gocker help <command> tells more):
+
 `
+	usageTR = `Gocker uygulamalarınızı bir web panelinden yayına alır.
+
+  gocker                          paneli başlatır (gocker serve ile aynı)
+  gocker setup-token              ilk giriş için adresi ve kodu gösterir
+  gocker service install          arka planda çalıştırır, makineyle birlikte başlatır
+  gocker service uninstall|start|stop|restart|status
+  gocker reset-password <e-posta> birine yeni parola verir
+  gocker disable-2fa <e-posta>    telefonunu kaybeden birinin iki adımlı girişini kapatır
+  gocker backup <dosya.tar.gz>    panelin ayarlarını, kişilerini ve anahtarlarını kaydeder
+  gocker restore <dosya.tar.gz>   bir yedeği geri yükler (önce Gocker'ı durdurun)
+  gocker healthcheck              panel yanıt veriyorsa 0 ile çıkar
+  gocker version
+
+Ayarlar ortam değişkenlerinden okunur: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
+GOCKER_HTTP, GOCKER_HTTPS, GOCKER_SECRET. Ayrıntılar README dosyasında.
+
+Buradaki ya da bir sunucudaki panelle (ayrıntı için: gocker help <komut>):
+
+`
+)
+
+// say picks the language of the person at the terminal.
+func say(en, tr string) string {
+	if cli.Locale() == "tr" {
+		return tr
+	}
+	return en
+}
 
 func main() {
+	if gruntime.RunHelper() { // started by ourselves to serve a folder of web pages
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err := run(os.Args[1:]); err != nil {
+		var exit *cli.ExitError // the client already said what went wrong
+		if errors.As(err, &exit) {
+			os.Exit(exit.Code)
+		}
 		fmt.Fprintln(os.Stderr, "gocker:", err)
 		os.Exit(1)
 	}
@@ -52,15 +95,25 @@ func run(args []string) error {
 		fmt.Printf("gocker %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 		return nil
 	case "help", "--help", "-h":
-		fmt.Print(usage)
+		if len(args) == 0 {
+			fmt.Print(say(usageEN, usageTR), cli.Commands())
+			return nil
+		}
+		cmd, args = args[0], []string{"--help"}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if handled, err := cli.Run(ctx, cli.Env{Args: append([]string{cmd}, args...), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: version, LocalToken: localToken}); handled {
+		return err
+	}
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") { // "gocker backup --help" must not write a file of that name
+		fmt.Print(say(usageEN, usageTR), cli.Commands())
 		return nil
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	arg := func(what string) (string, error) {
 		if len(args) != 1 {
 			return "", fmt.Errorf("usage: gocker %s <%s>", cmd, what)
@@ -107,6 +160,5 @@ func run(args []string) error {
 		defer cancel()
 		return healthcheck(ctx, cfg)
 	}
-	fmt.Fprint(os.Stderr, usage)
-	return fmt.Errorf("unknown command %q", cmd)
+	return fmt.Errorf(say("there is no command %q; see: gocker help", "%q diye bir komut yok; bakınız: gocker help"), cmd)
 }

@@ -109,9 +109,9 @@ func controlService(cfg config.Config, action string) error {
 		if err := s.Start(); err != nil {
 			return fmt.Errorf("installed, but it did not start: %w", err)
 		}
-		fmt.Println("Gocker now runs in the background and starts with this machine.")
+		fmt.Println(say("Gocker now runs in the background and starts with this machine.", "Gocker artık arka planda çalışıyor ve bu makineyle birlikte başlıyor."))
 		if runtime.GOOS == "linux" && os.Geteuid() != 0 {
-			fmt.Println("Linux stops your own services when you sign out. To keep Gocker running, run once: loginctl enable-linger")
+			fmt.Println(say("Linux stops your own services when you sign out. To keep Gocker running, run once: loginctl enable-linger", "Linux, oturumunuzu kapatınca size ait servisleri durdurur. Gocker çalışmaya devam etsin diye bir kez çalıştırın: loginctl enable-linger"))
 		}
 		return waitAndPrintSetup(cfg)
 	case "uninstall":
@@ -119,7 +119,7 @@ func controlService(cfg config.Config, action string) error {
 		if err := s.Uninstall(); err != nil {
 			return err
 		}
-		fmt.Printf("Removed. Your data is still in %s\n", cfg.DataDir)
+		fmt.Printf(say("Removed. Your data is still in %s\n", "Kaldırıldı. Verileriniz hâlâ %s içinde\n"), cfg.DataDir)
 		return nil
 	case "start", "stop", "restart":
 		return service.Control(s, action)
