@@ -140,21 +140,10 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 func printWelcome(cfg config.Config, token string) {
 	addr := browserAddr(cfg.PanelAddr)
 	_, port, _ := net.SplitHostPort(addr)
-	fmt.Printf(`
-  Open this address in your browser to create your account:
-  Hesabınızı oluşturmak için bu adresi tarayıcınızda açın:
-
-    http://%s/#/setup?token=%s
-
-  Is this a remote server? Run this on your own computer first and keep it open:
-  Uzak bir sunucu mu? Önce kendi bilgisayarınızda bunu çalıştırıp açık bırakın:
-
-    ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER
-
-  Does the address not open? Write 127.0.0.1 instead of gocker.localhost.
-  Adres açılmıyor mu? gocker.localhost yerine 127.0.0.1 yazın.
-
-`, addr, url.QueryEscape(token), port, port)
+	fmt.Printf("\n  %s\n\n    http://%s/#/setup?token=%s\n\n  %s\n\n    ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER\n\n  %s\n\n",
+		say("Open this address in your browser to create your account:", "Hesabınızı oluşturmak için bu adresi tarayıcınızda açın:"), addr, url.QueryEscape(token),
+		say("Is this a remote server? Run this on your own computer first and keep it open:", "Uzak bir sunucu mu? Önce kendi bilgisayarınızda bunu çalıştırıp açık bırakın:"), port, port,
+		say("Does the address not open? Write 127.0.0.1 instead of gocker.localhost.", "Adres açılmıyor mu? gocker.localhost yerine 127.0.0.1 yazın."))
 }
 
 // waitAndPrintSetup gives a service that was just started a moment to come up.

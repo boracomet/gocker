@@ -1,0 +1,48 @@
+# The pictures of the README, taken from the real panel with real apps on a fresh machine, so that nothing in them
+# belongs to anybody. By hand (Actions → Pictures → Run workflow); the pictures are at the bottom of the run.
+name: Pictures
+on:
+  workflow_dispatch:
+  push:
+    branches: [pictures]
+
+permissions:
+  contents: read
+
+jobs:
+  shoot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install Gocker as a service
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          sudo hostnamectl set-hostname web-1
+          echo "127.0.1.1 web-1" | sudo tee -a /etc/hosts > /dev/null
+          go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o /tmp/gocker ./cmd/gocker
+          sudo install -m 755 /tmp/gocker /usr/local/bin/gocker
+          sudo gocker service install
+      - name: Take the pictures
+        run: |
+          sudo apt-get install -y --no-install-recommends tmux webp fonts-noto-cjk fonts-dejavu-core > /dev/null
+          npm install --no-save --no-audit --no-fund playwright@1 > /dev/null
+          SETUP="$(sudo gocker setup-token | sed -n 's/.*token=//p' | head -1)"
+          echo "::add-mask::$SETUP"
+          PANEL=http://127.0.0.1:7878 SETUP="$SETUP" OUT=pictures node docs/img/shoot.mjs
+          for f in pictures/*.png; do cwebp -quiet -q 86 "$f" -o "${f%.png}.webp"; done
+      - name: Why it failed
+        if: failure()
+        run: sudo journalctl -u gocker --no-pager | tail -80; docker ps -a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 5
