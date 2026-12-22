@@ -1,0 +1,212 @@
+// Package deploy keeps apps running: it builds and starts new versions, moves the traffic over
+// when they work, goes back when they do not, and watches what is running.
+package deploy
+
+import (
+	"context"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/shirou/gopsutil/v4/mem"
+
+	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+// Options is what New needs from the other modules.
+type Options struct {
+	Store     *store.Store
+	Drivers   map[string]core.Driver
+	Source    core.SourceFetcher
+	Router    core.Router
+	Proxy     ProxyInfo
+	Bus       *events.Bus
+	Notify    core.Notifier
+	Audit     core.Auditor
+	DataDir   string
+	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
+
+	Template   func(id string) (catalog.Template, bool) // catalog.Get
+	PanelNames func() []string                          // every name the panel is opened under; no app may take one
+	Confirm    gin.HandlerFunc                          // the *confirm* rule; without it nothing can be deleted
+
+	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
+	LookupHost    func(ctx context.Context, host string) ([]string, error) // nil = the system's resolver
+}
+
+// timing holds every waiting time in one place, so tests can shorten them.
+type timing struct {
+	health     time.Duration // a new version must answer within this time
+	healthTick time.Duration
+	settle     time.Duration // an app without a port is fine when it survives this long
+	drain      time.Duration // the old version finishes its requests
+	grace      time.Duration // between "please stop" and "stop now"
+	dataGrace  time.Duration // the same for apps that keep data; databases need longer
+	watch      time.Duration // how often running apps are checked
+	steady     time.Duration // without a crash for this long, an incident is over
+	build      time.Duration // longest build or download
+
+	// An engine can take a request and never answer. No app may wait for that without end.
+	ask    time.Duration // the driver tells what runs
+	launch time.Duration // it starts an instance
+	remove time.Duration // it removes one, or stops one on top of the grace time
+	prune  time.Duration // it removes all old versions of an app
+
+	logLook time.Duration // how often an open log whose instance ended looks for a new one
+}
+
+const (
+	keepArtifacts = 5
+	keepLogs      = 50
+	smallMachine  = 2 << 30 // bytes of memory; below it only one build runs at a time
+	maxRepairs    = 4       // apps repaired at the same time
+)
+
+// Service is the deploy engine and its part of the API.
+type Service struct {
+	o        Options
+	st       *store.Store
+	tm       timing
+	memTotal uint64 // bytes, 0 = unknown
+	now      func() time.Time
+
+	base  context.Context // ends when Run does; everything in the background hangs on it
+	stop  context.CancelFunc
+	ready chan struct{} // closed when the traces of an earlier run are cleaned up
+	slots chan struct{} // one per build that may run at the same time
+	hands chan struct{} // one per repair that may run at the same time
+	wg    sync.WaitGroup
+
+	saving sync.Mutex // one change of settings at a time, so that none undoes another
+
+	mu       sync.Mutex
+	closed   bool
+	lanes    map[string]*lane
+	down     map[string]core.Text       // drivers that do not answer, with the reason
+	draining map[string]bool            // instances that finish their last requests
+	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
+
+	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
+	routeStale bool
+}
+
+var (
+	_ httpx.Module  = (*Service)(nil)
+	_ core.Deployer = (*Service)(nil)
+)
+
+// New builds the service. Nothing runs before Run is called.
+func New(o Options) *Service {
+	s := &Service{
+		o: o, st: o.Store, now: time.Now,
+		tm: timing{
+			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
+			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
+			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute,
+			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
+			logLook: 10 * time.Second,
+		},
+		ready:    make(chan struct{}),
+		hands:    make(chan struct{}, maxRepairs),
+		lanes:    map[string]*lane{},
+		down:     map[string]core.Text{},
+		draining: map[string]bool{},
+		unsaved:  map[string]core.Deployment{},
+
+		routeStale: true, // the proxy knows nothing yet
+	}
+	if o.HealthTimeout > 0 {
+		s.tm.health = o.HealthTimeout
+	}
+	if s.o.LookupHost == nil {
+		s.o.LookupHost = net.DefaultResolver.LookupHost
+	}
+	if s.o.Confirm == nil {
+		s.o.Confirm = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
+	}
+	if m, err := mem.VirtualMemory(); err == nil {
+		s.memTotal = m.Total
+	}
+	builds := 2
+	if s.memTotal > 0 && s.memTotal < smallMachine {
+		builds = 1
+	}
+	s.slots = make(chan struct{}, builds)
+	s.base, s.stop = context.WithCancel(context.Background())
+	return s
+}
+
+// Run cleans up after an earlier run, then keeps apps in the state people asked for until ctx ends.
+// It returns when everything it started in the background has ended.
+func (s *Service) Run(ctx context.Context) {
+	defer context.AfterFunc(ctx, s.shutdown)()
+	defer s.wg.Wait()
+	defer s.shutdown()
+
+	s.recover(ctx)
+	close(s.ready)
+	s.reconcile(ctx)
+	tick := time.NewTicker(s.tm.watch)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.reconcile(ctx)
+		}
+	}
+}
+
+func (s *Service) shutdown() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.stop()
+}
+
+// spawn runs fn in the background, unless Gocker is stopping.
+func (s *Service) spawn(fn func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.wg.Go(fn)
+	return true
+}
+
+// Routes implements httpx.Module.
+func (s *Service) Routes(_, api *gin.RouterGroup) {
+	api.GET("/apps", s.listApps)
+	api.POST("/apps", httpx.Need(core.CapAppsCreate), s.createApp)
+	api.GET("/apps/:id", s.getApp)
+	api.PATCH("/apps/:id", s.patchApp)
+	api.DELETE("/apps/:id", s.o.Confirm, s.deleteApp)
+	api.GET("/apps/:id/env", s.getEnv)
+	api.PUT("/apps/:id/env", s.putEnv)
+	api.PUT("/apps/:id/volumes", s.putVolumes)
+	api.POST("/apps/:id/deploy", s.deployApp)
+	api.POST("/apps/:id/rollback", s.rollbackApp)
+	api.POST("/apps/:id/restart", s.act("app.restart", s.Restart))
+	api.POST("/apps/:id/stop", s.act("app.stop", s.Stop))
+	api.POST("/apps/:id/start", s.act("app.start", s.Start))
+	api.GET("/apps/:id/deployments", s.appDeployments)
+	api.GET("/apps/:id/logs", s.appLogs)
+	api.GET("/apps/:id/domains", s.listDomains)
+	api.POST("/apps/:id/domains", s.addDomain)
+	api.DELETE("/apps/:id/domains/:domainId", s.deleteDomain)
+	api.POST("/apps/:id/domains/:domainId/check", s.checkDomain)
+	api.GET("/deployments", s.recentDeployments)
+	api.GET("/deployments/:id", s.getDeployment)
+	api.GET("/deployments/:id/stream", s.streamDeployment)
+	api.POST("/deployments/:id/cancel", s.cancelDeployment)
+	api.GET("/events", s.streamEvents)
+	api.GET("/proxy", httpx.Need(core.CapSettings), s.getProxy)
+	api.PUT("/proxy", httpx.Need(core.CapSettings), s.putProxy)
+}

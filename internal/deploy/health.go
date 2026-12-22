@@ -1,0 +1,168 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// probeClient asks a new version whether it works. It never uses a proxy and never follows a redirect elsewhere.
+var probeClient = &http.Client{
+	Transport:     &http.Transport{DisableKeepAlives: true, Proxy: nil},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// startTime is how long a new version may take to answer. Some ready-made apps prepare a lot at their first start.
+func (s *Service) startTime(app core.App) time.Duration {
+	if app.TemplateID != "" && s.o.Template != nil {
+		if t, ok := s.o.Template(app.TemplateID); ok {
+			return max(s.tm.health, t.StartTime)
+		}
+	}
+	return s.tm.health
+}
+
+// waitHealthy waits until a new instance works. It returns early when the instance has ended.
+func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App, host string, inst core.Instance) (core.Instance, error) {
+	limit := time.NewTimer(s.startTime(app))
+	defer limit.Stop()
+	tick := time.NewTicker(s.tm.healthTick)
+	defer tick.Stop()
+	begin := time.Now()
+	restarts := inst.Restarts
+	for {
+		// A driver that does not answer for a moment is no reason to give up: only a clear answer counts.
+		if now, err := s.find(ctx, drv, inst.ID); err == nil {
+			switch {
+			case now == nil:
+				return inst, diedError(-1)
+			case !now.Running || now.Restarts > restarts:
+				return inst, diedError(now.ExitCode)
+			case now.Addr != "":
+				inst.Addr = now.Addr
+			}
+		}
+		var last error
+		switch {
+		case app.Port > 0:
+			last = probe(ctx, app, host, inst.Addr)
+		case time.Since(begin) < s.tm.settle:
+			last = errSettling
+		}
+		if last == nil {
+			return inst, nil
+		}
+		select {
+		case <-ctx.Done():
+			return inst, context.Cause(ctx)
+		case <-limit.C:
+			return inst, last
+		case <-tick.C:
+		}
+	}
+}
+
+var errSettling = core.Unavailable("not_ready", core.T("The app did not stay up.", "Uygulama ayakta kalamadı."))
+
+// probe asks once. nil means the app works.
+func probe(ctx context.Context, app core.App, host, addr string) error {
+	if addr == "" {
+		return noPortError(app.Port)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if !app.Web {
+		if !portOpen(ctx, addr) {
+			return noPortError(app.Port)
+		}
+		return nil
+	}
+	path := app.HealthPath
+	if path == "" {
+		path = "/"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Host = host
+	req.Header.Set("User-Agent", "Gocker health check")
+	res, err := probeClient.Do(req)
+	if err != nil {
+		if portOpen(ctx, addr) {
+			return core.Unavailable("no_http", core.Tf(
+				"Something listens on port %d, but it does not answer like a web page. If this app has no web page, turn that off in its settings.",
+				"%d numaralı portu dinleyen bir şey var ama bir web sayfası gibi yanıt vermiyor. Bu uygulamanın web sayfası yoksa ayarlarından bunu kapatın.", app.Port)).With(err)
+		}
+		return noPortError(app.Port).With(err)
+	}
+	_ = res.Body.Close()
+	if app.HealthPath == "" {
+		if res.StatusCode < 500 {
+			return nil
+		}
+		return core.Unavailable("answers_error", core.Tf(
+			"The app started but answers with an error (%d). Often a variable is missing or it cannot reach its database.",
+			"Uygulama başladı ama hata ile yanıt veriyor (%d). Çoğu zaman bir değişken eksiktir ya da veritabanına ulaşamıyordur.", res.StatusCode))
+	}
+	if res.StatusCode >= 200 && res.StatusCode < 400 {
+		return nil
+	}
+	return core.Unavailable("health_error", core.Tf(
+		"The health check address %s answered with %d instead of OK. Check the address in the app's settings.",
+		"Sağlık kontrolü adresi %s, “tamam” yerine %d yanıtı verdi. Adresi uygulamanın ayarlarından kontrol edin.", app.HealthPath, res.StatusCode))
+}
+
+// portOpen reports whether an app is behind addr. Docker's own port forwarder accepts a connection
+// even when nothing listens inside the container, and then closes it at once: that does not count.
+func portOpen(ctx context.Context, addr string) bool {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	n, err := conn.Read(make([]byte, 1))
+	return n > 0 || errors.Is(err, os.ErrDeadlineExceeded)
+}
+
+func noPortError(port int) *core.Error {
+	return core.Unavailable("no_answer", core.Tf(
+		"Nothing answered on port %d. Usually the app listens on another port, or only on localhost: make it listen on 0.0.0.0 and check the port in its settings. A missing variable can also keep an app from starting.",
+		"%d numaralı portta yanıt veren olmadı. Genellikle uygulama başka bir portu ya da yalnızca localhost adresini dinliyordur: 0.0.0.0 adresini dinlemesini sağlayın ve ayarlardaki portu kontrol edin. Eksik bir değişken de uygulamanın açılmasını engelleyebilir.", port))
+}
+
+func diedError(exitCode int) error {
+	return core.Unavailable("app_ended", join(core.T("The app stopped right after it was started.", "Uygulama başlatıldıktan hemen sonra kapandı."), endText(exitCode)))
+}
+
+// endText guesses in plain words why an app ended.
+func endText(exitCode int) core.Text {
+	switch exitCode {
+	case -1:
+		return core.T("Its last lines in the log may say why. Often a variable is missing.",
+			"Nedenini günlükteki son satırları söyleyebilir. Çoğu zaman bir değişken eksiktir.")
+	case 0:
+		return core.T("It ended without an error, so the start command probably finishes instead of staying open like a server does.",
+			"Hata vermeden bitti; büyük olasılıkla başlatma komutu bir sunucu gibi açık kalmak yerine işini bitirip çıkıyor.")
+	case 126, 127:
+		return core.T("The start command was not found. Check it in the app's settings.",
+			"Başlatma komutu bulunamadı. Uygulamanın ayarlarından kontrol edin.")
+	case 137:
+		return core.T("The system ended it, usually because it needed more memory than it may use. Raise the memory limit in its settings.",
+			"Sistem onu kapattı; genellikle izin verilenden çok bellek istediği içindir. Ayarlarından bellek sınırını yükseltin.")
+	}
+	return core.Tf("It ended with error code %d. The last lines of its log usually say why; often a variable is missing.",
+		"%d hata koduyla kapandı. Nedenini genellikle günlüğünün son satırları söyler; çoğu zaman bir değişken eksiktir.", exitCode)
+}
+
+func crashText(exitCode int) core.Text {
+	return join(core.T("The app keeps stopping by itself. We keep starting it again, less and less often.",
+		"Uygulama kendiliğinden kapanıp duruyor. Onu giderek daha seyrek aralıklarla yeniden başlatmaya devam ediyoruz."), endText(exitCode))
+}

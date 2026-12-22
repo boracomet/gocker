@@ -1,0 +1,428 @@
+package deploy
+
+import (
+	"context"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+// lane keeps everything that happens to one app in order.
+type lane struct {
+	sem   chan struct{} // held by whoever changes the app's instances; not while a new version is only being built
+	wake  chan struct{} // the waiting request changed
+	queue sync.Mutex    // held while a request gets its number and its place, so the newest one wins
+
+	// Guarded by Service.mu.
+	gen     int // grows whenever sem is taken or given back; tells the periodic check that its picture is old
+	running *job
+	waiting *job
+	working bool // work is running for this lane
+	fixing  bool // a repair is on its way
+	deleted bool
+	target  string // where the proxy sends traffic, "" = nowhere
+	seen    bool   // the driver told us about this app at least once
+	w       watch
+}
+
+// job is one deployment in memory.
+type job struct {
+	id     string
+	d      core.Deployment // belongs to the goroutine that runs it
+	builds bool            // needs one of the build slots
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	done   chan struct{} // closed when it no longer runs
+
+	committed bool // guarded by Service.mu: traffic is moving, too late to cancel
+}
+
+func (s *Service) lane(appID string) *lane {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.laneLocked(appID)
+}
+
+func (s *Service) laneLocked(appID string) *lane {
+	l := s.lanes[appID]
+	if l == nil {
+		l = &lane{sem: make(chan struct{}, 1), wake: make(chan struct{}, 1)}
+		s.lanes[appID] = l
+	}
+	return l
+}
+
+func (s *Service) acquire(ctx context.Context, l *lane) error {
+	select {
+	case l.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	s.bump(l)
+	return nil
+}
+
+func (s *Service) release(l *lane) {
+	s.bump(l)
+	<-l.sem
+}
+
+func (s *Service) bump(l *lane) {
+	s.mu.Lock()
+	l.gen++
+	s.mu.Unlock()
+}
+
+func (s *Service) isBusy(l *lane) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return l.running != nil || l.waiting != nil
+}
+
+// Deploy implements core.Deployer: it queues a new version and returns at once.
+func (s *Service) Deploy(ctx context.Context, r core.DeployRequest) (*core.Deployment, error) {
+	app, err := s.st.App(ctx, r.AppID)
+	if err != nil {
+		return nil, err
+	}
+	if automatic(r.Trigger) && app.Desired == core.StateStopped {
+		return nil, errStopped
+	}
+	d := core.Deployment{Trigger: r.Trigger, CreatedBy: r.UserID}
+	if d.Trigger == "" {
+		d.Trigger = core.TriggerManual
+	}
+	if app.Source == core.SourceGit {
+		d.Branch, d.CommitSHA = app.Branch, r.CommitSHA
+	}
+	return s.enqueue(ctx, app, d)
+}
+
+// automatic tells that nobody asked for a deployment by hand. Such a one never starts a stopped app.
+func automatic(trigger string) bool {
+	return trigger == core.TriggerPush || trigger == core.TriggerPoll
+}
+
+// Rollback implements core.Deployer: it starts an older version again, with today's variables.
+func (s *Service) Rollback(ctx context.Context, appID, deploymentID, userID string) (*core.Deployment, error) {
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	old, err := s.st.Deployment(ctx, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	if old.AppID != app.ID {
+		return nil, core.ErrNotFound
+	}
+	if !canRollback(app, old) {
+		return nil, errNoRollback
+	}
+	return s.enqueue(ctx, app, core.Deployment{
+		Trigger: core.TriggerRollback, CreatedBy: userID, Artifact: old.Artifact,
+		Branch: old.Branch, CommitSHA: old.CommitSHA, CommitMessage: old.CommitMessage, CommitAuthor: old.CommitAuthor,
+	})
+}
+
+func canRollback(app core.App, d core.Deployment) bool {
+	return d.Status == core.DeployReplaced && d.Artifact != "" && d.ID != app.CurrentID
+}
+
+func (s *Service) enqueue(ctx context.Context, app core.App, d core.Deployment) (*core.Deployment, error) {
+	ctx = context.WithoutCancel(ctx)
+	l := s.lane(app.ID)
+	l.queue.Lock()
+	defer l.queue.Unlock()
+	s.mu.Lock()
+	err := s.shut(l)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	d.ID, d.AppID, d.Status, d.CreatedAt = core.NewID("dep"), app.ID, core.DeployQueued, core.Now()
+	if err := s.st.CreateDeployment(ctx, &d); err != nil {
+		if store.IsForeignKey(err) { // deleted a moment ago
+			return nil, core.ErrNotFound.With(err)
+		}
+		return nil, err
+	}
+	j := s.newJob(app, d)
+	older, err := s.put(l, j)
+	if err != nil {
+		s.settle(ctx, j, core.DeployCanceled)
+		return nil, err
+	}
+	if older != nil {
+		s.settle(ctx, older, core.DeploySuperseded)
+	}
+	s.tell(app, stateDeploying, &d)
+	return &d, nil
+}
+
+func (s *Service) newJob(app core.App, d core.Deployment) *job {
+	j := &job{id: d.ID, d: d, builds: app.Source == core.SourceGit && d.Artifact == "", done: make(chan struct{})}
+	j.ctx, j.cancel = context.WithCancelCause(s.base)
+	return j
+}
+
+// shut tells why a lane takes no requests any more. Service.mu must be held.
+func (s *Service) shut(l *lane) error {
+	switch {
+	case l.deleted:
+		return core.ErrNotFound
+	case s.closed:
+		return errClosing
+	}
+	return nil
+}
+
+// put makes j the request that waits and returns the one it replaces.
+func (s *Service) put(l *lane, j *job) (older *job, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.shut(l); err != nil {
+		return nil, err
+	}
+	older, l.waiting = l.waiting, j
+	if !l.working {
+		l.working = true
+		s.wg.Go(func() { s.work(l) })
+	}
+	l.nudge()
+	return older, nil
+}
+
+func (l *lane) nudge() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
+// settle ends a deployment that never started.
+func (s *Service) settle(ctx context.Context, j *job, status string) {
+	j.cancel(errCanceled)
+	d := j.d
+	d.Status, d.FinishedAt = status, core.Now()
+	s.finish(ctx, d)
+	s.announce(ctx, d)
+}
+
+// finish saves how a deployment ended. When the database cannot take it, e.g. because the disk is full, the
+// periodic check tries again: otherwise the deployment would seem to run until Gocker is restarted.
+func (s *Service) finish(ctx context.Context, d core.Deployment) {
+	err := s.st.SaveDeployment(context.WithoutCancel(ctx), d)
+	if err != nil {
+		slog.Error("deployment status not saved, trying again later", "deployment", d.ID, "err", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.unsaved[d.ID] = d
+	} else {
+		delete(s.unsaved, d.ID)
+	}
+}
+
+func (s *Service) finishUnsaved(ctx context.Context) {
+	s.mu.Lock()
+	list := slices.Collect(maps.Values(s.unsaved))
+	s.mu.Unlock()
+	for _, d := range list {
+		s.finish(ctx, d)
+	}
+}
+
+// work runs the requests of one lane, one after the other, and ends when none is left.
+// What still waits when Gocker stops stays queued in the database, and recover puts it back.
+func (s *Service) work(l *lane) {
+	select {
+	case <-s.ready:
+	case <-s.base.Done():
+		return
+	}
+	for {
+		s.mu.Lock()
+		next := l.waiting
+		if next == nil || s.closed {
+			l.working = false
+			s.mu.Unlock()
+			return
+		}
+		builds := next.builds
+		s.mu.Unlock()
+
+		free := func() {}
+		if builds {
+			select {
+			case s.slots <- struct{}{}:
+				free = sync.OnceFunc(func() { <-s.slots })
+			case <-l.wake: // replaced or canceled: look again
+				continue
+			case <-s.base.Done():
+				continue
+			}
+		}
+		s.mu.Lock()
+		j := l.waiting
+		if j == nil || j.builds != builds || s.closed {
+			s.mu.Unlock()
+			free()
+			continue
+		}
+		l.waiting, l.running = nil, j
+		s.mu.Unlock()
+
+		d, drv := s.run(l, j, free)
+		free()
+		j.cancel(nil)
+		s.mu.Lock()
+		l.running = nil
+		s.mu.Unlock()
+		close(j.done)
+		s.announce(context.WithoutCancel(s.base), d)
+		if drv != nil { // last: whatever goes wrong here must not keep the app busy
+			s.prune(drv, d.AppID)
+		}
+	}
+}
+
+// commit is the point of no return: after it a deployment can no longer be canceled.
+func (s *Service) commit(j *job) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if j.ctx.Err() != nil {
+		return context.Cause(j.ctx)
+	}
+	j.committed = true
+	return nil
+}
+
+// Cancel stops a deployment that is waiting or running. The version that is live stays live.
+func (s *Service) Cancel(ctx context.Context, d core.Deployment) error {
+	s.mu.Lock()
+	l := s.lanes[d.AppID]
+	if l == nil {
+		s.mu.Unlock()
+		return errFinished
+	}
+	if j := l.waiting; j != nil && j.id == d.ID {
+		l.waiting = nil
+		s.mu.Unlock()
+		l.nudge()
+		s.settle(context.WithoutCancel(ctx), j, core.DeployCanceled)
+		return nil
+	}
+	defer s.mu.Unlock()
+	if j := l.running; j != nil && j.id == d.ID && !j.committed {
+		j.cancel(errCanceled)
+		return nil
+	}
+	return errFinished
+}
+
+// recover goes on after an earlier run of Gocker: what ran is over, what only waited gets its place back.
+// Instances are sorted out by reconcile.
+func (s *Service) recover(ctx context.Context) {
+	rows, err := s.ids(ctx, `SELECT id FROM deployments WHERE status IN (?,?,?)`, core.DeployQueued, core.DeployBuilding, core.DeployStarting)
+	if err != nil {
+		slog.Error("unfinished deployments not read", "err", err)
+	}
+	mine := s.queued()
+	for _, id := range rows {
+		if mine[id] {
+			continue
+		}
+		d, err := s.st.Deployment(ctx, id)
+		if err == nil && d.Status == core.DeployQueued {
+			err = s.requeue(ctx, d)
+		} else if err == nil {
+			d.Status, d.Error, d.FinishedAt = core.DeployFailed, textInterrupted, core.Now()
+			s.finish(ctx, d)
+			s.announce(ctx, d)
+		}
+		if err != nil {
+			slog.Error("unfinished deployment not sorted out", "deployment", id, "err", err)
+		}
+	}
+	s.sweepWork(mine)
+}
+
+// requeue puts a request back that waited when Gocker ended: a push is reported only once, so without this
+// its code would never go live. Only the newest request of an app counts.
+func (s *Service) requeue(ctx context.Context, d core.Deployment) error {
+	app, err := s.st.App(ctx, d.AppID)
+	if err != nil {
+		return err
+	}
+	l := s.lane(app.ID)
+	l.queue.Lock()
+	defer l.queue.Unlock()
+	if s.queued()[d.ID] {
+		return nil // it came in a moment ago
+	}
+	var newer bool
+	if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE app_id=? AND number>?)`, app.ID, d.Number).Scan(&newer); err != nil {
+		return err
+	}
+	j := s.newJob(app, d)
+	if newer {
+		s.settle(ctx, j, core.DeploySuperseded)
+		return nil
+	}
+	_, err = s.put(l, j)
+	return err
+}
+
+// queued lists the deployments this process knows about.
+func (s *Service) queued() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := map[string]bool{}
+	for _, l := range s.lanes {
+		for _, j := range []*job{l.running, l.waiting} {
+			if j != nil {
+				ids[j.id] = true
+			}
+		}
+	}
+	return ids
+}
+
+// ids runs a query that returns one text column.
+func (s *Service) ids(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.st.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// announce tells every browser and notification channel how a deployment ended.
+func (s *Service) announce(ctx context.Context, d core.Deployment) {
+	topic := events.DeployTopic(d.ID)
+	s.o.Bus.Publish(topic, events.Message{Event: "status", Data: d})
+	s.o.Bus.Publish(topic, events.Message{Event: "end", Data: struct{}{}})
+	app, err := s.st.App(ctx, d.AppID)
+	if err != nil {
+		return // deleted in the meantime
+	}
+	s.tellNow(ctx, app, &d)
+	s.notifyDeployment(ctx, app, d)
+}

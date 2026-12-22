@@ -1,0 +1,231 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// States of an app as the panel shows them.
+const (
+	stateRunning   = "running"
+	stateStopped   = "stopped"
+	stateDeploying = "deploying"
+	stateCrashed   = "crashed"
+	stateFailed    = "failed" // never went live
+	stateNew       = "new"
+	stateDeleted   = "deleted" // only as a message, so that open lists drop the app
+)
+
+// AppView is an app with everything its card needs.
+type AppView struct {
+	core.App
+	Level    core.Level       `json:"level"`
+	URL      string           `json:"url"`
+	LocalURL string           `json:"localUrl"`
+	State    string           `json:"state"`
+	Health   core.Text        `json:"health"`
+	RepoName string           `json:"repoName"`
+	Domains  []core.Domain    `json:"domains"`
+	Current  *core.Deployment `json:"current"`
+	Latest   *core.Deployment `json:"latest"`
+}
+
+// views builds the cards of apps the person was already allowed to see.
+func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App) ([]AppView, error) {
+	only := "" // the domains of every app, unless there is just one
+	if len(apps) == 1 {
+		only = apps[0].ID
+	}
+	domains, err := s.st.Domains(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	byApp := map[string][]core.Domain{}
+	for _, d := range domains {
+		byApp[d.AppID] = append(byApp[d.AppID], domainFor(p, d))
+	}
+	repos, err := s.pairs(ctx, `SELECT id, full_name FROM repos`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AppView, 0, len(apps))
+	for _, a := range apps {
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID]}
+		if v.Domains == nil {
+			v.Domains = []core.Domain{}
+		}
+		if v.Latest, err = s.latest(ctx, a.ID); err != nil {
+			return nil, err
+		}
+		switch {
+		case a.CurrentID == "":
+		case v.Latest != nil && v.Latest.ID == a.CurrentID:
+			v.Current = v.Latest
+		default:
+			d, err := s.st.Deployment(ctx, a.CurrentID)
+			if err != nil {
+				return nil, err
+			}
+			v.Current = &d
+		}
+		v.State, v.Health = s.condition(a, v.Latest)
+		if a.Web && a.Port > 0 {
+			v.LocalURL = s.o.Router.LocalURL(a.Slug)
+			v.URL = v.LocalURL
+			for _, d := range v.Domains {
+				if d.Status == domainActive {
+					v.URL = s.domainURL(d)
+					break
+				}
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (s *Service) view(ctx context.Context, p *core.Principal, app core.App) (AppView, error) {
+	v, err := s.views(ctx, p, []core.App{app})
+	if err != nil {
+		return AppView{}, err
+	}
+	return v[0], nil
+}
+
+// newest returns the last deployments of an app, the newest first. Their numbers tell the order: the clock of a
+// machine can be set back.
+func (s *Service) newest(ctx context.Context, appID string, limit int) ([]core.Deployment, error) {
+	ids, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=? ORDER BY number DESC LIMIT ?`, appID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.load(ctx, ids)
+}
+
+func (s *Service) load(ctx context.Context, ids []string) ([]core.Deployment, error) {
+	ds := make([]core.Deployment, 0, len(ids))
+	for _, id := range ids {
+		d, err := s.st.Deployment(ctx, id)
+		if errors.Is(err, core.ErrNotFound) {
+			continue // deleted in this very moment
+		}
+		if err != nil {
+			return nil, err
+		}
+		ds = append(ds, d)
+	}
+	return ds, nil
+}
+
+func (s *Service) latest(ctx context.Context, appID string) (*core.Deployment, error) {
+	ds, err := s.newest(ctx, appID, 1)
+	if err != nil || len(ds) == 0 {
+		return nil, err
+	}
+	return &ds[0], nil
+}
+
+// condition puts the state of an app into one word and one sentence. It never claims more than was checked.
+func (s *Service) condition(app core.App, latest *core.Deployment) (string, core.Text) {
+	s.mu.Lock()
+	var l lane
+	if at := s.lanes[app.ID]; at != nil {
+		l.running, l.waiting, l.seen, l.w, l.deleted = at.running, at.waiting, at.seen, at.w, at.deleted
+	}
+	down := s.down[app.Driver]
+	s.mu.Unlock()
+
+	switch {
+	case !l.deleted && (l.running != nil || l.waiting != nil):
+		if app.CurrentID == "" {
+			return stateDeploying, core.T("The first version is on its way.", "İlk sürüm hazırlanıyor.")
+		}
+		return stateDeploying, core.T("A new version is on its way.", "Yeni bir sürüm hazırlanıyor.")
+	case app.CurrentID == "" && latest != nil && latest.Status == core.DeployFailed:
+		return stateFailed, latest.Error
+	case app.CurrentID == "":
+		return stateNew, core.T("Not deployed yet.", "Henüz yayına alınmadı.")
+	case app.Desired == core.StateStopped:
+		return stateStopped, core.T("Stopped. Its data is kept.", "Durduruldu. Verileri saklanıyor.")
+	case l.w.crashed:
+		return stateCrashed, crashText(l.w.exitCode)
+	case !down.IsZero():
+		return stateRunning, join(core.T("We cannot check this app right now.", "Bu uygulama şu anda kontrol edilemiyor."), down)
+	case !l.seen:
+		return stateRunning, core.T("Not checked yet.", "Henüz kontrol edilmedi.")
+	case !l.w.up:
+		return stateRunning, core.T("It stopped a moment ago and is being started again.", "Az önce kapandı, yeniden başlatılıyor.")
+	}
+	return stateRunning, core.T("Running.", "Çalışıyor.")
+}
+
+// domainFor turns the stored problem into a sentence in the person's language.
+func domainFor(p *core.Principal, d core.Domain) core.Domain {
+	var t core.Text
+	if d.LastError != "" && json.Unmarshal([]byte(d.LastError), &t) == nil {
+		d.LastError = t.In(localeFor(p))
+	}
+	return d
+}
+
+func localeFor(p *core.Principal) string {
+	if p == nil {
+		return ""
+	}
+	return p.Locale
+}
+
+// domainURL is the address visitors use. The port shows only when the proxy does not use the usual one.
+func (s *Service) domainURL(d core.Domain) string {
+	st := s.proxyStatus()
+	if d.HTTPS && st.secure() {
+		return "https://" + d.Host + portSuffix(st.HTTPS, "443")
+	}
+	return "http://" + d.Host + portSuffix(st.HTTP, "80")
+}
+
+func portSuffix(listen, usual string) string {
+	if _, port, err := net.SplitHostPort(listen); err == nil && port != usual {
+		return ":" + port
+	}
+	return ""
+}
+
+// pairs runs a query that returns an ID and a name.
+func (s *Service) pairs(ctx context.Context, query string, args ...any) (map[string]string, error) {
+	rows, err := s.st.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
+// namesOf returns the names of people. Somebody who was removed has none.
+func (s *Service) namesOf(ctx context.Context, ds []core.Deployment) (map[string]string, error) {
+	seen := map[string]bool{}
+	args := []any{}
+	for _, d := range ds {
+		if d.CreatedBy != "" && !seen[d.CreatedBy] {
+			seen[d.CreatedBy] = true
+			args = append(args, d.CreatedBy)
+		}
+	}
+	if len(args) == 0 {
+		return nil, nil
+	}
+	return s.pairs(ctx, `SELECT id, name FROM users WHERE id IN (?`+strings.Repeat(",?", len(args)-1)+`)`, args...)
+}

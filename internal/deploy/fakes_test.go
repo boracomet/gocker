@@ -1,0 +1,473 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+// fakeDriver keeps instances in memory and writes down what it was asked to do.
+type fakeDriver struct {
+	mu        sync.Mutex
+	inst      map[string]*core.Instance
+	specs     map[string]core.InstanceSpec
+	calls     []string
+	n         int
+	lists     int
+	down      bool
+	behave    func(s core.InstanceSpec, i *core.Instance) error // how a new instance turns out
+	onExist   func(i *core.Instance) error                      // the same for one that is started again
+	build     func(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error)
+	artifacts map[string]bool
+	logs      string
+	graces    map[string]time.Duration                       // how long each stopped instance was given
+	trouble   func(ctx context.Context, op, id string) error // what goes wrong before a request is carried out
+}
+
+// hang is an engine that takes a request and never answers.
+func hang(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (f *fakeDriver) before(ctx context.Context, op, id string) error {
+	f.mu.Lock()
+	t := f.trouble
+	f.mu.Unlock()
+	if t == nil {
+		return nil
+	}
+	return t(ctx, op, id)
+}
+
+func newFakeDriver(good string) *fakeDriver {
+	return &fakeDriver{
+		inst: map[string]*core.Instance{}, specs: map[string]core.InstanceSpec{}, artifacts: map[string]bool{}, graces: map[string]time.Duration{},
+		behave: func(_ core.InstanceSpec, i *core.Instance) error { i.Addr = good; return nil },
+	}
+}
+
+var errDown = errors.New("cannot connect to the engine")
+
+func (f *fakeDriver) note(format string, a ...any) {
+	f.calls = append(f.calls, fmt.Sprintf(format, a...))
+}
+
+func (f *fakeDriver) Name() string { return "docker" }
+func (f *fakeDriver) Status(context.Context) core.DriverStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return core.DriverStatus{Problem: core.T("Docker is not running.", "Docker çalışmıyor."), Fix: core.T("Start Docker.", "Docker'ı başlatın.")}
+	}
+	return core.DriverStatus{Available: true}
+}
+func (f *fakeDriver) Build(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error) {
+	f.mu.Lock()
+	b := f.build
+	f.note("build")
+	f.mu.Unlock()
+	a := fmt.Sprintf("img:%s-%d", r.App.ID, r.Number)
+	if b != nil {
+		var err error
+		if a, err = b(ctx, r, log); err != nil {
+			return "", err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.artifacts[a] = true
+	return a, nil
+}
+func (f *fakeDriver) Pull(_ context.Context, image string, _ io.Writer) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("pull")
+	f.artifacts[image+"@pinned"] = true
+	return image + "@pinned", nil
+}
+func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.n++
+	i := &core.Instance{ID: fmt.Sprintf("i%d", f.n), AppID: s.App.ID, DeploymentID: s.DeploymentID, Running: true}
+	f.note("start %s", i.ID)
+	if err := f.behave(s, i); err != nil {
+		return core.Instance{}, err
+	}
+	f.inst[i.ID], f.specs[i.ID] = i, s
+	return *i, nil
+}
+func (f *fakeDriver) Stop(ctx context.Context, id string, grace time.Duration) error {
+	if err := f.before(ctx, "stop", id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.inst[id]
+	if f.down || i == nil {
+		return errors.New("stop: no such instance")
+	}
+	f.note("stop %s", id)
+	i.Running, f.graces[id] = false, grace
+	return nil
+}
+func (f *fakeDriver) StartExisting(ctx context.Context, id string) (core.Instance, error) {
+	if err := f.before(ctx, "again", id); err != nil {
+		return core.Instance{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.inst[id]
+	if f.down || i == nil {
+		return core.Instance{}, errors.New("start: no such instance")
+	}
+	f.note("again %s", id)
+	i.Running = true
+	if f.onExist != nil {
+		if err := f.onExist(i); err != nil {
+			return core.Instance{}, err
+		}
+	}
+	return *i, nil
+}
+func (f *fakeDriver) Remove(ctx context.Context, id string) error {
+	if err := f.before(ctx, "remove", id); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return errDown
+	}
+	f.note("remove %s", id)
+	delete(f.inst, id)
+	return nil
+}
+func (f *fakeDriver) List(ctx context.Context) ([]core.Instance, error) {
+	if err := f.before(ctx, "list", ""); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists++
+	if f.down {
+		return nil, errDown
+	}
+	var out []core.Instance
+	for _, i := range f.inst {
+		out = append(out, *i)
+	}
+	return out, nil
+}
+func (f *fakeDriver) Logs(ctx context.Context, id string, o core.LogOptions) (io.ReadCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return io.NopCloser(strings.NewReader(f.logs)), nil
+}
+func (f *fakeDriver) Stats(context.Context, string) (core.InstanceStats, error) {
+	return core.InstanceStats{}, nil
+}
+func (f *fakeDriver) RemoveArtifact(ctx context.Context, a string) error {
+	if err := f.before(ctx, "drop", a); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("drop %s", a)
+	delete(f.artifacts, a)
+	return nil
+}
+func (f *fakeDriver) ReadVolume(context.Context, string, string) (io.ReadCloser, error) {
+	return nil, errors.New("not used")
+}
+func (f *fakeDriver) WriteVolume(context.Context, string, string, io.Reader) error {
+	return errors.New("not used")
+}
+func (f *fakeDriver) RemoveVolume(_ context.Context, _, v string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.note("volume %s", v)
+	return nil
+}
+
+func (f *fakeDriver) with(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn()
+}
+
+func (f *fakeDriver) history() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.calls, ", ")
+}
+
+func (f *fakeDriver) ids() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for id := range f.inst {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+type fakeSource struct{}
+
+func (fakeSource) Checkout(_ context.Context, _, branch, sha, _ string, log io.Writer) (core.Commit, error) {
+	if branch == "gone" {
+		return core.Commit{}, errors.New("secret internal reason")
+	}
+	if sha == "" {
+		sha = "abcdef1234"
+	}
+	_, _ = io.WriteString(log, "checked out "+sha+"\n")
+	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
+}
+
+type fakeRouter struct {
+	mu     sync.Mutex
+	routes []core.Route
+	past   []string // every target app "one" had
+}
+
+func (r *fakeRouter) Apply(routes []core.Route) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.routes = routes
+	for _, x := range routes {
+		if n := len(r.past); n == 0 || r.past[n-1] != x.Target {
+			r.past = append(r.past, x.Target)
+		}
+	}
+}
+func (r *fakeRouter) LocalURL(slug string) string { return "http://" + slug + ".localhost:8080" }
+func (r *fakeRouter) target(appID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range r.routes {
+		if x.AppID == appID {
+			return x.Target
+		}
+	}
+	return "no route"
+}
+func (r *fakeRouter) hosts(appID string) (out []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range r.routes {
+		if x.AppID == appID {
+			for _, h := range x.Hosts {
+				out = append(out, fmt.Sprintf("%s:%v", h.Host, h.HTTPS))
+			}
+		}
+	}
+	return out
+}
+
+type fakeNotifier struct {
+	mu   sync.Mutex
+	list []core.Event
+}
+
+func (n *fakeNotifier) Notify(_ context.Context, e core.Event) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.list = append(n.list, e)
+}
+func (n *fakeNotifier) kinds() (out []string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, e := range n.list {
+		out = append(out, e.Kind)
+	}
+	return out
+}
+
+type fakeProxy struct{ noTLS bool }
+
+func (f fakeProxy) Status() ProxyStatus {
+	if f.noTLS {
+		return ProxyStatus{HTTP: ":80", HTTPS: ":443", HTTPSProblem: core.T("the port is taken", "port dolu")}
+	}
+	return ProxyStatus{HTTP: ":80", HTTPS: ":443", Certificates: []Certificate{{Host: "a.example.com", Error: core.T("late", "geç")}}}
+}
+
+// bench is a service with fakes around it.
+type bench struct {
+	*Service
+	t      *testing.T
+	drv    *fakeDriver
+	router *fakeRouter
+	notes  *fakeNotifier
+	good   string // address of a page that works
+	bad    string // address of a page that answers 500
+}
+
+func page(t *testing.T, status int) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String()
+}
+
+func testStore(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	box, err := secret.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(dir, "t.db"), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st, dir
+}
+
+func newBench(t *testing.T) *bench {
+	t.Helper()
+	st, dir := testStore(t)
+	good := page(t, 200)
+	b := &bench{t: t, drv: newFakeDriver(good), router: &fakeRouter{}, notes: &fakeNotifier{}, good: good, bad: page(t, 500)}
+	b.Service = b.open(st, dir)
+	b.recover(context.Background())
+	close(b.ready)
+	b.reconcile(context.Background())
+	return b
+}
+
+// open builds a service like cmd/gocker does, with short waiting times. Its background work ends with the test.
+func (b *bench) open(st *store.Store, dir string) *Service {
+	s := New(Options{
+		Store: st, Drivers: map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}, Source: fakeSource{}, Router: b.router,
+		Proxy: fakeProxy{}, Bus: events.New(), Notify: b.notes, Audit: st, DataDir: dir,
+		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
+	})
+	s.tm = timing{health: 400 * time.Millisecond, healthTick: 5 * time.Millisecond, settle: 10 * time.Millisecond,
+		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second,
+		ask: 5 * time.Second, launch: 5 * time.Second, remove: 5 * time.Second, prune: 5 * time.Second, logLook: time.Hour}
+	b.t.Cleanup(func() { s.shutdown(); s.wg.Wait() })
+	return s
+}
+
+// reconcile waits for the repairs too; they run in the background.
+func (b *bench) reconcile(ctx context.Context) {
+	b.t.Helper()
+	b.Service.reconcile(ctx)
+	b.until("the repairs", func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, l := range b.lanes {
+			if l.fixing {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func (b *bench) must(err error) {
+	b.t.Helper()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// addApp saves a web app that comes from an image.
+func (b *bench) addApp(change func(a *core.App), env []core.EnvVar, vols []core.Volume) core.App {
+	b.t.Helper()
+	a := core.App{ID: core.NewID("app"), Name: "Blog", Source: core.SourceImage, Driver: core.DriverDocker, Image: "nginx:1", Port: 80, Web: true,
+		Desired: core.StateRunning, CreatedBy: "user_maker", CreatedAt: core.Now(), UpdatedAt: core.Now()}
+	a.Slug = strings.ReplaceAll(a.ID, "_", "-")
+	if change != nil {
+		change(&a)
+	}
+	b.must(b.st.CreateApp(context.Background(), a, env, vols))
+	return a
+}
+
+func (b *bench) addRepo(id string) {
+	b.t.Helper()
+	_, err := b.st.DB.Exec(`INSERT INTO repos (id, provider, full_name, clone_url, default_branch, created_at) VALUES (?, 'git', ?, ?, 'main', 1)`, id, "ada/"+id, "https://example.com/"+id)
+	b.must(err)
+}
+
+func (b *bench) addGitApp(id string) core.App {
+	b.addRepo("repo_" + id)
+	return b.addApp(func(a *core.App) {
+		a.Source, a.Image, a.RepoID, a.Branch, a.BuildMethod = core.SourceGit, "", "repo_"+id, "main", core.BuildAuto
+	}, nil, nil)
+}
+
+func (b *bench) deploy(appID string) *core.Deployment {
+	b.t.Helper()
+	d, err := b.Deploy(context.Background(), core.DeployRequest{AppID: appID, Trigger: core.TriggerManual, UserID: "user_1"})
+	b.must(err)
+	return d
+}
+
+// wait returns a deployment when it is over and everybody was told.
+func (b *bench) wait(id string) core.Deployment {
+	b.t.Helper()
+	var d core.Deployment
+	b.until("the end of "+id, func() bool {
+		var err error
+		d, err = b.st.Deployment(context.Background(), id)
+		b.must(err)
+		return isOver(d.Status) && b.told(d)
+	})
+	return d
+}
+
+// told reports whether the lane has moved on from a deployment.
+func (b *bench) told(d core.Deployment) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	l := b.lanes[d.AppID]
+	return l == nil || !l.working || (l.running != nil && l.running.id != d.ID)
+}
+
+func (b *bench) until(what string, ok func() bool) {
+	b.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			b.t.Fatalf("waited too long for %s; driver did: %s", what, b.drv.history())
+		}
+	}
+}
+
+func (b *bench) live(appID string) core.Deployment {
+	b.t.Helper()
+	d := b.wait(b.deploy(appID).ID)
+	if d.Status != core.DeployLive {
+		b.t.Fatalf("deployment is %s: %s", d.Status, d.Error.EN)
+	}
+	return d
+}
+
+func (b *bench) state(appID string) (string, core.Text) {
+	b.t.Helper()
+	ctx := context.Background()
+	a, err := b.st.App(ctx, appID)
+	b.must(err)
+	l, err := b.latest(ctx, appID)
+	b.must(err)
+	return b.condition(a, l)
+}

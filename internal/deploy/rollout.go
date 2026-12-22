@@ -1,0 +1,478 @@
+package deploy
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
+)
+
+// rollout is one deployment while it runs. The lane is held only once the new version is built, so what is live
+// stays looked after while a build takes long.
+type rollout struct {
+	s    *Service
+	lane *lane
+	held bool // the lane is ours
+	job  *job
+	d    core.Deployment
+	app  core.App
+	env  []core.EnvVar
+	vols []core.Volume
+	drv  core.Driver
+	log  *deployLog
+	old  *core.Deployment // what is live now, nil the first time
+	free func()           // gives the build slot back
+}
+
+// run carries out one deployment and returns it with its final status, and the driver when one was used.
+func (s *Service) run(l *lane, j *job, free func()) (core.Deployment, core.Driver) {
+	r := &rollout{s: s, lane: l, job: j, d: j.d, free: free}
+	if err := r.do(j.ctx); err != nil {
+		r.fail(context.WithoutCancel(j.ctx), err)
+	}
+	if r.held {
+		s.release(l)
+	}
+	if r.log != nil {
+		r.log.Close()
+	}
+	return r.d, r.drv
+}
+
+// fail records why a deployment did not go live. What was live before still is.
+func (r *rollout) fail(ctx context.Context, err error) {
+	cause := context.Cause(r.job.ctx)
+	r.d.FinishedAt = core.Now()
+	switch {
+	case errors.Is(cause, errCanceled):
+		r.d.Status, r.d.Error = core.DeployCanceled, core.Text{}
+		r.say(core.T("Canceled.", "İptal edildi."))
+	case cause != nil: // Gocker is stopping
+		r.d.Status, r.d.Error = core.DeployFailed, textInterrupted
+		r.say(textInterrupted)
+	default:
+		r.d.Status, r.d.Error = core.DeployFailed, messageOf(err)
+		r.say(r.d.Error)
+		slog.Warn("deployment failed", "app", r.d.AppID, "deployment", r.d.ID, "err", r.hide(err.Error()))
+	}
+	r.s.finish(ctx, r.d)
+}
+
+func (r *rollout) say(t core.Text) {
+	if r.log != nil {
+		r.log.say(t)
+	}
+}
+
+func (r *rollout) hide(s string) string {
+	if m := newMask(r.env); m != nil {
+		return m.Replace(s)
+	}
+	return s
+}
+
+// step saves the progress and shows it to everybody who watches.
+func (r *rollout) step(ctx context.Context, status string) error {
+	r.d.Status = status
+	if err := r.s.st.SaveDeployment(context.WithoutCancel(ctx), r.d); err != nil {
+		return err
+	}
+	d := r.d
+	r.s.o.Bus.Publish(events.DeployTopic(d.ID), events.Message{Event: "status", Data: d})
+	r.s.tell(r.app, stateDeploying, &d)
+	return nil
+}
+
+func (r *rollout) do(ctx context.Context) error {
+	if err := r.prepare(ctx); err != nil {
+		return err
+	}
+	if err := r.artifact(ctx); err != nil {
+		return err
+	}
+	r.free()
+	if err := r.enter(ctx); err != nil {
+		return err
+	}
+	if err := r.step(ctx, core.DeployStarting); err != nil {
+		return err
+	}
+	if len(r.vols) > 0 && r.old != nil {
+		return r.replace(ctx)
+	}
+	return r.sideBySide(ctx)
+}
+
+// prepare loads today's settings and opens the log.
+func (r *rollout) prepare(ctx context.Context) (err error) {
+	s := r.s
+	if r.app, err = s.st.App(ctx, r.d.AppID); err != nil {
+		return err
+	}
+	if r.env, err = s.st.Env(ctx, r.app.ID); err != nil {
+		return err
+	}
+	if r.vols, err = s.st.Volumes(ctx, r.app.ID); err != nil {
+		return err
+	}
+	who := r.d.CreatedBy
+	if who == "" {
+		who = r.app.CreatedBy
+	}
+	if r.log, err = s.openLog(r.d.ID, s.localeOf(ctx, who), newMask(r.env)); err != nil {
+		return err
+	}
+	r.say(core.Tf("Version #%d of %s", "%[2]s, sürüm #%[1]d", r.d.Number, r.app.Name))
+	r.d.StartedAt = core.Now()
+	if err := r.step(ctx, core.DeployBuilding); err != nil {
+		return err
+	}
+	drv, err := s.driver(ctx, r.app.Driver)
+	if err != nil {
+		return err
+	}
+	r.drv = drv
+	return r.wanted()
+}
+
+// enter takes the lane: from here on nobody else touches the app's instances. What is live is read only now,
+// because the app may have been stopped or repaired while the new version was built.
+func (r *rollout) enter(ctx context.Context) error {
+	if err := r.s.acquire(ctx, r.lane); err != nil {
+		return err
+	}
+	r.held = true
+	app, err := r.s.st.App(ctx, r.app.ID)
+	if err != nil {
+		return err
+	}
+	r.app.CurrentID, r.app.Desired = app.CurrentID, app.Desired
+	if r.app.CurrentID != "" {
+		old, err := r.s.st.Deployment(ctx, r.app.CurrentID)
+		if err != nil {
+			return err
+		}
+		r.old = &old
+	}
+	return r.wanted()
+}
+
+// wanted ends an automatic deployment when a person stopped the app after it was queued.
+func (r *rollout) wanted() error {
+	if !automatic(r.d.Trigger) || r.app.Desired != core.StateStopped {
+		return nil
+	}
+	r.say(errStopped.Message)
+	r.job.cancel(errCanceled)
+	return errStopped
+}
+
+// driver returns a driver that can be used right now, or tells what to do about it.
+func (s *Service) driver(ctx context.Context, name string) (core.Driver, error) {
+	drv := s.o.Drivers[name]
+	if drv == nil {
+		return nil, core.Unavailable("driver_missing", core.T(
+			"This machine cannot run this kind of app.", "Bu makine bu tür uygulamaları çalıştıramıyor."))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if st := drv.Status(ctx); !st.Available {
+		return nil, core.Unavailable("driver_unavailable", downText(st))
+	}
+	return drv, nil
+}
+
+func downText(st core.DriverStatus) core.Text {
+	if st.Problem.IsZero() {
+		return core.T("The program that runs your apps does not answer. Check that it is started.",
+			"Uygulamalarınızı çalıştıran program yanıt vermiyor. Açık olduğundan emin olun.")
+	}
+	return join(st.Problem, st.Fix)
+}
+
+// artifact makes the thing that will be started: built from code, downloaded, or taken from an older version.
+func (r *rollout) artifact(ctx context.Context) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, r.s.tm.build, errTooLong)
+	defer cancel()
+	var err error
+	switch {
+	case r.d.Artifact != "":
+		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
+		return nil
+	case r.app.Source == core.SourceGit:
+		err = r.build(ctx)
+	default:
+		r.say(core.Tf("Downloading %s", "%s indiriliyor", r.app.Image))
+		r.d.Artifact, err = r.drv.Pull(ctx, r.app.Image, r.log)
+		err = plain(err, "pull_failed", core.Tf(
+			"We could not download %s. Check its name and version, and that this machine can reach the internet.",
+			"%s indirilemedi. Adını ve sürümünü, bir de bu makinenin internete çıkabildiğini kontrol edin.", r.app.Image))
+	}
+	if err != nil && errors.Is(context.Cause(ctx), errTooLong) {
+		return &core.Error{Status: 500, Code: "too_long", Err: err, Message: core.Tf(
+			"This took longer than %d minutes, so we stopped it. The end of the log shows where it got stuck.",
+			"Bu işlem %d dakikadan uzun sürdü, bu yüzden durdurduk. Günlüğün sonu nerede takıldığını gösterir.", int(r.s.tm.build.Minutes()))}
+	}
+	if err != nil {
+		return err
+	}
+	return r.step(ctx, core.DeployBuilding) // the artifact is worth remembering even if Gocker stops now
+}
+
+func (r *rollout) build(ctx context.Context) error {
+	dir := filepath.Join(r.s.o.DataDir, "work", r.d.ID)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	defer func() {
+		if err := removeTree(dir); err != nil {
+			slog.Warn("work folder not removed", "dir", dir, "err", err)
+		}
+	}()
+	r.say(core.Tf("Getting the code from the branch %s", "Kod %s dalından alınıyor", r.d.Branch))
+	commit, err := r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
+	if err != nil {
+		return plain(err, "checkout_failed", core.T(
+			"We could not get the code. Check that the repository is still connected and that the branch exists.",
+			"Kod alınamadı. Deponun hâlâ bağlı olduğunu ve dalın var olduğunu kontrol edin."))
+	}
+	r.d.CommitSHA, r.d.CommitMessage, r.d.CommitAuthor = commit.SHA, cut(commit.Message, 200), cut(commit.Author, 100)
+	if err := r.step(ctx, core.DeployBuilding); err != nil {
+		return err
+	}
+	r.say(core.T("Building", "Hazırlanıyor"))
+	r.d.Artifact, err = r.drv.Build(ctx, core.BuildRequest{
+		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: r.buildEnv(),
+	}, r.log)
+	return plain(err, "build_failed", core.T(
+		"The build did not finish. The last lines of the log usually say why.",
+		"Hazırlama işlemi tamamlanamadı. Nedenini genellikle günlüğün son satırları söyler."))
+}
+
+// publicByName recognises variables that Vite, Next.js and similar tools write into the pages everybody gets.
+// Holding one back protects nothing and publishes a page that says "undefined".
+func publicByName(key string) bool {
+	return slices.ContainsFunc([]string{"NEXT_PUBLIC_", "VITE_", "PUBLIC_", "REACT_APP_", "VUE_APP_", "GATSBY_", "NUXT_PUBLIC_"}, func(p string) bool {
+		return strings.HasPrefix(key, p)
+	})
+}
+
+// buildEnv leaves secrets out of container builds: they would stay readable inside the image.
+func (r *rollout) buildEnv() map[string]string {
+	env := map[string]string{}
+	var kept []string
+	for _, v := range r.env {
+		if v.Secret && r.app.Driver == core.DriverDocker && !publicByName(v.Key) {
+			kept = append(kept, v.Key)
+			continue
+		}
+		env[v.Key] = v.Value
+	}
+	if len(kept) > 0 {
+		names := strings.Join(kept, ", ")
+		r.say(core.Tf("Secret variables are only available when the app runs, not while it is built: %s",
+			"Gizli değişkenler yalnızca uygulama çalışırken kullanılabilir, hazırlanırken kullanılamaz: %s", names))
+	}
+	return env
+}
+
+// sideBySide starts the new version next to the old one and switches when it works.
+func (r *rollout) sideBySide(ctx context.Context) error {
+	if err := r.s.alone(ctx, r.drv, r.app.ID, r.vols, ""); err != nil { // an earlier first version may be half started
+		return err
+	}
+	inst, err := r.start(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.goLive(ctx, inst); err != nil {
+		return err
+	}
+	if r.old != nil && r.old.InstanceID != "" && r.old.InstanceID != inst.ID {
+		r.s.retire(r.drv, r.old.InstanceID)
+	}
+	return nil
+}
+
+// replace stops the old version first, because two copies must not write to the same data.
+func (r *rollout) replace(ctx context.Context) error {
+	if err := r.s.alone(ctx, r.drv, r.app.ID, r.vols, r.old.InstanceID); err != nil {
+		return err // the running version was not touched
+	}
+	r.say(core.T("This app stores data, so the running version is stopped first.",
+		"Bu uygulama veri sakladığı için önce çalışan sürüm durduruluyor."))
+	r.s.point(ctx, r.app.ID, "")
+	err := r.s.halt(ctx, r.drv, r.old.InstanceID, r.s.tm.dataGrace)
+	if err != nil {
+		err = plain(err, "stop_failed", core.T(
+			"We could not stop the running version, so the new one was not started.",
+			"Çalışan sürüm durdurulamadı, bu yüzden yeni sürüm başlatılmadı."))
+	}
+	var inst core.Instance
+	if err == nil {
+		inst, err = r.start(ctx)
+	}
+	if err == nil {
+		err = r.goLive(ctx, inst)
+	}
+	if err != nil {
+		return r.comeBack(ctx, err)
+	}
+	if r.old.InstanceID != "" && r.old.InstanceID != inst.ID {
+		if err := r.s.take(context.WithoutCancel(ctx), r.drv, r.old.InstanceID); err != nil {
+			slog.Warn("old version not removed, trying again later", "instance", r.old.InstanceID, "err", err)
+		}
+	}
+	return nil
+}
+
+// comeBack starts the old version again after the new one failed. It returns the error to show.
+func (r *rollout) comeBack(ctx context.Context, cause error) error {
+	if r.app.Desired != core.StateRunning {
+		return cause
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
+	r.say(core.T("Starting the previous version again.", "Önceki sürüm yeniden başlatılıyor."))
+	inst, err := r.s.bringUp(ctx, r.drv, r.app, r.old)
+	if err != nil {
+		slog.Error("previous version not started again", "app", r.app.ID, "err", r.hide(err.Error()))
+		return &core.Error{Status: 500, Code: "return_failed", Err: cause, Message: join(messageOf(cause), core.T(
+			"The previous version could not be started again either; we keep trying.",
+			"Önceki sürüm de yeniden başlatılamadı; denemeye devam ediyoruz."))}
+	}
+	r.s.point(ctx, r.app.ID, inst.Addr)
+	return cause
+}
+
+// start runs the new version and waits until it works. When it does not, nothing of it is left.
+func (r *rollout) start(ctx context.Context) (core.Instance, error) {
+	r.say(core.T("Starting the new version", "Yeni sürüm başlatılıyor"))
+	inst, err := r.s.launch(ctx, r.drv, core.InstanceSpec{
+		App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols,
+	})
+	err = plain(err, "start_failed", core.T(
+		"The new version could not be started. Please try again; if it happens again, check the start command and the limits in its settings.",
+		"Yeni sürüm başlatılamadı. Lütfen tekrar deneyin; yine olursa ayarlarındaki başlatma komutunu ve sınırları kontrol edin."))
+	if err == nil {
+		r.d.InstanceID, r.d.InstanceAddr = inst.ID, inst.Addr
+		err = r.step(ctx, core.DeployStarting)
+	}
+	if err == nil {
+		r.say(core.T("Waiting until it answers", "Yanıt vermesi bekleniyor"))
+		inst, err = r.s.waitHealthy(ctx, r.drv, r.app, r.s.hostOf(ctx, r.app), inst)
+		if err != nil && ctx.Err() == nil {
+			r.lastWords(ctx, inst.ID)
+		}
+	}
+	if err != nil {
+		r.discard(ctx, inst.ID)
+		return inst, err
+	}
+	r.d.InstanceAddr = inst.Addr
+	return inst, nil
+}
+
+// lastWords copies the end of the instance's own log into the deployment log.
+func (r *rollout) lastWords(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rc, err := r.drv.Logs(ctx, id, core.LogOptions{Tail: 50})
+	if err != nil {
+		return
+	}
+	defer rc.Close()
+	r.say(core.T("The last lines the app itself wrote:", "Uygulamanın kendi yazdığı son satırlar:"))
+	r.log.copyTail(rc)
+	r.say(core.T("(end of the app's own lines)", "(uygulamanın satırları burada bitiyor)"))
+}
+
+// discard removes a version that did not work. Without an ID it looks for one that was half started.
+// What it cannot remove now is removed by reconcile, or by alone before anything else uses the same data.
+func (r *rollout) discard(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.s.tm.dataGrace+2*r.s.tm.remove)
+	defer cancel()
+	r.d.InstanceID, r.d.InstanceAddr = "", ""
+	ids := []string{id}
+	if id == "" {
+		all, err := r.s.list(ctx, r.drv)
+		if err != nil {
+			slog.Warn("failed version not looked up, trying again later", "app", r.app.ID, "err", err)
+			return
+		}
+		ids = nil
+		for _, i := range all {
+			if i.DeploymentID == r.d.ID {
+				ids = append(ids, i.ID)
+			}
+		}
+	}
+	for _, id := range ids {
+		if len(r.vols) > 0 {
+			_ = r.s.halt(ctx, r.drv, id, r.s.tm.dataGrace) // let it close its files; it is removed either way
+		}
+		if err := r.s.take(ctx, r.drv, id); err != nil {
+			slog.Warn("failed version not removed, trying again later", "instance", id, "err", err)
+		}
+	}
+}
+
+// goLive is the switch: remember the new version as the live one, then move all traffic in one step.
+func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
+	if err := r.s.commit(r.job); err != nil {
+		r.discard(ctx, inst.ID)
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	// Said before the status changes: a browser that watches stops reading once it says "live".
+	r.say(core.T("It works. Visitors are moved to the new version now.", "Çalışıyor. Ziyaretçiler şimdi yeni sürüme yönlendiriliyor."))
+	r.d.Status, r.d.Error, r.d.FinishedAt = core.DeployLive, core.Text{}, core.Now()
+	// While the versions change places the live log hides the secrets of both, afterwards those of the new one.
+	if err := r.s.addLiveSecrets(ctx, r.app.ID, r.env); err != nil {
+		r.discard(ctx, inst.ID)
+		return err
+	}
+	err := r.s.st.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=? WHERE app_id=? AND status=? AND id<>?`,
+			core.DeployReplaced, r.app.ID, core.DeployLive, r.d.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=?, artifact=?, instance_id=?, instance_addr=?, error='{}', finished_at=? WHERE id=?`,
+			r.d.Status, r.d.Artifact, inst.ID, inst.Addr, r.d.FinishedAt, r.d.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=? WHERE id=?`, r.d.ID, core.StateRunning, core.Now(), r.app.ID)
+		return err
+	})
+	if err != nil {
+		r.discard(ctx, inst.ID)
+		return err
+	}
+	r.app.CurrentID, r.app.Desired = r.d.ID, core.StateRunning
+	if err := r.s.setLiveSecrets(ctx, r.app.ID, r.env); err != nil {
+		slog.Warn("old secrets not forgotten yet", "app", r.app.ID, "err", err)
+	}
+	r.s.mu.Lock()
+	r.lane.w = watching(inst, r.s.now())
+	r.lane.seen = true
+	r.s.mu.Unlock()
+	r.s.point(ctx, r.app.ID, inst.Addr)
+	return nil
+}
+
+// cut shortens a text to n characters.
+func cut(s string, n int) string {
+	s, _, _ = strings.Cut(s, "\n")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}

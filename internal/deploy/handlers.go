@@ -1,0 +1,276 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+)
+
+func (s *Service) listApps(c *gin.Context) {
+	ctx, p := c.Request.Context(), httpx.User(c)
+	apps, err := s.visible(ctx, p)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := s.views(ctx, p, apps)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": v})
+}
+
+func (s *Service) visible(ctx context.Context, p *core.Principal) ([]core.App, error) {
+	all, err := s.st.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	apps := all[:0]
+	for _, a := range all {
+		if p.LevelOn(a) >= core.LevelView {
+			apps = append(apps, a)
+		}
+	}
+	return apps, nil
+}
+
+func (s *Service) getApp(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelView)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	v, err := s.view(ctx, p, app)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	vols, err := s.st.Volumes(ctx, app.ID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	// A read-only token often lies in a script or on a dashboard: it gets no secrets, whoever made it.
+	conn, err := s.connection(ctx, app, v.Level >= core.LevelManage && !p.ReadOnly)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn})
+}
+
+// connection tells how to reach a ready-made app, e.g. a database. Secrets are left empty unless reveal is set.
+func (s *Service) connection(ctx context.Context, app core.App, reveal bool) ([]catalog.Connection, error) {
+	none := []catalog.Connection{}
+	if app.TemplateID == "" || s.o.Template == nil {
+		return none, nil
+	}
+	t, ok := s.o.Template(app.TemplateID)
+	if !ok {
+		return none, nil
+	}
+	env, err := s.st.Env(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	lines := t.Connect(app.Slug, env)
+	for i := range lines {
+		for _, v := range env { // e.g. an address that holds the password
+			if v.Secret && v.Value != "" && strings.Contains(lines[i].Value, v.Value) {
+				lines[i].Secret = true
+			}
+		}
+		if lines[i].Secret && !reveal {
+			lines[i].Value = ""
+		}
+	}
+	return lines, nil
+}
+
+func (s *Service) deleteApp(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	ctx, data := c.Request.Context(), c.Query("data") == "1"
+	if err := s.Delete(ctx, app, data); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "app.delete", "app", app.ID, map[string]any{"name": app.Name, "data": data})
+	httpx.OK(c, nil)
+}
+
+func (s *Service) deployApp(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelUse)
+	if !ok {
+		return
+	}
+	var b struct {
+		CommitSHA string `json:"commitSha"`
+	}
+	if c.Request.ContentLength != 0 && !httpx.Bind(c, &b) { // the body may be left out
+		return
+	}
+	b.CommitSHA = strings.ToLower(strings.TrimSpace(b.CommitSHA))
+	if b.CommitSHA != "" && !commitSHA.MatchString(b.CommitSHA) {
+		httpx.Fail(c, core.Bad("commitSha", "bad_commit", core.T("This is not a full commit number. It has 40 characters; copy it from the repository's history.", "Bu, tam bir commit numarası değil. Tam numara 40 karakterdir; deponun geçmişinden kopyalayın.")))
+		return
+	}
+	ctx := c.Request.Context()
+	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number})
+	httpx.OK(c, gin.H{"deployment": d})
+}
+
+func (s *Service) rollbackApp(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelUse)
+	if !ok {
+		return
+	}
+	var b struct {
+		DeploymentID string `json:"deploymentId"`
+	}
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	ctx := c.Request.Context()
+	d, err := s.Rollback(ctx, app.ID, b.DeploymentID, p.UserID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "app.rollback", "app", app.ID, map[string]any{"name": app.Name, "to": b.DeploymentID, "deployment": d.ID})
+	httpx.OK(c, gin.H{"deployment": d})
+}
+
+// act serves restart, stop and start.
+func (s *Service) act(action string, do func(context.Context, string) error) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		app, p, ok := s.app(c, core.LevelUse)
+		if !ok {
+			return
+		}
+		if err := do(c.Request.Context(), app.ID); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		s.o.Audit.Record(c.Request.Context(), p, action, "app", app.ID, map[string]any{"name": app.Name})
+		httpx.OK(c, nil)
+	}
+}
+
+type deploymentView struct {
+	core.Deployment
+	AppName       string `json:"appName,omitempty"`
+	CreatedByName string `json:"createdByName"`
+	CanRollback   *bool  `json:"canRollback,omitempty"`
+}
+
+func (s *Service) appDeployments(c *gin.Context) {
+	app, _, ok := s.app(c, core.LevelView)
+	if !ok {
+		return
+	}
+	limit, ok := number(c, "limit", 30, 1, 200)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	ds, err := s.newest(ctx, app.ID, limit)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	names, err := s.namesOf(ctx, ds)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	items := make([]deploymentView, 0, len(ds))
+	for _, d := range ds {
+		can := canRollback(app, d)
+		items = append(items, deploymentView{Deployment: d, CreatedByName: names[d.CreatedBy], CanRollback: &can})
+	}
+	httpx.OK(c, gin.H{"items": items})
+}
+
+func (s *Service) recentDeployments(c *gin.Context) {
+	limit, ok := number(c, "limit", 20, 1, 100)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	apps, err := s.visible(ctx, httpx.User(c))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	appIDs, appNames := make([]string, len(apps)), map[string]string{}
+	for i, a := range apps {
+		appIDs[i], appNames[a.ID] = a.ID, a.Name
+	}
+	list, err := json.Marshal(appIDs)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	ids, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, number DESC LIMIT ?`, string(list), limit)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	ds, err := s.load(ctx, ids)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	names, err := s.namesOf(ctx, ds)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	items := make([]deploymentView, 0, len(ds))
+	for _, d := range ds {
+		items = append(items, deploymentView{Deployment: d, AppName: appNames[d.AppID], CreatedByName: names[d.CreatedBy]})
+	}
+	httpx.OK(c, gin.H{"items": items})
+}
+
+func (s *Service) getDeployment(c *gin.Context) {
+	d, _, ok := s.deployment(c, core.LevelView)
+	if !ok {
+		return
+	}
+	log, err := s.readLogEnd(d.ID, 256<<10)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"item": d, "log": log})
+}
+
+func (s *Service) cancelDeployment(c *gin.Context) {
+	d, app, ok := s.deployment(c, core.LevelUse)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	if err := s.Cancel(ctx, d); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, httpx.User(c), "deployment.cancel", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number})
+	httpx.OK(c, nil)
+}

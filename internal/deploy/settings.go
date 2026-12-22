@@ -1,0 +1,303 @@
+package deploy
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+)
+
+// patchBody holds what can be changed later. Source, driver and repository stay as they were.
+type patchBody struct {
+	Name        *string `json:"name"`
+	Branch      *string `json:"branch"`
+	RootDir     *string `json:"rootDir"`
+	BuildMethod *string `json:"buildMethod"`
+	Dockerfile  *string `json:"dockerfile"`
+	BuildCmd    *string `json:"buildCmd"`
+	RunCmd      *string `json:"runCmd"`
+	Image       *string `json:"image"`
+	Port        *int    `json:"port"`
+	Web         *bool   `json:"web"`
+	HealthPath  *string `json:"healthPath"`
+	AutoDeploy  *bool   `json:"autoDeploy"`
+	MemoryMB    *int    `json:"memoryMb"`
+	CPUMilli    *int    `json:"cpuMilli"`
+}
+
+func set[T any](to *T, from *T) {
+	if from != nil {
+		*to = *from
+	}
+}
+
+func (b patchBody) apply(a *core.App) {
+	set(&a.Name, b.Name)
+	if a.Source == core.SourceGit {
+		set(&a.Branch, b.Branch)
+		set(&a.RootDir, b.RootDir)
+		set(&a.BuildMethod, b.BuildMethod)
+		set(&a.Dockerfile, b.Dockerfile)
+		set(&a.BuildCmd, b.BuildCmd)
+		set(&a.AutoDeploy, b.AutoDeploy)
+	} else {
+		set(&a.Image, b.Image)
+	}
+	set(&a.RunCmd, b.RunCmd)
+	set(&a.Port, b.Port)
+	set(&a.Web, b.Web)
+	set(&a.HealthPath, b.HealthPath)
+	set(&a.MemoryMB, b.MemoryMB)
+	set(&a.CPUMilli, b.CPUMilli)
+}
+
+// changes names the fields that differ and tells whether the running version has to be replaced to use them.
+func changes(old, now core.App) (fields []string, needsDeploy bool) {
+	for _, f := range []struct {
+		name    string
+		differs bool
+		deploy  bool
+	}{
+		{"name", old.Name != now.Name, false},
+		{"branch", old.Branch != now.Branch, true},
+		{"rootDir", old.RootDir != now.RootDir, true},
+		{"buildMethod", old.BuildMethod != now.BuildMethod, true},
+		{"dockerfile", old.Dockerfile != now.Dockerfile, true},
+		{"buildCmd", old.BuildCmd != now.BuildCmd, true},
+		{"runCmd", old.RunCmd != now.RunCmd, true},
+		{"image", old.Image != now.Image, true},
+		{"port", old.Port != now.Port, true},
+		{"web", old.Web != now.Web, false},
+		{"healthPath", old.HealthPath != now.HealthPath, false},
+		{"autoDeploy", old.AutoDeploy != now.AutoDeploy, false},
+		{"memoryMb", old.MemoryMB != now.MemoryMB, true},
+		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
+	} {
+		if f.differs {
+			fields = append(fields, f.name)
+			needsDeploy = needsDeploy || f.deploy
+		}
+	}
+	return fields, needsDeploy
+}
+
+// otherProgram tells whether a change makes an app that runs directly on the machine start something else.
+func otherProgram(old, now core.App) bool {
+	return old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd
+}
+
+func (s *Service) patchApp(c *gin.Context) {
+	if _, _, ok := s.app(c, core.LevelManage); !ok {
+		return
+	}
+	var b patchBody
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	ctx, p := c.Request.Context(), httpx.User(c)
+	app, needsDeploy, err := s.saveApp(ctx, p, c.Param("id"), b)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.tellNow(ctx, app, nil)
+	v, err := s.view(ctx, p, app)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"item": v, "needsDeploy": needsDeploy})
+}
+
+// saveApp puts the changes on top of what is stored right now, not of what was there when the request began.
+func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b patchBody) (app core.App, needsDeploy bool, err error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	old, err := s.st.App(ctx, id)
+	if err != nil {
+		return app, false, err
+	}
+	app = old
+	b.apply(&app)
+	if err := checkApp(&app); err != nil {
+		return app, false, err
+	}
+	if otherProgram(old, app) {
+		if err := onHost(p, app); err != nil {
+			return app, false, err
+		}
+	}
+	if app.MemoryMB != old.MemoryMB || app.CPUMilli != old.CPUMilli {
+		if err := s.checkLimits(app); err != nil {
+			return app, false, err
+		}
+	}
+	fields, needsDeploy := changes(old, app)
+	if len(fields) > 0 {
+		if err := s.st.UpdateApp(ctx, app); err != nil {
+			return app, false, err
+		}
+		s.o.Audit.Record(ctx, p, "app.update", "app", app.ID, map[string]any{"name": app.Name, "fields": fields})
+		s.applyRoutes(ctx)
+	}
+	app, err = s.st.App(ctx, id)
+	return app, needsDeploy, err
+}
+
+func (s *Service) getEnv(c *gin.Context) {
+	app, _, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	env, err := s.st.Env(c.Request.Context(), app.ID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	for i := range env {
+		if env[i].Secret {
+			env[i].Value = ""
+		}
+	}
+	httpx.OK(c, gin.H{"items": env})
+}
+
+// errNoList stops a request that forgot its list. Read as an empty one it would delete everything.
+var errNoList = core.Bad("items", "missing_items", core.T(
+	"The list is missing, so nothing was changed. Send an empty list to remove everything.",
+	"Liste eksik, bu yüzden hiçbir şey değiştirilmedi. Her şeyi kaldırmak için boş bir liste gönderin."))
+
+type envItem struct {
+	Key    string  `json:"key"`
+	Value  *string `json:"value"` // null keeps the old one
+	Secret bool    `json:"secret"`
+}
+
+func (s *Service) putEnv(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	if err := onHost(p, app); err != nil {
+		httpx.Fail(c, err) // a variable such as NODE_OPTIONS or PATH can start any program
+		return
+	}
+	var b struct {
+		Items []envItem `json:"items"`
+	}
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	if b.Items == nil {
+		httpx.Fail(c, errNoList)
+		return
+	}
+	ctx := c.Request.Context()
+	changed, err := s.saveEnv(ctx, app.ID, b.Items)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if len(changed) > 0 {
+		s.o.Audit.Record(ctx, p, "app.env", "app", app.ID, map[string]any{"name": app.Name, "keys": changed}) // names only
+	}
+	httpx.OK(c, gin.H{"needsDeploy": len(changed) > 0})
+}
+
+// saveEnv replaces the variables of an app and names those that are different now.
+func (s *Service) saveEnv(ctx context.Context, appID string, items []envItem) (changed []string, err error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	old, err := s.st.Env(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	before := map[string]core.EnvVar{}
+	for _, v := range old {
+		before[v.Key] = v
+	}
+	env := make([]core.EnvVar, 0, len(items))
+	for _, v := range items {
+		now := core.EnvVar{Key: v.Key, Secret: v.Secret}
+		was, known := before[v.Key]
+		switch {
+		case v.Value != nil:
+			now.Value = *v.Value
+		case known && (v.Secret || !was.Secret):
+			now.Value = was.Value
+		default: // new, or a secret that would become readable
+			return nil, core.Bad("env", "missing_value", core.Tf("Please type the value of %s.", "Lütfen %s değişkeninin değerini yazın.", cut(v.Key, 40)))
+		}
+		env = append(env, now)
+	}
+	if err := checkEnv(env); err != nil {
+		return nil, err
+	}
+	for _, v := range env {
+		if was, known := before[v.Key]; !known || was != v {
+			changed = append(changed, v.Key)
+		}
+		delete(before, v.Key)
+	}
+	for key := range before { // removed
+		changed = append(changed, key)
+	}
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	slices.Sort(changed)
+	return changed, s.st.SetEnv(ctx, appID, env)
+}
+
+func (s *Service) putVolumes(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	if err := onHost(p, app); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var b struct {
+		Items []core.Volume `json:"items"`
+	}
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	if b.Items == nil {
+		httpx.Fail(c, errNoList)
+		return
+	}
+	if err := checkVolumes(b.Items); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	ctx, now := c.Request.Context(), b.Items
+	slices.SortFunc(now, func(a, b core.Volume) int { return strings.Compare(a.Name, b.Name) })
+	changed, err := s.saveVolumes(ctx, app.ID, now)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if changed {
+		s.o.Audit.Record(ctx, p, "app.volumes", "app", app.ID, map[string]any{"name": app.Name, "volumes": now})
+	}
+	httpx.OK(c, gin.H{"items": now, "needsDeploy": changed})
+}
+
+func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volume) (changed bool, err error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	old, err := s.st.Volumes(ctx, appID)
+	if err != nil || slices.Equal(old, now) {
+		return false, err
+	}
+	if err := s.notePastVolumes(ctx, appID, old); err != nil {
+		return false, err
+	}
+	return true, s.st.SetVolumes(ctx, appID, now)
+}

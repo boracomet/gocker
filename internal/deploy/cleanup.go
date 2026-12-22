@@ -1,0 +1,122 @@
+package deploy
+
+import (
+	"context"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// prune keeps the newest versions for rollbacks and removes the rest, together with old logs.
+// It is given up when Gocker stops or the driver does not answer; the next deployment goes on with it.
+func (s *Service) prune(drv core.Driver, appID string) {
+	ctx, cancel := context.WithTimeout(s.base, s.tm.prune)
+	defer cancel()
+	if ctx.Err() != nil {
+		return
+	}
+	old, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=? ORDER BY number DESC LIMIT 100 OFFSET ?`, appID, keepLogs)
+	if err != nil {
+		slog.Warn("old logs not looked up", "app", appID, "err", err)
+	}
+	for _, id := range old {
+		s.removeLog(id)
+	}
+	drop, err := s.unneeded(ctx, appID)
+	if err != nil {
+		slog.Warn("old versions not looked up", "app", appID, "err", err)
+		return
+	}
+	for _, a := range drop {
+		if ctx.Err() != nil {
+			return
+		}
+		s.dropArtifact(ctx, drv, appID, a)
+	}
+}
+
+// unneeded lists the artifacts of an app that are neither live, nor waiting, nor among the newest ones that worked.
+func (s *Service) unneeded(ctx context.Context, appID string) ([]string, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT status, artifact FROM deployments WHERE app_id=? AND artifact<>'' ORDER BY number DESC`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keep, rest, worked := map[string]bool{}, []string{}, 0
+	for rows.Next() {
+		var status, artifact string
+		if err := rows.Scan(&status, &artifact); err != nil {
+			return nil, err
+		}
+		switch status {
+		case core.DeployLive, core.DeployQueued, core.DeployBuilding, core.DeployStarting:
+			if !keep[artifact] && status == core.DeployLive {
+				worked++
+			}
+			keep[artifact] = true
+		case core.DeployReplaced:
+			if !keep[artifact] && worked < keepArtifacts {
+				worked++
+				keep[artifact] = true
+			}
+		}
+		rest = append(rest, artifact)
+	}
+	var drop []string
+	for _, a := range rest {
+		if !keep[a] {
+			keep[a] = true // once is enough
+			drop = append(drop, a)
+		}
+	}
+	return drop, rows.Err()
+}
+
+// dropArtifact removes one artifact unless another app runs from the same image.
+func (s *Service) dropArtifact(ctx context.Context, drv core.Driver, appID, artifact string) {
+	var shared bool
+	err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE artifact=? AND app_id<>?)`, artifact, appID).Scan(&shared)
+	if err == nil && !shared {
+		err = drv.RemoveArtifact(ctx, artifact)
+	}
+	if err == nil {
+		_, err = s.st.DB.ExecContext(ctx, `UPDATE deployments SET artifact='' WHERE app_id=? AND artifact=?`, appID, artifact)
+	}
+	if err != nil {
+		slog.Warn("old version not removed, trying again after the next deployment", "app", appID, "artifact", artifact, "err", err)
+	}
+}
+
+// sweepWork removes the work folders of deployments that are over.
+func (s *Service) sweepWork(mine map[string]bool) {
+	root := filepath.Join(s.o.DataDir, "work")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return // never built anything
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "dep_") && !mine[e.Name()] {
+			if err := removeTree(filepath.Join(root, e.Name())); err != nil {
+				slog.Warn("work folder not removed", "dir", e.Name(), "err", err)
+			}
+		}
+	}
+}
+
+// removeTree is os.RemoveAll for folders some build tools leave write-protected.
+func removeTree(dir string) error {
+	if err := os.RemoveAll(dir); err == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700) // only our own checked-out copy; links are not followed
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}

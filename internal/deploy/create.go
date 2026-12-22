@@ -1,0 +1,245 @@
+package deploy
+
+import (
+	"context"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+type createBody struct {
+	Name        string        `json:"name"`
+	Source      string        `json:"source"`
+	Driver      string        `json:"driver"`
+	RepoID      string        `json:"repoId"`
+	Branch      string        `json:"branch"`
+	RootDir     string        `json:"rootDir"`
+	BuildMethod string        `json:"buildMethod"`
+	Dockerfile  string        `json:"dockerfile"`
+	BuildCmd    string        `json:"buildCmd"`
+	RunCmd      string        `json:"runCmd"`
+	Image       string        `json:"image"`
+	TemplateID  string        `json:"templateId"`
+	Port        int           `json:"port"`
+	Web         *bool         `json:"web"`
+	HealthPath  string        `json:"healthPath"`
+	AutoDeploy  *bool         `json:"autoDeploy"`
+	MemoryMB    int           `json:"memoryMb"`
+	CPUMilli    int           `json:"cpuMilli"`
+	Env         []core.EnvVar `json:"env"` // for a template: its fields by key, plus extra variables
+	Volumes     []core.Volume `json:"volumes"`
+}
+
+// draft is a new app before it has a slug.
+type draft struct {
+	app      core.App
+	env      []core.EnvVar
+	vols     []core.Volume
+	template *catalog.Template
+	fields   map[string]string
+}
+
+func (s *Service) createApp(c *gin.Context) {
+	var b createBody
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	ctx, p := c.Request.Context(), httpx.User(c)
+	d, err := s.draft(ctx, p, b)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	app, err := s.insert(ctx, d)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "app.create", "app", app.ID, map[string]any{"name": app.Name, "source": app.Source, "driver": app.Driver})
+	dep, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerCreate, UserID: p.UserID})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := s.view(ctx, p, app)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"item": v, "deployment": dep})
+}
+
+// draft checks who may create what, and every field.
+func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (draft, error) {
+	now := core.Now()
+	d := draft{env: b.Env, vols: b.Volumes, app: core.App{
+		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver,
+		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd,
+		Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
+	}}
+	a := &d.app
+	if a.Driver == "" {
+		a.Driver = core.DriverDocker
+	}
+	if a.Driver != core.DriverDocker && a.Driver != core.DriverProcess {
+		return d, core.Bad("driver", "bad_driver", core.T("Choose how the app runs: in a container or directly on the machine.", "Uygulamanın nasıl çalışacağını seçin: konteynerde ya da doğrudan makinede."))
+	}
+	if a.Driver == core.DriverProcess && !p.Can(core.CapHostRun) {
+		return d, core.ErrForbidden
+	}
+	if a.Driver == core.DriverProcess && a.Source != core.SourceGit {
+		return d, core.Bad("driver", "needs_container", core.T(
+			"Ready-made images only run in a container. Choose Docker for this app.",
+			"Hazır imajlar yalnızca konteynerde çalışır. Bu uygulama için Docker'ı seçin."))
+	}
+	if b.Web != nil {
+		a.Web = *b.Web
+	}
+	switch a.Source {
+	case core.SourceGit:
+		def, err := s.usableRepo(ctx, p, b.RepoID)
+		if err != nil {
+			return d, err
+		}
+		a.RepoID, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd = b.RepoID, b.Branch, b.RootDir, b.BuildMethod, b.Dockerfile, b.BuildCmd
+		if a.Branch == "" {
+			a.Branch = def
+		}
+		a.AutoDeploy = b.AutoDeploy == nil || *b.AutoDeploy
+	case core.SourceImage:
+		a.Image = b.Image
+	case core.SourceTemplate:
+		if err := s.fromTemplate(&d, b); err != nil {
+			return d, err
+		}
+	default:
+		return d, core.Bad("source", "bad_source", core.T("Choose where the app comes from: a repository, an image or a ready-made app.", "Uygulamanın nereden geleceğini seçin: depo, imaj ya da hazır uygulama."))
+	}
+	if err := checkApp(a); err != nil {
+		return d, err
+	}
+	if err := s.checkLimits(*a); err != nil {
+		return d, err
+	}
+	if err := checkEnv(d.env); err != nil {
+		return d, err
+	}
+	return d, checkVolumes(d.vols)
+}
+
+// usableRepo checks that the person may create apps from a repository and returns its default branch.
+func (s *Service) usableRepo(ctx context.Context, p *core.Principal, id string) (string, error) {
+	if id == "" {
+		return "", core.Bad("repoId", "missing_repo", core.T("Choose a repository first.", "Önce bir depo seçin."))
+	}
+	level := p.RepoLevel(id)
+	if level < core.LevelView {
+		return "", core.ErrNotFound
+	}
+	var branch string
+	if err := s.st.DB.QueryRowContext(ctx, `SELECT default_branch FROM repos WHERE id=?`, id).Scan(&branch); err != nil {
+		return "", store.NotFound(err)
+	}
+	if level < core.LevelUse {
+		return "", core.ErrForbidden
+	}
+	return branch, nil
+}
+
+// fromTemplate fills the draft from the catalog. Entries of env named like a field answer that field.
+func (s *Service) fromTemplate(d *draft, b createBody) error {
+	var t catalog.Template
+	ok := false
+	if s.o.Template != nil {
+		t, ok = s.o.Template(b.TemplateID)
+	}
+	if !ok {
+		return core.Bad("templateId", "unknown_template", core.T("We do not know this ready-made app. Choose one from the list.", "Bu hazır uygulamayı tanımıyoruz. Listeden birini seçin."))
+	}
+	d.template = &t
+	a := &d.app
+	a.TemplateID, a.Image, a.RunCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, t.Port, t.Web, t.HealthPath
+	if a.MemoryMB == 0 {
+		a.MemoryMB = t.MemoryMB
+		if total := int(s.memTotal >> 20); total > 0 && a.MemoryMB > total {
+			a.MemoryMB = 0 // a small machine: no limit is better than refusing
+		}
+	}
+	if len(d.vols) == 0 {
+		d.vols = append([]core.Volume{}, t.Volumes...)
+	}
+	fields := map[string]bool{}
+	for _, f := range t.Fields {
+		fields[f.Key] = true
+	}
+	d.fields = map[string]string{}
+	var extra []core.EnvVar
+	for _, v := range d.env {
+		if !fields[v.Key] {
+			extra = append(extra, v)
+			continue
+		}
+		if len(v.Value) > maxEnvValue || hasControl(v.Value) {
+			return core.Bad(v.Key, "bad_field", core.T("Please use one line of normal text here.", "Lütfen buraya tek satır normal metin yazın."))
+		}
+		d.fields[v.Key] = v.Value
+	}
+	d.env = extra
+	return nil
+}
+
+// insert gives the app a free slug and saves it.
+func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
+	app, base := d.app, slugFor(d.app.Name)
+	for n := 1; n <= 50; n++ {
+		app.Slug = slugTry(base, n)
+		var taken bool
+		if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE slug=?)`, app.Slug).Scan(&taken); err != nil {
+			return app, err
+		}
+		if taken {
+			continue
+		}
+		env := d.env
+		if d.template != nil {
+			made, err := d.template.Render(app.Slug, d.fields)
+			if err != nil {
+				return app, err
+			}
+			env = merge(made, d.env)
+			if err := checkEnv(env); err != nil {
+				return app, err
+			}
+		}
+		err := s.st.CreateApp(ctx, app, env, d.vols)
+		if store.IsUnique(err) { // somebody took the name in this very moment
+			continue
+		}
+		if store.IsForeignKey(err) { // the repository was removed in this very moment
+			return app, core.ErrNotFound.With(err)
+		}
+		return app, err
+	}
+	return app, core.Conflict("name_taken", core.T("There are already many apps with this name. Please choose another one.", "Bu adda zaten çok sayıda uygulama var. Lütfen başka bir ad seçin."))
+}
+
+// merge puts the person's own variables over the ones of the template.
+func merge(base, over []core.EnvVar) []core.EnvVar {
+	out := append([]core.EnvVar{}, base...)
+	at := map[string]int{}
+	for i, v := range out {
+		at[v.Key] = i
+	}
+	for _, v := range over {
+		if i, ok := at[v.Key]; ok {
+			out[i] = v
+		} else {
+			out = append(out, v)
+		}
+	}
+	return out
+}

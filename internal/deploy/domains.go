@@ -1,0 +1,336 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+const (
+	domainPending = "pending"
+	domainActive  = "active"
+	domainError   = "error"
+
+	maxDomains = 50
+)
+
+func badHost(code string, msg core.Text) error { return core.Bad("host", code, msg) }
+
+// cleanHost turns what a person typed into a host name, or explains what is wrong with it.
+func cleanHost(in string) (string, error) {
+	h := strings.ToLower(strings.TrimSpace(in))
+	// People paste the address from their browser.
+	h = strings.TrimPrefix(strings.TrimPrefix(h, "https://"), "http://")
+	h = strings.TrimSuffix(strings.TrimSuffix(h, "/"), ".")
+	if h == "" {
+		return "", badHost("missing_host", core.T("Please type a name such as blog.example.com.", "Lütfen blog.example.com gibi bir ad yazın."))
+	}
+	if strings.ContainsFunc(h, func(r rune) bool { return r > 127 }) {
+		return "", badHost("not_ascii", core.T(
+			"Names with letters such as ü or ş have a second spelling that starts with xn--. Your domain provider shows it (often called punycode); please type that one.",
+			"ü ya da ş gibi harfler içeren adların xn-- ile başlayan ikinci bir yazımı vardır. Alan adı sağlayıcınız bunu gösterir (genellikle punycode denir); lütfen o yazımı girin."))
+	}
+	if strings.Contains(h, "*") {
+		return "", badHost("wildcard", core.T("Names with a star are not possible here. Please add every name on its own.", "Burada yıldızlı adlar kullanılamaz. Lütfen her adı tek tek ekleyin."))
+	}
+	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil {
+		return "", badHost("is_address", core.T("This is an IP address. Please type a name such as blog.example.com.", "Bu bir IP adresi. Lütfen blog.example.com gibi bir ad yazın."))
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return "", badHost("localhost", core.T("Names that end in localhost only work on this machine, and every app already has one.", "localhost ile biten adlar yalnızca bu makinede çalışır ve her uygulamanın zaten böyle bir adı var."))
+	}
+	bad := badHost("bad_host", core.T(
+		"This is not a valid name. Write it without a path or port, for example blog.example.com.",
+		"Bu geçerli bir ad değil. Yol ya da port olmadan yazın, örneğin blog.example.com."))
+	labels := strings.Split(h, ".")
+	if len(h) > 253 || len(labels) < 2 {
+		return "", bad
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' ||
+			strings.ContainsFunc(l, func(r rune) bool { return r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z') }) {
+			return "", bad
+		}
+	}
+	if !strings.ContainsFunc(labels[len(labels)-1], func(r rune) bool { return r >= 'a' && r <= 'z' }) {
+		return "", bad // no top-level domain is a number; 1.2.3 is a cut-off IP address
+	}
+	return h, nil
+}
+
+func (s *Service) listDomains(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelView)
+	if !ok {
+		return
+	}
+	ds, err := s.st.Domains(c.Request.Context(), app.ID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	for i := range ds {
+		ds[i] = domainFor(p, ds[i])
+	}
+	httpx.OK(c, gin.H{"items": ds})
+}
+
+func (s *Service) addDomain(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	b := struct {
+		Host  string `json:"host"`
+		HTTPS bool   `json:"https"`
+	}{HTTPS: true}
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	ctx := c.Request.Context()
+	d, err := s.newDomain(ctx, app, b.Host, b.HTTPS)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "domain.add", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host, "https": d.HTTPS})
+	s.applyRoutes(ctx)
+	s.spawn(func() { // so the page can already say whether the name points here
+		ctx, cancel := context.WithTimeout(s.base, 20*time.Second)
+		defer cancel()
+		s.noteDNS(ctx, app, d.ID, s.checkDNS(ctx, d.Host))
+	})
+	httpx.OK(c, gin.H{"item": domainFor(p, d)})
+}
+
+func (s *Service) newDomain(ctx context.Context, app core.App, host string, https bool) (core.Domain, error) {
+	var d core.Domain
+	if !app.Web || app.Port == 0 {
+		return d, core.Conflict("not_web", core.T(
+			"This app has no web page, so it cannot have a name. You can change that in its settings.",
+			"Bu uygulamanın web sayfası yok, bu yüzden ona ad verilemez. Bunu ayarlarından değiştirebilirsiniz."))
+	}
+	host, err := cleanHost(host)
+	if err != nil {
+		return d, err
+	}
+	taken := core.Conflict("domain_taken", core.T("This name is already in use here. A name can only lead to one place.", "Bu ad burada zaten kullanılıyor. Bir ad yalnızca tek bir yere götürebilir."))
+	taken.Field = "host"
+	// Browsers send a cookie to every port of a name, so an app under a name of the panel would get its sessions.
+	if s.o.PanelNames != nil && slices.ContainsFunc(s.o.PanelNames(), func(n string) bool {
+		return strings.EqualFold(strings.TrimSuffix(n, "."), host)
+	}) {
+		return d, taken
+	}
+	have, err := s.st.Domains(ctx, app.ID)
+	if err != nil {
+		return d, err
+	}
+	if len(have) >= maxDomains {
+		return d, core.Conflict("too_many_domains", core.Tf("An app can have at most %d names.", "Bir uygulamanın en fazla %d adı olabilir.", maxDomains))
+	}
+	d = core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, HTTPS: https, Status: domainPending, CreatedAt: core.Now()}
+	if err := s.st.AddDomain(ctx, d); store.IsUnique(err) {
+		return d, taken
+	} else if store.IsForeignKey(err) {
+		return d, core.ErrNotFound.With(err)
+	} else if err != nil {
+		return d, err
+	}
+	return d, nil
+}
+
+func (s *Service) domain(ctx context.Context, app core.App, id string) (core.Domain, error) {
+	ds, err := s.st.Domains(ctx, app.ID)
+	if err != nil {
+		return core.Domain{}, err
+	}
+	i := slices.IndexFunc(ds, func(d core.Domain) bool { return d.ID == id })
+	if i < 0 {
+		return core.Domain{}, core.ErrNotFound
+	}
+	return ds[i], nil
+}
+
+func (s *Service) deleteDomain(c *gin.Context) {
+	app, p, ok := s.app(c, core.LevelManage)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	d, err := s.domain(ctx, app, c.Param("domainId"))
+	if err == nil {
+		err = s.st.DeleteDomain(ctx, app.ID, d.ID)
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "domain.delete", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host})
+	s.applyRoutes(ctx)
+	httpx.OK(c, nil)
+}
+
+func (s *Service) checkDomain(c *gin.Context) {
+	app, _, ok := s.app(c, core.LevelUse)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	d, err := s.domain(ctx, app, c.Param("domainId"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	r := s.checkDNS(ctx, d.Host)
+	s.noteDNS(ctx, app, d.ID, r)
+	if r.OK {
+		s.applyRoutes(ctx) // the proxy may try for a certificate again
+	}
+	httpx.OK(c, r)
+}
+
+// dnsResult is the answer of a DNS check.
+type dnsResult struct {
+	OK       bool      `json:"ok"`
+	Message  core.Text `json:"message"`
+	Found    []string  `json:"found"`
+	Expected []string  `json:"expected"`
+}
+
+// checkDNS looks a name up and compares it with the addresses of this machine.
+func (s *Service) checkDNS(ctx context.Context, host string) dnsResult {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	r := dnsResult{Found: []string{}, Expected: []string{}}
+	if s.o.PublicIPs != nil {
+		r.Expected = addresses(s.o.PublicIPs(ctx))
+	}
+	raw, err := s.o.LookupHost(ctx, host)
+	r.Found = addresses(raw)
+	var dns *net.DNSError
+	switch {
+	case err != nil && !(errors.As(err, &dns) && dns.IsNotFound):
+		slog.Warn("name not looked up", "host", host, "err", err)
+		r.Message = core.T("We could not ask the internet's phone book (DNS) right now. Please try again in a few minutes.",
+			"İnternetin telefon rehberine (DNS) şu anda ulaşılamadı. Lütfen birkaç dakika sonra tekrar deneyin.")
+		return r
+	case len(r.Found) == 0:
+		r.Message = core.T("This name does not lead anywhere yet. Create it at your domain provider; new names can take up to a few hours to show up.",
+			"Bu ad henüz bir yere götürmüyor. Alan adı sağlayıcınızda oluşturun; yeni adların görünmesi birkaç saat sürebilir.")
+		if len(r.Expected) > 0 {
+			r.Message = core.Tf("This name does not lead anywhere yet. At your domain provider, create a record of type %s with the value %s. It can take up to a few hours to show up.",
+				"Bu ad henüz bir yere götürmüyor. Alan adı sağlayıcınızda türü %s, değeri %s olan bir kayıt oluşturun. Görünmesi birkaç saat sürebilir.", recordType(r.Expected[0]), r.Expected[0])
+		}
+		return r
+	case len(r.Expected) == 0:
+		r.Message = core.Tf("This name leads to %s. We cannot see this server's public address from here, so please compare it yourself.",
+			"Bu ad %s adresine götürüyor. Bu sunucunun dış adresi buradan görülemiyor, lütfen kendiniz karşılaştırın.", strings.Join(r.Found, ", "))
+		return r
+	}
+	var other []string
+	for _, ip := range r.Found {
+		if !slices.Contains(r.Expected, ip) {
+			other = append(other, ip)
+		}
+	}
+	switch {
+	case len(other) == 0:
+		r.OK = true
+		r.Message = core.T("This name leads to this server.", "Bu ad bu sunucuya götürüyor.")
+	case len(other) == len(r.Found):
+		r.Message = core.Tf("This name leads to %s, but this server is %s. Change the record at your domain provider. If you use a service such as Cloudflare in between, this can be fine.",
+			"Bu ad %s adresine götürüyor, bu sunucunun adresi ise %s. Kaydı alan adı sağlayıcınızda değiştirin. Araya Cloudflare gibi bir hizmet koyduysanız bu normal olabilir.", strings.Join(r.Found, ", "), strings.Join(r.Expected, ", "))
+	default:
+		r.Message = core.Tf("This name leads to this server, but also to %s. Some visitors would end up there: remove that record at your domain provider.",
+			"Bu ad bu sunucuya götürüyor ama aynı zamanda %s adresine de. Bazı ziyaretçiler oraya gider: o kaydı alan adı sağlayıcınızda silin.", strings.Join(other, ", "))
+	}
+	return r
+}
+
+func recordType(ip string) string {
+	if strings.Contains(ip, ":") {
+		return "AAAA"
+	}
+	return "A"
+}
+
+// addresses brings IP addresses into one form, so they can be compared.
+func addresses(in []string) []string {
+	out := []string{}
+	for _, s := range in {
+		if ip, err := netip.ParseAddr(s); err == nil {
+			if v := ip.Unmap().WithZone("").String(); !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// noteDNS keeps what a check found. A name that already works stays active: something like Cloudflare may be in front.
+func (s *Service) noteDNS(ctx context.Context, app core.App, id string, r dnsResult) {
+	d, err := s.domain(ctx, app, id) // again: a certificate may have arrived during the check
+	switch {
+	case err != nil || (d.Status == domainActive && !r.OK):
+	case !r.OK:
+		s.setDomain(ctx, d.Host, d.Status, r.Message)
+	case d.HTTPS && !s.proxyStatus().secure():
+		s.setDomain(ctx, d.Host, domainActive, core.T(
+			"Visitors reach the app, but without the lock symbol: Gocker cannot use the port for encrypted connections (443) on this machine.",
+			"Ziyaretçiler uygulamaya ulaşıyor ama kilit simgesi olmadan: Gocker bu makinede şifreli bağlantıların portunu (443) kullanamıyor."))
+	case d.HTTPS && d.Status != domainActive:
+		s.setDomain(ctx, d.Host, domainPending, core.Text{}) // the certificate decides
+	default:
+		s.setDomain(ctx, d.Host, domainActive, core.Text{})
+	}
+}
+
+// OnCert is called by the proxy when it got a certificate for a host, or could not get one.
+func (s *Service) OnCert(host string, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.base), 10*time.Second)
+	defer cancel()
+	if err == nil {
+		s.setDomain(ctx, host, domainActive, core.Text{})
+		return
+	}
+	slog.Warn("no certificate", "host", host, "err", err)
+	s.setDomain(ctx, host, domainError, messageOf(plain(err, "no_certificate", core.T(
+		"We could not get a certificate for this name. Usually it does not lead to this server yet, or port 80 cannot be reached from the internet. We try again by itself.",
+		"Bu ad için sertifika alınamadı. Genellikle ad henüz bu sunucuya götürmüyordur ya da 80 numaralı porta internetten ulaşılamıyordur. Kendiliğinden yeniden denenir."))))
+}
+
+// setDomain saves a status when it changed and tells open pages. The problem is stored in both languages.
+func (s *Service) setDomain(ctx context.Context, host, status string, problem core.Text) {
+	text := ""
+	if !problem.IsZero() {
+		b, err := json.Marshal(problem)
+		if err != nil {
+			return
+		}
+		text = string(b)
+	}
+	var appID, oldStatus, oldText string
+	err := s.st.DB.QueryRowContext(ctx, `SELECT app_id, status, last_error FROM domains WHERE host=?`, host).Scan(&appID, &oldStatus, &oldText)
+	if err != nil || (oldStatus == status && oldText == text) {
+		return // not one of ours (e.g. the panel's own name), or nothing new
+	}
+	if err := s.st.SetDomainStatus(ctx, host, status, text); err != nil {
+		slog.Error("domain status not saved", "host", host, "err", err)
+		return
+	}
+	if app, err := s.st.App(ctx, appID); err == nil {
+		s.tellNow(ctx, app, nil)
+	}
+}
