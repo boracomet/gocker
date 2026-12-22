@@ -158,7 +158,7 @@ func guardNetwork(p core.NetPolicy) gin.HandlerFunc {
 			return
 		}
 		if !p.HostAllowed(hostOnly(c.Request.Host)) {
-			refuse(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name under Private access → Who can open it.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Özel erişim → Kimler açabilir bölümüne ekleyin.")})
+			refuse(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name under Private access → Who can open it.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Özel erişim → Kim açabilir bölümüne ekleyin.")})
 			return
 		}
 		if ip.IsLoopback() && c.Request.TLS == nil && passedOn(c.Request) {
