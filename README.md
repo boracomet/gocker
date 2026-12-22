@@ -12,7 +12,7 @@ Put your apps online from a web panel anyone can understand. One small Go progra
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in, password check, activity list, API keys.**
 - **Resources, warnings and a security check** in plain words, with the command to copy for every fix.
-- **Code scan**: finds passwords left in the code, packages with known holes and risky Dockerfile lines, after every new version.
+- **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
 - **Backups** of the panel and of app data, every day if you like.
 - English and Turkish, light and dark.
@@ -35,7 +35,7 @@ curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-While this repository is private, download the script from the release page and set `GITHUB_TOKEN` to a token that can read it.
+While this repository is private, download `install.sh` from the release page, set `GITHUB_TOKEN` to a token that can read it, and run `sudo --preserve-env=GITHUB_TOKEN sh install.sh`.
 
 **From source** (Go 1.27):
 
@@ -47,7 +47,7 @@ Gocker prints an address with a one-time setup code. Open it and create your acc
 
 ## In the terminal
 
-Everything you do every day also works from a terminal, on the server or on your own computer. Create a key in the panel under Settings → Sessions and keys, then:
+Everything you do every day also works from a terminal, on the server or on your own computer. Create a key in the panel under Settings → Devices and keys (untick "May only look" if you want to publish with it), then:
 
 ```sh
 gocker login https://panel.example.com
@@ -56,12 +56,12 @@ gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker rollback blog
 gocker env blog set API_KEY --secret
-gocker scan .           # passwords, vulnerable packages and risky Dockerfiles in a folder; works without a panel
+gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
 
 `--json` prints the raw answer for scripts, `GOCKER_URL` and `GOCKER_TOKEN` replace the login in CI. `gocker help` lists everything.
 
-On the machine itself:
+On the machine itself (with `sudo`, or in PowerShell as administrator, when Gocker was installed that way):
 
 | | |
 |---|---|
@@ -74,16 +74,22 @@ On the machine itself:
 | Variable | Default | |
 |---|---|---|
 | `GOCKER_ADDR` | `127.0.0.1:7878` | where the panel listens |
-| `GOCKER_DATA` | `/var/lib/gocker` as root, else your configuration folder | everything Gocker stores |
-| `GOCKER_HTTP`, `GOCKER_HTTPS` | `:80`, `:443` as root, else `127.0.0.1:8080`, `off` | where apps answer |
-| `GOCKER_SECRET` | a key file in the data folder | passphrase that protects stored secrets |
+| `GOCKER_DATA` | installed for the machine: `/var/lib/gocker`, FreeBSD `/var/db/gocker`, Windows `C:\ProgramData\Gocker`; else your configuration folder | everything Gocker stores |
+| `GOCKER_HTTP`, `GOCKER_HTTPS` | installed for the machine: `:80`, `:443`; else `127.0.0.1:8080`, `off` | where apps answer; own domains need both open to the internet |
+| `GOCKER_SECRET` | a key file in the data folder | passphrase that protects stored secrets, for people who start Gocker without `service install` |
 
 ## Good to know
 
-- One panel manages one machine. Docker Compose projects, several servers, mailbox hosting and Git submodules are not supported.
+- One panel manages one machine. Not supported: several servers, Docker Compose projects, private image registries, Git submodules and LFS, mailbox hosting (Gocker sends mail, it does not receive it), a terminal in the browser, visitor statistics and uptime checks, Cloudflare tunnels.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md).
+
+## Remove Gocker
+
+1. Delete your apps in the panel, or remove their containers: `docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)`
+2. `sudo gocker service uninstall`
+3. Delete the program (`/usr/local/bin/gocker`, on Windows `C:\Program Files\Gocker`) and, if you no longer need anything in it, the data folder from the table above. It holds your settings, backups and the encryption key.
 
 ## Credits
 

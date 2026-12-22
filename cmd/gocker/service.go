@@ -103,6 +103,10 @@ func controlService(cfg config.Config, action string) error {
 		fmt.Println(map[service.Status]string{service.StatusRunning: "running", service.StatusStopped: "stopped"}[st])
 		return nil
 	case "install":
+		if cfg.Secret != "" {
+			return errors.New(say("GOCKER_SECRET is set, but the service would not see it and would use a key file instead. Unset it and install again; only Gocker can read the key file. The passphrase is for people who start Gocker themselves",
+				"GOCKER_SECRET ayarlı ama servis onu görmez, yerine bir anahtar dosyası kullanır. Değişkeni kaldırıp yeniden kurun; anahtar dosyasını yalnızca Gocker okuyabilir. Parola, Gocker'ı kendisi başlatanlar içindir"))
+		}
 		if err := s.Install(); err != nil {
 			return err
 		}
@@ -120,6 +124,7 @@ func controlService(cfg config.Config, action string) error {
 			return err
 		}
 		fmt.Printf(say("Removed. Your data is still in %s\n", "Kaldırıldı. Verileriniz hâlâ %s içinde\n"), cfg.DataDir)
+		fmt.Println(say("Apps in containers keep running. To remove them too:", "Konteynerdeki uygulamalar çalışmaya devam eder. Onları da kaldırmak için:") + "\n\n  docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)\n")
 		return nil
 	case "start", "stop", "restart":
 		return service.Control(s, action)

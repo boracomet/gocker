@@ -12,7 +12,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **İki adımlı giriş, parola kontrolü, hareket listesi, API anahtarları.**
 - **Kaynak takibi, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla.
-- **Kod taraması**: her yeni sürümde kodda unutulmuş parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur.
+- **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
 - **Yedekler**: panelin ve uygulama verilerinin yedeği, isterseniz her gün.
 - Türkçe ve İngilizce, açık ve koyu görünüm.
@@ -35,7 +35,7 @@ curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-Bu depo özelken betiği sürüm sayfasından indirin ve `GITHUB_TOKEN` değişkenine depoyu okuyabilen bir anahtar yazın.
+Bu depo özelken `install.sh` dosyasını sürüm sayfasından indirin, `GITHUB_TOKEN` değişkenine depoyu okuyabilen bir anahtar yazın ve `sudo --preserve-env=GITHUB_TOKEN sh install.sh` çalıştırın.
 
 **Kaynaktan** (Go 1.27):
 
@@ -47,7 +47,7 @@ Gocker, içinde tek kullanımlık kurulum kodu olan bir adres yazar. Açın ve h
 
 ## Terminalde
 
-Her gün yaptığınız işler terminalden de yapılır; sunucuda ya da kendi bilgisayarınızda. Panelde Ayarlar → Oturumlar ve anahtarlar bölümünden bir anahtar oluşturun, sonra:
+Her gün yaptığınız işler terminalden de yapılır; sunucuda ya da kendi bilgisayarınızda. Panelde Ayarlar → Cihazlar ve anahtarlar bölümünden bir anahtar oluşturun (bununla yayınlamak isterseniz "Yalnızca bakabilir" işaretini kaldırın), sonra:
 
 ```sh
 gocker login https://panel.example.com
@@ -56,17 +56,40 @@ gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 
 gocker logs blog
 gocker rollback blog
 gocker env blog set API_KEY --secret
-gocker scan .           # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
+gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
 ```
 
 `--json` betikler için ham yanıtı yazar; CI'da `GOCKER_URL` ve `GOCKER_TOKEN` girişin yerini tutar. Tüm komutlar: `gocker help`.
 
+Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta yönetici PowerShell'inde):
+
+| | |
+|---|---|
+| `gocker` | bu terminalde çalıştırır |
+| `gocker service install` / `status` / `restart` / `uninstall` | arka planda çalıştırır, makineyle birlikte başlatır |
+| `gocker setup-token` | ilk giriş adresini yeniden gösterir |
+| `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
+| `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |
+
+| Değişken | Varsayılan | |
+|---|---|---|
+| `GOCKER_ADDR` | `127.0.0.1:7878` | panelin dinlediği adres |
+| `GOCKER_DATA` | makine geneline kurulduysa `/var/lib/gocker`, FreeBSD'de `/var/db/gocker`, Windows'ta `C:\ProgramData\Gocker`; yoksa ayar klasörünüz | Gocker'ın sakladığı her şey |
+| `GOCKER_HTTP`, `GOCKER_HTTPS` | makine geneline kurulduysa `:80`, `:443`; yoksa `127.0.0.1:8080`, `off` | uygulamaların yanıt verdiği yer; kendi alan adınız için ikisi de internete açık olmalı |
+| `GOCKER_SECRET` | veri klasöründe bir anahtar dosyası | saklanan sırları koruyan parola; Gocker'ı `service install` kullanmadan başlatanlar için |
+
 ## Bilmeniz iyi olur
 
-- Bir panel bir makineyi yönetir. Docker Compose projeleri, birden çok sunucu, posta kutusu barındırma ve Git alt modülleri desteklenmez.
+- Bir panel bir makineyi yönetir. Desteklenmeyenler: birden çok sunucu, Docker Compose projeleri, özel imaj depoları, Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz), tarayıcıda terminal, ziyaretçi istatistikleri ve erişilebilirlik takibi, Cloudflare tünelleri.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
-- Komutlar ve ortam değişkenleri: [README.md](README.md#in-the-terminal). İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Gocker'ı kaldırmak
+
+1. Uygulamalarınızı panelden silin ya da konteynerlerini kaldırın: `docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)`
+2. `sudo gocker service uninstall`
+3. Programı silin (`/usr/local/bin/gocker`, Windows'ta `C:\Program Files\Gocker`). İçindekilere artık ihtiyacınız yoksa yukarıdaki tabloda yazan veri klasörünü de silin; ayarlarınız, yedekleriniz ve şifreleme anahtarınız oradadır.
 
 ## Teşekkür
 

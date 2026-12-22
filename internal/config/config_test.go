@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -50,5 +51,26 @@ func TestEnvironment(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("GOCKER_ADDR=%s must be refused", bad)
 		}
+	}
+}
+
+// Commands such as reset-password look here to find the panel that runs as a service.
+func TestSystemInstall(t *testing.T) {
+	clear(t)
+	if runtime.GOOS == "windows" {
+		t.Setenv("ProgramData", `C:\ProgramData`)
+		t.Setenv("GOCKER_SERVICE", "1")
+	} else if !privileged() {
+		if d := SystemDataDir(); !filepath.IsAbs(d) {
+			t.Fatalf("system folder: %q", d)
+		}
+		return
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DataDir != SystemDataDir() || c.HTTPAddr != ":80" || c.HTTPSAddr != ":443" {
+		t.Fatalf("installed for the whole machine: %+v", c)
 	}
 }

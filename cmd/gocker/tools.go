@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,8 +19,44 @@ import (
 	"github.com/boracomet/gocker/internal/config"
 )
 
+// installed finds the panel a command is meant for. Without it, somebody who forgets "sudo" would look at a
+// new, empty panel in their own folder and wonder where everything went.
+func installed(cfg config.Config) (config.Config, error) {
+	has := func(dir string) bool { _, err := os.Stat(filepath.Join(dir, "gocker.db")); return err == nil }
+	system := config.SystemDataDir()
+	if os.Getenv("GOCKER_DATA") == "" && system != "" && cfg.DataDir != system {
+		if runtime.GOOS == "windows" && has(system) {
+			_ = os.Setenv("GOCKER_SERVICE", "1")
+			return config.Load()
+		}
+		if _, err := os.Stat(system); err == nil && !has(cfg.DataDir) {
+			if runtime.GOOS == "windows" {
+				return cfg, errors.New(say("Gocker runs as a service here. Open the terminal with \"Run as administrator\" and try again.", "Gocker burada servis olarak çalışıyor. Terminali \"Yönetici olarak çalıştır\" ile açıp yeniden deneyin."))
+			}
+			return cfg, errors.New(say("Gocker runs as a system service here. Run the same command with sudo in front.", "Gocker burada sistem servisi olarak çalışıyor. Aynı komutu başına sudo yazarak çalıştırın."))
+		}
+	}
+	return cfg, nil
+}
+
+// existing is installed for commands that make no sense before Gocker ran once.
+func existing(cfg config.Config) (config.Config, error) {
+	cfg, err := installed(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	if _, err := os.Stat(cfg.Path("gocker.db")); err != nil {
+		return cfg, fmt.Errorf(say("there is no Gocker data in %s yet. Start Gocker first, or set GOCKER_DATA to its folder", "%s klasöründe henüz Gocker verisi yok. Önce Gocker'ı başlatın ya da GOCKER_DATA ile klasörünü belirtin"), cfg.DataDir)
+	}
+	return cfg, nil
+}
+
 // people opens the database for one command. It is safe while the panel runs.
 func people(cfg config.Config) (*auth.Service, func(), error) {
+	cfg, err := existing(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	st, err := openStore(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -136,6 +174,9 @@ func disableTwoFactor(ctx context.Context, cfg config.Config, email string) erro
 }
 
 func writeBackup(ctx context.Context, cfg config.Config, file string) (err error) {
+	if cfg, err = existing(cfg); err != nil {
+		return err
+	}
 	st, err := openStore(cfg)
 	if err != nil {
 		return err
@@ -161,6 +202,10 @@ func writeBackup(ctx context.Context, cfg config.Config, file string) (err error
 }
 
 func restoreBackup(cfg config.Config, file string) error {
+	cfg, err := installed(cfg)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}

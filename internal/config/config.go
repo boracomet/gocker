@@ -80,19 +80,31 @@ func envOr(key, def string) string {
 	return def
 }
 
-func privileged() bool { return runtime.GOOS != "windows" && os.Geteuid() == 0 }
+// privileged reports whether this runs for the whole machine: as root, or as a Windows service.
+func privileged() bool {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("GOCKER_SERVICE") == "1"
+	}
+	return os.Geteuid() == 0
+}
+
+// SystemDataDir is where a Gocker that was installed for the whole machine keeps its data.
+func SystemDataDir() string {
+	switch runtime.GOOS {
+	case "windows":
+		if d := os.Getenv("ProgramData"); d != "" {
+			return filepath.Join(d, "Gocker")
+		}
+		return ""
+	case "freebsd":
+		return "/var/db/gocker"
+	}
+	return "/var/lib/gocker"
+}
 
 func defaultDataDir() (string, error) {
-	if privileged() {
-		if runtime.GOOS == "freebsd" {
-			return "/var/db/gocker", nil
-		}
-		return "/var/lib/gocker", nil
-	}
-	if runtime.GOOS == "windows" {
-		if d := os.Getenv("ProgramData"); d != "" && os.Getenv("GOCKER_SERVICE") == "1" {
-			return filepath.Join(d, "Gocker"), nil
-		}
+	if d := SystemDataDir(); d != "" && privileged() {
+		return d, nil
 	}
 	d, err := os.UserConfigDir()
 	if err != nil {
