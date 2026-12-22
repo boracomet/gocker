@@ -1,0 +1,380 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/boracomet/gocker/internal/config"
+)
+
+// The test program doubles as the app that Gocker puts online, so the whole path runs on every system
+// without anything else installed.
+func TestMain(m *testing.M) {
+	if v := os.Getenv("GOCKER_E2E_APP"); v != "" {
+		err := http.ListenAndServe(net.JoinHostPort(os.Getenv("HOST"), os.Getenv("PORT")), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, v) }))
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+type browser struct {
+	t    *testing.T
+	base string
+	c    *http.Client
+}
+
+func newBrowser(t *testing.T, panel string) *browser {
+	jar, _ := cookiejar.New(nil)
+	return &browser{t: t, base: "http://" + panel + "/api/v1", c: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+}
+
+// call sends one request and checks the status. The answer is decoded into out when that is not nil.
+func (b *browser) call(method, path string, in, out any, want int) {
+	b.t.Helper()
+	var body io.Reader
+	if in != nil {
+		j, err := json.Marshal(in)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		body = bytes.NewReader(j)
+	}
+	req, err := http.NewRequest(method, b.base+path, body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	req.Header.Set("X-Gocker", "1")
+	res, err := b.c.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != want {
+		b.t.Fatalf("%s %s: status %d, want %d: %s", method, path, res.StatusCode, want, raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			b.t.Fatalf("%s %s: %v: %s", method, path, err, raw)
+		}
+	}
+}
+
+func eventually(t *testing.T, what string, limit time.Duration, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); ; time.Sleep(100 * time.Millisecond) {
+		if ok() {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("waited %v for: %s", limit, what)
+		}
+	}
+}
+
+func freeAddr(t *testing.T) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
+}
+
+type m = map[string]any
+
+const e2ePassword = "correct-horse-battery-staple-42"
+
+// startGocker runs the whole program with its own data folder and signs in the owner.
+func startGocker(t *testing.T) (config.Config, *browser) {
+	cfg := config.Config{DataDir: t.TempDir(), PanelAddr: freeAddr(t), HTTPAddr: freeAddr(t), HTTPSAddr: "off"}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, cfg) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Error("Gocker did not stop within 30 seconds")
+		}
+	})
+	eventually(t, "the panel to answer", 20*time.Second, func() bool {
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("serve ended: %v", err)
+		default:
+		}
+		return healthcheck(ctx, cfg) == nil
+	})
+	b := newBrowser(t, cfg.PanelAddr)
+	var setup struct{ Needed bool }
+	b.call("GET", "/setup", nil, &setup, 200)
+	if !setup.Needed {
+		t.Fatal("a new panel must ask for the first account")
+	}
+	s, end, err := people(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := s.SetupToken(ctx)
+	end()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := m{"token": token + "x", "name": "Bora", "email": "owner@example.com", "password": e2ePassword, "locale": "tr"}
+	if res, err := http.Post(b.base+"/setup", "application/json", strings.NewReader("{}")); err != nil || res.StatusCode != 403 {
+		t.Fatalf("a change without the panel's header: %v, %v", res, err)
+	}
+	b.call("GET", "/apps", nil, nil, 401)
+	var refused m
+	func() { // the wrong code must not create the owner
+		req, _ := http.NewRequest("POST", b.base+"/setup", strings.NewReader(string(must(json.Marshal(owner)))))
+		req.Header.Set("X-Gocker", "1")
+		res, err := b.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		_ = json.NewDecoder(res.Body).Decode(&refused)
+		if res.StatusCode < 400 || res.StatusCode >= 500 {
+			t.Fatalf("a wrong setup code: status %d, %v", res.StatusCode, refused)
+		}
+	}()
+	owner["token"] = token
+	b.call("POST", "/setup", owner, nil, 200)
+	owner["email"] = "second@example.com"
+	b.call("POST", "/setup", owner, nil, 409)
+	return cfg, b
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func TestPanelStarts(t *testing.T) {
+	cfg, b := startGocker(t)
+	var me struct {
+		User          struct{ Email, RoleID string }
+		Version, OS   string
+		CanCreateFrom map[string]bool
+	}
+	b.call("GET", "/me", nil, &me, 200)
+	if me.User.Email != "owner@example.com" || me.Version == "" || me.OS == "" || !me.CanCreateFrom["git"] {
+		t.Fatalf("GET /me: %+v", me)
+	}
+	// Every page a new owner can open must have its data.
+	for _, p := range []string{"/apps", "/deployments", "/repos", "/git/accounts", "/drivers", "/catalog", "/proxy", "/system", "/metrics?range=1h", "/metrics/apps", "/alerts", "/security",
+		"/users", "/invites", "/roles", "/roles/options", "/audit", "/settings/security", "/me/sessions", "/me/tokens", "/mail/settings", "/mail/presets", "/mail/outbox", "/channels",
+		"/access", "/tunnel", "/tunnel/guide?method=ssh&os=macos", "/backups"} {
+		b.call("GET", p, nil, nil, 200)
+	}
+	if err := serve(t.Context(), cfg); err == nil {
+		t.Fatal("a second Gocker must not start on the same data folder")
+	}
+	// Another web site that resolves to this machine must not reach the panel.
+	req, _ := http.NewRequest("GET", b.base+"/setup", nil)
+	req.Host = "evil.example"
+	res, err := b.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("foreign host name: status %d", res.StatusCode)
+	}
+}
+
+type appAnswer struct {
+	Item struct {
+		ID, Slug, State string
+		Health          struct{ En string }
+		Current         *struct {
+			ID     string
+			Number int
+			Status string
+		}
+	}
+}
+
+// site is one app as its visitors see it.
+type site struct {
+	t        *testing.T
+	b        *browser
+	cfg      config.Config
+	id, slug string
+}
+
+func (s site) view() (a appAnswer) { s.b.call("GET", "/apps/"+s.id, nil, &a, 200); return a }
+
+func (s site) visit() (int, string) {
+	req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+"/", nil)
+	req.Host = s.slug + ".localhost"
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(body)
+}
+
+func (s site) waitLive(number int) {
+	s.t.Helper()
+	var last appAnswer
+	defer func() {
+		if s.t.Failed() {
+			var log struct{ Items []struct{ ID string } }
+			s.b.call("GET", "/apps/"+s.id+"/deployments", nil, &log, 200)
+			for _, d := range log.Items {
+				var one struct{ Log string }
+				s.b.call("GET", "/deployments/"+d.ID, nil, &one, 200)
+				s.t.Logf("deployment %s:\n%s", d.ID, one.Log)
+			}
+			s.t.Logf("last state: %+v", last)
+		}
+	}()
+	eventually(s.t, fmt.Sprintf("version %d to be live", number), 3*time.Minute, func() bool {
+		last = s.view()
+		return last.Item.State == "running" && last.Item.Current != nil && last.Item.Current.Number == number
+	})
+}
+
+// TestDeploy goes the whole way: a repository, an app without a container, a new version without a gap,
+// back to the old one, and a colleague who may only look. It needs GitHub.
+func TestDeploy(t *testing.T) {
+	if os.Getenv("GOCKER_NET_TEST") != "1" {
+		t.Skip("set GOCKER_NET_TEST=1 to fetch a small public repository")
+	}
+	cfg, b := startGocker(t)
+	var repo struct {
+		Item struct{ ID, DefaultBranch string }
+	}
+	b.call("POST", "/repos", m{"cloneUrl": "https://github.com/octocat/Hello-World.git"}, &repo, 200)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := func(v string) []m { return []m{{"key": "GOCKER_E2E_APP", "value": v, "secret": false}} }
+	create := func(name string) site {
+		var a appAnswer
+		b.call("POST", "/apps", m{"name": name, "source": "git", "driver": "process", "repoId": repo.Item.ID, "branch": repo.Item.DefaultBranch, "runCmd": `"` + self + `"`, "web": true, "env": env(name + " v1")}, &a, 200)
+		return site{t, b, cfg, a.Item.ID, a.Item.Slug}
+	}
+	blog, shop := create("Blog"), create("Shop")
+	blog.waitLive(1)
+	shop.waitLive(1)
+	if code, body := blog.visit(); code != 200 || body != "Blog v1" {
+		t.Fatalf("visitor sees %d %q", code, body)
+	}
+
+	// A new version while visitors keep coming: every answer must be good.
+	stop, bad := make(chan struct{}), make(chan string, 1)
+	visits := make(chan int, 1)
+	go func() {
+		n := 0
+		for {
+			select {
+			case <-stop:
+				visits <- n
+				return
+			case <-time.After(5 * time.Millisecond):
+				n++
+				if code, body := blog.visit(); code != 200 {
+					select {
+					case bad <- fmt.Sprintf("visit %d: %d %s", n, code, body):
+					default:
+					}
+				}
+			}
+		}
+	}()
+	b.call("PUT", "/apps/"+blog.id+"/env", m{"items": env("Blog v2")}, nil, 200)
+	first := blog.view().Item.Current.ID
+	b.call("POST", "/apps/"+blog.id+"/deploy", m{}, nil, 200)
+	blog.waitLive(2)
+	eventually(t, "visitors to see version 2", 10*time.Second, func() bool { _, body := blog.visit(); return body == "Blog v2" })
+	time.Sleep(300 * time.Millisecond)
+	close(stop)
+	t.Logf("%d visits during the update", <-visits)
+	select {
+	case s := <-bad:
+		t.Fatalf("a visitor saw an error during the update: %s", s)
+	default:
+	}
+	b.call("POST", "/apps/"+blog.id+"/rollback", m{"deploymentId": first}, nil, 200)
+	blog.waitLive(3)
+	if code, _ := blog.visit(); code != 200 {
+		t.Fatalf("after going back: status %d", code)
+	}
+
+	// A colleague whose role only includes the blog.
+	var role struct{ Item struct{ ID string } }
+	b.call("POST", "/roles", m{"name": "Blog readers", "description": "", "caps": []string{}, "grants": []m{{"kind": "app", "targetId": blog.id, "level": "view"}}}, &role, 200)
+	if role.Item.ID == "" {
+		var all struct{ Items []struct{ ID, Name string } }
+		b.call("GET", "/roles", nil, &all, 200)
+		for _, r := range all.Items {
+			if r.Name == "Blog readers" {
+				role.Item.ID = r.ID
+			}
+		}
+	}
+	var invite struct{ Link string }
+	b.call("POST", "/invites", m{"email": "reader@example.com", "roleId": role.Item.ID}, &invite, 200)
+	reader := newBrowser(t, cfg.PanelAddr)
+	reader.call("POST", "/auth/invite/"+invite.Link[strings.LastIndex(invite.Link, "/")+1:], m{"name": "Reader", "password": e2ePassword + "!", "locale": "en"}, nil, 200)
+	var seen struct{ Items []struct{ ID string } }
+	reader.call("GET", "/apps", nil, &seen, 200)
+	if len(seen.Items) != 1 || seen.Items[0].ID != blog.id {
+		t.Fatalf("the reader sees %+v", seen.Items)
+	}
+	reader.call("GET", "/apps/"+blog.id, nil, nil, 200)
+	reader.call("POST", "/apps/"+blog.id+"/deploy", m{}, nil, 403)
+	reader.call("GET", "/apps/"+blog.id+"/env", nil, nil, 403)
+	reader.call("GET", "/apps/"+shop.id, nil, nil, 404)
+	reader.call("GET", "/repos/"+repo.Item.ID, nil, nil, 404)
+	reader.call("GET", "/users", nil, nil, 403)
+
+	// Deleting asks for the password again.
+	b.call("DELETE", "/apps/"+blog.id+"?data=1", nil, nil, 403)
+	b.call("POST", "/auth/confirm", m{"password": e2ePassword}, nil, 200)
+	b.call("DELETE", "/apps/"+blog.id+"?data=1", nil, nil, 200)
+	b.call("DELETE", "/apps/"+shop.id+"?data=1", nil, nil, 200) // the password counts for ten minutes
+	eventually(t, "the app to be gone for visitors", 10*time.Second, func() bool { code, _ := blog.visit(); return code != 200 })
+}
+
+// TestDeployImage does the same with a real container engine.
+func TestDeployImage(t *testing.T) {
+	if os.Getenv("GOCKER_DOCKER_TEST") != "1" {
+		t.Skip("set GOCKER_DOCKER_TEST=1 to use the container engine on this machine")
+	}
+	cfg, b := startGocker(t)
+	var a appAnswer
+	b.call("POST", "/apps", m{"name": "Web e2e", "source": "image", "driver": "docker", "image": "nginx:alpine", "port": 80, "web": true}, &a, 200)
+	s := site{t, b, cfg, a.Item.ID, a.Item.Slug}
+	s.waitLive(1)
+	if code, body := s.visit(); code != 200 || !strings.Contains(body, "nginx") {
+		t.Errorf("visitor sees %d %q", code, body)
+	}
+	b.call("POST", "/auth/confirm", m{"password": e2ePassword}, nil, 200)
+	b.call("DELETE", "/apps/"+s.id+"?data=1", nil, nil, 200)
+}

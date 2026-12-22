@@ -43,6 +43,7 @@ jobs:
       - name: Tests, with real Docker
         env:
           GOCKER_DOCKER_TEST: "1"
+          GOCKER_NET_TEST: "1"
         run: go test -race -timeout 10m ./...
       - name: Build for every system
         env:
@@ -72,6 +73,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -timeout 10m ./...
+        env:
+          GOCKER_NET_TEST: "1"
 
   freebsd:
     name: Tests on FreeBSD
@@ -108,5 +111,5 @@ jobs:
               t="$root/dist/tests/$(echo "$d" | tr / _).test"
               [ -f "$t" ] || continue
               echo "== $d"
-              (cd "$root/$d" && "$t" -test.timeout 10m)
+              (cd "$root/$d" && GOCKER_NET_TEST=1 "$t" -test.timeout 10m)
             done < "$root/dist/tests/dirs"
