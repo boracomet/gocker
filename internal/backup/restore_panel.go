@@ -1,0 +1,261 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+const keptSuffix = ".before-restore"
+
+// PutPanelBack puts a panel backup into a data folder. It refuses while a panel works with that folder.
+// Everything is unpacked beside the old files and checked before any of them is touched; the old ones are
+// kept as *.before-restore. The archive is not trusted: it may come from anywhere. note is what the person
+// has to know although it worked, usually nothing.
+func PutPanelBack(archivePath, dataDir string) (note core.Text, err error) {
+	release, err := Lock(dataDir)
+	if err != nil {
+		return note, err
+	}
+	defer release()
+	if st, err := os.Stat(archivePath); err != nil {
+		return note, err
+	} else if !st.Mode().IsRegular() {
+		return note, errNotAFile
+	}
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return note, err
+	}
+	defer f.Close()
+	if err := sweep(dataDir, restorePrefix, nil); err != nil {
+		return note, err
+	}
+	tmp, err := os.MkdirTemp(dataDir, restorePrefix)
+	if err != nil {
+		return note, err
+	}
+	defer os.RemoveAll(tmp)
+
+	ctx := context.Background()
+	s := New(Options{DataDir: dataDir})
+	m, err := unpack(ctx, f, kindPanel,
+		func(m *manifest) error { return s.need(dataDir, m.size()) },
+		// The name is one of three that check allows.
+		func(v manifestFile, in io.Reader) error {
+			return createFile(filepath.Join(tmp, v.Name), func(w io.Writer) error {
+				_, err := io.Copy(w, in)
+				return err
+			})
+		})
+	if err != nil {
+		return note, err
+	}
+	if err := checkKey(m, tmp, os.Getenv("GOCKER_SECRET")); err != nil {
+		return note, err
+	}
+	if err := checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
+		return note, errNewerPanel.With(err)
+	}
+	keepEngine, note, err := s.whoseEngine(ctx, tmp, dataDir)
+	if err != nil {
+		return core.Text{}, err
+	}
+	if err := swap(m, tmp, dataDir, keepEngine); err != nil {
+		return core.Text{}, errNotReplaced.With(err)
+	}
+	return note, nil
+}
+
+// whoseEngine decides whether docker.json of this machine stays. The Docker driver finds the containers and volumes
+// of a panel with it. A panel that was only just installed has its own, but no apps: keeping that one would hide the
+// data of every app that comes back, which may well still be on this machine.
+func (s *Service) whoseEngine(ctx context.Context, tmp, dataDir string) (stay bool, note core.Text, err error) {
+	here, err := readSmall(filepath.Join(dataDir, engineName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, note, nil
+	}
+	if err != nil {
+		return false, note, err
+	}
+	there, err := readSmall(filepath.Join(tmp, engineName))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(here, there) {
+		return true, note, nil
+	}
+	if err != nil {
+		return false, note, err
+	}
+	mine, err := s.dockerAppsHere(ctx, tmp, dataDir)
+	if err != nil {
+		slog.Warn("backup: the old database cannot be read, so its docker.json stays", "err", err)
+		mine = true
+	}
+	if !mine {
+		return false, note, nil
+	}
+	theirs, err := hasDockerApps(ctx, filepath.Join(tmp, dbName))
+	if theirs {
+		note = textTwoEngines
+	}
+	return true, note, err
+}
+
+// dockerAppsHere looks into a copy of the database that will be replaced: opening it would already change it.
+func (s *Service) dockerAppsHere(ctx context.Context, tmp, dataDir string) (bool, error) {
+	const old = "replaced.db"
+	for _, end := range []string{"", "-wal"} {
+		from, err := os.Open(filepath.Join(dataDir, dbName+end))
+		if errors.Is(err, fs.ErrNotExist) {
+			if end == "" {
+				return false, nil
+			}
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		err = createFile(filepath.Join(tmp, old+end), func(w io.Writer) error {
+			st, err := from.Stat()
+			if err == nil {
+				err = s.need(dataDir, uint64(st.Size()))
+			}
+			if err == nil {
+				_, err = io.Copy(w, from)
+			}
+			return err
+		})
+		if err = errors.Join(err, from.Close()); err != nil {
+			return false, err
+		}
+	}
+	return hasDockerApps(ctx, filepath.Join(tmp, old))
+}
+
+func hasDockerApps(ctx context.Context, name string) (has bool, err error) {
+	db, err := openDB(name, "rw")
+	if err != nil {
+		return false, err
+	}
+	var tables int
+	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name='apps'`).Scan(&tables); err == nil && tables > 0 {
+		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE driver='docker')`).Scan(&has)
+	}
+	return has, errors.Join(err, db.Close())
+}
+
+// checkKey makes sure that the panel will be able to read its secrets after the restore. passphrase is
+// what the panel would use instead of a key file.
+func checkKey(m *manifest, dir, passphrase string) error {
+	refuse := errUnwantedPassphrase
+	if m.Key == keyFromEnv {
+		if passphrase == "" {
+			return errNeedsPassphrase
+		}
+		refuse = errNeedsPassphrase
+	}
+	box, err := secret.Open(dir, passphrase)
+	if err == nil {
+		var word string
+		if word, err = box.Open(keyScope, m.KeyCheck); err == nil && word != keyWord {
+			err = errors.New("the key was not checked")
+		}
+	}
+	if err != nil && passphrase == "" {
+		return errDamaged.With(fmt.Errorf("encryption key: %w", err))
+	}
+	if err != nil {
+		return refuse.With(err)
+	}
+	return nil
+}
+
+// checkDatabase finds out whether this Gocker can work with the database, and brings it up to date.
+func checkDatabase(ctx context.Context, name string) error {
+	db, err := openDB(name, "ro")
+	if err != nil {
+		return err
+	}
+	var version int
+	err = db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version)
+	if err == nil && version < 1 {
+		err = errors.New("not a database of Gocker")
+	}
+	if err == nil {
+		err = quickCheck(ctx, db)
+	}
+	if err = errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	st, err := store.Open(name, nil) // no secret is read here
+	if err != nil {
+		return err
+	}
+	_, err = st.DB.ExecContext(ctx, onlyToday) // an older Gocker left more of it in its backups
+	if err := errors.Join(err, st.Close()); err != nil {
+		return err
+	}
+	if _, err := os.Stat(name + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(err, errors.New("the database could not be closed"))
+	}
+	return nil
+}
+
+// swap moves the old files aside and the new ones in. When one step fails all are taken back.
+func swap(m *manifest, from, dataDir string, keepEngine bool) (err error) {
+	old := []string{dbName, dbName + "-wal", dbName + "-shm", keyName}
+	if !keepEngine {
+		old = append(old, engineName)
+	}
+	suffix := keptSuffix
+	for _, name := range old {
+		if exists(filepath.Join(dataDir, name+keptSuffix)) { // kept by an earlier restore, and maybe still needed
+			suffix = "." + time.Now().Format("20060102-150405.000") + keptSuffix
+			break
+		}
+	}
+	var undo []func() error
+	defer func() {
+		for i := len(undo) - 1; err != nil && i >= 0; i-- {
+			err = errors.Join(err, undo[i]())
+		}
+	}()
+	move := func(from, to string) error {
+		if err := os.Rename(from, to); err != nil {
+			return err
+		}
+		undo = append(undo, func() error { return os.Rename(to, from) })
+		return nil
+	}
+	for _, name := range old {
+		path := filepath.Join(dataDir, name)
+		if err := move(path, path+suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	for _, f := range m.Files {
+		to := filepath.Join(dataDir, f.Name)
+		if f.Name == engineName && keepEngine {
+			continue
+		}
+		if err := move(filepath.Join(from, f.Name), to); err != nil {
+			return err
+		}
+	}
+	return syncDir(dataDir)
+}
+
+func exists(name string) bool {
+	_, err := os.Lstat(name)
+	return !errors.Is(err, fs.ErrNotExist)
+}

@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 )
 
@@ -19,18 +20,9 @@ type skipFunc func(rel string, dir bool) (skip, descend bool)
 
 // writeTree writes the folder root as a tar archive. Links are stored as links and never followed.
 func writeTree(ctx context.Context, tw *tar.Writer, root *os.Root, skip skipFunc) error {
-	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && rel != "." {
-			return nil // a folder that was deleted while we were looking; databases do that all the time
-		}
-		if err != nil {
-			return err
-		}
+	return walkTree(root, ".", func(rel string, d fs.DirEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if rel == "." {
-			return nil
 		}
 		if skip != nil {
 			if out, descend := skip(rel, d.IsDir()); out {
@@ -42,6 +34,36 @@ func writeTree(ctx context.Context, tw *tar.Writer, root *os.Root, skip skipFunc
 		}
 		return writeEntry(tw, root, rel, d)
 	})
+}
+
+// walkTree visits everything below dir in the order of the names. fs.WalkDir would refuse names that are not UTF-8,
+// which are ordinary on Linux, and with them the whole folder.
+func walkTree(root *os.Root, dir string, visit func(rel string, d fs.DirEntry) error) error {
+	f, err := root.Open(filepath.FromSlash(dir))
+	if errors.Is(err, fs.ErrNotExist) && dir != "." {
+		return nil // a folder that was deleted while we were looking; databases do that all the time
+	}
+	if err != nil {
+		return err
+	}
+	list, err := f.ReadDir(-1)
+	if err = errors.Join(err, f.Close()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	slices.SortFunc(list, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, d := range list {
+		rel := path.Join(dir, d.Name())
+		err := visit(rel, d)
+		if err == nil && d.IsDir() {
+			err = walkTree(root, rel, visit)
+		} else if err == fs.SkipDir {
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeEntry(tw *tar.Writer, root *os.Root, rel string, d fs.DirEntry) error {
@@ -157,14 +179,15 @@ func isSparse(h *tar.Header) bool {
 	return false
 }
 
-// extractArchive is extractTree for files that people bring: empty and incomplete ones are an error.
-// left names the links that were left out.
-func extractArchive(ctx context.Context, root *os.Root, r io.Reader) (left []string, err error) {
+// extractVolume unpacks the stored data of an app exactly as it was, with its links and permissions: whatever is
+// missing after a restore is lost. Empty and incomplete archives are an error. Links may point anywhere, as the app
+// itself could have made them; they are never followed here.
+func extractVolume(ctx context.Context, root *os.Root, r io.Reader) error {
 	in := &wholeTar{r: r}
-	if err := unpack(ctx, root, in, func(name string) { left = append(left, name) }); err != nil {
-		return left, err
+	if err := unpack(ctx, root, in, true); err != nil {
+		return err
 	}
-	return left, in.check()
+	return in.check()
 }
 
 // wholeTar notices archives that were cut off. A tar ends with blocks of zeros; without them the reader of
@@ -199,10 +222,16 @@ func (w *wholeTar) check() error {
 // extractTree unpacks a tar archive into root. os.Root makes sure that nothing is written outside,
 // not even through a link that came with the archive. Links that point outside are left out.
 func extractTree(ctx context.Context, root *os.Root, r io.Reader) error {
-	return unpack(ctx, root, r, func(string) {})
+	return unpack(ctx, root, r, false)
 }
 
-func unpack(ctx context.Context, root *os.Root, r io.Reader, leftOut func(string)) error {
+func unpack(ctx context.Context, root *os.Root, r io.Reader, exact bool) error {
+	exactly := func(name string, perm fs.FileMode) error { // when a file is created, the system may hold some back
+		if !exact || goruntime.GOOS == "windows" {
+			return nil
+		}
+		return root.Chmod(name, perm)
+	}
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
@@ -235,6 +264,10 @@ func unpack(ctx context.Context, root *os.Root, r io.Reader, leftOut func(string
 			if err := root.MkdirAll(local, perm|0o700); err != nil {
 				return err
 			}
+			// We have to get into every folder again, to put files there now and to copy them the next time.
+			if err := exactly(local, perm|0o700); err != nil {
+				return err
+			}
 		case tar.TypeReg:
 			if err := writeFile(root, local, perm|0o600, tr); err != nil {
 				return err
@@ -242,10 +275,12 @@ func unpack(ctx context.Context, root *os.Root, r io.Reader, leftOut func(string
 			if err := root.Chtimes(local, h.ModTime, h.ModTime); err != nil {
 				return err
 			}
+			if err := exactly(local, perm); err != nil {
+				return err
+			}
 		case tar.TypeSymlink:
 			target := filepath.FromSlash(h.Linkname)
-			if filepath.IsAbs(target) || path.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.Join(filepath.Dir(local), target)) {
-				leftOut(name)
+			if !exact && (filepath.IsAbs(target) || path.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.Join(filepath.Dir(local), target))) {
 				continue
 			}
 			if err := root.Remove(local); err != nil && !errors.Is(err, fs.ErrNotExist) {

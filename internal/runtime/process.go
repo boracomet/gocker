@@ -431,7 +431,7 @@ func (p *Process) WriteVolume(ctx context.Context, appID, name string, r io.Read
 	if err != nil {
 		return errVolumeFailed.With(err)
 	}
-	left, err := extractArchive(ctx, root, r)
+	err = extractVolume(ctx, root, r)
 	root.Close()
 	switch {
 	case ctx.Err() != nil:
@@ -440,9 +440,6 @@ func (p *Process) WriteVolume(ctx context.Context, appID, name string, r io.Read
 		return errVolumeFailed.With(err)
 	case err != nil:
 		return errBadArchive.With(err)
-	}
-	if len(left) > 0 {
-		slog.Warn("process: links that point outside the storage were left out", "app", appID, "volume", name, "links", len(left), "first", left[0])
 	}
 	moved := os.Rename(dir, old)
 	if moved != nil && !errors.Is(moved, fs.ErrNotExist) {

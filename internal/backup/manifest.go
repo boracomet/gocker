@@ -1,0 +1,117 @@
+package backup
+
+import (
+	"encoding/hex"
+	"math"
+	"regexp"
+	"runtime/debug"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const (
+	kindPanel = "panel"
+	kindApp   = "app"
+
+	formatVersion = 1
+	manifestName  = "manifest.json"
+	dbName        = "gocker.db"
+	keyName       = "secret.key"
+	engineName    = "docker.json" // how the Docker driver recognises its containers and volumes
+
+	keyFromFile = "file"
+	keyFromEnv  = "environment"
+
+	maxManifest  = 1 << 20
+	maxSmallFile = 1 << 20 // secret.key and docker.json
+)
+
+// manifest is the first file of every backup.
+type manifest struct {
+	Version int    `json:"version"` // of this format
+	Kind    string `json:"kind"`
+	Time    string `json:"time"`             // RFC 3339, UTC
+	Gocker  string `json:"gocker,omitempty"` // the program that wrote it, when known
+
+	// Panel backups only.
+	Key      string    `json:"key,omitempty"`      // where the encryption key was: "file" or "environment"
+	KeyCheck string    `json:"keyCheck,omitempty"` // a sealed word that only opens with the right key
+	Note     core.Text `json:"note,omitzero"`
+
+	App   *manifestApp   `json:"app,omitempty"` // app backups only
+	Files []manifestFile `json:"files"`         // in the order in which they follow
+}
+
+type manifestApp struct {
+	ID     string `json:"id"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
+
+	Unused []string `json:"unused,omitempty"` // volumes that held nothing yet and are not among the files
+}
+
+type manifestFile struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Volume string `json:"volume,omitempty"`
+	Path   string `json:"path,omitempty"` // where the app sees the volume
+}
+
+func newManifest(kind string, at time.Time) manifest {
+	m := manifest{Version: formatVersion, Kind: kind, Time: at.UTC().Format(time.RFC3339)}
+	if b, ok := debug.ReadBuildInfo(); ok {
+		m.Gocker = b.Main.Version
+	}
+	return m
+}
+
+var volumePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+func volumeFile(volume string) string { return "volumes/" + volume + ".tar" }
+
+// check decides whether a manifest describes a backup of this kind. The names of all files come from
+// here on: nothing an archive says is ever used as a path.
+func (m *manifest) check(kind string) error {
+	if m.Version > formatVersion {
+		return errNewerFormat
+	}
+	if m.Version != formatVersion || m.Kind == "" || len(m.Files) == 0 {
+		return errDamaged
+	}
+	if m.Kind != kind {
+		return errOtherKind
+	}
+	seen := map[string]bool{}
+	var total int64
+	for _, f := range m.Files {
+		sum, err := hex.DecodeString(f.SHA256)
+		if err != nil || len(sum) != 32 || seen[f.Name] || f.Size < 0 || f.Size > math.MaxInt64-total || !m.expects(f) {
+			return errDamaged
+		}
+		total += f.Size
+		seen[f.Name] = true
+	}
+	if kind == kindPanel && (!seen[dbName] || m.Key != keyFromFile && m.Key != keyFromEnv || seen[keyName] != (m.Key == keyFromFile)) {
+		return errDamaged
+	}
+	return nil
+}
+
+func (m *manifest) expects(f manifestFile) bool {
+	if m.Kind == kindApp {
+		return volumePattern.MatchString(f.Volume) && f.Name == volumeFile(f.Volume)
+	}
+	return f.Name == dbName || (f.Name == keyName || f.Name == engineName) && f.Size <= maxSmallFile
+}
+
+// size is what all files take once they are unpacked.
+func (m *manifest) size() uint64 {
+	var n uint64
+	for _, f := range m.Files {
+		n += uint64(f.Size)
+	}
+	return n
+}

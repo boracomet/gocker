@@ -28,7 +28,7 @@ const working = new WeakSet(); // a double click must not do things twice
 export async function run(el, fn) {
   if (el && working.has(el)) return;
   if (el) working.add(el);
-  const slow = setTimeout(() => el?.setAttribute('aria-busy', 'true'), 120);
+  const slow = setTimeout(() => document.querySelector('dialog[open]') && !el?.closest('dialog') || el?.setAttribute('aria-busy', 'true'), 120); // not while a dialog waits for the person
   try { return await fn(); } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'bad'); } finally { clearTimeout(slow); if (el) { working.delete(el); el.removeAttribute('aria-busy'); } }
 }
 

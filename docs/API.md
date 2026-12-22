@@ -171,7 +171,7 @@ A webhook channel sends `{id, event, severity, title, message, appId, link, at, 
 |---|---|
 | `GET /backups` *(backups.manage)* | lists app backups only for apps the person may *manage*, panel backups only for `*` → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
 | `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background. `kind: "panel"` needs `*`: it holds every secret of the panel and its key |
-| `PUT /backups/schedule` *(backups.manage)* | the schedule; `panel` can only be changed by `*`, and `apps` only gains or loses apps the person may *manage* |
+| `PUT /backups/schedule` *(backups.manage)* | the schedule; `panel`, `hour` and `keep` can only be changed by `*` (others send them back as they are, else 403), and `apps` only gains or loses apps the person may *manage* |
 | `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |
 | `POST /backups/:id/restore` *(backups.manage)* *confirm* | `{appId?}` → `{}`; app backups only: stops the app, puts its storage back, starts it, in the background (the item shows `running` meanwhile). `appId` puts it into another app that has storage with the same names, for example after the first one was deleted; needs *manage* there too. Panel backups are restored with `gocker restore <file>` |
 | `POST /backups/upload?appId=` *(backups.manage, manage on the app)* *confirm* | the file as the request's body (`application/octet-stream`), an app backup from this or another Gocker → `{item}`: checked, then listed as a backup of that app, so it can be restored |

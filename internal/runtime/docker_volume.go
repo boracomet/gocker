@@ -182,10 +182,18 @@ func (d *Docker) helper(ctx context.Context, e *engine, panel, volume string, re
 		}
 		id, err = e.create(ctx, name, r)
 	}
+	if err == nil {
+		d.mu.Lock()
+		d.helpers[id] = true
+		d.mu.Unlock()
+	}
 	return id, err
 }
 
-func (e *engine) dropHelper(ctx context.Context, id string) {
+func (d *Docker) dropHelper(ctx context.Context, e *engine, id string) {
+	d.mu.Lock()
+	delete(d.helpers, id)
+	d.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 	defer cancel()
 	if err := e.remove(ctx, id); err != nil {
@@ -222,11 +230,11 @@ func (d *Docker) ReadVolume(ctx context.Context, appID, name string) (io.ReadClo
 	res, err := e.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {"/" + helperMount}}, nil, "")
 	if err != nil {
 		cancel()
-		e.dropHelper(ctx, id)
+		d.dropHelper(ctx, e, id)
 		return nil, d.engineError(err)
 	}
 	return newTarPipe(cancel, func(w *tar.Writer) error {
-		defer e.dropHelper(ctx, id)
+		defer d.dropHelper(ctx, e, id)
 		defer res.Body.Close()
 		return copyTar(w, res.Body, func(n string) (string, error) {
 			n, err := entryName(n)
@@ -343,7 +351,7 @@ func (d *Docker) WriteVolume(ctx context.Context, appID, name string, r io.Reade
 	if err != nil {
 		return d.engineError(err)
 	}
-	defer e.dropHelper(ctx, id)
+	defer d.dropHelper(ctx, e, id)
 
 	var readErr error
 	in := newTarPipe(func() {}, func(w *tar.Writer) error {
@@ -422,4 +430,10 @@ func (d *Docker) RemoveVolume(ctx context.Context, appID, name string) error {
 		return nil
 	}
 	return d.engineError(err)
+}
+
+func (d *Docker) helping(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.helpers[id]
 }

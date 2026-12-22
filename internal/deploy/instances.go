@@ -72,6 +72,9 @@ var textNotStarted = core.T(
 // Restart implements core.Deployer. A stopped app is started.
 func (s *Service) Restart(ctx context.Context, appID string) error {
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
+		if s.held(app.ID) {
+			return errHeld
+		}
 		s.point(ctx, app.ID, "")
 		if err := s.halt(ctx, drv, cur.InstanceID, s.patience(ctx, app.ID)); err != nil {
 			return plain(err, "stop_failed", textNotStopped)
@@ -83,6 +86,9 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 // Start implements core.Deployer.
 func (s *Service) Start(ctx context.Context, appID string) error {
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
+		if s.held(app.ID) {
+			return errHeld
+		}
 		if app.Desired == core.StateRunning {
 			if inst, err := s.find(ctx, drv, cur.InstanceID); err == nil && inst != nil && inst.Running {
 				return nil

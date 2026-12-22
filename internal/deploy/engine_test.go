@@ -473,6 +473,38 @@ func TestStopStartRestart(t *testing.T) {
 	}
 }
 
+// While a backup job works with the stored data nothing may start the app, but it can be stopped.
+func TestHold(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	b.live(app.ID)
+	first, second := b.Hold(app.ID), b.Hold(app.ID)
+	b.must(b.Stop(bg, app.ID))
+	first()
+	first() // twice counts once
+	for name, do := range map[string]func() error{
+		"start":   func() error { return b.Start(bg, app.ID) },
+		"restart": func() error { return b.Restart(bg, app.ID) },
+		"deploy": func() error {
+			_, err := b.Deploy(bg, core.DeployRequest{AppID: app.ID})
+			return err
+		},
+	} {
+		if err := do(); !errors.Is(err, errHeld) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	b.reconcile(bg)
+	if st, _ := b.state(app.ID); st != stateStopped {
+		t.Errorf("the app is %s", st)
+	}
+	second()
+	b.must(b.Start(bg, app.ID))
+	if st, _ := b.state(app.ID); st != stateRunning {
+		t.Errorf("afterwards the app is %s", st)
+	}
+}
+
 func TestDeleteCancelsAndCleansUp(t *testing.T) {
 	b := newBench(t)
 	app := b.addApp(nil, nil, []core.Volume{{Name: "data", Path: "/data"}})

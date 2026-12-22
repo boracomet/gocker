@@ -1,0 +1,410 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+)
+
+// Routes implements httpx.Module.
+func (s *Service) Routes(_, api *gin.RouterGroup) {
+	g := api.Group("/backups", httpx.Need(core.CapBackups))
+	g.GET("", s.list)
+	g.POST("", s.create)
+	g.PUT("/schedule", s.putSchedule)
+	g.POST("/upload", s.o.Confirm, s.receive)
+	g.GET("/:id/download", s.o.Confirm, s.download)
+	g.POST("/:id/restore", s.o.Confirm, s.restore)
+	g.DELETE("/:id", s.o.Confirm, s.remove)
+}
+
+type view struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	AppID     string `json:"appId"`
+	AppName   string `json:"appName"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
+	Status    string `json:"status"`
+	Error     string `json:"error"` // in the language of the person who asks; also a note on a finished one
+	CreatedAt int64  `json:"createdAt"`
+}
+
+func (s *Service) view(r record, app core.App, p *core.Principal) view {
+	v := view{ID: r.ID, Kind: r.Kind, AppID: r.AppID, AppName: app.Name, Size: r.Size, SHA256: r.SHA256, Status: r.Status, Error: join(r.From, r.Note).In(p.Locale), CreatedAt: r.CreatedAt}
+	if s.isRestoring(r.ID) {
+		v.Status = statusRunning // the page then shows that something is going on and keeps looking
+	}
+	return v
+}
+
+// may reports whether somebody may see and use the backups of an app. What they may not is answered like something
+// that does not exist. A panel backup holds every secret, and nobody can say any more who managed a deleted app: both,
+// which have no slug, are for people who may do everything.
+func may(p *core.Principal, app core.App) bool {
+	if app.Slug == "" {
+		return p.Can(core.CapAll)
+	}
+	return p.LevelOn(app) >= core.LevelManage
+}
+
+// find returns the backup of the route together with its app, or answers the request itself.
+func (s *Service) find(c *gin.Context) (r record, app core.App, ok bool) {
+	ctx := c.Request.Context()
+	r, err := s.record(ctx, c.Param("id"))
+	if err == nil {
+		if app = s.appOf(ctx, r); !may(httpx.User(c), app) {
+			err = core.ErrNotFound
+		}
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return record{}, core.App{}, false
+	}
+	return r, app, true
+}
+
+func (s *Service) list(c *gin.Context) {
+	ctx, p := c.Request.Context(), httpx.User(c)
+	// Limited for each app alone, so one with many backups never hides those of another.
+	all, err := s.records(ctx, `WHERE rowid IN (SELECT n FROM (SELECT rowid AS n, ROW_NUMBER() OVER (PARTITION BY kind, app_id ORDER BY rowid DESC) AS place FROM backups) WHERE place<=?)
+		ORDER BY created_at DESC, rowid DESC`, maxListed)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	apps, err := s.apps(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	items := []view{}
+	for _, r := range all {
+		app, there := apps[r.AppID]
+		if !there && r.Kind == kindApp {
+			app = deletedApp(r)
+		}
+		if may(p, app) {
+			items = append(items, s.view(r, app, p))
+		}
+	}
+	plan, err := s.schedule(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "schedule": plan.seenBy(p, apps), "folder": s.folder})
+}
+
+// seenBy leaves out the apps that somebody may not manage, and deleted ones.
+func (v schedule) seenBy(p *core.Principal, apps map[string]core.App) schedule {
+	v.Apps = slices.DeleteFunc(slices.Clone(v.Apps), func(id string) bool { app, there := apps[id]; return !there || !may(p, app) })
+	return v
+}
+
+func (s *Service) apps(ctx context.Context) (map[string]core.App, error) {
+	all, err := s.st.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]core.App{}
+	for _, a := range all {
+		out[a.ID] = a
+	}
+	return out, nil
+}
+
+func (s *Service) create(c *gin.Context) {
+	var in struct {
+		Kind  string `json:"kind"`
+		AppID string `json:"appId"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	// The browser may leave as soon as it has asked: the job goes on without it.
+	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
+	app, err := s.target(ctx, p, in.Kind, in.AppID)
+	if err == nil {
+		err = s.full(ctx, in.Kind, app.ID)
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if !s.tryTake() {
+		httpx.Fail(c, errBusy)
+		return
+	}
+	r, end, err := s.begin(ctx, in.Kind, app, p.UserID, "")
+	if err != nil {
+		s.give()
+		httpx.Fail(c, err)
+		return
+	}
+	answer := s.view(*r, app, p)
+	started := s.launch(func(ctx context.Context) {
+		defer s.give()
+		defer end()
+		_ = s.runBackup(ctx, r, app, 0) // it has told everybody itself
+	})
+	if !started {
+		logIf("row not removed", s.forget(ctx, r.ID))
+		end()
+		s.give()
+		httpx.Fail(c, errClosing)
+		return
+	}
+	s.audit(ctx, p, "backup.create", r.ID, map[string]any{"kind": r.Kind, "app": app.Name})
+	httpx.OK(c, gin.H{"item": answer})
+}
+
+// target checks what somebody wants to back up. Mistakes that can be known at once are answered at once.
+func (s *Service) target(ctx context.Context, p *core.Principal, kind, appID string) (core.App, error) {
+	switch {
+	case kind == kindPanel && appID == "":
+		if !may(p, core.App{}) {
+			return core.App{}, core.ErrNotFound
+		}
+		return core.App{}, nil
+	case kind != kindApp:
+		return core.App{}, errBadKind
+	}
+	app, err := s.managed(ctx, p, appID)
+	if err != nil {
+		return core.App{}, err
+	}
+	if _, err := s.driver(app); err != nil {
+		return core.App{}, err
+	}
+	return app, s.hasStorage(ctx, app)
+}
+
+func (s *Service) managed(ctx context.Context, p *core.Principal, appID string) (core.App, error) {
+	app, err := s.st.App(ctx, appID)
+	if err == nil && !may(p, app) {
+		err = core.ErrNotFound
+	}
+	return app, err
+}
+
+func (s *Service) hasStorage(ctx context.Context, app core.App) error {
+	vols, err := s.st.Volumes(ctx, app.ID)
+	if err == nil && len(vols) == 0 {
+		return errNoStorage
+	}
+	return err
+}
+
+func (s *Service) putSchedule(c *gin.Context) {
+	var in struct {
+		Panel bool     `json:"panel"`
+		Apps  []string `json:"apps"`
+		Hour  *int     `json:"hour"`
+		Keep  int      `json:"keep"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	ctx, p := c.Request.Context(), httpx.User(c)
+	if in.Hour == nil || *in.Hour < 0 || *in.Hour > 23 {
+		httpx.Fail(c, core.Bad("hour", "bad_hour", core.T("Choose an hour from 0 to 23.", "0 ile 23 arasında bir saat seçin.")))
+		return
+	}
+	if in.Keep < 1 || in.Keep > maxKeep {
+		httpx.Fail(c, core.Bad("keep", "bad_keep", core.Tf("Keep between 1 and %d backups.", "1 ile %d arasında yedek saklayın.", maxKeep)))
+		return
+	}
+	s.planning.Lock()
+	defer s.planning.Unlock()
+	old, err := s.schedule(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	// These three concern every app and the panel itself.
+	if !p.Can(core.CapAll) && (in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep) {
+		httpx.Fail(c, errNotYourSchedule)
+		return
+	}
+	apps, err := s.apps(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	chosen, err := s.scheduledApps(ctx, p, apps, in.Apps, old.Apps)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, Hour: *in.Hour, Keep: in.Keep}, old.Since}
+	if old.empty() || old.Hour != next.Hour {
+		next.Since = s.now().UnixMilli()
+	}
+	if err := s.st.SetSetting(ctx, settingSchedule, next); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "hour": next.Hour, "keep": next.Keep})
+	httpx.OK(c, next.seenBy(p, apps))
+}
+
+// scheduledApps checks the chosen apps. Apps that this person may not manage are not shown to them, so they stay as
+// they were. IDs of apps that were deleted meanwhile are dropped.
+func (s *Service) scheduledApps(ctx context.Context, p *core.Principal, apps map[string]core.App, ids, before []string) ([]string, error) {
+	out := []string{}
+	for _, id := range before {
+		if app, there := apps[id]; there && !may(p, app) {
+			out = append(out, id)
+		}
+	}
+	for _, id := range uniq(ids) {
+		app, there := apps[id]
+		if !there || slices.Contains(out, id) {
+			continue
+		}
+		if !may(p, app) {
+			return nil, core.ErrNotFound
+		}
+		if !slices.Contains(before, id) {
+			switch err := s.hasStorage(ctx, app); {
+			case errors.Is(err, errNoStorage):
+				return nil, core.Bad("apps", "no_storage", core.Tf(
+					"%s has no storage, so there is no data to copy. Its settings are part of the panel backup.",
+					"%s uygulamasının depolama alanı yok, bu yüzden kopyalanacak veri de yok. Ayarları panel yedeğinin içindedir.", app.Name))
+			case err != nil:
+				return nil, err
+			}
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func (s *Service) download(c *gin.Context) {
+	r, app, ok := s.find(c)
+	if !ok {
+		return
+	}
+	f, err := s.openBackup(r)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	// A copy of the panel or of an app's data leaves the machine: that belongs in the activity list.
+	s.audit(c.Request.Context(), httpx.User(c), "backup.download", r.ID, map[string]any{"kind": r.Kind, "app": app.Name})
+	c.Header("Content-Type", "application/gzip")
+	c.Header("Content-Disposition", `attachment; filename="`+r.File+`"`) // our own name, see filePattern
+	http.ServeContent(c.Writer, c.Request, "", st.ModTime(), f)
+}
+
+func (s *Service) restore(c *gin.Context) {
+	var in struct {
+		AppID string `json:"appId"` // "" = the app it was made of
+	}
+	r, app, ok := s.find(c)
+	if !ok || c.Request.ContentLength != 0 && !httpx.Bind(c, &in) {
+		return
+	}
+	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
+	if in.AppID != "" && in.AppID != app.ID {
+		var err error
+		if app, err = s.managed(ctx, p, in.AppID); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
+	if err := s.canRestore(ctx, r, app); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if !s.tryTake() {
+		httpx.Fail(c, errBusy)
+		return
+	}
+	end := s.hold(r.ID)
+	s.setRestoring(r.ID)
+	done := func() {
+		s.setRestoring("")
+		end()
+		s.give()
+	}
+	if !s.launch(func(ctx context.Context) {
+		defer done()
+		s.runRestore(ctx, r, app, p.UserID)
+	}) {
+		done()
+		httpx.Fail(c, errClosing)
+		return
+	}
+	s.audit(ctx, p, "backup.restore", r.ID, map[string]any{"app": app.Name, "from": r.CreatedAt})
+	httpx.OK(c, nil)
+}
+
+// canRestore answers the mistakes that can be known without reading the whole file.
+func (s *Service) canRestore(ctx context.Context, r record, app core.App) error {
+	switch {
+	case r.Kind == kindPanel:
+		return errPanelRestore
+	case app.Slug == "":
+		return errAppGone
+	}
+	if _, err := s.driver(app); err != nil {
+		return err
+	}
+	f, err := s.openBackup(r)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	m, err := peek(f, kindApp)
+	if err != nil {
+		return err
+	}
+	if m.App == nil {
+		return errDamaged
+	}
+	return s.volumesExist(ctx, app, m)
+}
+
+func (s *Service) remove(c *gin.Context) {
+	r, app, ok := s.find(c)
+	if !ok {
+		return
+	}
+	if s.held(r.ID) || r.Status == statusRunning {
+		httpx.Fail(c, errInUse)
+		return
+	}
+	if needed, err := s.needed(c.Request.Context(), r); err != nil {
+		httpx.Fail(c, err)
+		return
+	} else if needed {
+		httpx.Fail(c, errNeeded)
+		return
+	}
+	// The file goes first: a file without an entry would stay on the disk, with everything that is in it.
+	if err := s.removeFile(r); err != nil {
+		httpx.Fail(c, errNotDeleted.With(err))
+		return
+	}
+	ctx := context.WithoutCancel(c.Request.Context())
+	if err := s.forget(ctx, r.ID); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.audit(ctx, httpx.User(c), "backup.delete", r.ID, map[string]any{"kind": r.Kind, "app": app.Name})
+	httpx.OK(c, nil)
+}

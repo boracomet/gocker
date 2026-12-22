@@ -25,6 +25,7 @@ type lane struct {
 	working bool // work is running for this lane
 	fixing  bool // a repair is on its way
 	deleted bool
+	holds   int    // backup jobs that work with the app's data: nothing may start it
 	target  string // where the proxy sends traffic, "" = nowhere
 	seen    bool   // the driver told us about this app at least once
 	w       watch
@@ -179,8 +180,33 @@ func (s *Service) shut(l *lane) error {
 		return core.ErrNotFound
 	case s.closed:
 		return errClosing
+	case l.holds > 0:
+		return errHeld
 	}
 	return nil
+}
+
+var errHeld = core.Conflict("app_held", core.T(
+	"The stored data of this app is being backed up or restored right now. Please wait until that is done; it starts again by itself if it was running.",
+	"Şu anda bu uygulamanın saklanan verileri yedekleniyor ya da geri yükleniyor. Lütfen bitmesini bekleyin; çalışıyorduysa kendiliğinden yeniden başlar."))
+
+// Hold keeps an app from being started, also as a new version, until release is called. It may still be stopped.
+func (s *Service) Hold(appID string) (release func()) {
+	l := s.lane(appID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l.holds++
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		l.holds--
+	})
+}
+
+func (s *Service) held(appID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.laneLocked(appID).holds > 0
 }
 
 // put makes j the request that waits and returns the one it replaces.

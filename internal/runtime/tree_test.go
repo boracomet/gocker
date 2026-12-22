@@ -3,6 +3,7 @@ package runtime
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,6 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -67,6 +67,11 @@ func TestFullLinksInsideStorageSurvive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for name, perm := range map[string]os.FileMode{"v2/file": 0o466, "sub/f": 0o440, "sub": 0o770} {
+		if err := os.Chmod(filepath.Join(dir, name), perm); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r, err := p.ReadVolume(bg, "app_1", "data")
 	if err != nil {
 		t.Fatal(err)
@@ -76,18 +81,23 @@ func TestFullLinksInsideStorageSurvive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	said := warnings(t)
 	if err := p.WriteVolume(bg, "app_2", "data", bytes.NewReader(raw)); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := p.volumeDir("app_2", "data")
-	for link, want := range map[string]string{"current": "v2", "sub/up": "../v2/file"} {
+	for link, want := range map[string]string{"current": "v2", "sub/up": "../v2/file", "outside": "/etc/hosts"} {
 		if got, err := os.Readlink(filepath.Join(other, link)); err != nil || got != want {
 			t.Errorf("%s leads to %q %v", link, got, err)
 		}
 	}
-	if !strings.Contains(said.String(), "first=outside") || !strings.Contains(said.String(), "links=1") {
-		t.Errorf("nobody learns that a link is missing: %q", said)
+	for name, want := range map[string]os.FileMode{"v2/file": 0o466, "sub/f": 0o440, "sub": 0o770} {
+		if st, err := os.Stat(filepath.Join(other, name)); err != nil || st.Mode().Perm() != want {
+			t.Errorf("%s: %v %v, want %v", name, st.Mode(), err, want)
+		}
+	}
+	// A second restore replaces the first, whatever its permissions say.
+	if err := p.WriteVolume(bg, "app_2", "data", bytes.NewReader(raw)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -143,5 +153,28 @@ func TestOtherNamesOfHiddenFiles(t *testing.T) {
 	}
 	if hiddenOn("ENV~1", false) || hiddenOn("a:b", false) {
 		t.Error("elsewhere these are names like any other")
+	}
+}
+
+// Linux allows any bytes in a name. One such file must not keep a whole volume from being copied.
+func TestNamesThatAreNotUTF8(t *testing.T) {
+	const odd = "caf\xe9.txt"
+	from, to := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(from, odd), []byte("x"), 0o600); err != nil {
+		t.Skip("this system refuses such names")
+	}
+	if got, err := os.ReadDir(from); err != nil || len(got) != 1 || got[0].Name() != odd {
+		t.Skip("this system changes such names")
+	}
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	if err := errors.Join(writeTree(t.Context(), tw, openRoot(t, from), nil), tw.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractTree(t.Context(), openRoot(t, to), &b); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(to, odd)); err != nil || string(raw) != "x" {
+		t.Fatalf("%q, %v", raw, err)
 	}
 }

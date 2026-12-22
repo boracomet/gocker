@@ -212,8 +212,9 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 			continue
 		}
 		if f.Labels[labelHelper] != "" {
-			// Left behind when the panel ended in the middle of a backup.
-			if time.Since(time.Unix(f.Created, 0)) > 6*time.Hour {
+			// Left behind when the panel ended in the middle of a backup. One that is only just being created is not
+			// in our list yet, hence the minute.
+			if !d.helping(f.Id) && time.Since(time.Unix(f.Created, 0)) > time.Minute {
 				if err := e.remove(ctx, f.Id); err != nil {
 					slog.Warn("docker: could not remove an old helper container", "err", err)
 				}

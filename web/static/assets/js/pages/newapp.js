@@ -77,13 +77,15 @@ export default async function newapp({ query, signal }) {
       const driver = old.driver ?? (process ? 'process' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
       // The first note about a Dockerfile only repeats that it is used.
       const notes = found.notes.slice(found.dockerfile ? 1 : 0).map((n) => h('p', { class: 'small' }, tx(n)));
+      const how = h('div', { class: 'form' }, // only for containers
+        field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
+        field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }));
       const more = h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
         field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'), onchange: (e) => again({ dir: e.target.value.trim() }) }),
         from.process ? field('driver', t('Where it runs', 'Nerede çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', t('In a container (safer)', 'Konteynerde (daha güvenli)')]] : []), ['process', t('Directly on this machine', 'Doğrudan bu makinede')]], onchange: (e) => tell(e.target.value) }) : h('input', { type: 'hidden', name: 'driver', value: 'docker' }),
-        field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
-        field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }),
-        field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' })));
+        how, field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' })));
       const tell = (where) => {
+        how.hidden = where === 'process';
         const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
         if (unused) more.open = true;
         fill(told, problem ? note('warn', problem)

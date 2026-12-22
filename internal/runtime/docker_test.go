@@ -722,3 +722,17 @@ func TestBuildArgNames(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A copy of a large volume may take many hours. Its helper stays, one that a dead panel left behind goes.
+func TestOldHelpersAreRemoved(t *testing.T) {
+	f := newFakeEngine(t)
+	d := f.driver("")
+	busy, left := f.add(panelLabels(sharedPanel, labels{labelHelper: "volume"})), f.add(panelLabels(sharedPanel, labels{labelHelper: "volume"}))
+	d.helpers[busy] = true
+	if got, err := d.List(bg); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if f.containers[busy] == nil || f.containers[left] != nil {
+		t.Errorf("in use: %v, left behind: %v", f.containers[busy] != nil, f.containers[left] != nil)
+	}
+}
