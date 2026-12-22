@@ -31,9 +31,9 @@ Measured on 22 December 2026 on identical fresh Linux machines (Ubuntu 24.04, 2 
 | Linux with Docker, idle | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
 | Memory of all its processes (PSS) | **33 MB** | 354 MB | 649 MB |
-| Memory as `docker stats` counts it | **10 MB** | 195 MB | 475 MB |
+| Memory as `docker stats` counts it | **10.5 MB** | 195 MB | 475 MB |
 | Processor, percent of one core | **0.02 %** | 0.2 % | 6 % |
-| Disk after the installation | **31 MB** | 2.1 GB | 1.8 GB |
+| Disk after the installation | **34 MB** | 2.1 GB | 1.8 GB |
 | Containers it needs for itself | **0** | 3 | 6 |
 
 | On a Mac, idle | Gocker | Dokploy, Coolify |

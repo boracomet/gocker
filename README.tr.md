@@ -28,9 +28,9 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 | Docker'lı Linux, boşta | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
 | Tüm süreçlerinin belleği (PSS) | **33 MB** | 354 MB | 649 MB |
-| `docker stats` ölçüsüyle bellek | **10 MB** | 195 MB | 475 MB |
+| `docker stats` ölçüsüyle bellek | **10,5 MB** | 195 MB | 475 MB |
 | İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
-| Kurulumdan sonra disk | **31 MB** | 2,1 GB | 1,8 GB |
+| Kurulumdan sonra disk | **34 MB** | 2,1 GB | 1,8 GB |
 
 Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
 

@@ -4,21 +4,21 @@ A panel runs all day, also when nobody looks at it. This compares what Gocker, D
 
 ## Linux with Docker
 
-Two fresh machines per product: GitHub's `ubuntu-24.04` runners with 2 processors, 7.7 GB of memory, kernel 7.0.0-1020-azure and Docker 28.0.4. All containers and images were removed first.
+Two fresh machines per product: GitHub's `ubuntu-24.04` runners with 2 processors, 7.7 GB of memory, kernel 7.0.0-1020-azure and Docker 28.0.4. All containers and images were removed first. Gocker was measured again the same evening on the same kind of machine, after seven more languages were added; the table shows that run (the first one gave 32.5 and 32.6 MB).
 
 | | Gocker | | Dokploy v0.31.13 | | Coolify 4.7.13 | |
 |---|---:|---:|---:|---:|---:|---:|
 | Machine | 1 | 2 | 1 | 2 | 1 | 2 |
-| Memory of all processes, PSS (MB) | 32.5 | 32.6 | 352.2 | 354.9 | 649.3 | 649.2 |
-| Memory as `docker stats` counts it (MB) | 9.9 | 10.2 | 193.6 | 195.6 | 475.5 | 474.6 |
-| Highest sample of that (MB) | 10.3 | 10.5 | 197.1 | 197.8 | 481.7 | 481.9 |
+| Memory of all processes, PSS (MB) | 33.3 | 33.2 | 352.2 | 354.9 | 649.3 | 649.2 |
+| Memory as `docker stats` counts it (MB) | 10.5 | 10.5 | 193.6 | 195.6 | 475.5 | 474.6 |
+| Highest sample of that (MB) | 10.8 | 10.8 | 197.1 | 197.8 | 481.7 | 481.9 |
 | Processor, percent of one core | 0.02 | 0.02 | 0.18 | 0.20 | 6.70 | 5.26 |
-| Disk after the installation (MB) | 31 | 31 | 2159 | 2159 | 1841 | 1806 |
-| The Docker engine at the same time (MB) | 142 | 142 | 367 | 364 | 302 | 300 |
+| Disk after the installation (MB) | 33.5 | 33.5 | 2159 | 2159 | 1841 | 1806 |
+| The Docker engine at the same time (MB) | 142 | 141 | 367 | 364 | 302 | 300 |
 
 1 MB is 1,048,576 bytes here. What was running, with the PSS of the first machine:
 
-- **Gocker**: one program, 32.5 MB. The web server for your apps and the database are part of it.
+- **Gocker**: one program, 33.3 MB. The web server for your apps and the database are part of it.
 - **Dokploy**: `dokploy` 181 MB, `traefik` 112 MB, `postgres` 59 MB.
 - **Coolify**: `coolify` 460 MB, `traefik` 114 MB, `postgres` 49 MB, `sentinel` 14 MB, `redis` 12 MB, an error page server 1 MB.
 

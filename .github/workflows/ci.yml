@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   test:
-    name: Linux tests and all builds
+    name: Linux tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,15 +45,30 @@ jobs:
           GOCKER_DOCKER_TEST: "1"
           GOCKER_NET_TEST: "1"
         run: go test -race -timeout 10m ./...
-      - name: Build for every system
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64; do
-            echo "$t"
-            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gocker
-          done
-          for os in darwin windows freebsd; do GOOS=$os go vet ./...; done
+
+  build:
+    name: Builds for ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, darwin, windows, freebsd]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # the shared one holds only what the tests need
+      - run: GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gocker
+      - run: GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gocker
+      - if: matrix.system != 'linux' # the tests already do that for Linux
+        run: go vet ./...
 
   systems:
     name: Tests on ${{ matrix.os }}
