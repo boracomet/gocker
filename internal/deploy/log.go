@@ -163,8 +163,8 @@ func (l *deployLog) Write(p []byte) (int, error) {
 	return l.lines.Write(p)
 }
 
-// say writes one of Gocker's own sentences, in the language of the person who deploys.
-func (l *deployLog) say(t core.Text) {
+// Say writes one of Gocker's own sentences, in the language of the person who deploys.
+func (l *deployLog) Say(t core.Text) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.lines.flush()

@@ -88,6 +88,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 - One panel manages one machine. Not supported: several servers, Docker Compose projects, private image registries, Git submodules and LFS, mailbox hosting (Gocker sends mail, it does not receive it), a terminal in the browser, visitor statistics and uptime checks, Cloudflare tunnels.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
+- Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md).
 
 ## Remove Gocker

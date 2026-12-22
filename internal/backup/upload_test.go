@@ -53,6 +53,9 @@ func TestUploadRefuses(t *testing.T) {
 	w.app("app_a", core.StateRunning, two())
 	w.app("app_b", core.StateRunning, map[string]map[string]string{"data": {"a": "1"}})
 	w.app("app_none", core.StateRunning, nil)
+	if l := w.idle(); len(l.Apps) != 2 || l.Apps[0].ID != "app_a" || l.Apps[1].ID != "app_b" {
+		t.Errorf("offered: %v", l.Apps)
+	}
 	good, panel := w.download(w.make(`{"kind":"app","appId":"app_a"}`).ID), w.download(w.make(`{"kind":"panel"}`).ID)
 	before := len(w.idle().Items)
 	for name, c := range map[string]struct{ who, app, body, want string }{

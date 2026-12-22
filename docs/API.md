@@ -169,7 +169,7 @@ A webhook channel sends `{id, event, severity, title, message, appId, link, at, 
 
 | Route | Body → answer |
 |---|---|
-| `GET /backups` *(backups.manage)* | lists app backups only for apps the person may *manage*, panel backups only for `*` → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
+| `GET /backups` *(backups.manage)* | lists app backups only for apps the person may *manage*, panel backups only for `*` → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], apps: [{id, name}] (with storage, and theirs to *manage*), schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
 | `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background. `kind: "panel"` needs `*`: it holds every secret of the panel and its key |
 | `PUT /backups/schedule` *(backups.manage)* | the schedule; `panel`, `hour` and `keep` can only be changed by `*` (others send them back as they are, else 403), and `apps` only gains or loses apps the person may *manage* |
 | `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |

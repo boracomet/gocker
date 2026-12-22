@@ -162,7 +162,7 @@ func TestLogFileIsBounded(t *testing.T) {
 	for range maxLogFile/len(line) + 20 {
 		_, _ = l.Write(line)
 	}
-	l.say(core.T("lost", "kayıp"))
+	l.Say(core.T("lost", "kayıp"))
 	l.Close()
 	st, err := os.Stat(b.logPath("dep_x"))
 	b.must(err)

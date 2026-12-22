@@ -76,9 +76,11 @@ var noteHidden = core.T(
 	"Note: the file .gitattributes of this repository leaves files out of downloads (export-ignore) or changes them (export-subst). If something is missing, look there.",
 	"Not: bu deponun .gitattributes dosyası bazı dosyaları indirmelerin dışında bırakıyor (export-ignore) ya da değiştiriyor (export-subst). Eksik bir şey varsa oraya bakın.")
 
-// say writes one line in both languages: a build log has many readers.
+// say writes one line. A log that knows the language of its reader chooses that one, any other gets both.
 func say(log io.Writer, t core.Text) {
-	if log != nil {
+	if l, ok := log.(interface{ Say(core.Text) }); ok {
+		l.Say(t)
+	} else if log != nil {
 		_, _ = fmt.Fprintf(log, "%s / %s\n", t.EN, t.TR)
 	}
 }

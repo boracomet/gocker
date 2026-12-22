@@ -88,6 +88,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 - Bir panel bir makineyi yönetir. Desteklenmeyenler: birden çok sunucu, Docker Compose projeleri, özel imaj depoları, Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz), tarayıcıda terminal, ziyaretçi istatistikleri ve erişilebilirlik takibi, Cloudflare tünelleri.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
+- Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
 - İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Gocker'ı kaldırmak

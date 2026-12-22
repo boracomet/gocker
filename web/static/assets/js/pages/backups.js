@@ -5,9 +5,9 @@ import { icon } from '../icons.js';
 import { can } from '../main.js';
 
 export default async function backups({ signal, refresh }) {
-  const [b, apps] = await Promise.all([get('/backups', { signal }), get('/apps', { signal })]);
+  const b = await get('/backups', { signal });
   // A backup of the panel holds every secret, so it is only for owners and administrators.
-  const all = can('*'), mine = apps.items.filter((a) => a.level === 'manage');
+  const all = can('*'), mine = b.apps;
   const st = { running: ['busy', t('Running', 'Sürüyor')], done: ['ok', t('Ready', 'Hazır')], failed: ['bad', t('Failed', 'Başarısız')] };
   const now = () => dialog(t('Back up now', 'Şimdi yedekle'), (close) => form({ label: t('Start', 'Başlat'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await post('/backups', v.what === 'panel' ? { kind: 'panel' } : { kind: 'app', appId: v.what }); close(); reload(); } }, field('what', t('What', 'Neyi'), { options: [...(all ? [['panel', t('The panel (settings, people, apps list)', 'Paneli (ayarlar, kişiler, uygulama listesi)')]] : []), ...mine.map((a) => [a.id, a.name + t(' (its stored data)', ' (saklanan verileri)')])] }), note('info', t('An app with stored data pauses for a moment while it is copied, so the copy is consistent.', 'Verisi olan bir uygulama, kopya tutarlı olsun diye yedeklenirken kısa süre durur.'))));
   const download = async (i) => { if (await ensureConfirmed()) h('a', { href: `/api/v1/backups/${i.id}/download`, download: true }).click(); };

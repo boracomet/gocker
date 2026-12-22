@@ -38,7 +38,9 @@ export default async function settings({ params, signal, refresh }) {
     await reloadMe();
     refresh();
   }
-  const codes = (list) => dialog(t('Keep these recovery codes', 'Bu kurtarma kodlarını saklayın'), (close) => [note('warn', t('If you lose your phone, each of these lets you in once. They are shown only now.', 'Telefonunuzu kaybederseniz her biri bir kez girmenizi sağlar. Yalnızca şimdi gösterilir.')), h('pre', { class: 'log', style: 'min-height:0;columns:2' }, list.join('\n')), h('div', { class: 'dlg-foot' }, btn(t('Copy', 'Kopyala'), () => copy(list.join('\n')), { icon: 'copy' }), btn(t('I saved them', 'Sakladım'), () => close(true), { kind: 'primary' }))], { sticky: true });
+  function codes(list) {
+    return dialog(t('Keep these recovery codes', 'Bu kurtarma kodlarını saklayın'), (close) => [note('warn', t('If you lose your phone, each of these lets you in once. They are shown only now.', 'Telefonunuzu kaybederseniz her biri bir kez girmenizi sağlar. Yalnızca şimdi gösterilir.')), h('pre', { class: 'log', style: 'min-height:0;columns:2' }, list.join('\n')), h('div', { class: 'dlg-foot' }, btn(t('Copy', 'Kopyala'), () => copy(list.join('\n')), { icon: 'copy' }), btn(t('I saved them', 'Sakladım'), () => close(true), { kind: 'primary' }))], { sticky: true });
+  }
 
   async function sessions() {
     const [s, k] = await Promise.all([get('/me/sessions', { signal }), get('/me/tokens', { signal })]);

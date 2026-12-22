@@ -146,7 +146,8 @@ func (w *world) ok(method, path, body string, out any) {
 }
 
 type listing struct {
-	Items    []view   `json:"items"`
+	Items    []view `json:"items"`
+	Apps     []appName
 	Schedule schedule `json:"schedule"`
 	Folder   string   `json:"folder"`
 }

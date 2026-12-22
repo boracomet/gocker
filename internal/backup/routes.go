@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -99,7 +100,38 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"items": items, "schedule": plan.seenBy(p, apps), "folder": s.folder})
+	choice, err := s.choice(ctx, p, apps)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "apps": choice, "schedule": plan.seenBy(p, apps), "folder": s.folder})
+}
+
+type appName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// choice returns the apps with storage that somebody may manage. For the others there is nothing to copy.
+func (s *Service) choice(ctx context.Context, p *core.Principal, apps map[string]core.App) ([]appName, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT DISTINCT app_id FROM app_volumes`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []appName{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if app, there := apps[id]; there && may(p, app) {
+			out = append(out, appName{app.ID, app.Name})
+		}
+	}
+	slices.SortFunc(out, func(a, b appName) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out, rows.Err()
 }
 
 // seenBy leaves out the apps that somebody may not manage, and deleted ones.

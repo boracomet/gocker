@@ -69,7 +69,7 @@ func (r *rollout) fail(ctx context.Context, err error) {
 
 func (r *rollout) say(t core.Text) {
 	if r.log != nil {
-		r.log.say(t)
+		r.log.Say(t)
 	}
 }
 
@@ -239,7 +239,6 @@ func (r *rollout) build(ctx context.Context) error {
 			slog.Warn("work folder not removed", "dir", dir, "err", err)
 		}
 	}()
-	r.say(core.Tf("Getting the code from the branch %s", "Kod %s dalından alınıyor", r.d.Branch))
 	commit, err := r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
 	if err != nil {
 		return plain(err, "checkout_failed", core.T(

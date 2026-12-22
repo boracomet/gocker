@@ -105,6 +105,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.close() // no new job may begin once we wait for the last one
 		s.wg.Wait()
 	}()
+	logIf("folder not created", os.MkdirAll(s.folder, 0o700)) // the free space can only be asked for a folder that exists
 	s.recoverJobs(s.base)
 	for ctx.Err() == nil {
 		s.tick(s.base)
