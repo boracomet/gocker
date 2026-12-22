@@ -1,13 +1,18 @@
-<p align="center"><img src="web/static/assets/img/gocker.svg" width="360" alt="The Gocker gopher standing on its whale"></p>
+<p align="center"><img src="web/static/assets/img/gocker.svg" width="300" alt="The Gocker gopher standing on its whale"></p>
 
-# Gocker
+<h1 align="center">Gocker</h1>
 
-Put your apps online from a web panel anyone can understand. One small Go program for Linux, macOS, Windows and FreeBSD. [Türkçe](README.tr.md)
+<p align="center"><b>Put your apps online from a web panel anyone can understand.</b><br>
+One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge needed.</p>
+
+<p align="center"><a href="#install">Install</a> · <a href="#what-you-can-do-with-it">Examples</a> · <a href="#how-much-memory-it-needs">Memory benchmark</a> · <a href="#in-the-terminal">Terminal</a> · <a href="README.tr.md">Türkçe</a></p>
+
+![The overview page: every app with its state, address and version](docs/img/overview.webp)
 
 - **Your code, online by itself.** Connect GitHub, choose a repository, done. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
-- **No Docker knowledge needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. A Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
+- **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n.
-- **Domains with free certificates**, renewed by themselves.
+- **Domains with free certificates**, renewed by themselves. The web server is built in.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in, password check, activity list, API keys.**
@@ -15,7 +20,71 @@ Put your apps online from a web panel anyone can understand. One small Go progra
 - **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
 - **Backups** of the panel and of app data, every day if you like.
-- English and Turkish, light and dark.
+- **Nine languages**: English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Light and dark.
+
+## How much memory it needs
+
+@@BENCH@@
+
+## What you can do with it
+
+### 1. Put a website from GitHub online
+
+Your repository holds a Node shop, a Go API or just a folder of HTML. Open **Apps → New app**, choose the repository and press the button. Gocker recognises the language, builds it, starts it and shows every step while it happens.
+
+![A new version being built, with its live output](docs/img/deploy.webp)
+
+Add your domain under **Addresses**. Gocker tells you which DNS record to create, waits for it and gets the certificate. From then on a `git push` is all you do.
+
+### 2. Start your own notes, automation or blog in a minute
+
+No code at all: pick a ready-made app, give it a name, done. Passwords are made for you, and the data survives updates.
+
+![Ready-made apps and databases to choose from](docs/img/new-app.webp)
+
+### 3. Undo a bad release
+
+The new version is live and something is wrong? **Versions** lists the earlier ones. "Go back" switches in seconds, because the old version is still there and nothing is built again.
+
+![The versions of an app](docs/img/versions.webp)
+
+### 4. Let the agency change one site, and nothing else
+
+Make a role that may manage the company website and use its repository. Invite the agency with it. They do not even see that your other apps exist.
+
+![A role that sees one app and one repository](docs/img/roles.webp)
+
+### 5. Run five small projects on the smallest server
+
+Gocker itself needs little, so the memory you pay for goes to your apps. **Resources** shows what each app uses, you can give each a limit, and a warning reaches you by mail, Telegram, Slack, Discord or webhook before the machine is full.
+
+![Processor, memory, disk and network of the machine and of every app](docs/img/resources.webp)
+
+### 6. Use the old Mac or PC at home
+
+The same program runs on a Mac mini, a Windows PC or a FreeBSD box. The panel stays invisible to the internet; the guide sets up a tunnel that only your phone and laptop use, and only for the panel. The rest of their traffic goes its usual way.
+
+![The guide for private access](docs/img/private-access.webp)
+
+### 7. Find out what is unsafe on a rented server
+
+Open ports, password sign-in over SSH, missing updates, no firewall: the security check explains each finding in plain words, with the command that fixes it. Gocker never changes your machine by itself.
+
+![The security check with a score and findings](docs/img/security.webp)
+
+### 8. Publish from GitHub Actions, only after the tests
+
+Turn off "Publish new code by itself" and let your pipeline decide. The command follows the log and fails the job when the new version does not go live:
+
+```yaml
+- name: Publish
+  env:
+    GOCKER_URL: https://panel.example.com
+    GOCKER_TOKEN: ${{ secrets.GOCKER_TOKEN }}
+  run: gocker deploy blog --commit ${{ github.sha }}
+```
+
+This needs a panel your pipeline can reach. If yours is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.
 
 ## Install
 
@@ -49,7 +118,11 @@ Gocker prints an address with a one-time setup code. Open it and create your acc
 
 ## In the terminal
 
-Everything you do every day also works from a terminal, on the server or on your own computer. Create a key in the panel under Settings → Devices and keys (untick "May only look" if you want to publish with it), then:
+`gocker tui` shows the panel in a terminal, with keys or the mouse, on every system. It works on the server itself and from your own computer.
+
+![gocker tui: the same apps in a terminal](docs/img/terminal.webp)
+
+Everything you do every day is also a command. Create a key in the panel under Settings → Devices and keys (untick "May only look" if you want to publish with it), then:
 
 ```sh
 gocker login https://panel.example.com
@@ -58,11 +131,10 @@ gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker rollback blog
 gocker env blog set API_KEY --secret
-gocker tui              # everything above on one screen, with keys or the mouse
 gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
 
-`--json` prints the raw answer for scripts, `GOCKER_URL` and `GOCKER_TOKEN` replace the login in CI. `gocker help` lists everything.
+`--json` prints the raw answer for scripts, `GOCKER_URL` and `GOCKER_TOKEN` replace the login in CI. `gocker help` lists everything. The terminal speaks the language of your account; `GOCKER_LANG=de` or the key `l` in `gocker tui` changes it.
 
 On the machine itself (with `sudo`, or in PowerShell as administrator, when Gocker was installed that way):
 

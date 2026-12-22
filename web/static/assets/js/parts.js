@@ -1,5 +1,5 @@
 // Pieces that several pages about apps share.
-import { t, tx, ago, duration } from './i18n.js';
+import { t, tx, ago, duration, around } from './i18n.js';
 import { h, fill, btn, status, dialog, toast, note } from './ui.js';
 import { icon } from './icons.js';
 
@@ -28,7 +28,7 @@ export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'templat
 export const readOnly = (...c) => h('fieldset', { class: 'form', disabled: true, style: 'border:0;padding:0;margin:0;min-width:0' }, c);
 
 // certTerms belongs wherever https is switched on, because that asks Let's Encrypt for a certificate.
-export const certTerms = () => [t('Using https accepts the ', 'https kullanarak '), h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noopener' }, t('terms of Let’s Encrypt', 'Let’s Encrypt koşullarını')), t('.', ' kabul etmiş olursunuz.')];
+export const certTerms = () => around(t('Using https accepts the {0}.', 'https kullanarak {0} kabul etmiş olursunuz.'), h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noopener' }, t('terms of Let’s Encrypt', 'Let’s Encrypt koşullarını')));
 // portProblems are the reasons why the proxy could not open its ports, as warnings.
 export const portProblems = (...texts) => texts.map(tx).filter(Boolean).map((text) => note('warn', text));
 

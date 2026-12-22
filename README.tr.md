@@ -15,7 +15,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
 - **Yedekler**: panelin ve uygulama verilerinin yedeği, isterseniz her gün.
-- Türkçe ve İngilizce, açık ve koyu görünüm.
+- Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
 
 ## Kurulum
 

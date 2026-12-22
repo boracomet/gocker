@@ -1,6 +1,6 @@
 // Who can open the panel, and the split-tunnel wizard.
 import { get, post, put, del } from '../api.js';
-import { t, tx, ago } from '../i18n.js';
+import { t, tx, ago, around } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, choices, tabs, steps, dialog, confirm, empty, command, status, toast, skeleton } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can } from '../main.js';
@@ -23,7 +23,7 @@ export default async function access({ params, signal, refresh }) {
     const extra = h('div', { class: 'form' }), all = can('*'); // the server lets others change only the networks
     const lines = (s) => s.split(/[\s,]+/).filter(Boolean);
     const draw = (mode) => fill(extra,
-      mode === 'public' && [all && !state.me.twoFactor && note('warn', t('First turn on two-step sign-in for your account.', 'Önce hesabınızda iki adımlı girişi açın.'), ' ', h('a', { href: '#/settings/profile' }, t('Open my profile', 'Profilimi aç'))), all && note('warn', t('Everyone on the internet will see the sign-in page. A tunnel is safer and just as easy to use.', 'İnternetteki herkes giriş sayfasını görür. Tünel daha güvenlidir ve kullanması da bir o kadar kolaydır.')), field('panelHost', t('Address of the panel', 'Panelin adresi'), { mono: true, value: a.panelHost, disabled: !all, placeholder: 'panel.example.com', help: all && [a.publicIps?.length ? t('Its A record must point to ', 'A kaydı şunu göstermeli: ') + a.publicIps.join(', ') + '. ' : t('Its A record must point to this machine. ', 'A kaydı bu makineyi göstermeli. '), certTerms()] })],
+      mode === 'public' && [all && !state.me.twoFactor && note('warn', t('First turn on two-step sign-in for your account.', 'Önce hesabınızda iki adımlı girişi açın.'), ' ', h('a', { href: '#/settings/profile' }, t('Open my profile', 'Profilimi aç'))), all && note('warn', t('Everyone on the internet will see the sign-in page. A tunnel is safer and just as easy to use.', 'İnternetteki herkes giriş sayfasını görür. Tünel daha güvenlidir ve kullanması da bir o kadar kolaydır.')), field('panelHost', t('Address of the panel', 'Panelin adresi'), { mono: true, value: a.panelHost, disabled: !all, placeholder: 'panel.example.com', help: all && [a.publicIps?.length ? t('Its A record must point to {0}. ', 'A kaydı şunu göstermeli: {0}. ', a.publicIps.join(', ')) : t('Its A record must point to this machine. ', 'A kaydı bu makineyi göstermeli. '), certTerms()] })],
       mode !== 'local' && h('details', { open: a.allow.length > 0 || !all }, h('summary', null, t('Also let in these networks', 'Şu ağlara da izin ver')), field('allow', t('Networks', 'Ağlar'), { rows: 2, mono: true, value: a.allow.join('\n'), placeholder: '192.168.1.0/24', help: t('One per line. For example your home or office network. This connection is not encrypted; a tunnel is safer.', 'Her satıra bir tane. Örneğin ev ya da ofis ağınız. Bu bağlantı şifreli değildir; tünel daha güvenlidir.') })),
       h('details', { open: a.hosts.length > 0 }, h('summary', null, t('Names the panel answers to', 'Panelin yanıt verdiği adlar')), field('hosts', t('Names', 'Adlar'), { rows: 2, mono: true, value: a.hosts.join('\n'), disabled: !all, placeholder: 'server.local', help: t('Only if you open the panel by a name instead of its IP address.', 'Yalnızca paneli IP adresi yerine bir adla açıyorsanız.') })));
     draw(a.mode);
@@ -34,7 +34,7 @@ export default async function access({ params, signal, refresh }) {
         { value: 'local', icon: 'laptop', title: t('Only this machine', 'Yalnızca bu makine'), text: t('The safest. From elsewhere you connect over SSH.', 'En güvenlisi. Başka yerden SSH ile bağlanırsınız.') },
         { value: 'tunnel', icon: 'tunnel', title: t('My devices, through a tunnel', 'Cihazlarım, tünelden'), text: t('Recommended. Invisible to everybody else.', 'Önerilen. Başka herkese görünmez.') },
         { value: 'public', icon: 'globe', title: t('The whole internet', 'Tüm internet'), text: t('With a domain, https and two-step sign-in.', 'Alan adı, https ve iki adımlı girişle.') },
-      ].map((c) => ({ ...c, disabled: !all })), a.mode, draw), extra, h('p', { class: 'small muted' }, t('You are connected from ', 'Bağlandığınız adres: '), h('code', null, a.yourIp))];
+      ].map((c) => ({ ...c, disabled: !all })), a.mode, draw), extra, h('p', { class: 'small muted' }, around(t('You are connected from {0}', 'Bağlandığınız adres: {0}'), h('code', null, a.yourIp)))];
     return h('section', { class: 'card stack' }, trouble, all || a.mode !== 'local' ? form({ onsubmit: save }, body) : h('div', { class: 'form' }, body));
   }
 

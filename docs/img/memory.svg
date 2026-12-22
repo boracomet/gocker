@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 236" width="760" height="236" role="img" aria-labelledby="t d" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif">
+<title id="t">Memory while nobody uses the panel</title>
+<desc id="d">Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB on the same fresh Linux machine</desc>
+<rect x=".5" y=".5" width="759" height="235" rx="12" fill="#ffffff" stroke="#d9dee6"/>
+<text x="28" y="38" font-size="17" font-weight="700" fill="#1f2937">Memory while nobody uses the panel</text>
+<text x="28" y="59" font-size="13" fill="#5b6472">Fresh Linux machine, no apps yet, everything the product starts. Shorter is better.</text>
+<path d="M120 80V204" stroke="#c9d0da"/>
+<g font-size="14" fill="#1f2937">
+<text x="108" y="105" text-anchor="end" font-weight="700">Gocker</text>
+<text x="108" y="147" text-anchor="end">Dokploy</text>
+<text x="108" y="189" text-anchor="end">Coolify</text>
+<path d="M120 88h22a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-22z" fill="#3a5591"/>
+<path d="M120 130h275a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H120z" fill="#8b95a5"/>
+<path d="M120 172h508a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H120z" fill="#8b95a5"/>
+<text x="156" y="105" font-weight="700">33 MB</text>
+<text x="409" y="147">354 MB</text>
+<text x="642" y="189">649 MB</text>
+</g>
+<text x="28" y="224" font-size="11.5" fill="#5b6472">22 December 2026 · Dokploy 0.31.13 · Coolify 4.7.13 · PSS of all processes, average of two machines</text>
+</svg>

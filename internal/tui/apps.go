@@ -283,7 +283,7 @@ func (m *model) limit(mb int) string {
 	if mb == 0 {
 		return ""
 	}
-	return m.t("at most ", "en fazla ") + size(float64(mb)*(1<<20))
+	return m.tf("at most %s", "en fazla %s", size(float64(mb)*(1<<20)))
 }
 
 func (m *model) drawApp(p *pane, a *app) {

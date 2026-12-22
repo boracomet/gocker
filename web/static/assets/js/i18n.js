@@ -24,6 +24,8 @@ export async function setLang(l) {
 
 const put = (s, args) => (args?.length ? s.replace(/\{(\d)\}/g, (all, n) => (n in args ? args[n] : all)) : s);
 export const t = (en, tr, ...args) => put(locale === 'tr' ? tr : book[en] || en, args);
+// around puts an element, such as a link, where {0} stands in the sentence.
+export const around = (sentence, element) => { const [before, after] = sentence.split('{0}'); return [before, element, after]; };
 // tx reads a text that came from the server: {en, tr} are complete, {key, args} are the parts for other languages.
 export function tx(text) {
   if (!text) return '';

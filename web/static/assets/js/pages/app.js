@@ -1,6 +1,6 @@
 // One app: overview, versions, live output, variables, addresses, settings.
 import { get, post, put, patch, del, live } from '../api.js';
-import { t, tx, bytes, percent, clock, dateTime } from '../i18n.js';
+import { t, tx, bytes, percent, clock, dateTime, around } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, confirm, tabs, toast, logView, empty, chart, copy, status, command, keepFocus } from '../ui.js';
 import { icon } from '../icons.js';
 import { can, go } from '../main.js';
@@ -31,7 +31,7 @@ export default async function app({ params, signal, refresh }) {
     if (port === '80') url.port = '8080'; // the person's own computer may not allow port 80
     return h('details', { class: 'small' }, h('summary', null, t('Gocker runs on another machine?', 'Gocker başka bir makinede mi çalışıyor?')), h('div', { class: 'stack-s' },
       command(`ssh -o ExitOnForwardFailure=yes -L ${url.port}:127.0.0.1:${port} ${t('YOUR-USER@YOUR-SERVER', 'KULLANICINIZ@SUNUCUNUZ')}`, t('Run this on your own computer and keep the window open:', 'Bunu kendi bilgisayarınızda çalıştırın ve pencereyi açık bırakın:')),
-      h('p', { class: 'muted' }, t('Then open ', 'Sonra şu adresi açın: '), h('a', { href: url.origin, target: '_blank', rel: 'noopener' }, url.origin))));
+      h('p', { class: 'muted' }, around(t('Then open {0}', 'Sonra şu adresi açın: {0}'), h('a', { href: url.origin, target: '_blank', rel: 'noopener' }, url.origin)))));
   };
   const onlyThere = () => HERE ? t('Only on this machine. ', 'Yalnızca bu makinede açılır. ') : t('This address only works on the server itself. ', 'Bu adres yalnızca sunucunun kendisinde açılır. ');
   const address = () => [opens() ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.url) : a.url || '–',

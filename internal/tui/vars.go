@@ -51,7 +51,7 @@ func (m *model) editVar(old core.EnvVar) tea.Cmd {
 	secret := &input{label: m.t("Secret: nobody can read it again, not even you", "Gizli: siz dahil kimse yeniden okuyamaz"), flag: true, on: old.Key == "" || old.Secret}
 	d := &dialog{title: m.t("New variable", "Yeni değişken"), yes: m.t("Save", "Kaydet"), fields: []*input{key, value, secret}}
 	if old.Key != "" {
-		d.title, d.fields, d.at = m.t("Change ", "Değiştir: ")+one(m.Clean(old.Key, false)), []*input{value, secret}, 0
+		d.title, d.fields, d.at = m.tf("Change %s", "Değiştir: %s", one(m.Clean(old.Key, false))), []*input{value, secret}, 0
 		value.set(old.Value)
 		if old.Secret {
 			value.ghost = m.t(" leave empty to keep it", " aynı kalsın diyorsanız boş bırakın")

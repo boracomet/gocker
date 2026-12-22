@@ -7,14 +7,15 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 1. **Clean room.** Gocker is an independent design. Nobody working on it reads, copies or translates the source code of haloy or any other deployment tool, and that includes API clients written for them. Public standards and official docs (Docker Engine API, GitHub REST API, RFCs, WireGuard) are fine.
 2. **Few resources.** Target: under 40 MB of memory when idle, no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. No new dependency without a strong reason; the standard library comes first.
 3. **Safe by default.** The panel listens on 127.0.0.1 only. Secrets are sealed in the database, never logged and never returned by the API. Apps publish their ports on 127.0.0.1 only; the proxy is the only thing that faces the internet.
-4. **Plain words.** Every sentence a person can read exists in English and Turkish (`core.Text`). It says what happened and what to do next, without jargon. Turkish text uses "siz" and correct letters (ç, ğ, ı, İ, ö, ş, ü).
+4. **Plain words.** Every sentence a person can read is a `core.Text` and exists in every language. It says what happened and what to do next, without jargon. English is the main language and the default everywhere.
 5. **Honest.** Show "not checked" when something was not checked. Never show an invented number.
 
 ## Pieces
 
 | Package | Job |
 |---|---|
-| `internal/core` | shared types, the access model, the interfaces between modules; standard library only |
+| `internal/core` | shared types, the access model, the interfaces between modules |
+| `internal/lang` | the languages: one file each, read only when somebody uses it |
 | `internal/httpx` | the guarded Gin engine: address and host checks, origin check, sign-in, errors, live streams |
 | `internal/store` | SQLite, schema, shared queries |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
@@ -36,6 +37,18 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
 | `cmd/gocker` | command line and wiring |
 | `web` | the panel's pages: plain HTML, CSS and ES modules, no build step, embedded in the binary |
+
+## Languages
+
+English and Turkish stand in the code, next to each other: `core.T("Save", "Kaydet")` in Go, `t('Save', 'Kaydet')` in the pages. Every other language is one file, `internal/lang/<code>.json`, that maps the English sentence to its translation. Values are placeholders, so each language can put them where its grammar wants them: `core.Tf("%s has %d apps", …)` is `"{0} has {1} apps"` in the file.
+
+The panel follows the language of the account, the terminal the one of the last `gocker login` (or `GOCKER_LANG`), a mail the one of its reader, and the pages visitors see when an app is down follow the visitor's browser.
+
+`go test ./internal/lang` reads the source code and fails when a sentence is missing in a file, has lost a value, or is not used any more. To add a language, add it to `lang.All` and to `LANGS` in `i18n.js`, create its file with `{}`, and let the test write what is missing:
+
+```sh
+go test ./internal/lang -run Languages -args -missing /tmp/missing
+```
 
 ## How a deployment works
 

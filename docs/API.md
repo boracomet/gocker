@@ -4,7 +4,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 
 - **Sign-in**: cookie `gocker_session`, over TLS `__Host-gocker_session` (HttpOnly, SameSite=Strict, Path=/, Secure over TLS), or `Authorization: Bearer gkr_…` for API tokens. A second cookie, `gocker_known` (`__Host-gocker_known`), only tells that this browser was signed in to the account before, so that strangers' wrong passwords do not keep its person out.
 - **Changes** (POST, PUT, PATCH, DELETE) from a browser need the header `X-Gocker: 1`.
-- **Text** means `{"en":"…","tr":"…"}`.
+- **Text** means `{"en":"…","tr":"…"}`, both ready to read. A sentence with values also has `key`, the English sentence with `{0}`, `{1}` in their places, and `args`, the values (each a string or a Text). For any other language look up `key`, or `en` when there is no `key`, in `/assets/lang/<code>.json`.
 - **Errors**: `{"error":{"code":"…","message":Text,"field":"…"}}` with status 400, 401, 403, 404, 409, 429, 500 or 503. Codes that any route may answer: `two_factor_required` (403, the person must first turn on two-step sign-in), `rights_changed` (403, the person's role changed while the request was on its way), `confirm_required` (403).
 - **Lists** answer `{"items":[…]}` and never `null`.
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
