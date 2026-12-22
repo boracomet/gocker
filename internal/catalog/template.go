@@ -4,6 +4,9 @@ package catalog
 import (
 	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -19,11 +22,12 @@ type Template struct {
 	MemoryMB    int       `json:"memoryMb"`
 	Fields      []Field   `json:"fields"`
 
-	Image      string        `json:"-"` // with an explicit version tag
+	Image      string        `json:"-"` // with a version tag, unless its makers offer none that gets their updates
 	Command    string        `json:"-"` // becomes App.RunCmd; "" = the image's own
 	Port       int           `json:"-"`
 	HealthPath string        `json:"-"`
-	Env        []core.EnvVar `json:"-"` // values may hold {{field}} and {{slug}}
+	StartTime  time.Duration `json:"-"` // how long a start may take until it answers; 0 = the usual time
+	Env        []core.EnvVar `json:"-"` // values may hold {{field}}, {{slug}} and {{https}}: is the field "address" https?
 	Volumes    []core.Volume `json:"-"`
 	Connection []Connection  `json:"-"`
 }
@@ -36,6 +40,8 @@ type Field struct {
 	Secret    bool      `json:"secret"`
 	Generated bool      `json:"generated"` // left empty, Gocker makes a strong random value
 	Default   string    `json:"default"`
+
+	rule *rule // what a typed value must look like; nil = anything
 }
 
 // Connection is one line of "how to connect" on the app's page. {{env:KEY}} is the app's current variable.
@@ -69,6 +75,12 @@ func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, 
 			return nil, core.Bad(k, "unknown_field", core.T("This template has no such field.", "Bu şablonda böyle bir alan yok."))
 		}
 	}
+	for _, f := range t.Fields {
+		if f.rule != nil && !f.rule.fits(v[f.Key]) {
+			return nil, core.Bad(f.Key, "bad_field", f.rule.hint)
+		}
+	}
+	v["https"] = strconv.FormatBool(strings.HasPrefix(v["address"], "https://"))
 	env := make([]core.EnvVar, len(t.Env))
 	for i, e := range t.Env {
 		var err error
