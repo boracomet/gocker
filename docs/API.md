@@ -183,8 +183,8 @@ Looks through an app's source code for secrets that were committed, packages wit
 
 | Route | |
 |---|---|
-| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, notes: [Text], findings: [Finding]}`; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
-| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running |
+| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, notes: [Text], truncated: bool, findings: [Finding]}`; at most 1000 findings, the most serious first, and `truncated` when there were more; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
+| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running; 409 `scan_unsupported` without a repository, 429 `scan_queue_full` |
 | `POST /apps/:id/scan/ignore` *(manage)* | `{key, ignored: bool}` → `{}` |
 | `GET /scans` | → `{items: [{appId, appName, status, finishedAt, counts: Counts}]}` for apps the role may *use* |
 | `GET /scan/settings`, `PUT` *(settings.manage)* | `{online: bool, afterDeploy: bool}`; default `{false, true}` |
