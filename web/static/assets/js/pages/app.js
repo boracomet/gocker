@@ -1,0 +1,123 @@
+// One app: overview, versions, live output, variables, addresses, settings.
+import { get, post, put, patch, del, live } from '../api.js';
+import { t, tx, bytes, percent, clock } from '../i18n.js';
+import { h, fill, btn, card, head, note, form, field, check, confirm, tabs, toast, logView, empty, chart, copy, status } from '../ui.js';
+import { icon } from '../icons.js';
+import { can, go } from '../main.js';
+import { appState, deployState, deployTitle, deployMeta, isBusy, envEditor, publishError } from '../parts.js';
+import { debounce } from './home.js';
+
+const CHANGE = () => t('Saved. Publish again so the app uses it.', 'Kaydedildi. Uygulamanın kullanması için yeniden yayınlayın.');
+
+export default async function app({ params, signal, refresh }) {
+  const { id, sub } = params, tab = params.tab || 'overview';
+  const data = await get('/apps/' + id, { signal }), a = data.item;
+  const use = a.level !== 'view', manage = a.level === 'manage', base = '#/apps/' + id;
+  const act = (what, ok) => async () => { await post(`/apps/${id}/${what}`); toast(ok); refresh(); };
+  const publish = async () => { const r = await post(`/apps/${id}/deploy`); go(`/apps/${id}/versions/${r.deployment.id}`); };
+  const running = a.desired === 'running';
+  if (!sub) live('/events', { status: debounce(() => { if (!document.querySelector('dialog[open]') && !['variables', 'settings', 'logs'].includes(tab)) refresh(); }, 1000) }, signal);
+
+  const top = [
+    head(a.name, null, [
+      a.url && running && btn(t('Open', 'Aç'), null, { href: a.url, target: '_blank', icon: 'open' }),
+      use && btn(a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: 'primary', icon: 'rocket' }),
+    ].filter(Boolean), ['#/apps', t('Apps', 'Uygulamalar')]),
+    tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name),
+  ];
+  const needsPublish = (m) => fill(m, note('info', CHANGE(), h('div', { style: 'margin-top:.5rem' }, btn(t('Publish now', 'Şimdi yayınla'), publish, { kind: 's primary' }))));
+
+  if (tab === 'versions' && sub) return [...top, await version(sub)];
+  const page = { overview, versions, logs, variables, addresses, settings }[tab];
+  if (!page) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
+  return [...top, await page()];
+
+  async function overview() {
+    const bad = ['crashed', 'failed'].includes(a.state), box = h('div', { class: 'grid two' });
+    get(`/metrics?range=1h&app=${id}`, { signal }).then((m) => {
+      if (m.points.length < 2) return;
+      const o = { stepSeconds: m.stepSeconds, time: clock };
+      box.append(card(t('Processor, last hour', 'İşlemci, son bir saat'), chart(m.points, [{ label: 'CPU', get: (p) => p.cpu }], { ...o, min: 5, format: percent, label: t('Processor use', 'İşlemci kullanımı') })), card(t('Memory, last hour', 'Bellek, son bir saat'), chart(m.points, [{ label: 'RAM', color: 2, get: (p) => p.memUsed }], { ...o, min: 1e7, format: bytes, label: t('Memory use', 'Bellek kullanımı') })));
+    }).catch(() => {});
+    return h('div', { class: 'stack-l' },
+      bad && note('bad', h('strong', null, tx(a.health) || publishError(a.latest) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, a.latest && btn(t('See what happened', 'Ne olduğuna bak'), null, { href: `${base}/versions/${a.latest.id}`, kind: 's' }), btn(t('Live output', 'Canlı çıktı'), null, { href: base + '/logs', kind: 's' }))),
+      !bad && a.latest?.status === 'failed' && note('warn', t('The newest version could not start, so the one before it keeps running. ', 'En yeni sürüm başlatılamadı, bu yüzden bir önceki çalışmaya devam ediyor. '), h('a', { href: `${base}/versions/${a.latest.id}` }, t('See why', 'Nedenine bak'))),
+      card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, appState(a), use && h('div', { class: 'row' }, running ? [btn(t('Restart', 'Yeniden başlat'), act('restart', t('Restarted', 'Yeniden başlatıldı')), { icon: 'restart', kind: 's' }), btn(t('Stop', 'Durdur'), async () => { if (await confirm(t(`Stop ${a.name}?`, `${a.name} durdurulsun mu?`), t('Nobody can reach it until you start it again. Its data stays.', 'Yeniden başlatana kadar kimse ulaşamaz. Verileri kalır.'), t('Stop', 'Durdur'))) await act('stop', t('Stopped', 'Durduruldu'))(); }, { icon: 'stop', kind: 's' })] : a.currentDeploymentId && btn(t('Start', 'Başlat'), act('start', t('Started', 'Başlatıldı')), { icon: 'play', kind: 's primary' }))),
+        h('dl', { class: 'kv' },
+          a.web && [h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.url) : '–', a.url === a.localUrl && h('div', { class: 'small muted' }, t('Only on this machine. ', 'Yalnızca bu makinede açılır. '), manage && h('a', { href: base + '/addresses' }, t('Add your own domain', 'Kendi alan adınızı ekleyin'))))],
+          h('dt', null, t('Comes from', 'Kaynağı')), h('dd', { class: 'break' }, a.source === 'git' ? `${a.repoName} · ${a.branch}` : a.image),
+          a.current && [h('dt', null, t('Live version', 'Yayındaki sürüm')), h('dd', null, h('a', { href: `${base}/versions/${a.current.id}` }, deployTitle(a.current)), h('div', { class: 'small muted' }, deployMeta(a.current)))],
+          a.source === 'git' && [h('dt', null, t('New code', 'Yeni kod')), h('dd', null, a.autoDeploy ? t('Goes online by itself', 'Kendiliğinden yayına çıkar') : t('Waits for you to publish', 'Yayınlamanızı bekler'))],
+          h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, a.driver === 'docker' ? t('in a container', 'konteynerde') : t('directly on this machine', 'doğrudan bu makinede')))),
+      data.connection.length > 0 && card(t('How to connect', 'Nasıl bağlanılır'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('Other apps on this panel reach it with these values.', 'Bu paneldeki diğer uygulamalar bu değerlerle ulaşır.')), h('dl', { class: 'kv' }, data.connection.map((c) => [h('dt', null, tx(c.label)), h('dd', { class: 'row', style: 'flex-wrap:nowrap' }, secretText(c))]))),
+      box);
+  }
+
+  function secretText(c) {
+    if (c.secret && !c.value) return h('span', { class: 'muted' }, t('hidden for your role', 'rolünüze gizli'));
+    const code = h('code', { class: 'break' }, c.secret ? '••••••••••••' : c.value);
+    return [code, c.secret && btn(t('Show', 'Göster'), (() => { let on = false; return () => { on = !on; code.textContent = on ? c.value : '••••••••••••'; }; })(), { kind: 's quiet' }), btn('', () => copy(c.value), { icon: 'copy', kind: 's quiet icon', aria: t('Copy', 'Kopyala') })];
+  }
+
+  async function versions() {
+    const { items } = await get(`/apps/${id}/deployments?limit=30`, { signal });
+    if (!items.length) return h('div', { class: 'card' }, empty(t('No versions yet', 'Henüz sürüm yok'), t('Publish the app and its history starts here.', 'Uygulamayı yayınlayın, geçmişi burada başlar.')));
+    return h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((d) => h('div', null, h('a', { class: 'grow', href: `${base}/versions/${d.id}`, style: 'color:inherit;text-decoration:none' }, h('strong', { class: 'break' }, deployTitle(d)), h('div', { class: 'small muted' }, `#${d.number} · ` + deployMeta(d))), deployState(d), use && d.canRollback && d.id !== a.currentDeploymentId && btn(t('Go back to this', 'Buna dön'), () => rollback(d), { icon: 'undo', kind: 's' })))));
+  }
+  async function rollback(d) {
+    if (!await confirm(t('Go back to this version?', 'Bu sürüme dönülsün mü?'), t(`"${deployTitle(d)}" goes live again with today's variables. Stored data does not change.`, `"${deployTitle(d)}" bugünkü değişkenlerle yeniden yayına çıkar. Saklanan veriler değişmez.`), t('Go back', 'Geri dön'))) return;
+    const r = await post(`/apps/${id}/rollback`, { deploymentId: d.id });
+    go(`/apps/${id}/versions/${r.deployment.id}`);
+  }
+
+  async function version(depId) {
+    let { item: d } = await get('/deployments/' + depId, { signal });
+    const log = logView(t('Publishing log', 'Yayın günlüğü')), info = h('div', { class: 'stack' });
+    const stages = [['queued', t('Waiting', 'Sırada')], ['building', t('Building', 'Hazırlanıyor')], ['starting', t('Starting', 'Başlatılıyor')], ['live', t('Live', 'Yayında')]];
+    const draw = () => fill(info,
+      h('div', { class: 'between' }, h('div', null, h('h2', { class: 'break' }, deployTitle(d)), h('p', { class: 'small muted' }, `#${d.number} · ` + deployMeta(d), d.commitAuthor && ` · ${d.commitAuthor}`)), h('div', { class: 'row' }, deployState(d), use && isBusy(d) && btn(t('Cancel', 'İptal et'), async () => { await post(`/deployments/${depId}/cancel`); }, { kind: 's' }))),
+      isBusy(d) && h('ol', { class: 'row small', style: 'gap:.4rem 1.2rem' }, stages.map(([s, label], i) => { const now = stages.findIndex((x) => x[0] === d.status); return h('li', null, i < now ? status('ok', label) : i === now ? status('busy', label) : status('', label)); })),
+      d.status === 'live' && a.url && d.id === (a.currentDeploymentId || d.id) && note('ok', h('strong', null, t('It is online.', 'Yayında.')), ' ', h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.url)),
+      d.status === 'failed' && note('bad', h('strong', null, publishError(d) || t('This version could not go live.', 'Bu sürüm yayına alınamadı.')), a.currentDeploymentId && h('p', null, t('The version before it keeps running.', 'Bir önceki sürüm çalışmaya devam ediyor.'))));
+    draw();
+    // Reconnects start over with the lines so far, so the view is emptied each time the stream opens.
+    live(`/deployments/${depId}/stream`, { open: log.clear, log: (m) => log.add(m.line), status: async (s) => { d = { ...d, ...s }; draw(); if (!isBusy(d)) { a.url = (await get('/apps/' + id, { signal })).item.url; draw(); } } }, signal);
+    return h('section', { class: 'card stack' }, info, log.el);
+  }
+
+  async function logs() {
+    const log = logView(t('What the app prints', 'Uygulamanın yazdıkları'));
+    if (!a.currentDeploymentId) return h('div', { class: 'card' }, empty(t('Nothing to show yet', 'Henüz gösterecek bir şey yok'), t('Publish the app first.', 'Önce uygulamayı yayınlayın.')));
+    live(`/apps/${id}/logs?tail=300`, { open: log.clear, log: (m) => log.add(m.line) }, signal);
+    return h('section', { class: 'stack-s' }, h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.')), log.el);
+  }
+
+  async function variables() {
+    const { items } = await get(`/apps/${id}/env`, { signal }), editor = envEditor(items, true), msg = h('div');
+    return h('div', { class: 'stack' }, msg, h('section', { class: 'card' }, h('p', { class: 'muted', style: 'margin-bottom:1rem' }, t('Settings your app reads when it starts, such as passwords and keys. Stored encrypted; secret ones are never shown again.', 'Uygulamanızın başlarken okuduğu ayarlar: parolalar, anahtarlar gibi. Şifreli saklanır, gizli olanlar bir daha gösterilmez.')), form({ onsubmit: async () => { await put(`/apps/${id}/env`, { items: editor.get() }); needsPublish(msg); } }, editor.el)));
+  }
+
+  async function addresses() {
+    const list = h('div', { class: 'list' });
+    const row = (d) => { const out = h('div', { class: 'small muted' }, d.lastError); return h('div', null, icon('globe'), h('div', { class: 'grow' }, h('a', { href: (d.https ? 'https://' : 'http://') + d.host, target: '_blank', rel: 'noopener', class: 'break' }, d.host), out), status({ active: 'ok', error: 'bad' }[d.status] || 'busy', { active: t('Works', 'Çalışıyor'), error: t('Problem', 'Sorun var') }[d.status] || t('Waiting for DNS', 'DNS bekleniyor')), use && btn(t('Check', 'Kontrol et'), async () => { const r = await post(`/apps/${id}/domains/${d.id}/check`); fill(out, tx(r.message), !r.ok && r.expected.length > 0 && h('div', null, t('Expected: ', 'Olması gereken: '), h('code', null, r.expected.join(', ')), r.found.length > 0 && [' · ', t('found: ', 'bulunan: '), h('code', null, r.found.join(', '))])); }, { kind: 's' }), manage && btn('', async () => { if (await confirm(t(`Remove ${d.host}?`, `${d.host} kaldırılsın mı?`), t('The app no longer answers at this address.', 'Uygulama artık bu adreste yanıt vermez.'), t('Remove', 'Kaldır'), { danger: true })) { await del(`/apps/${id}/domains/${d.id}`); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Remove', 'Kaldır') })); };
+    fill(list, h('div', null, icon('laptop'), h('div', { class: 'grow' }, h('a', { href: a.localUrl, target: '_blank', rel: 'noopener', class: 'break' }, a.localUrl), h('div', { class: 'small muted' }, t('Always there, only on this machine.', 'Her zaman var, yalnızca bu makinede açılır.')))), a.domains.map(row));
+    return h('div', { class: 'stack-l' }, h('section', { class: 'card flush' }, list), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { await post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https }); refresh(); } },
+      field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: 'blog.example.com', help: t('First, where you bought the domain, add an A record that points to this machine. Then add it here.', 'Önce alan adını aldığınız yerde bu makineyi gösteren bir A kaydı ekleyin. Sonra buraya yazın.') }), check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet.', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir.')))));
+  }
+
+  async function settings() {
+    const msg = h('div'), git = a.source === 'git', proc = a.driver === 'process';
+    const vols = h('textarea', { class: 'input mono', rows: 3, name: 'vols', 'aria-label': t('Storage folders', 'Depolama klasörleri'), placeholder: 'data:/app/data', value: data.volumes.map((v) => `${v.name}:${v.path}`).join('\n') });
+    return h('div', { class: 'stack-l' }, msg,
+      h('section', { class: 'card' }, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, v); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } },
+        field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }),
+        git ? h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: a.branch, mono: true }), field('rootDir', t('Folder', 'Klasör'), { value: a.rootDir, mono: true, placeholder: t('top of the repository', 'deponun en üstü') })) : field('image', t('Image', 'İmaj'), { value: a.image, mono: true }),
+        git && check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), a.autoDeploy),
+        git && !proc && h('div', { class: 'cols' }, field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: a.buildMethod, options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }), field('dockerfile', 'Dockerfile', { value: a.dockerfile, mono: true })),
+        git && field('buildCmd', t('Build command', 'Hazırlama komutu'), { value: a.buildCmd, mono: true, disabled: proc && !can('host.run') }), field('runCmd', t('Start command', 'Başlatma komutu'), { value: a.runCmd, mono: true, disabled: proc && !can('host.run'), help: t('Empty = the usual one.', 'Boş = olağan komut.') }),
+        h('div', { class: 'cols' }, field('port', t('Port', 'Port'), { type: 'number', min: 0, max: 65535, value: a.port }), field('healthPath', t('Health page', 'Sağlık sayfası'), { value: a.healthPath, mono: true, placeholder: '/healthz' })),
+        h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })))),
+      card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line, like data:/data. The app finds the real folder in GOCKER_VOLUME_DATA.', 'Her satıra bir ad, örneğin data:/data. Uygulama gerçek klasörü GOCKER_VOLUME_DATA içinde bulur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), form({ onsubmit: async () => { const items = vols.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf(':'); return { name: l.slice(0, i < 0 ? undefined : i).trim(), path: i < 0 ? '' : l.slice(i + 1).trim() }; }); await put(`/apps/${id}/volumes`, { items }); needsPublish(msg); } }, vols)),
+      card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t(`Delete ${a.name}?`, `${a.name} silinsin mi?`), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: data.volumes.length > 0 && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
+  }
+}

@@ -1,0 +1,96 @@
+// The "new app" wizard: what → which one → a few details, everything else has a sensible answer.
+import { get, post } from '../api.js';
+import { t, tx, bytes } from '../i18n.js';
+import { h, fill, btn, head, note, form, field, check, choices, empty, skeleton } from '../ui.js';
+import { icon } from '../icons.js';
+import { state, can, go } from '../main.js';
+import { envEditor } from '../parts.js';
+
+export default async function newapp({ query, signal }) {
+  const [drivers, repos, catalog] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal })]);
+  const docker = drivers.items.find((d) => d.name === 'docker'), from = state.info.canCreateFrom;
+  const usable = repos.items.filter((r) => r.level !== 'view');
+  const body = h('div', { class: 'stack-l' });
+  const back = (label, fn) => h('div', null, btn(label, fn, { kind: 'quiet s', icon: 'back' }));
+
+  function start() {
+    fill(body,
+      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), h('p', null, tx(docker?.fix)), docker?.helpUrl && h('a', { href: docker.helpUrl, target: '_blank', rel: 'noopener' }, t('How to install it', 'Nasıl kurulur')), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
+      choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
+        { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub. New code goes online by itself.', "GitHub'dan. Yeni kod kendiliğinden yayına çıkar."), disabled: !from.git || (!docker?.available && !from.process) },
+        { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
+        { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
+        { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you already have one, like nginx:1.29.', 'Elinizde hazır varsa, örneğin nginx:1.29.'), disabled: !docker?.available },
+      ], null, (v) => ({ git, image, app: () => shelf('app'), database: () => shelf('database') })[v]()));
+  }
+
+  const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
+
+  function shelf(category) {
+    fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'grid' }, catalog.items.filter((x) => x.category === category).map((x) => h('button', { class: 'card stack-s', type: 'button', onclick: () => template(x) }, h('span', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tile warm' }, icon(x.icon)), h('strong', null, x.name)), h('span', { class: 'muted small' }, tx(x.description)), x.memoryMb > 0 && h('span', { class: 'faint small' }, t('needs about ', 'yaklaşık ') + bytes(x.memoryMb * 1048576) + t(' of memory', ' bellek ister'))))));
+  }
+
+  function template(x) {
+    const must = x.fields.filter((f) => !f.generated && !f.default), rest = x.fields.filter((f) => f.generated || f.default);
+    const draw = (f) => field('v_' + f.key, tx(f.label), { type: f.secret ? 'password' : 'text', autocomplete: 'off', value: f.default || '', help: tx(f.help) || (f.generated ? t('Leave it empty: Gocker makes a strong one.', 'Boş bırakın: Gocker güçlü bir değer üretir.') : ''), placeholder: f.generated ? t('made for you', 'sizin için üretilir') : '' });
+    fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('h2', null, x.name), form({ class: 'narrow', label: t('Start it', 'Başlat'), onsubmit: async (v) => {
+      const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
+      created(await post('/apps', { name: v.name, source: 'template', templateId: x.id, env }));
+    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
+  }
+
+  function image() {
+    const env = envEditor();
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await post('/apps', { name: v.name, source: 'image', image: v.image.trim(), port: v.port, web: v.web, env: env.get() })) },
+      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0.', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres.") }), field('name', t('Name', 'Ad'), { maxlength: 60 }), portField(80), check('web', t('It is a web page or API', 'Bu bir web sayfası ya da API'), true, t('Gives it an address people can open.', 'İnsanların açabileceği bir adres verir.')), h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
+  }
+
+  function git() {
+    if (!usable.length) return fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'card' }, empty(t('No code connected yet', 'Henüz bağlı kod yok'), can('repos.manage') ? t('Connect GitHub once, then pick a repository here.', "GitHub'ı bir kez bağlayın, sonra buradan bir depo seçin.") : t('Ask an administrator to give your role a repository.', 'Bir yöneticiden rolünüze bir depo vermesini isteyin.'), can('repos.manage') && btn(t('Connect GitHub', "GitHub'ı bağla"), null, { href: '#/repos', kind: 'primary', icon: 'github' }), true)));
+    const wanted = usable.find((r) => r.id === query.get('repo'));
+    const details = h('div', { class: 'stack-l' });
+    const pick = field('repoId', t('Repository', 'Depo'), { value: wanted?.id, options: [['', t('Choose…', 'Seçin…')], ...usable.map((r) => [r.id, r.fullName])], onchange: (e) => branches(e.target.value) });
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card stack' }, h('div', { style: 'max-width:560px' }, pick), details));
+    async function branches(id) {
+      const repo = usable.find((r) => r.id === id);
+      if (!repo) return fill(details);
+      fill(details, skeleton());
+      try {
+        const b = await get(`/repos/${id}/branches`, { signal });
+        const names = b.items.map((x) => x.name);
+        inspect(repo, names.includes(repo.defaultBranch) ? repo.defaultBranch : names[0], names, '');
+      } catch (e) { if (e.name !== 'AbortError') fill(details, note('bad', e.message)); }
+    }
+    async function inspect(repo, branch, names, dir) {
+      if (!branch) return fill(details, note('warn', t('This repository has no code yet. Push something first.', 'Bu depoda henüz kod yok. Önce bir şeyler gönderin.')));
+      fill(details, h('p', { class: 'muted' }, t('Looking at the code…', 'Koda bakılıyor…')), skeleton());
+      let found, problem;
+      try { found = await get(`/repos/${repo.id}/inspect?branch=${encodeURIComponent(branch)}&dir=${encodeURIComponent(dir)}`, { signal }); } catch (e) { if (e.name === 'AbortError') return; problem = e.message; found = { notes: [] }; }
+      const process = !docker?.available, env = envEditor();
+      const again = (o) => inspect(repo, o.branch ?? branch, names, o.dir ?? dir);
+      fill(details, problem ? note('warn', problem) : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t(`This looks like ${found.label}. We know how to run it.`, `Bu bir ${found.label} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.`)), found.notes.map((n) => h('p', { class: 'small' }, tx(n)))) : note('warn', t('We could not recognise this code. Add a Dockerfile, or fill in the commands below.', 'Bu kodu tanıyamadık. Bir Dockerfile ekleyin ya da aşağıdaki komutları doldurun.')),
+        form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
+          const method = v.driver === 'process' ? 'command' : v.buildMethod;
+          created(await post('/apps', { name: v.name, source: 'git', driver: v.driver, repoId: repo.id, branch, rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
+        } },
+        field('name', t('Name', 'Ad'), { value: repo.fullName.split('/').pop(), maxlength: 60 }),
+        h('div', { class: 'cols' }, field('branch_', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) }), portField(found.port || 3000)),
+        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), true, t(`Whenever ${branch} changes on GitHub.`, `GitHub'da ${branch} her değiştiğinde.`)),
+        check('web', t('It is a web page or API', 'Bu bir web sayfası ya da API'), true),
+        h('details', null, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el),
+        h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
+          field('dir_', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'), onchange: (e) => again({ dir: e.target.value.trim() }) }),
+          from.process ? field('driver', t('Where it runs', 'Nerede çalışsın'), { value: process ? 'process' : 'docker', options: [...(docker?.available ? [['docker', t('In a container (safer)', 'Konteynerde (daha güvenli)')]] : []), ['process', t('Directly on this machine', 'Doğrudan bu makinede')]] }) : h('input', { type: 'hidden', name: 'driver', value: 'docker' }),
+          field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
+          field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }),
+          field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, placeholder: found.runCmd || '' })))));
+    }
+    if (wanted) branches(wanted.id);
+  }
+
+  start();
+  if (query.get('repo')) git();
+  return [head(t('New app', 'Yeni uygulama'), t('Answer one or two questions. You can change everything later.', 'Bir iki soruyu yanıtlayın. Sonradan her şeyi değiştirebilirsiniz.'), null, ['#/apps', t('Apps', 'Uygulamalar')]), body];
+}
+
+const portField = (value) => field('port', t('Port', 'Port'), { type: 'number', min: 1, max: 65535, value, help: t('The port your app listens on.', 'Uygulamanızın dinlediği port.') });

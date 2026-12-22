@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 260" role="img" aria-label="A gopher standing on a whale">
+  <defs>
+    <clipPath id="body"><path d="M22 168c0-46 44-72 104-72 52 0 84 20 108 44 14 14 30 18 42 8 8-7 10-18 9-30l24 6c2 44-22 92-74 104-24 5-60 8-101 8-68 0-112-22-112-68Z"/></clipPath>
+    <clipPath id="shirt"><path d="M104 52c0-22 13-36 32-36s32 14 32 36v30c0 18-10 28-32 28s-32-10-32-28Z"/></clipPath>
+    <clipPath id="sea"><path d="M34 190h252c18 0 30 12 30 26 0 24-60 40-156 40S4 240 4 216c0-14 12-26 30-26Z"/></clipPath>
+  </defs>
+  <!-- spout -->
+  <g fill="none" stroke="#7FB4C9" stroke-width="6" stroke-linecap="round">
+    <path d="M72 104c0-20-4-30-17-36"/><path d="M72 104c0-20 4-30 17-37"/><path d="M72 102V62"/>
+  </g>
+  <!-- whale -->
+  <path d="M285 122c0-20-12-30-28-32-5-1-7 4-4 8 7 9 12 16 14 26Zm0-2c4-14 14-22 28-22 6 0 7 5 4 9-7 9-6 14-8 24Z" fill="#2B4470"/>
+  <path d="M22 168c0-46 44-72 104-72 52 0 84 20 108 44 14 14 30 18 42 8 8-7 10-18 9-30l24 6c2 44-22 92-74 104-24 5-60 8-101 8-68 0-112-22-112-68Z" fill="#35558C"/>
+  <g clip-path="url(#body)">
+    <path d="M10 188c40 14 104 16 152 6 26-5 48 4 60 28v44H10Z" fill="#F4E9D8"/>
+    <g fill="none" stroke="#DCCBB0" stroke-width="4" stroke-linecap="round"><path d="M56 212c34 6 76 6 112 0"/><path d="M76 226c26 3 56 3 82-1"/></g>
+    <path d="M60 100c20-6 60-8 92-2" fill="none" stroke="#5478B4" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <path d="M150 192c4 22 20 36 40 38 5 0 7-4 5-8-6-12-8-22-8-36Z" fill="#2B4470"/>
+  <circle cx="58" cy="164" r="7.5" fill="#16233D"/><circle cx="60.500" cy="161.500" r="2.500" fill="#fff"/>
+  <path d="M30 186c10 8 22 10 34 5" fill="none" stroke="#16233D" stroke-width="4.500" stroke-linecap="round"/>
+  <ellipse cx="80" cy="178" rx="8" ry="4.500" fill="#E98A6B" opacity=".55"/>
+  <!-- gopher -->
+  <g>
+    <path d="M164 82c10 2 18-4 22-16" fill="none" stroke="#D98B48" stroke-width="11" stroke-linecap="round"/>
+    <path d="M108 86c-10 4-14 10-14 20" fill="none" stroke="#D98B48" stroke-width="11" stroke-linecap="round"/>
+    <path d="M118 112v-6h12v6a6 6 0 0 1-12 0Zm24 0v-6h12v6a6 6 0 0 1-12 0Z" fill="#C67836"/>
+    <circle cx="112" cy="26" r="9" fill="#D98B48"/><circle cx="160" cy="26" r="9" fill="#D98B48"/>
+    <circle cx="112" cy="27" r="4" fill="#8F5122"/><circle cx="160" cy="27" r="4" fill="#8F5122"/>
+    <path d="M104 52c0-22 13-36 32-36s32 14 32 36v30c0 18-10 28-32 28s-32-10-32-28Z" fill="#EBA25F"/>
+    <g clip-path="url(#shirt)"><rect x="100" y="74" width="72" height="44" fill="#fff"/><path d="M100 80h72M100 91h72M100 102h72" stroke="#E4572E" stroke-width="5"/></g>
+    <circle cx="122" cy="44" r="12" fill="#fff"/><circle cx="150" cy="44" r="12" fill="#fff"/>
+    <circle cx="125" cy="45" r="5" fill="#16233D"/><circle cx="153" cy="45" r="5" fill="#16233D"/>
+    <circle cx="126.500" cy="43" r="1.700" fill="#fff"/><circle cx="154.500" cy="43" r="1.700" fill="#fff"/>
+    <ellipse cx="136" cy="59" rx="11" ry="7" fill="#F8D9B4"/>
+    <ellipse cx="136" cy="55" rx="5.500" ry="3.800" fill="#5B3216"/>
+    <path d="M131.500 64h9v7a1.500 1.500 0 0 1-1.500 1.500h-6a1.500 1.500 0 0 1-1.500-1.500Z" fill="#fff" stroke="#D9B48C" stroke-width="1"/><path d="M136 64.500v7.500" stroke="#D9B48C" stroke-width="1"/>
+  </g>
+  <!-- sea -->
+  <g clip-path="url(#sea)">
+  <path d="M0 214c20-10 34-10 54 0s34 10 54 0 34-10 54 0 34 10 54 0 34-10 54 0 32 10 50 0v46H0Z" fill="#7FB4C9" opacity=".9"/>
+  <path d="M0 232c20-8 34-8 54 0s34 8 54 0 34-8 54 0 34 8 54 0 34-8 54 0 32 8 50 0v28H0Z" fill="#5B97B0"/>
+  </g>
+</svg>

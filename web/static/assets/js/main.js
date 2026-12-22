@@ -1,0 +1,129 @@
+// Router and frame. Addresses are hash based (#/apps/app_x/logs), so the server only serves one page.
+import { configure, get, post } from './api.js';
+import { t, setLang, lang } from './i18n.js';
+import { h, fill, btn, dialog, form, field, note, head, skeleton, toast } from './ui.js';
+import { icon as glyph } from './icons.js';
+import * as gate from './pages/gate.js';
+
+export const state = { me: null, info: null };
+export const can = (cap) => !!state.me && (state.me.caps.includes('*') || state.me.caps.includes(cap));
+export const go = (path) => { if (location.hash === '#' + path) route(); else location.hash = '#' + path; };
+
+// Pages load when they are first opened. [pattern, module, needed capability, menu id]
+const routes = [
+  ['', 'home', null, 'home'],
+  ['apps', 'apps', null, 'apps'], ['apps/new', 'newapp', 'apps.create', 'apps'], ['apps/:id', 'app', null, 'apps'], ['apps/:id/:tab', 'app', null, 'apps'], ['apps/:id/:tab/:sub', 'app', null, 'apps'],
+  ['repos', 'repos', null, 'repos'], ['repos/:id', 'repos', null, 'repos'],
+  ['monitoring', 'monitoring', 'monitoring.view', 'monitoring'],
+  ['security', 'security', 'security.view', 'security'],
+  ['access', 'access', 'network.manage', 'access'], ['access/:tab', 'access', 'network.manage', 'access'],
+  ['people', 'people', 'users.manage', 'people'], ['people/:tab', 'people', 'users.manage', 'people'],
+  ['notifications', 'notifications', null, 'notifications'], ['notifications/:tab', 'notifications', null, 'notifications'],
+  ['backups', 'backups', 'backups.manage', 'backups'],
+  ['settings', 'settings', null, 'settings'], ['settings/:tab', 'settings', null, 'settings'],
+];
+
+const menu = () => [
+  ['home', 'home', t('Overview', 'Genel bakış'), true], ['apps', 'apps', t('Apps', 'Uygulamalar'), true], ['repos', 'github', t('Code (GitHub)', 'Kodlar (GitHub)'), true],
+  t('Machine', 'Makine'),
+  ['monitoring', 'pulse', t('Resources', 'Kaynaklar'), can('monitoring.view')], ['security', 'shield', t('Security check', 'Güvenlik kontrolü'), can('security.view')], ['backups', 'archive', t('Backups', 'Yedekler'), can('backups.manage')],
+  t('Panel', 'Panel'),
+  ['access', 'tunnel', t('Private access', 'Özel erişim'), can('network.manage')], ['people', 'people', t('People and roles', 'Kişiler ve roller'), can('users.manage')], ['notifications', 'mail', t('Mail and alerts', 'E-posta ve bildirimler'), can('mail.manage') || can('alerts.manage')], ['settings', 'gear', t('Settings', 'Ayarlar'), true],
+];
+
+const root = document.getElementById('app');
+let main, page = null, seq = 0;
+
+function frame() {
+  const toggle = (open) => root.classList.toggle('menu-open', open);
+  const brand = () => h('a', { class: 'brand', href: '#/' }, h('img', { src: '/assets/img/mark.svg', alt: '' }), 'Gocker');
+  const items = menu(), nav = h('nav', { class: 'nav', 'aria-label': t('Main menu', 'Ana menü') });
+  items.forEach((m, i) => {
+    if (typeof m === 'string') { const next = items.slice(i + 1).findIndex((x) => typeof x === 'string'); if (items.slice(i + 1, next < 0 ? undefined : i + 1 + next).some((x) => x[3])) nav.append(h('div', { class: 'nav-group' }, m)); }
+    else if (m[3]) nav.append(h('a', { href: '#/' + (m[0] === 'home' ? '' : m[0]), 'data-id': m[0] }, glyph(m[1]), m[2]));
+  });
+  main = h('main', { class: 'main', id: 'main' });
+  const me = state.me, initials = (me.name || me.email).split(/\s+/).map((w) => [...w][0]).slice(0, 2).join('').toLocaleUpperCase(lang());
+  fill(root, h('header', { class: 'topbar' }, brand(), btn('', () => toggle(true), { icon: 'menu', kind: 'quiet icon', aria: t('Open menu', 'Menüyü aç') })), h('div', { class: 'scrim', onclick: () => toggle(false) }),
+    h('div', { class: 'shell' }, h('aside', { class: 'side', onclick: (e) => e.target.closest('a') && toggle(false) }, brand(), nav, h('div', { class: 'me' }, h('a', { href: '#/settings/profile' }, h('span', { class: 'avatar' }, initials), h('span', { class: 'grow' }, h('strong', { class: 'break' }, me.name), h('span', { class: 'small muted', style: 'display:block' }, roleName(me))))) ), main));
+}
+export const roleName = (x) => ({ owner: t('Owner', 'Sahip'), admin: t('Administrator', 'Yönetici'), developer: t('Developer', 'Geliştirici'), viewer: t('Viewer', 'İzleyici') })[x.roleId || x.id] || x.roleName || x.name;
+
+function match(path) {
+  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  // Fixed words win over :params, so apps/new is not an app called "new".
+  let best = null;
+  for (const [pattern, mod, cap, id] of routes) {
+    const want = pattern.split('/').filter(Boolean), params = {};
+    if (want.length !== parts.length || !want.every((w, i) => (w[0] === ':' ? (params[w.slice(1)] = parts[i]) : w === parts[i]))) continue;
+    const score = want.filter((w) => w[0] !== ':').length;
+    if (!best || score > best.score) best = { mod, cap, id, params, score };
+  }
+  return best;
+}
+
+async function route() {
+  const my = ++seq;
+  page?.abort(); // ends live streams and timers of the page we leave
+  page = new AbortController();
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const first = path.split('/')[0];
+  if (['invite', 'reset', 'setup', 'login', 'forgot'].includes(first)) {
+    // Links from mails end here; somebody who is signed in only sees them for invitations and resets.
+    if (!state.me || first === 'invite' || first === 'reset') return gate.show(root, first, path.split('/')[1], new URLSearchParams(query), start);
+    return go('/');
+  }
+  if (!state.me) return start();
+  if (state.me.mustEnableTwoFactor && path !== 'settings/profile') return go('/settings/profile');
+  if (!main?.isConnected) frame();
+  const m = match(path);
+  for (const a of root.querySelectorAll('.nav a')) { if (a.dataset.id === m?.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  const view = h('div', { class: 'page' }, skeleton());
+  fill(main, view);
+  try {
+    if (!m) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
+    if (m.cap && !can(m.cap)) throw Object.assign(new Error(t('Your role does not include this page. Ask an administrator if you need it.', 'Rolünüz bu sayfayı içermiyor. Gerekiyorsa bir yöneticiye sorun.')), { status: 403 });
+    const mod = await import(`./pages/${m.mod}.js`);
+    const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => my === seq && route() });
+    if (my !== seq) return;
+    fill(view, content);
+    const h1 = view.querySelector('h1');
+    document.title = (h1?.textContent || 'Gocker') + ' · Gocker';
+    if (my > 1) h1?.focus({ preventScroll: true });
+  } catch (e) {
+    if (my !== seq || e.name === 'AbortError' || e.status === 401) return;
+    fill(view, head(e.status === 404 ? t('Not found', 'Bulunamadı') : t('This page could not be opened', 'Bu sayfa açılamadı')), note('bad', e.message), h('div', { class: 'row' }, btn(t('Try again', 'Tekrar dene'), route, { icon: 'restart' }), btn(t('Go to overview', 'Genel bakışa git'), null, { href: '#/', kind: 'quiet' })));
+  }
+}
+
+export async function reloadMe() {
+  state.info = await get('/me', { quiet: true });
+  state.me = state.info.user;
+}
+
+async function start() {
+  main = null;
+  try { await reloadMe(); } catch (e) {
+    state.me = null;
+    if (e.status !== 401) return fill(root, h('div', { class: 'gate-form', style: 'min-height:100dvh' }, h('div', null, h('img', { src: '/assets/img/gocker.svg', alt: '', width: 220 }), h('h1', null, t('We cannot reach the panel', 'Panele ulaşamıyoruz')), note('bad', e.message), btn(t('Try again', 'Tekrar dene'), start, { icon: 'restart' }))));
+    const { needed } = await get('/setup');
+    return gate.show(root, needed ? 'setup' : 'login', '', new URLSearchParams(location.hash.split('?')[1] || ''), start);
+  }
+  if (state.me.locale !== lang()) setLang(state.me.locale);
+  if (/^#\/(login|setup|invite|reset|forgot)/.test(location.hash)) history.replaceState(null, '', '#/');
+  frame();
+  route();
+}
+
+let asking = null;
+configure({
+  onSignedOut() { if (state.me) { state.me = null; page?.abort(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); toast(t('You were signed out. Please sign in again.', 'Oturumunuz kapandı. Lütfen tekrar giriş yapın.')); start(); } },
+  askPassword() {
+    asking ||= dialog(t('Is it really you?', 'Gerçekten siz misiniz?'), (close) => form({ label: t('Continue', 'Devam'), cancel: () => close(false), footClass: 'dlg-foot', onsubmit: async (v) => { await post('/auth/confirm', v); close(true); } },
+      h('p', { class: 'muted' }, t('This is a sensitive step. Type your password once more; we will not ask again for 10 minutes.', 'Bu hassas bir adım. Parolanızı bir kez daha yazın, 10 dakika boyunca tekrar sormayacağız.')), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' }))).then((ok) => { asking = null; return !!ok; });
+    return asking;
+  },
+});
+
+window.addEventListener('hashchange', route);
+start();

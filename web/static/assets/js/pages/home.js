@@ -1,0 +1,58 @@
+import { get, live } from '../api.js';
+import { t, tx, bytes, percent } from '../i18n.js';
+import { h, btn, card, meter } from '../ui.js';
+import { icon } from '../icons.js';
+import { state, can } from '../main.js';
+import { appState, appIcon, deployState, deployTitle, deployMeta } from '../parts.js';
+
+export default async function home({ signal, refresh }) {
+  const quiet = (p) => p.catch((e) => { if (e.name === 'AbortError' || e.status === 401) throw e; return null; });
+  const [apps, deployments, system, security, access, backups, repos] = await Promise.all([
+    get('/apps', { signal }), get('/deployments?limit=6', { signal }),
+    can('monitoring.view') ? quiet(get('/system', { signal })) : null, can('security.view') ? quiet(get('/security', { signal })) : null,
+    can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })),
+  ]);
+  const items = apps.items, bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
+  const urgent = (security?.items || []).filter((c) => c.status === 'bad');
+  live('/events', { status: debounce(refresh, 1200) }, signal);
+
+  const name = state.me.name.split(' ')[0];
+  const [title, text] = !items.length ? [t(`Hello ${name}, what shall we put online?`, `Merhaba ${name}, neyi yayına alalım?`), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
+    : bad.length ? [bad.length === 1 ? t(`${bad[0].name} needs your attention`, `${bad[0].name} ilginizi bekliyor`) : t(`${bad.length} apps need your attention`, `${bad.length} uygulama ilginizi bekliyor`), tx(bad[0].health) || t('Open it to see what happened.', 'Ne olduğunu görmek için açın.')]
+      : busy.length ? [t('A new version is on its way', 'Yeni sürüm yolda'), busy.map((a) => a.name).join(', ')]
+        : [t('All your apps are fine', 'Uygulamalarınızın hepsi iyi'), urgent.length ? t('The machine has something to fix, see the security check.', 'Makinede düzeltilmesi gereken bir şey var, güvenlik kontrolüne bakın.') : t('Nothing needs you right now.', 'Şu an yapmanız gereken bir şey yok.')];
+
+  return [
+    h('section', { class: 'hero' }, h('div', null, h('h1', { tabindex: '-1' }, title), h('p', null, text), h('div', { class: 'row', style: 'margin-top:1.1rem' }, bad.length ? btn(t('See what happened', 'Ne olduğuna bak'), null, { href: '#/apps/' + bad[0].id, kind: 'primary' }) : can('apps.create') && btn(t('New app', 'Yeni uygulama'), null, { href: '#/apps/new', kind: 'primary', icon: 'plus' }))), h('img', { src: '/assets/img/gocker.svg', alt: '' })),
+    checklist({ items, repos, access, backups }),
+    items.length ? h('section', { class: 'stack' }, h('div', { class: 'between' }, h('h2', null, t('Apps', 'Uygulamalar')), h('a', { href: '#/apps' }, t('See all', 'Tümünü gör'))), h('div', { class: 'grid' }, items.slice(0, 6).map(appCard))) : null,
+    h('div', { class: 'grid two' },
+      system && card(t('This machine', 'Bu makine'), h('div', { class: 'stack' },
+        gauge(t('Processor', 'İşlemci'), system.now.cpu, percent(system.now.cpu)),
+        gauge(t('Memory', 'Bellek'), system.now.memUsed / system.memoryTotal * 100, `${bytes(system.now.memUsed)} / ${bytes(system.memoryTotal)}`),
+        gauge(t('Disk', 'Disk'), system.now.diskUsed / system.diskTotal * 100, `${bytes(system.now.diskUsed)} / ${bytes(system.diskTotal)}`),
+        h('a', { href: '#/monitoring' }, t('See the history', 'Geçmişi gör')))),
+      security && card(t('Security check', 'Güvenlik kontrolü'), h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, security.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), tx(c.title))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))))),
+    deployments.items.length ? h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Latest versions', 'Son sürümler'))), h('div', { class: 'list' }, deployments.items.map((d) => h('a', { href: `#/apps/${d.appId}/versions/${d.id}` }, h('div', { class: 'grow' }, h('div', { class: 'break' }, h('strong', null, d.appName), ' · ', deployTitle(d)), h('div', { class: 'small muted' }, deployMeta(d))), deployState(d))))) : null,
+  ];
+}
+
+const gauge = (label, value, text) => h('div', { class: 'stack-s' }, h('div', { class: 'between small' }, h('span', null, label), h('span', { class: 'num muted' }, text)), meter(value, label));
+
+export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version', 'sürüm') + ' ' + a.current.number)));
+
+// The first steps for somebody new. It disappears once everything is done.
+function checklist({ items, repos, access, backups }) {
+  const steps = [
+    can('repos.manage') && [repos?.items.length > 0, 'github', t('Connect GitHub', "GitHub'ı bağlayın"), t('So new code goes online by itself.', 'Yeni kodunuz kendiliğinden yayına çıksın.'), '#/repos'],
+    can('apps.create') && [items.length > 0, 'rocket', t('Publish your first app', 'İlk uygulamanızı yayınlayın'), t('From your code or ready-made.', 'Kendi kodunuzdan ya da hazır olarak.'), '#/apps/new'],
+    [state.me.twoFactor, 'phone', t('Turn on two-step sign-in', 'İki adımlı girişi açın'), t('A stolen password is then not enough.', 'Parolanız çalınsa bile yetmez.'), '#/settings/profile'],
+    access && [access.mode !== 'local', 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],
+    backups && [backups.schedule.panel, 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
+  ].filter(Boolean);
+  const left = steps.filter((s) => !s[0]);
+  if (!left.length) return null;
+  return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('First steps', 'İlk adımlar')), h('span', { class: 'muted small num' }, `${steps.length - left.length} / ${steps.length}`)), h('div', { class: 'list' }, left.map(([, ic, title, text, href]) => h('a', { href }, h('span', { class: 'tile warm' }, icon(ic)), h('div', { class: 'grow' }, h('h3', null, title), h('div', { class: 'small muted' }, text)), icon('next')))));
+}
+
+export function debounce(fn, ms) { let id; return () => { clearTimeout(id); id = setTimeout(fn, ms); }; }

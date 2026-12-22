@@ -1,0 +1,53 @@
+import { get, post, put, del, live } from '../api.js';
+import { t, bytes, percent, num, clock, dateTime, ago, duration } from '../i18n.js';
+import { h, fill, btn, card, head, meter, form, field, check, dialog, status, chart, skeleton, toast } from '../ui.js';
+import { can } from '../main.js';
+
+export const metricName = (m) => ({ cpu: t('Processor', 'İşlemci'), memory: t('Memory', 'Bellek'), disk: t('Disk', 'Disk'), load: t('Load per core', 'Çekirdek başına yük') })[m] || m;
+
+export default async function monitoring({ signal, refresh }) {
+  const [sys, usage, alerts, apps] = await Promise.all([get('/system', { signal }), get('/metrics/apps', { signal }), get('/alerts', { signal }), get('/apps', { signal })]);
+  const now = h('div', { class: 'grid four' });
+  const stat = (label, value, pct, sub) => h('div', { class: 'card stat stack-s' }, h('span', { class: 'label' }, label), h('span', { class: 'value' }, value), pct !== null && meter(pct, label), h('span', { class: 'small muted num' }, sub));
+  const draw = (s) => fill(now,
+    stat(t('Processor', 'İşlemci'), percent(s.cpu), s.cpu, t(`${sys.cores} cores`, `${sys.cores} çekirdek`) + (s.load1 ? ' · ' + t('load ', 'yük ') + num(s.load1, 1) : '')),
+    stat(t('Memory', 'Bellek'), percent(s.memUsed / sys.memoryTotal * 100), s.memUsed / sys.memoryTotal * 100, `${bytes(s.memUsed)} / ${bytes(sys.memoryTotal)}`),
+    stat(t('Disk', 'Disk'), percent(s.diskUsed / sys.diskTotal * 100), s.diskUsed / sys.diskTotal * 100, t(`${bytes(sys.diskTotal - s.diskUsed)} free`, `${bytes(sys.diskTotal - s.diskUsed)} boş`)),
+    stat(t('Network', 'Ağ'), '↓ ' + bytes(s.netRx) + '/s', null, '↑ ' + bytes(s.netTx) + '/s'));
+  draw(sys.now);
+  // Live numbers only while somebody is looking at this page.
+  let es = null;
+  const watch = () => { es?.close(); es = document.hidden ? null : live('/metrics/stream', { sample: draw }, signal); };
+  watch();
+  document.addEventListener('visibilitychange', watch, { signal });
+
+  const charts = h('div', { class: 'grid two' }), ranges = [['1h', t('Hour', 'Saat')], ['24h', t('Day', 'Gün')], ['7d', t('Week', 'Hafta')], ['30d', t('Month', 'Ay')]];
+  const picker = h('div', { class: 'row', role: 'group', 'aria-label': t('Period', 'Dönem') });
+  async function load(range) {
+    fill(picker, ranges.map(([r, l]) => h('button', { class: 'btn s ' + (r === range ? 'primary' : 'quiet'), type: 'button', 'aria-pressed': String(r === range), onclick: () => load(r) }, l)));
+    if (!charts.children.length) fill(charts, skeleton(), skeleton());
+    const m = await get('/metrics?range=' + range, { signal }).catch((e) => { if (e.name !== 'AbortError') toast(e.message, 'bad'); });
+    if (!m) return;
+    const o = { stepSeconds: m.stepSeconds, time: range === '1h' || range === '24h' ? clock : dateTime };
+    fill(charts,
+      card(t('Processor', 'İşlemci'), chart(m.points, [{ label: 'CPU', get: (p) => p.cpu }], { ...o, max: 100, format: percent, label: t('Processor use over time', 'Zamana göre işlemci kullanımı') })),
+      card(t('Memory', 'Bellek'), chart(m.points, [{ label: 'RAM', color: 2, get: (p) => p.memUsed }], { ...o, max: m.memoryTotal, format: bytes, label: t('Memory use over time', 'Zamana göre bellek kullanımı') })),
+      card(t('Disk', 'Disk'), chart(m.points, [{ label: 'Disk', color: 3, get: (p) => p.diskUsed }], { ...o, max: m.diskTotal, format: bytes, label: t('Disk use over time', 'Zamana göre disk kullanımı') })),
+      card(t('Network', 'Ağ'), chart(m.points, [{ label: t('in', 'gelen'), get: (p) => p.netRx }, { label: t('out', 'giden'), color: 2, get: (p) => p.netTx }], { ...o, min: 10240, format: (v) => bytes(v) + '/s', label: t('Network traffic over time', 'Zamana göre ağ trafiği') })));
+  }
+  load('1h');
+
+  const manage = can('alerts.manage'), appName = (id) => apps.items.find((a) => a.id === id)?.name || id;
+  const sentence = (r) => `${metricName(r.metric)}${r.appId ? ' · ' + appName(r.appId) : ''} ${t('above', 'şunun üstünde:')} ${r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold)} · ${duration(r.forSeconds * 1000)}`;
+  const edit = (r) => dialog(r ? t('Change warning', 'Uyarıyı değiştir') : t('New warning', 'Yeni uyarı'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const b = { metric: v.metric, threshold: v.threshold, forSeconds: v.minutes * 60, appId: v.appId, enabled: v.enabled }; await (r ? put('/alerts/' + r.id, b) : post('/alerts', b)); close(); refresh(); } },
+    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]) }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
+    h('div', { class: 'cols' }, field('threshold', t('Warn above (%)', 'Şunun üstünde uyar (%)'), { type: 'number', min: 1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
+
+  return [
+    head(t('Resources', 'Kaynaklar'), `${sys.hostname} · ${sys.platform || sys.os} · ${t('up for', 'açık kalma süresi:')} ${duration(sys.uptimeSeconds * 1000)}`),
+    now, h('div', { class: 'between' }, h('h2', null, t('History', 'Geçmiş')), picker), charts,
+    h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('What each app uses', 'Uygulamaların kullandığı'))), h('div', { class: 'table-wrap' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('App', 'Uygulama')), h('th', { class: 'end' }, t('Processor', 'İşlemci')), h('th', { class: 'end' }, t('Memory', 'Bellek')))), h('tbody', null, usage.items.map((u) => h('tr', null, h('td', null, h('a', { href: '#/apps/' + u.appId }, u.name)), h('td', { class: 'end num' }, percent(u.cpuPercent)), h('td', { class: 'end num' }, bytes(u.memoryBytes), u.memoryLimit > 0 && h('span', { class: 'muted' }, ' / ' + bytes(u.memoryLimit))))), h('tr', null, h('td', { class: 'muted' }, t('Gocker itself', "Gocker'ın kendisi")), h('td', { class: 'end num muted' }, percent(sys.gockerCpu)), h('td', { class: 'end num muted' }, bytes(sys.gockerMemory))))))),
+    h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Warn me when', 'Şu durumda uyar')), manage && btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })), h('div', { class: 'list' }, alerts.rules.map((r) => h('div', null, h('div', { class: 'grow' }, sentence(r)), !r.enabled ? status('', t('Off', 'Kapalı')) : r.firing ? status('bad', t('Now', 'Şu an')) : status('ok', t('Fine', 'İyi')), manage && btn(t('Change', 'Değiştir'), () => edit(r), { kind: 's quiet' }), manage && btn('', async () => { await del('/alerts/' + r.id); refresh(); }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))), can('alerts.manage') && h('p', { class: 'small muted', style: 'padding:.2rem 1.25rem 1.1rem' }, h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')))),
+    alerts.history.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Past warnings', 'Geçmiş uyarılar'))), h('div', { class: 'list' }, alerts.history.slice(0, 10).map((e) => h('div', null, h('span', { class: 'grow' }, metricName(e.metric) + (e.appId ? ' · ' + appName(e.appId) : '')), h('span', { class: 'small muted' }, ago(e.startedAt) + (e.resolvedAt ? ' · ' + duration(e.resolvedAt - e.startedAt) : '')))))),
+  ];
+}

@@ -1,0 +1,59 @@
+// People, roles (what a role may see and do) and the activity list.
+import { get, post, put, patch, del } from '../api.js';
+import { t, tx, ago, dateTime } from '../i18n.js';
+import { h, fill, btn, head, form, field, tabs, dialog, confirm, copy, note, toast } from '../ui.js';
+import { icon } from '../icons.js';
+import { state, can, roleName } from '../main.js';
+
+const LEVELS = () => [['none', t('Cannot see', 'Göremez')], ['view', t('Can see', 'Görebilir')], ['use', t('Can use', 'Kullanabilir')], ['manage', t('Can change', 'Değiştirebilir')]];
+const about = (r) => ({ owner: t('Everything, including other owners.', 'Diğer sahipler dahil her şey.'), admin: t('Everything except changing owners.', 'Sahipleri değiştirmek dışında her şey.'), developer: t('Creates apps and publishes every app.', 'Uygulama oluşturur, tüm uygulamaları yayınlar.'), viewer: t('Looks at everything, changes nothing.', 'Her şeyi görür, hiçbir şeyi değiştirmez.') })[r.id] || r.description;
+
+export default async function people({ params, signal, refresh }) {
+  const tab = params.tab || 'list';
+  return [head(t('People and roles', 'Kişiler ve roller'), t('Invite people and decide what each of them sees.', 'Kişileri davet edin, kimin neyi göreceğine karar verin.')),
+    tabs([['list', t('People', 'Kişiler'), '#/people'], ['roles', t('Roles', 'Roller'), '#/people/roles'], can('audit.view') && ['activity', t('Activity', 'Hareketler'), '#/people/activity']], tab, t('People and roles', 'Kişiler ve roller')),
+    await ({ list, roles, activity }[tab] || list)()];
+
+  async function list() {
+    const [users, invites, rs] = await Promise.all([get('/users', { signal }), get('/invites', { signal }), get('/roles', { signal })]);
+    const roleOptions = rs.items.filter((r) => r.id !== 'owner' || state.me.roleId === 'owner').map((r) => [r.id, roleName(r)]);
+    const invite = () => dialog(t('Invite somebody', 'Birini davet et'), (close) => form({ label: t('Create the invitation', 'Daveti oluştur'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { close({ ...await post('/invites', v), email: v.email }); } }, field('email', t('E-mail', 'E-posta'), { type: 'email' }), field('roleId', t('Role', 'Rol'), { value: 'developer', options: roleOptions, help: t('What this person may see and do.', 'Bu kişinin görebileceği ve yapabileceği şeyler.') }))).then(async (r) => {
+      if (!r) return;
+      await dialog(t('Invitation ready', 'Davet hazır'), () => [r.mailed ? note('ok', t(`We sent it to ${r.email}.`, `${r.email} adresine gönderdik.`)) : note('info', t('Mail is not set up, so send this link yourself.', 'E-posta ayarlı değil, bu bağlantıyı siz gönderin.')), h('div', { class: 'cmd' }, h('code', null, r.link), btn('', () => copy(r.link), { icon: 'copy', kind: 'quiet icon s', aria: t('Copy', 'Kopyala') })), h('p', { class: 'small muted' }, t('It works once, for 7 days.', 'Bir kez kullanılır, 7 gün geçerlidir.'))]);
+      refresh();
+    });
+    const edit = (u) => dialog(u.name, (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await patch('/users/' + u.id, { name: v.name, roleId: v.roleId, disabled: !v.active }); close(); refresh(); } }, field('name', t('Name', 'Ad'), { value: u.name }), field('roleId', t('Role', 'Rol'), { value: u.roleId, options: roleOptions }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'active', checked: !u.disabled }), h('span', null, t('May sign in', 'Giriş yapabilir'))),
+      h('div', { class: 'row' }, u.twoFactor && btn(t('Reset two-step sign-in', 'İki adımlı girişi sıfırla'), async () => { await post(`/users/${u.id}/reset-2fa`); toast(t('Done', 'Tamam')); close(); refresh(); }, { kind: 's' }), btn(t('Remove this person', 'Bu kişiyi kaldır'), async () => { if (await confirm(t(`Remove ${u.name}?`, `${u.name} kaldırılsın mı?`), t('They are signed out at once. The apps they made stay.', 'Oturumu hemen kapanır. Oluşturduğu uygulamalar kalır.'), t('Remove', 'Kaldır'), { danger: true })) { await del('/users/' + u.id); close(); refresh(); } }, { kind: 's danger' }))));
+    return h('div', { class: 'stack-l' },
+      h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t(`${users.items.length} people`, `${users.items.length} kişi`)), btn(t('Invite', 'Davet et'), invite, { icon: 'plus', kind: 's primary' })), h('div', { class: 'list' }, users.items.map((u) => h('div', null, h('span', { class: 'avatar' }, [...u.name][0]?.toUpperCase()), h('div', { class: 'grow' }, h('strong', { class: 'break' }, u.name, u.id === state.me.id && h('span', { class: 'muted' }, t(' (you)', ' (siz)'))), h('div', { class: 'small muted break' }, `${u.email} · ${t('last seen', 'son giriş')} ${ago(u.lastLoginAt)}`)), u.disabled && h('span', { class: 'tag bad' }, t('blocked', 'engelli')), h('span', { class: 'tag ' + (u.twoFactor ? 'ok' : 'warn') }, u.twoFactor ? t('2 steps', '2 adım') : t('password only', 'yalnız parola')), h('span', { class: 'tag' }, roleName({ id: u.roleId, name: u.roleName })), u.id !== state.me.id && (u.roleId !== 'owner' || state.me.roleId === 'owner') && btn(t('Change', 'Değiştir'), () => edit(u), { kind: 's' }))))),
+      invites.items.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Waiting invitations', 'Bekleyen davetler'))), h('div', { class: 'list' }, invites.items.map((i) => h('div', null, icon('mail'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, i.email), h('div', { class: 'small muted' }, `${roleName({ id: i.roleId, name: i.roleName })} · ${t('until', 'son gün')} ${dateTime(i.expiresAt)}`)), btn(t('Take back', 'Geri al'), async () => { await del('/invites/' + i.id); refresh(); }, { kind: 's quiet' }))))));
+  }
+
+  async function roles() {
+    const [rs, opt] = await Promise.all([get('/roles', { signal }), get('/roles/options', { signal })]);
+    const edit = (r) => dialog(r ? r.name : t('New role', 'Yeni rol'), (close) => {
+      const grants = new Map((r?.grants || []).map((g) => [g.kind + ':' + g.targetId, g.level]));
+      const pick = (kind, id, label, sub) => h('div', { class: 'between', style: 'flex-wrap:nowrap' }, h('div', { class: 'grow break' }, label, sub && h('div', { class: 'small muted' }, sub)), h('select', { class: 'input', style: 'width:auto', 'aria-label': `${label}: ${t('access', 'erişim')}`, onchange: (e) => (e.target.value === 'none' ? grants.delete(kind + ':' + id) : grants.set(kind + ':' + id, e.target.value)) }, LEVELS().map(([v, l]) => h('option', { value: v, selected: v === (grants.get(kind + ':' + id) || 'none') }, l))));
+      const caps = new Set(r?.caps || []);
+      return form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const b = { name: v.name, description: v.description, caps: [...caps], grants: [...grants].map(([k, level]) => { const i = k.indexOf(':'); return { kind: k.slice(0, i), targetId: k.slice(i + 1), level }; }) }; await (r ? put('/roles/' + r.id, b) : post('/roles', b)); close(); refresh(); } },
+        field('name', t('Name', 'Ad'), { value: r?.name, maxlength: 40, placeholder: t('Blog team', 'Blog ekibi') }), field('description', t('What is it for?', 'Ne için?'), { value: r?.description, maxlength: 140 }),
+        h('fieldset', { class: 'stack-s', style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'legend' }, t('Code repositories', 'Kod depoları')), h('p', { class: 'small muted' }, t('A repository also covers every app published from it.', 'Bir depo, ondan yayınlanan tüm uygulamaları da kapsar.')), pick('repo', '*', t('All repositories', 'Tüm depolar')), opt.repos.map((x) => pick('repo', x.id, x.fullName))),
+        h('fieldset', { class: 'stack-s', style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'legend' }, t('Apps', 'Uygulamalar')), pick('app', '*', t('All apps', 'Tüm uygulamalar')), opt.apps.map((x) => pick('app', x.id, x.name))),
+        h('fieldset', { class: 'stack-s', style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'legend' }, t('On the panel', 'Panelde')), opt.caps.map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: caps.has(c.id), onchange: (e) => (e.target.checked ? caps.add(c.id) : caps.delete(c.id)) }), h('span', null, tx(c.name), ' ', c.risky && h('span', { class: 'tag warn' }, t('powerful', 'güçlü yetki')), h('span', { class: 'help' }, tx(c.help)))))),
+        h('p', { class: 'small muted' }, t('Can see: status and output. Can use: publish, restart, go back. Can change: settings, variables, delete.', 'Görebilir: durum ve çıktı. Kullanabilir: yayınla, yeniden başlat, geri dön. Değiştirebilir: ayarlar, değişkenler, silme.')));
+    }, { wide: true });
+    const summary = (r) => { if (r.builtin) return about(r); const repo = r.grants.filter((g) => g.kind === 'repo').length, app = r.grants.length - repo; return [r.description, t(`${repo} repositories, ${app} apps, ${r.caps.length} panel rights`, `${repo} depo, ${app} uygulama, ${r.caps.length} panel yetkisi`)].filter(Boolean).join(' · '); };
+    return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Roles', 'Roller')), btn(t('New role', 'Yeni rol'), () => edit(), { icon: 'plus', kind: 's primary' })), h('div', { class: 'list' }, rs.items.map((r) => h('div', null, h('div', { class: 'grow' }, h('strong', null, roleName(r)), h('div', { class: 'small muted' }, summary(r))), h('span', { class: 'small muted nowrap' }, t(`${r.users} people`, `${r.users} kişi`)), r.builtin ? h('span', { class: 'tag' }, t('built in', 'hazır')) : [btn(t('Change', 'Değiştir'), () => edit(r), { kind: 's' }), btn('', async () => { if (await confirm(t(`Delete the role ${r.name}?`, `${r.name} rolü silinsin mi?`), t('Only possible when nobody has it.', 'Yalnızca kimse bu rolde değilse silinebilir.'), t('Delete', 'Sil'), { danger: true })) { await del('/roles/' + r.id); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })]))));
+  }
+
+  async function activity() {
+    const out = h('div', { class: 'list' }), more = h('div', { style: 'padding:0 1.25rem 1.1rem' });
+    const load = async (before) => {
+      const r = await get('/audit?limit=50' + (before ? '&before=' + before : ''), { signal });
+      out.append(...r.items.map((e) => h('div', null, h('div', { class: 'grow' }, h('span', { class: 'break' }, h('strong', null, e.userEmail), ' ', h('code', null, e.action)), h('div', { class: 'small muted break' }, [e.detail?.name || e.detail?.host || e.targetId, e.ip].filter(Boolean).join(' · '))), h('span', { class: 'small muted nowrap', title: dateTime(e.at) }, ago(e.at)))));
+      fill(more, r.items.length === 50 && btn(t('Show older', 'Daha eskiler'), () => load(r.items.at(-1).id), { kind: 's' }));
+    };
+    await load();
+    return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Who did what', 'Kim ne yaptı'))), out, more);
+  }
+}

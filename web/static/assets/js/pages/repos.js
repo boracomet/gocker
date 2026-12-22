@@ -1,0 +1,59 @@
+// GitHub accounts and connected repositories.
+import { get, post, patch, del } from '../api.js';
+import { t, tx, ago } from '../i18n.js';
+import { h, fill, btn, card, head, note, form, field, empty, confirm, toast, dialog, status, skeleton } from '../ui.js';
+import { icon } from '../icons.js';
+import { can } from '../main.js';
+
+export default async function repos({ params, signal, refresh }) {
+  if (params.id) return one(params.id, signal, refresh);
+  const manage = can('repos.manage');
+  const [list, accounts] = await Promise.all([get('/repos', { signal }), manage ? get('/git/accounts', { signal }) : { items: [] }]);
+
+  const connect = () => dialog(t('Connect GitHub', "GitHub'ı bağlayın"), (close) => [
+    h('ol', { class: 'steps' },
+      h('li', null, h('h3', null, t('Open GitHub’s key page', "GitHub'ın anahtar sayfasını açın")), h('p', { class: 'muted' }, t('Choose the repositories Gocker may read. Give "Contents: read" and "Metadata: read". Add "Webhooks: read and write" only if this panel is reachable from the internet.', 'Gocker’ın okuyabileceği depoları seçin. "Contents: read" ve "Metadata: read" izinlerini verin. "Webhooks: read and write" iznini yalnızca bu panele internetten ulaşılabiliyorsa ekleyin.')), h('div', { style: 'margin-top:.6rem' }, btn(t('Open GitHub', "GitHub'ı aç"), null, { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', icon: 'open', kind: 's' }))),
+      h('li', null, h('h3', null, t('Paste the key here', 'Anahtarı buraya yapıştırın')), form({ label: t('Connect', 'Bağla'), onsubmit: async (v) => { const r = await post('/git/accounts', { provider: 'github', token: v.token.trim() }); close(); for (const w of r.warnings || []) toast(tx(w)); toast(t(`Connected as ${r.item.login}`, `${r.item.login} olarak bağlandı`)); refresh(); setTimeout(() => browse(r.item), 50); } }, field('token', t('Key (token)', 'Anahtar (token)'), { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', help: t('Stored encrypted on this machine.', 'Bu makinede şifreli saklanır.') })))),
+  ]);
+
+  const browse = (acc) => dialog(t('Choose repositories', 'Depo seçin'), () => {
+    const out = h('div', { class: 'list card flush', style: 'max-height:50vh;overflow:auto' }, h('div', null, skeleton()));
+    let timer, page = 1, q = '';
+    const load = async (more) => {
+      if (!more) page = 1;
+      const r = await get(`/git/accounts/${acc.id}/repos?q=${encodeURIComponent(q)}&page=${page}`).catch((e) => { fill(out, h('div', null, note('bad', e.message))); });
+      if (!r) return;
+      const rows = r.items.map((x) => { const act = h('span'); const done = () => fill(act, status('ok', t('Added', 'Eklendi'))); if (x.connectedId) done(); else fill(act, btn(t('Add', 'Ekle'), async () => { await post('/repos', { accountId: acc.id, fullName: x.fullName }); done(); }, { kind: 's' })); return h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.fullName), ' ', x.private && h('span', { class: 'tag' }, t('private', 'özel')), x.description && h('div', { class: 'small muted break' }, x.description)), act); });
+      if (!more) fill(out); else out.lastChild.remove();
+      out.append(...rows);
+      if (r.nextPage) out.append(h('div', null, btn(t('Show more', 'Daha fazla'), () => { page = r.nextPage; return load(true); }, { kind: 's quiet' })));
+      if (!out.children.length) fill(out, h('div', { class: 'muted' }, t('Nothing found. The key may not include that repository.', 'Bir şey bulunamadı. Anahtar o depoyu içermiyor olabilir.')));
+    };
+    load();
+    return [h('input', { class: 'input', type: 'search', placeholder: t('Search', 'Ara'), 'aria-label': t('Search repositories', 'Depolarda ara'), oninput: (e) => { q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }), out];
+  }).then(refresh);
+
+  const byUrl = () => dialog(t('Add a public repository', 'Herkese açık depo ekle'), (close) => form({ label: t('Add', 'Ekle'), footClass: 'dlg-foot', onsubmit: async (v) => { await post('/repos', { cloneUrl: v.cloneUrl.trim() }); close(); refresh(); } }, field('cloneUrl', t('Address', 'Adres'), { mono: true, placeholder: 'https://github.com/owner/name' })));
+
+  return [
+    head(t('Code', 'Kodlar'), t('Repositories Gocker can publish. It only reads them and never changes your code.', 'Gocker’ın yayınlayabildiği depolar. Yalnızca okur, kodunuzu asla değiştirmez.'), manage && [btn(t('Public address', 'Herkese açık adres'), byUrl, { icon: 'globe' }), accounts.items[0] ? btn(t('Add a repository', 'Depo ekle'), () => browse(accounts.items[0]), { kind: 'primary', icon: 'plus' }) : btn(t('Connect GitHub', "GitHub'ı bağla"), connect, { kind: 'primary', icon: 'github' })]),
+    list.items.length ? h('div', { class: 'card flush' }, h('div', { class: 'list' }, list.items.map((r) => h('a', { href: '#/repos/' + r.id }, h('span', { class: 'tile' }, icon('github')), h('div', { class: 'grow' }, h('strong', { class: 'break' }, r.fullName), h('div', { class: 'small muted' }, [r.private ? t('private', 'özel') : t('public', 'herkese açık'), t(`${r.apps} apps`, `${r.apps} uygulama`), r.lastCheckedAt ? t('checked ', 'son kontrol ') + ago(r.lastCheckedAt) : ''].filter(Boolean).join(' · '))), r.lastError ? status('bad', t('Problem', 'Sorun var')) : null, icon('next')))))
+      : h('div', { class: 'card' }, empty(t('No repositories yet', 'Henüz depo yok'), manage ? t('Connect GitHub, choose a repository, and every new commit can go online by itself.', "GitHub'ı bağlayın, bir depo seçin; her yeni kod kendiliğinden yayına çıkabilsin.") : t('An administrator can give your role access to repositories.', 'Bir yönetici rolünüze depo erişimi verebilir.'), null, true)),
+    accounts.items.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Connected accounts', 'Bağlı hesaplar')), btn(t('Connect another', 'Başka hesap bağla'), connect, { kind: 's' })), h('div', { class: 'list' }, accounts.items.map((x) => h('div', null, icon('github'), h('div', { class: 'grow' }, h('strong', null, x.login || x.name), h('div', { class: 'small muted break' }, x.lastError || t('Works', 'Çalışıyor'))), btn(t('Repositories', 'Depolar'), () => browse(x), { kind: 's' }), btn('', async () => { if (await confirm(t(`Disconnect ${x.login}?`, `${x.login} bağlantısı kesilsin mi?`), t('Apps keep running, but private repositories of this account can no longer be published.', 'Uygulamalar çalışmaya devam eder ama bu hesabın özel depoları artık yayınlanamaz.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/git/accounts/' + x.id); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Disconnect', 'Bağlantıyı kes') }))))),
+  ];
+}
+
+async function one(id, signal, refresh) {
+  const [{ item: r, webhook }, apps] = await Promise.all([get('/repos/' + id, { signal }), get('/apps', { signal })]);
+  const mine = apps.items.filter((a) => a.repoId === id), manage = r.level === 'manage';
+  return [
+    head(r.fullName, null, [r.level !== 'view' && btn(t('Check for new code', 'Yeni kod var mı bak'), async () => { const x = await post(`/repos/${id}/check`); toast(x.deployed ? t(`New code found, publishing ${x.deployed} app(s)`, `Yeni kod bulundu, ${x.deployed} uygulama yayınlanıyor`) : t('Nothing new', 'Yeni bir şey yok')); refresh(); }, { icon: 'restart' }), r.level !== 'view' && can('apps.create') && btn(t('Publish as an app', 'Uygulama olarak yayınla'), null, { href: '#/apps/new?repo=' + id, kind: 'primary', icon: 'rocket' })].filter(Boolean), ['#/repos', t('Code', 'Kodlar')]),
+    r.lastError && note('bad', r.lastError),
+    card(t('Finding new code', 'Yeni kodu bulma'), h('div', { class: 'stack' },
+      h('p', { class: 'muted' }, t('Gocker looks at GitHub on a timer. This also works when your panel is private.', "Gocker belirli aralıklarla GitHub'a bakar. Paneliniz dışarıya kapalıyken de çalışır.")),
+      manage ? form({ class: 'narrow', onsubmit: async (v) => { await patch('/repos/' + id, { pollSeconds: Number(v.pollSeconds) }); toast(t('Saved', 'Kaydedildi')); } }, field('pollSeconds', t('Look every', 'Bakma aralığı'), { value: r.pollSeconds, options: [[30, t('30 seconds', '30 saniye')], [60, t('minute', '1 dakika')], [300, t('5 minutes', '5 dakika')], [900, t('15 minutes', '15 dakika')], [0, t('never', 'hiç bakma')]] })) : null,
+      h('div', { class: 'stack-s' }, h('h3', null, t('Instant (webhook)', 'Anında (webhook)')), h('p', { class: 'muted' }, tx(webhook.help)), manage && (r.webhookOn ? h('div', { class: 'row' }, status('ok', t('On', 'Açık')), btn(t('Turn off', 'Kapat'), async () => { await del(`/repos/${id}/webhook`); refresh(); }, { kind: 's' })) : webhook.reachable && h('div', null, btn(t('Turn on', 'Aç'), async () => { await post(`/repos/${id}/webhook`); refresh(); }, { kind: 's' })))))),
+    h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Apps from this code', 'Bu koddan çıkan uygulamalar'))), mine.length ? h('div', { class: 'list' }, mine.map((a) => h('a', { href: '#/apps/' + a.id }, h('strong', { class: 'grow' }, a.name), h('span', { class: 'muted small' }, a.branch), icon('next')))) : h('p', { class: 'muted', style: 'padding:.6rem 1.25rem 1.25rem' }, t('None yet.', 'Henüz yok.'))),
+    manage && card(t('Remove this repository', 'Bu depoyu kaldır'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Nothing changes on GitHub.', "GitHub'da hiçbir şey değişmez.")), btn(t('Remove', 'Kaldır'), async () => { if (!await confirm(t('Remove this repository?', 'Bu depo kaldırılsın mı?'), t('You can add it again at any time.', 'İstediğiniz zaman yeniden ekleyebilirsiniz.'), t('Remove', 'Kaldır'), { danger: true })) return; await del('/repos/' + id); location.hash = '#/repos'; }, { kind: 'danger', icon: 'trash' }))),
+  ];
+}
