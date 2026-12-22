@@ -53,3 +53,14 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 `cli.Run` answers `handled == false` for words it does not know, so `cmd/gocker` can go on with its own commands. `LocalToken` makes an API token directly from the database of this machine, for `gocker login` without an address.
 
 `auth.Service` also implements `httpx.Rechecker`: `Still(ctx, p *core.Principal) bool` is a read-only question whether p has exactly the role, capabilities and grants it had when its request began, the account and session or token are still valid, and the two-step rule is met. `httpx.Bind` asks it after the body arrived, `httpx.Stream` every 20 seconds.
+
+## Decided after the review of access rights
+
+- `core.Principal.LevelOn(app)` decides what somebody may do with an app. No package keeps its own copy of the rule.
+- `tunnel.Service.PanelNames() []string` returns every name under which the panel is opened (`hosts` and `panelHost`). `deploy.Options.PanelNames func() []string` takes the place of `PanelHost`; no app may take one of these names.
+- `mail.Options`, `tunnel.Options` and `backup.Options` have `Confirm gin.HandlerFunc` (from `auth.RequireConfirm()`). When it is nil, the routes marked *confirm* refuse.
+- `auth.Options.Public func() bool` tells whether the panel is open to the internet. Then everybody with `*` needs the two-step sign-in, whatever the setting says.
+- The proxy never passes the panel's own cookies (`gocker_session`, `__Host-gocker_session`) on to an app.
+- `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.
+- Built images are called `gocker/<slug>:<number>-<random>`, so nobody can guess another app's image.
+- `(*auth.Service) LocalToken(ctx, name string) (token string, err error)` makes a token with write access for the first active owner and records it; for `gocker login` on the machine itself.

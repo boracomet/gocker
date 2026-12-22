@@ -90,7 +90,7 @@ People and roles *(users.manage)*
 | Route | Body → answer |
 |---|---|
 | `GET /apps` | → `{items: [AppView]}` |
-| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run* |
+| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
 | `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage*, otherwise `""` |
 | `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
@@ -106,10 +106,10 @@ People and roles *(users.manage)*
 | `POST /deployments/:id/cancel` *(use)* | → `{}` |
 | `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
 | `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps |
-| `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | |
+| `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
 | `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS |
 | `GET /catalog` | → `{items: [{id, name, category: "app"\|"database", description: Text, icon, web: bool, memoryMb, fields: [{key, label: Text, help: Text, secret: bool, generated: bool, default}]}]}` |
-| `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; PUT `{email}` |
+| `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, httpProblem: Text, httpsProblem: Text, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; the problems say why a port could not be opened and are empty when all is well; PUT `{email}` |
 
 ## Monitoring — `internal/metrics`, `internal/alerts`
 
@@ -138,7 +138,7 @@ People and roles *(users.manage)*
 
 | Route | Body → answer |
 |---|---|
-| `GET /mail/settings`, `PUT` *(mail.manage)* | `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`; the password is never returned: `hasPassword: bool`, and `null` keeps it |
+| `GET /mail/settings` *(mail.manage)*, `PUT` *(`*`)* *confirm* | whoever chooses the mail server also receives every password link, so only owners and admins may change it.  `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`; the password is never returned: `hasPassword: bool`, and `null` keeps it |
 | `GET /mail/presets` *(mail.manage)* | → `{items: [{id, name, host, port, security, help: Text, url}]}` |
 | `POST /mail/test` *(mail.manage)* | `{to}` → `{ok, message: Text, detail}`; sends at once |
 | `GET /mail/outbox?status=&limit=50` *(mail.manage)* | → `{items: [{id, to, subject, status: "queued"\|"sent"\|"failed", attempts, nextAt, lastError, createdAt, sentAt}], counts: {queued, sent, failed}}` |
