@@ -38,7 +38,8 @@ jobs:
             GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o "dist/gocker-$os-$arch$ext" ./cmd/gocker
           done
           cp scripts/install.sh dist/
-          (cd dist && sha256sum gocker-* install.sh > checksums.txt)
+          scripts/licenses.sh > dist/THIRD_PARTY_LICENSES.txt
+          (cd dist && sha256sum gocker-* install.sh THIRD_PARTY_LICENSES.txt > checksums.txt)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

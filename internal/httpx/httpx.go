@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net"
@@ -137,13 +138,25 @@ func guardNetwork(p core.NetPolicy) gin.HandlerFunc {
 		}
 		ip, err := netip.ParseAddr(c.RemoteIP())
 		if err != nil || !p.Allowed(ip.Unmap()) {
-			Fail(c, &core.Error{Status: 403, Code: "address_not_allowed", Message: core.T("This panel does not accept connections from your address.", "Bu panel sizin adresinizden gelen bağlantıları kabul etmiyor.")})
+			refuse(c, &core.Error{Status: 403, Code: "address_not_allowed", Message: core.T("This panel does not accept connections from your address.", "Bu panel sizin adresinizden gelen bağlantıları kabul etmiyor.")})
 			return
 		}
 		if !p.HostAllowed(hostOnly(c.Request.Host)) {
-			Fail(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name in Settings → Access.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Ayarlar → Erişim bölümüne ekleyin.")})
+			refuse(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name in Settings → Access.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Ayarlar → Erişim bölümüne ekleyin.")})
 		}
 	}
+}
+
+// refuse answers the program with JSON as always, and a person who typed the address with a page they can read.
+func refuse(c *gin.Context, e *core.Error) {
+	if strings.HasPrefix(c.Request.URL.Path, "/api/") || !strings.Contains(c.GetHeader("Accept"), "text/html") {
+		Fail(c, e)
+		return
+	}
+	c.Data(e.Status, "text/html; charset=utf-8", []byte(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Gocker</title>`+
+		`<body style="font:17px/1.6 system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.5rem"><h1 style="font-size:1.4rem">Gocker</h1>`+
+		`<p>`+html.EscapeString(e.Message.EN)+`</p><p lang="tr">`+html.EscapeString(e.Message.TR)+`</p>`))
+	c.Abort()
 }
 
 func hostOnly(h string) string {

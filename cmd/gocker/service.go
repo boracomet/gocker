@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/kardianos/service"
@@ -123,6 +124,29 @@ func serveWithLog(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
+// definition is the file that makes Gocker a service, "" on Windows. OpenRC and SysV answer the same for a broken
+// service and for none, so only the file tells.
+func definition() string {
+	home, _ := os.UserHomeDir()
+	switch {
+	case runtime.GOOS == "windows":
+		return ""
+	case runtime.GOOS == "darwin" && ownService():
+		return filepath.Join(home, "Library/LaunchAgents/gocker.plist")
+	case runtime.GOOS == "darwin":
+		return "/Library/LaunchDaemons/gocker.plist"
+	case runtime.GOOS == "freebsd":
+		return "/usr/local/etc/rc.d/gocker"
+	case service.Platform() == "linux-systemd" && ownService():
+		return filepath.Join(home, ".config/systemd/user/gocker.service")
+	case service.Platform() == "linux-systemd":
+		return "/etc/systemd/system/gocker.service"
+	}
+	return "/etc/init.d/gocker"
+}
+
+func exists(name string) bool { _, err := os.Stat(name); return err == nil }
+
 func controlService(cfg config.Config, action string) error {
 	if runtime.GOOS == "windows" {
 		_ = os.Setenv("GOCKER_SERVICE", "1")
@@ -138,7 +162,7 @@ func controlService(cfg config.Config, action string) error {
 	switch action {
 	case "status":
 		st, err := s.Status()
-		if errors.Is(err, service.ErrNotInstalled) {
+		if f := definition(); errors.Is(err, service.ErrNotInstalled) || f != "" && !exists(f) {
 			fmt.Println("not installed")
 			return nil
 		}
@@ -160,6 +184,9 @@ func controlService(cfg config.Config, action string) error {
 		if err := cfg.MakeDataDir(); err != nil { // better refused here than later, where nobody looks
 			return err
 		}
+		if err := cfg.SaveServiceFile(); err != nil {
+			return err
+		}
 		if err := s.Install(); err != nil {
 			return err
 		}
@@ -174,6 +201,9 @@ func controlService(cfg config.Config, action string) error {
 	case "uninstall":
 		_ = s.Stop() // it may not be running
 		if err := s.Uninstall(); err != nil {
+			return err
+		}
+		if err := config.RemoveServiceFile(); err != nil {
 			return err
 		}
 		fmt.Printf(say("Removed. Your data is still in %s\n", "Kaldırıldı. Verileriniz hâlâ %s içinde\n"), cfg.DataDir)

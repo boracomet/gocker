@@ -23,6 +23,9 @@ type Config struct {
 
 // Load reads the environment and fills in defaults that work without administrator rights.
 func Load() (Config, error) {
+	if err := readServiceFile(); err != nil {
+		return Config{}, err
+	}
 	c := Config{
 		DataDir:   os.Getenv("GOCKER_DATA"),
 		PanelAddr: envOr("GOCKER_ADDR", "127.0.0.1:7878"),

@@ -29,7 +29,9 @@ Her sistem için tek betik. Güncellemek için yeniden çalıştırın.
 curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh
 ```
 
-**Windows**, aynı betik, yönetici olarak açılmış PowerShell'de (Git Bash'te yukarıdaki komut da olur):
+Zaten root musunuz? `sudo` yazmayın. curl yok mu? `wget -qO- <adres> | sudo sh`, FreeBSD'de `fetch -qo - <adres> | sh`. Başka bir sürüm için: `… | sudo VERSION=v0.1.0 sh`. Yeni sürüm açılmazsa önceki sürüm kendiliğinden geri gelir.
+
+**Windows**, aynı betik, yönetici olarak açılmış PowerShell'de. Yine yönetici olarak açılmış Git Bash'te ilk komutu sonunda `| sh` ile kullanın:
 
 ```powershell
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex

@@ -116,21 +116,33 @@ jobs:
           done
           test "$(sudo /usr/local/bin/gocker service status)" = running
           sudo /usr/local/bin/gocker setup-token | grep -q 'setup?token='
-          sudo /usr/local/bin/gocker service uninstall
       - name: Install with PowerShell, update with Git Bash
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           function Wait-Panel { foreach ($i in 1..60) { try { if ((Invoke-WebRequest http://127.0.0.1:7878/healthz -UseBasicParsing).StatusCode -eq 200) { return } } catch { Start-Sleep -Milliseconds 500 } }; throw 'the panel does not answer' }
-          (Invoke-WebRequest "$env:GOCKER_BASE_URL/install.sh" -UseBasicParsing).Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::UTF8.GetString($_) } else { $_ } } | Invoke-Expression
+          irm "$env:GOCKER_BASE_URL/install.sh" | iex
           Wait-Panel
           & 'C:\Program Files\Git\bin\bash.exe' -c 'curl -fsS "$GOCKER_BASE_URL/install.sh" | sh'
           if ($LASTEXITCODE) { throw 'Git Bash update failed' }
           Wait-Panel
           $gocker = "$env:ProgramFiles\Gocker\gocker.exe"
           if ((& $gocker service status) -ne 'running') { throw 'the service is not running' }
-          & $gocker service uninstall
-          if ($LASTEXITCODE) { throw 'uninstall failed' }
+      - name: An update that does not start is undone, then uninstall
+        shell: bash
+        run: |
+          gocker=/usr/local/bin/gocker sudo='sudo --preserve-env=GOCKER_BASE_URL'
+          if [ "$RUNNER_OS" = Windows ]; then gocker="$PROGRAMFILES/Gocker/gocker.exe" sudo=; fi
+          before=$("$gocker" version)
+          cp -R dist good
+          printf '%s\n' 'package main' 'import ("fmt"; "os")' 'func main() { if len(os.Args) > 1 && os.Args[1] == "version" { fmt.Println("broken"); return }; os.Exit(1) }' > "$RUNNER_TEMP/broken.go"
+          go build -o "$(ls dist/gocker-*)" "$RUNNER_TEMP/broken.go"
+          (cd dist; if command -v sha256sum >/dev/null; then sha256sum gocker-* install.sh > checksums.txt; else shasum -a 256 gocker-* install.sh > checksums.txt; fi)
+          if curl -fsS "$GOCKER_BASE_URL/install.sh" | $sudo sh; then echo 'the broken version was accepted'; exit 1; fi
+          test "$("$gocker" version)" = "$before"
+          curl -fsS http://127.0.0.1:7878/healthz
+          cp good/* dist/
+          $sudo "$gocker" service uninstall
       - name: Other Linux distributions
         if: runner.os == 'Linux'
         run: |
@@ -147,6 +159,16 @@ jobs:
           try fedora:latest :
           try archlinux:latest :
           try opensuse/tumbleweed:latest :
+      - name: Service on Alpine (OpenRC instead of systemd)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --network host -e GOCKER_BASE_URL -e GOCKER_ADDR=127.0.0.1:7998 -e GOCKER_HTTP=off -e GOCKER_HTTPS=off -v "$PWD/dist:/dist:ro" alpine:latest sh -ec '
+            apk add -q openrc
+            mkdir -p /run/openrc && touch /run/openrc/softlevel # OpenRC did not start this container itself
+            sh /dist/install.sh # new
+            sh /dist/install.sh # update
+            test "$(gocker service status)" = running
+            gocker healthcheck'
 
   freebsd:
     name: Tests on FreeBSD

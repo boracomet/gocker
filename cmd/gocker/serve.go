@@ -39,7 +39,7 @@ import (
 )
 
 func openStore(cfg config.Config) (*store.Store, error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+	if err := cfg.MakeDataDir(); err != nil {
 		return nil, err
 	}
 	box, err := secret.Open(cfg.DataDir, cfg.Secret)
@@ -52,7 +52,7 @@ func openStore(cfg config.Config) (*store.Store, error) {
 // serve runs everything until ctx ends.
 func serve(ctx context.Context, cfg config.Config) error {
 	debug.SetGCPercent(50) // a little more work for the processor, clearly less memory
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}
 	unlock, err := backup.Lock(cfg.DataDir)
@@ -93,7 +93,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		return "" // GitHub cannot reach a private panel; branches are checked on a timer instead
 	}
-	git := gitsrc.New(gitsrc.Options{Store: st, Audit: st, HookBase: hookBase, Detect: detect})
+	git := gitsrc.New(gitsrc.Options{Store: st, Audit: st, HookBase: hookBase, Detect: detect, DataDir: cfg.DataDir})
 
 	var handler http.Handler // set below; the proxy only calls it once it runs
 	var apps *deploy.Service
@@ -155,7 +155,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if token, needed, err := people.SetupToken(ctx); err != nil {
 		slog.Error("no setup code", "err", err)
 	} else if needed {
-		printWelcome(cfg, token)
+		if out, err := os.Stdout.Stat(); err == nil && out.Mode()&os.ModeCharDevice != 0 {
+			printWelcome(cfg, token)
+		} else { // a log, which others on this machine may read
+			slog.Info("nobody has an account yet; this command shows the address for the first one: gocker setup-token")
+		}
 	}
 
 	select {

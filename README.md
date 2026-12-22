@@ -29,7 +29,9 @@ One script for every system. Run it again to update.
 curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh
 ```
 
-**Windows**, the same script in PowerShell as administrator (or in Git Bash with the command above):
+Already root? Leave out `sudo`. No curl? `wget -qO- <address> | sudo sh`, or on FreeBSD `fetch -qo - <address> | sh`. For another version: `… | sudo VERSION=v0.1.0 sh`. If a new version does not start, the one from before comes back by itself.
+
+**Windows**, the same script in PowerShell as administrator. In Git Bash, also as administrator, use the first command with `| sh` at the end:
 
 ```powershell
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex

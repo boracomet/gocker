@@ -173,6 +173,9 @@ func run(args []string) error {
 	case "healthcheck":
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
+		if c, err := installed(cfg); err == nil { // on Windows the service has settings of its own
+			cfg = c
+		}
 		return healthcheck(ctx, cfg)
 	}
 	return fmt.Errorf(say("there is no command %q; see: gocker help", "%q diye bir komut yok; bakınız: gocker help"), cmd)

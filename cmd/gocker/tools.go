@@ -22,7 +22,9 @@ import (
 // installed finds the panel a command is meant for. Without it, somebody who forgets "sudo" would look at a
 // new, empty panel in their own folder and wonder where everything went.
 func installed(cfg config.Config) (config.Config, error) {
-	has := func(dir string) bool { _, err := os.Stat(filepath.Join(dir, "gocker.db")); return err == nil }
+	has := func(dir string) bool {
+		return exists(filepath.Join(dir, "gocker.db")) || exists(filepath.Join(dir, config.ServiceFile))
+	}
 	system := config.SystemDataDir()
 	if os.Getenv("GOCKER_DATA") == "" && system != "" && cfg.DataDir != system {
 		if runtime.GOOS == "windows" && has(system) {
@@ -225,7 +227,7 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}
 	if err := backup.RestorePanel(file, cfg.DataDir); err != nil {

@@ -1,0 +1,78 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// ServiceFile keeps the settings that "gocker service install" was given. Every command typed later reads it, so
+// it means the same panel as the service. A variable that is set wins.
+const ServiceFile = "service.env"
+
+var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "DOCKER_HOST"}
+
+func readServiceFile() error {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return nil // Load reports it, unless GOCKER_DATA is set
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ServiceFile))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(string(raw)) {
+		k, v, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "=")
+		if slices.Contains(serviceKeys, k) && os.Getenv(k) == "" {
+			if err := os.Setenv(k, v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// SaveServiceFile writes down the settings of this moment.
+func (c Config) SaveServiceFile() error {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return err
+	}
+	if err := makeDataDir(dir); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, k := range serviceKeys {
+		v := os.Getenv(k)
+		if v == "" {
+			continue
+		}
+		if k == "GOCKER_DATA" {
+			v = c.DataDir // absolute: later commands start in other folders
+		}
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s must be one line", k)
+		}
+		fmt.Fprintf(&b, "%s=%s\n", k, v)
+	}
+	return os.WriteFile(filepath.Join(dir, ServiceFile), []byte(b.String()), 0o600)
+}
+
+// RemoveServiceFile forgets them when the service is removed.
+func RemoveServiceFile() error {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, ServiceFile)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
