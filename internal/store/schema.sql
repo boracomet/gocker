@@ -61,7 +61,9 @@ CREATE TABLE repos (
   id TEXT PRIMARY KEY, account_id TEXT REFERENCES git_accounts(id) ON DELETE SET NULL, provider TEXT NOT NULL,
   full_name TEXT NOT NULL, clone_url TEXT NOT NULL UNIQUE COLLATE NOCASE, default_branch TEXT NOT NULL,
   private INTEGER NOT NULL DEFAULT 0, poll_seconds INTEGER NOT NULL DEFAULT 60,
+  remote_id TEXT NOT NULL DEFAULT '', -- the Git host's own number: a name can be given to another repository, this cannot
   webhook_on INTEGER NOT NULL DEFAULT 0, webhook_remote_id TEXT NOT NULL DEFAULT '', webhook_secret_enc TEXT NOT NULL DEFAULT '',
+  webhook_url TEXT NOT NULL DEFAULT '', -- the address the Git host was told
   last_checked_at INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE repo_heads (          -- newest commit seen per branch, so a push deploys once

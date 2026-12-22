@@ -67,15 +67,15 @@ People and roles *(users.manage)*
 | Route | Body → answer |
 |---|---|
 | `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider, name, login, createdAt, lastOkAt, lastError}]}` |
-| `POST /git/accounts` *(repos.manage)* | `{provider: "github", token}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes |
+| `POST /git/accounts` *(repos.manage)* | `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself |
 | `DELETE /git/accounts/:id` *(repos.manage)* | → `{}` |
-| `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}` |
+| `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}`; `connectedId` is empty for a connected repository that has no working account, so that it can be added again with this one |
 | `GET /repos` | → `{items: [Repo + {level, apps: n}]}` only what the role may see |
 | `POST /repos` *(repos.manage)* | `{accountId, fullName}` or `{cloneUrl}` for a public https address → `{item}` |
 | `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, help: Text}}` |
 | `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900 |
 | `DELETE /repos/:id` *(manage)* | 409 `repo_in_use` |
-| `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}]}` |
+| `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}], defaultBranch}`, the main branch first |
 | `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text]}` |
 | `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook on GitHub → `{}` |
 | `POST /repos/:id/check` *(use)* | check the branches now → `{moved: [{branch, sha}], deployed: n}` |
