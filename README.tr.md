@@ -47,7 +47,7 @@ Gocker, içinde tek kullanımlık kurulum kodu olan bir adres yazar. Açın ve h
 
 ## Terminalde
 
-Her gün yaptığınız işler terminalden de yapılır; sunucuda ya da kendi bilgisayarınızda. Panelde Ayarlar → Cihazlar ve anahtarlar bölümünden bir anahtar oluşturun (bununla yayınlamak isterseniz "Yalnızca bakabilir" işaretini kaldırın), sonra:
+Her gün yaptığınız işler terminalden de yapılır; sunucuda ya da kendi bilgisayarınızda. Panelde Ayarlar → Oturumlar ve anahtarlar bölümünden bir anahtar oluşturun (bununla yayınlamak isterseniz "Yalnızca bakabilir" işaretini kaldırın), sonra:
 
 ```sh
 gocker login https://panel.example.com
