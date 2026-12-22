@@ -171,10 +171,11 @@ People and roles *(users.manage)*
 | `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background. `kind: "panel"` needs `*`: it holds every secret of the panel and its key |
 | `PUT /backups/schedule` *(backups.manage)* | the schedule; `panel` can only be changed by `*`, and `apps` only gains or loses apps the person may *manage* |
 | `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |
-| `POST /backups/:id/restore` *(backups.manage)* *confirm* | app backups only: stops the app, puts its storage back, starts it. Panel backups are restored with `gocker restore <file>` |
+| `POST /backups/:id/restore` *(backups.manage)* *confirm* | `{appId?}` → `{}`; app backups only: stops the app, puts its storage back, starts it, in the background (the item shows `running` meanwhile). `appId` puts it into another app that has storage with the same names, for example after the first one was deleted; needs *manage* there too. Panel backups are restored with `gocker restore <file>` |
+| `POST /backups/upload?appId=` *(backups.manage, manage on the app)* *confirm* | the file as the request's body (`application/octet-stream`), an app backup from this or another Gocker → `{item}`: checked, then listed as a backup of that app, so it can be restored |
 | `DELETE /backups/:id` *(backups.manage)* *confirm* | → `{}` |
 
-Every route with an ID also needs *manage* on that backup's app, or `*` for a panel backup; otherwise it answers 404.
+Every route with an ID also needs *manage* on that backup's app, or `*` for a panel backup; otherwise it answers 404. Backups of a deleted app belong to `*`. `error` is a sentence in the person's language and can also be a note on a finished backup. Refusals are 409 with a code such as `backup_busy`, `no_storage`, `no_space`, `volume_missing`, `backup_damaged`.
 
 ## Code scan — `internal/scan`
 
