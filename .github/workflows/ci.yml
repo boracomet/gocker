@@ -76,6 +76,78 @@ jobs:
         env:
           GOCKER_NET_TEST: "1"
 
+  install:
+    name: Install on ${{ matrix.os }}
+    if: inputs.all_systems
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GOCKER_BASE_URL: http://127.0.0.1:48731
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build a release and serve it on this machine
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir dist
+          go build -o "dist/gocker-$(go env GOOS)-$(go env GOARCH)$(go env GOEXE)" ./cmd/gocker
+          cp scripts/install.sh dist/
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum gocker-* install.sh > checksums.txt; else shasum -a 256 gocker-* install.sh > checksums.txt; fi
+          nohup "$(command -v python3 || command -v python)" -m http.server 48731 > /dev/null 2>&1 &
+          for _ in $(seq 50); do curl -fsS -o /dev/null "$GOCKER_BASE_URL/checksums.txt" && break; sleep 0.2; done
+      - name: Install twice (new, then update) and ask the panel
+        if: runner.os != 'Windows'
+        run: |
+          for _ in 1 2; do
+            curl -fsS "$GOCKER_BASE_URL/install.sh" | sudo --preserve-env=GOCKER_BASE_URL sh
+            for _ in $(seq 60); do curl -fsS http://127.0.0.1:7878/healthz && break; sleep 0.5; done
+          done
+          test "$(sudo /usr/local/bin/gocker service status)" = running
+          sudo /usr/local/bin/gocker setup-token | grep -q 'setup?token='
+          sudo /usr/local/bin/gocker service uninstall
+      - name: Install with PowerShell, update with Git Bash
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          function Wait-Panel { foreach ($i in 1..60) { try { if ((Invoke-WebRequest http://127.0.0.1:7878/healthz -UseBasicParsing).StatusCode -eq 200) { return } } catch { Start-Sleep -Milliseconds 500 } }; throw 'the panel does not answer' }
+          (Invoke-WebRequest "$env:GOCKER_BASE_URL/install.sh" -UseBasicParsing).Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::UTF8.GetString($_) } else { $_ } } | Invoke-Expression
+          Wait-Panel
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'curl -fsS "$GOCKER_BASE_URL/install.sh" | sh'
+          if ($LASTEXITCODE) { throw 'Git Bash update failed' }
+          Wait-Panel
+          $gocker = "$env:ProgramFiles\Gocker\gocker.exe"
+          if ((& $gocker service status) -ne 'running') { throw 'the service is not running' }
+          & $gocker service uninstall
+          if ($LASTEXITCODE) { throw 'uninstall failed' }
+      - name: Other Linux distributions
+        if: runner.os == 'Linux'
+        run: |
+          try() { # <image> <command that brings curl or wget, if needed>
+            echo "== $1"
+            docker run --rm --network host -e GOCKER_BASE_URL -v "$PWD/dist:/dist:ro" "$1" sh -ec "$2
+              NO_SERVICE=1 sh /dist/install.sh
+              GOCKER_ADDR=127.0.0.1:7999 GOCKER_HTTP=off GOCKER_HTTPS=off gocker > /tmp/log 2>&1 &
+              for _ in \$(seq 60); do GOCKER_ADDR=127.0.0.1:7999 gocker healthcheck && exit 0; sleep 0.5; done
+              cat /tmp/log; exit 1"
+          }
+          try alpine:latest :
+          try debian:stable-slim 'apt-get -qq update && apt-get -qq install -y curl > /dev/null'
+          try fedora:latest :
+          try archlinux:latest :
+          try opensuse/tumbleweed:latest :
+
   freebsd:
     name: Tests on FreeBSD
     if: inputs.all_systems
@@ -99,11 +171,13 @@ jobs:
             go test -c -o "dist/tests/$(echo "${p#github.com/boracomet/gocker/}" | tr / _).test" "$p"
           done
           for p in $(go list -f '{{.Dir}}' ./...); do echo "${p#"$PWD"/}"; done > dist/tests/dirs
+          go build -o dist/gocker-freebsd-amd64 ./cmd/gocker
+          (cd dist && sha256sum gocker-* > checksums.txt)
       - name: Run them on FreeBSD
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           usesh: true
-          prepare: pkg install -y git
+          prepare: pkg install -y git python3
           run: |
             set -e
             root=$PWD
@@ -113,3 +187,10 @@ jobs:
               echo "== $d"
               (cd "$root/$d" && GOCKER_NET_TEST=1 "$t" -test.timeout 10m)
             done < "$root/dist/tests/dirs"
+            echo "== install"
+            (cd "$root/dist" && exec python3 -m http.server 48731 >/dev/null 2>&1) &
+            sleep 2
+            GOCKER_BASE_URL=http://127.0.0.1:48731 sh "$root/scripts/install.sh"
+            i=0; until fetch -qo /dev/null http://127.0.0.1:7878/healthz; do i=$((i+1)); [ $i -lt 40 ] || exit 1; sleep 1; done
+            /usr/local/bin/gocker service status
+            /usr/local/bin/gocker service uninstall

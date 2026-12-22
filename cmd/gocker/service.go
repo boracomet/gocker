@@ -110,6 +110,9 @@ func controlService(cfg config.Config, action string) error {
 			return fmt.Errorf("installed, but it did not start: %w", err)
 		}
 		fmt.Println("Gocker now runs in the background and starts with this machine.")
+		if runtime.GOOS == "linux" && os.Geteuid() != 0 {
+			fmt.Println("Linux stops your own services when you sign out. To keep Gocker running, run once: loginctl enable-linger")
+		}
 		return waitAndPrintSetup(cfg)
 	case "uninstall":
 		_ = s.Stop() // it may not be running
