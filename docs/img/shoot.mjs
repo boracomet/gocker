@@ -77,6 +77,9 @@ await api('POST', '/auth/confirm', { password });
 const apps = (await api('GET', '/apps')).items, repos = (await api('GET', '/repos')).items;
 await api('POST', '/roles', { name: 'Web agency', description: 'Looks after the company website, sees nothing else', caps: [],
   grants: [{ kind: 'app', targetId: apps.find((a) => a.name === 'Company website').id, level: 'manage' }, { kind: 'repo', targetId: repos.find((r) => /static-website/.test(r.fullName || r.cloneUrl)).id, level: 'use' }] });
+await api('POST', '/tunnel', { endpoint: '203.0.113.10' }); // an address reserved for examples
+await api('POST', '/tunnel/peers', { name: 'Phone', os: 'ios' });
+await api('POST', '/tunnel/peers', { name: 'Laptop', os: 'macos' });
 await api('POST', '/security/run');
 await api('POST', '/backups', { kind: 'panel' });
 await api('POST', `/apps/${portal.id}/deploy`, {});
@@ -87,14 +90,19 @@ for (let i = 0; i < 40; i++) { // some visitors, so the graphs are not flat
 }
 
 await shoot('overview', '/');
-await shoot('new-app', '/apps/new');
+await shoot('new-app', '/apps/new', { before: (p) => p.getByText('A ready-made app').click() });
 await shoot('app', `/apps/${portal.id}`);
 await shoot('versions', `/apps/${portal.id}/versions`);
 await shoot('code-scan', `/apps/${portal.id}/scan`);
 await shoot('resources', '/monitoring');
-await shoot('security', '/security');
-await shoot('private-access', '/access');
-await shoot('roles', '/people/roles');
+await shoot('security', '/security', { before: (p) => p.evaluate(() => { // one finding open, with the command that fixes it
+  const found = [...document.querySelectorAll('main details')].find((d) => d.querySelector('pre, code') && !d.querySelector('.tag.ok'));
+  if (!found) throw new Error('no finding with a command');
+  found.open = true;
+  found.closest('section').scrollIntoView();
+}) });
+await shoot('private-access', '/access/devices');
+await shoot('roles', '/people/roles', { before: (p) => p.getByRole('button', { name: 'Change' }).last().click() });
 await shoot('backups', '/backups');
 await shoot('mail', '/notifications');
 const dark = await open({ colorScheme: 'dark' });

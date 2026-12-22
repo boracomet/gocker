@@ -206,7 +206,7 @@ func TestUpdatesAndDisk(t *testing.T) {
 	ctx := context.Background()
 	apt := fake{goos: "linux", programs: []string{"apt-get"}, files: map[string]string{"/var/lib/apt/lists": ""},
 		output: map[string]string{"apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade": "Reading...\nInst a (1)\nInst b (2)\nConf a\n"}}
-	if c := updates(ctx, apt.env()); c.Status != "warn" || !strings.Contains(c.Title.EN, "2 ") {
+	if c := updates(ctx, apt.env()); c.Status != "warn" || !strings.HasSuffix(c.Title.EN, ": 2") {
 		t.Error(c.Status, c.Title.EN)
 	}
 	apt.files = nil

@@ -46,7 +46,7 @@ func (s *Service) twoFactor(ctx context.Context, _ *env) *Check {
 		return okay(core.T("Administrators use two-step sign-in", "Yöneticiler iki adımlı giriş kullanıyor"),
 			core.T("A stolen password alone is not enough to get in.", "Çalınan bir şifre tek başına içeri girmeye yetmez."))
 	}
-	return bad(core.Tf("%d administrator account(s) without two-step sign-in", "İki adımlı girişi olmayan yönetici hesabı: %d", n),
+	return bad(core.Tf("Administrators without two-step sign-in: %d", "İki adımlı girişi olmayan yönetici hesabı: %d", n),
 		core.T("Whoever learns one of these passwords controls the whole server.", "Bu şifrelerden birini öğrenen kişi tüm sunucuyu yönetebilir."),
 		core.T("Each administrator turns it on in their own profile. You can require it for everyone in the security settings.", "Her yönetici bunu kendi profilinden açar. Güvenlik ayarlarından herkes için zorunlu da yapabilirsiniz.")).at("/settings/profile")
 }
@@ -185,7 +185,7 @@ func (s *Service) tokens(ctx context.Context, _ *env) *Check {
 		return okay(core.T("No API token lives forever", "Süresiz API anahtarı yok"),
 			core.T("A leaked token stops working by itself.", "Sızan bir anahtar kendiliğinden geçersiz olur."))
 	}
-	return warn(core.Tf("%d API token(s) never expire", "Süresi hiç dolmayan API anahtarı: %d", n),
+	return warn(core.Tf("API keys that never expire: %d", "Süresi hiç dolmayan API anahtarı: %d", n),
 		core.T("If one leaks, it works until somebody notices.", "Biri sızarsa, fark edilene kadar çalışmaya devam eder."),
 		core.T("Delete the ones you no longer use and create new ones with an end date.", "Artık kullanmadıklarınızı silin ve yenilerini bitiş tarihiyle oluşturun.")).at("/settings/profile")
 }

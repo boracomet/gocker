@@ -55,7 +55,7 @@ func pending(n int, cmds ...Command) *Check {
 		return okay(core.T("No updates are waiting", "Bekleyen güncelleme yok"),
 			core.T("According to the system's package list, everything is current.", "Sistemin paket listesine göre her şey güncel."))
 	}
-	return warn(core.Tf("%d update(s) waiting", "Bekleyen güncelleme: %d", n),
+	return warn(core.Tf("Updates waiting: %d", "Bekleyen güncelleme: %d", n),
 		core.T("Updates often close security holes that are already known to attackers.", "Güncellemeler çoğu zaman saldırganların bildiği güvenlik açıklarını kapatır."),
 		core.T("Install them at a quiet time. Some need a restart.", "Sakin bir zamanda kurun. Bazıları yeniden başlatma gerektirir."), cmds...)
 }

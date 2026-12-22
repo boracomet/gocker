@@ -57,7 +57,7 @@ func (s *Service) appChecks(ctx context.Context, p *core.Principal) ([]Check, er
 		core.T("One app cannot take all the memory from the others.", "Bir uygulama diğerlerinin belleğini tümüyle alamaz."))
 	if len(unlimited) > 0 {
 		list := names(unlimited)
-		memory = warn(core.Tf("%d app(s) without a memory limit", "Bellek sınırı olmayan uygulama: %d", len(unlimited)),
+		memory = warn(core.Tf("Apps without a memory limit: %d", "Bellek sınırı olmayan uygulama: %d", len(unlimited)),
 			core.Tf("A mistake in one of them can use all the memory and stop the others: %s", "Birindeki bir hata tüm belleği tüketip diğerlerini durdurabilir: %s", list),
 			core.T("Open the app and set a memory limit in its settings.", "Uygulamayı açıp ayarlarından bir bellek sınırı belirleyin.")).at("/apps/" + unlimited[0].ID)
 	}
@@ -65,7 +65,7 @@ func (s *Service) appChecks(ctx context.Context, p *core.Principal) ([]Check, er
 		core.T("Visitors' data is encrypted on the way.", "Ziyaretçilerin verileri yolda şifrelenir."))
 	if len(open) > 0 {
 		list := names(open)
-		secure = warn(core.Tf("%d app(s) with an address without HTTPS", "HTTPS olmayan adresi bulunan uygulama: %d", len(open)),
+		secure = warn(core.Tf("Apps with an address without HTTPS: %d", "HTTPS olmayan adresi bulunan uygulama: %d", len(open)),
 			core.Tf("Passwords and data sent there can be read on the way: %s", "Oraya gönderilen şifre ve veriler yolda okunabilir: %s", list),
 			core.T("Open the app's domains, remove the address and add it again with HTTPS turned on.", "Uygulamanın alan adlarını açın, adresi kaldırıp HTTPS açık olarak yeniden ekleyin.")).at("/apps/" + open[0].ID)
 	}
