@@ -16,7 +16,7 @@ jobs:
   publish:
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # eight programs from nothing take about eleven
     permissions:
       contents: write
     steps:
