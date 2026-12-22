@@ -136,7 +136,11 @@ func commands() []command {
 // help is the text of gocker <command> --help.
 func (c command) help(locale string) string {
 	var b strings.Builder
-	b.WriteString("gocker " + c.usage.In(locale) + "\n\n" + upperFirst(c.about.In(locale), locale) + ".\n")
+	stop := "."
+	if locale == "zh" || locale == "ja" {
+		stop = "。"
+	}
+	b.WriteString("gocker " + c.usage.In(locale) + "\n\n" + upperFirst(c.about.In(locale), locale) + stop + "\n")
 	if !c.more.IsZero() {
 		b.WriteString(c.more.In(locale) + "\n")
 	}

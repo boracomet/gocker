@@ -17,6 +17,23 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Yedekler**: panelin ve uygulama verilerinin yedeği, isterseniz her gün.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
 
+![Genel bakış sayfası](docs/img/overview.webp)
+
+## Ne kadar bellek ister
+
+![Boştaki bellek: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
+
+22 Aralık 2026'da aynı özellikte, boş Linux makinelerde ölçüldü (Ubuntu 24.04, 2 işlemci, 8 GB). Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
+
+| Docker'lı Linux, boşta | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
+|---|---:|---:|---:|
+| Tüm süreçlerinin belleği (PSS) | **33 MB** | 354 MB | 649 MB |
+| `docker stats` ölçüsüyle bellek | **10 MB** | 195 MB | 475 MB |
+| İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
+| Kurulumdan sonra disk | **31 MB** | 2,1 GB | 1,8 GB |
+
+Mac'te Gocker boşta **@@MAC@@** kullanır; Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
+
 ## Kurulum
 
 Konteyner uygulamaları için Docker (ya da Podman) gerekir. Yoksa Gocker nasıl kurulacağını söyler.
@@ -61,6 +78,8 @@ gocker env blog set API_KEY --secret
 gocker tui              # hepsi tek ekranda, klavyeyle ya da fareyle
 gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
 ```
+
+Terminal, panel hesabınızın dilini konuşur. Girişten önce İngilizcedir; `GOCKER_LANG=tr` yazarsanız Türkçe olur (kurulum betiği dahil).
 
 `--json` betikler için ham yanıtı yazar; CI'da `GOCKER_URL` ve `GOCKER_TOKEN` girişin yerini tutar. Tüm komutlar: `gocker help`.
 

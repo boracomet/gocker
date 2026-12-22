@@ -24,7 +24,23 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 ## How much memory it needs
 
-@@BENCH@@
+![Idle memory: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
+
+Measured on 22 December 2026 on identical fresh Linux machines (Ubuntu 24.04, 2 processors, 8 GB, Docker 28), each product installed with its own official command, ten minutes of rest, then five minutes of samples. Two machines per product, averages:
+
+| Linux with Docker, idle | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
+|---|---:|---:|---:|
+| Memory of all its processes (PSS) | **33 MB** | 354 MB | 649 MB |
+| Memory as `docker stats` counts it | **10 MB** | 195 MB | 475 MB |
+| Processor, percent of one core | **0.02 %** | 0.2 % | 6 % |
+| Disk after the installation | **31 MB** | 2.1 GB | 1.8 GB |
+| Containers it needs for itself | **0** | 3 | 6 |
+
+| On a Mac, idle | Gocker | Dokploy, Coolify |
+|---|---:|---|
+| Memory (footprint in Activity Monitor) | **@@MAC@@** | made for Linux servers, do not run directly on macOS |
+
+What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Dokploy and Coolify also do things Gocker does not, such as several servers and Docker Compose. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you can do with it
 

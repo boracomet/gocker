@@ -4,8 +4,10 @@
 name: Benchmark
 on:
   workflow_dispatch:
-  push:
-    branches: [bench]
+    inputs:
+      products:
+        description: Which ones to measure
+        default: '["gocker", "dokploy", "coolify"]'
 
 permissions:
   contents: read
@@ -16,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        product: [gocker, dokploy, coolify]
+        product: ${{ fromJSON(inputs.products) }}
         round: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
