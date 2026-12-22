@@ -153,9 +153,6 @@ const (
 	EventScanFound      = "security.scan" // a new serious finding in an app's code
 )
 
-// AllEvents lists them for the notification settings.
-var AllEvents = []string{EventDeployLive, EventDeployFailed, EventAppCrashed, EventAlertFiring, EventAlertResolved, EventSignIn, EventAccountChanged, EventBackupFailed}
-
 // Event is something worth telling people about.
 type Event struct {
 	Kind     string
@@ -165,6 +162,7 @@ type Event struct {
 	AppID    string
 	UserID   string // for account events: only this person is told, by mail
 	Link     string // panel path, e.g. /apps/app_x
+	Key      string // tells apart events of one kind and app that come close together, e.g. the id of an alert rule
 }
 
 // Notifier delivers events to the configured channels. It never blocks for long and never fails the caller.
