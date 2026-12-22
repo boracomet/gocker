@@ -1,0 +1,173 @@
+package cli
+
+import (
+	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+func commands() []command {
+	asJSON := option{"json", "", core.T("print the panel's answer as JSON, for scripts", "panelin yanıtını betikler için JSON olarak yazar")}
+	noWait := option{"no-wait", "", core.T("do not wait for the end", "bitmesini beklemez")}
+	return []command{
+		{
+			name: "login", usage: core.T("login [address]", "login [adres]"), max: 1, run: (*session).login,
+			about: core.T("sign in to a panel with an API key", "bir panele API anahtarıyla giriş yapar"),
+			more: core.T(
+				"The key is asked for and not shown while you type. Scripts can send it through standard input, or use GOCKER_URL and GOCKER_TOKEN instead of signing in.\nWithout an address you sign in to the panel on this machine.",
+				"Anahtar sorulur ve yazarken görünmez. Betikler onu standart girdiden verebilir ya da giriş yapmak yerine GOCKER_URL ve GOCKER_TOKEN değişkenlerini kullanabilir.\nAdres yazmazsanız bu makinedeki panele giriş yapılır."),
+			example: "gocker login https://panel.example.com",
+		},
+		{
+			name: "logout", usage: core.T("logout", "logout"), run: (*session).logout,
+			about:   core.T("forget the saved key", "kayıtlı anahtarı siler"),
+			example: "gocker logout",
+		},
+		{
+			name: "status", usage: core.T("status [--json]", "status [--json]"), options: []option{asJSON}, run: (*session).status,
+			about:   core.T("the machine, your apps, open warnings and the security score", "makine, uygulamalarınız, açık uyarılar ve güvenlik puanı"),
+			example: "gocker status",
+		},
+		{
+			name: "apps", usage: core.T("apps [--json]", "apps [--json]"), options: []option{asJSON}, run: (*session).apps,
+			about:   core.T("list your apps", "uygulamalarınızı listeler"),
+			example: "gocker apps",
+		},
+		{
+			name: "deploy", usage: core.T("deploy <app> [--commit SHA] [--no-wait]", "deploy <uygulama> [--commit SHA] [--no-wait]"), min: 1, max: 1, run: (*session).deploy,
+			about: core.T("put the newest code of an app online", "bir uygulamanın en yeni kodunu yayına alır"),
+			more: core.T(
+				"Shows the log until the end. The exit code is 1 when the version did not go live.\n--commit is only for apps from a Git repository.",
+				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\n--commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
+			options: []option{
+				{"commit", "SHA", core.T("this commit instead of the newest one: its full number, 40 characters", "en yenisi yerine bu commit: 40 karakterlik tam numarası")},
+				noWait,
+			},
+			example: "gocker deploy blog",
+		},
+		{
+			name: "logs", usage: core.T("logs <app> [-n 300] [--json]", "logs <uygulama> [-n 300] [--json]"), min: 1, max: 1, run: (*session).logs,
+			about: core.T("show what an app writes, live until you press Ctrl+C", "bir uygulamanın yazdıklarını Ctrl+C'ye kadar canlı gösterir"),
+			options: []option{
+				{"n", "300", core.T("start with this many earlier lines, 1 to 5000", "bu kadar eski satırla başlar, 1 ile 5000 arası")},
+				{"json", "", core.T("print one JSON object per line, for scripts", "betikler için her satırı bir JSON nesnesi olarak yazar")},
+			},
+			example: "gocker logs blog -n 50",
+		},
+		{
+			name: "versions", usage: core.T("versions <app> [--json]", "versions <uygulama> [--json]"), min: 1, max: 1, options: []option{asJSON}, run: (*session).versions,
+			about:   core.T("list the versions of an app", "bir uygulamanın sürümlerini listeler"),
+			example: "gocker versions blog",
+		},
+		{
+			name: "rollback", usage: core.T("rollback <app> [number] [--no-wait]", "rollback <uygulama> [numara] [--no-wait]"), min: 1, max: 2, options: []option{noWait}, run: (*session).rollback,
+			about: core.T("go back to an earlier version", "önceki bir sürüme döner"),
+			more: core.T(
+				"Without a number it takes the newest earlier version that is still kept. See the numbers with: gocker versions <app>",
+				"Numara yazmazsanız hâlâ saklanan en yeni önceki sürüme döner. Numaraları görmek için: gocker versions <uygulama>"),
+			example: "gocker rollback blog 12",
+		},
+		{
+			name: "start", usage: core.T("start <app>", "start <uygulama>"), min: 1, max: 1, run: (*session).start,
+			about:   core.T("start an app that was stopped", "durdurulmuş bir uygulamayı başlatır"),
+			example: "gocker start blog",
+		},
+		{
+			name: "stop", usage: core.T("stop <app>", "stop <uygulama>"), min: 1, max: 1, run: (*session).stop,
+			about: core.T("stop an app and keep its data", "bir uygulamayı durdurur, verilerini saklar"),
+			more: core.T(
+				"This stops one app. To stop Gocker itself: gocker service stop",
+				"Bu, tek bir uygulamayı durdurur. Gocker'ın kendisini durdurmak için: gocker service stop"),
+			example: "gocker stop blog",
+		},
+		{
+			name: "restart", usage: core.T("restart <app>", "restart <uygulama>"), min: 1, max: 1, run: (*session).restart,
+			about:   core.T("stop an app and start it again", "bir uygulamayı durdurup yeniden başlatır"),
+			example: "gocker restart blog",
+		},
+		{
+			name: "env", min: 1, max: -1, run: (*session).variables,
+			usage: core.T("env <app> [set KEY=VALUE … [--secret] | unset KEY …] [--json]", "env <uygulama> [set AD=DEĞER … [--secret] | unset AD …] [--json]"),
+			about: core.T("show or change the variables of an app", "bir uygulamanın değişkenlerini gösterir ya da değiştirir"),
+			more: core.T(
+				"“set KEY” without a value asks for it and does not show it while you type, or reads it from standard input. That is the better way for passwords: what you write in a command stays in your terminal's history. A value with several lines can be pasted there, or comes from a file: gocker env blog set CERT --secret < key.pem\nAn empty answer changes nothing; “set KEY=” stores an empty value.\nThe app uses the new values after the next deployment. Secret values are never shown.",
+				"“set AD” değer olmadan yazılırsa değeri sorar ve yazarken göstermez ya da standart girdiden okur. Parolalar için doğru yol budur: komuta yazdığınız her şey terminalinizin geçmişinde kalır. Birkaç satırlık bir değeri oraya yapıştırabilir ya da bir dosyadan verebilirsiniz: gocker env blog set CERT --secret < key.pem\nBoş bir yanıt hiçbir şeyi değiştirmez; “set AD=” boş bir değer kaydeder.\nUygulama yeni değerleri bir sonraki yayına almadan sonra kullanır. Gizli değerler hiçbir zaman gösterilmez."),
+			options: []option{
+				{"secret", "", core.T("never show these values again, not even in the panel", "bu değerleri panelde bile bir daha göstermez")},
+				asJSON,
+			},
+			example: "gocker env blog set DATABASE_PASSWORD --secret",
+		},
+		{
+			name: "open", usage: core.T("open <app>", "open <uygulama>"), min: 1, max: 1, run: (*session).open,
+			about:   core.T("open an app in the browser, or print its address", "bir uygulamayı tarayıcıda açar ya da adresini yazar"),
+			example: "gocker open blog",
+		},
+		{
+			name: "security", usage: core.T("security [--json]", "security [--json]"), options: []option{asJSON}, run: (*session).security,
+			about:   core.T("check the machine and show the commands that fix it", "makineyi kontrol eder, düzelten komutları gösterir"),
+			example: "gocker security",
+		},
+		{
+			name: "scan", max: 1, run: (*session).scan,
+			usage: core.T("scan [folder] [--online] [--json]  |  scan --app <app> [--json]", "scan [klasör] [--online] [--json]  |  scan --app <uygulama> [--json]"),
+			about: core.T("look for passwords and packages with known holes in your code", "kodunuzda unutulmuş parolaları ve açığı bilinen paketleri arar"),
+			more: core.T(
+				"Works without a panel, on the folder you are in or the one you name. The exit code is 1 when something urgent or serious was found, or when nothing could be looked at, so a build can stop there. With --app it is also 1 when the last scan failed.",
+				"Panel olmadan, bulunduğunuz ya da yazdığınız klasörde çalışır. Acil ya da ciddi bir şey bulunursa ya da hiçbir şeye bakılamadıysa çıkış kodu 1 olur; böylece otomatik derlemeniz orada durabilir. --app ile son tarama başarısız olduysa da 1 olur."),
+			options: []option{
+				{"online", "", core.T("compare packages with osv.dev; sends their names and versions, never your code", "paketleri osv.dev ile karşılaştırır; yalnızca ad ve sürümlerini gönderir, kodunuzu asla")},
+				{"app", "<app>", core.T("show the panel's last scan of an app instead", "bunun yerine panelin bir uygulama için yaptığı son taramayı gösterir")},
+				{"json", "", core.T("print the result as JSON, for scripts", "sonucu betikler için JSON olarak yazar")},
+			},
+			example: "gocker scan . --online",
+		},
+	}
+}
+
+// help is the text of gocker <command> --help.
+func (c command) help(locale string) string {
+	var b strings.Builder
+	b.WriteString("gocker " + c.usage.In(locale) + "\n\n" + upperFirst(c.about.In(locale), locale) + ".\n")
+	if !c.more.IsZero() {
+		b.WriteString(c.more.In(locale) + "\n")
+	}
+	if len(c.options) > 0 {
+		b.WriteString("\n")
+		rows := make([][]string, 0, len(c.options))
+		for _, o := range c.options {
+			rows = append(rows, []string{strings.TrimSpace(dashed(o.name) + " " + o.value), o.help.In(locale)})
+		}
+		b.WriteString(columns(rows, "  "))
+	}
+	b.WriteString("\n" + core.T("Example:", "Örnek:").In(locale) + "\n  " + c.example)
+	return b.String()
+}
+
+func summary(locale string) string {
+	rows := [][]string{}
+	for _, c := range commands() {
+		rows = append(rows, []string{"gocker " + c.short(locale), c.about.In(locale)})
+	}
+	return columns(rows, "  ") + core.T("Every command explains itself with --help.", "Her komut --help ile kendini açıklar.").In(locale) + "\n"
+}
+
+// short is the usage without options, which would make the list too wide.
+func (c command) short(locale string) string {
+	u, _, _ := strings.Cut(c.usage.In(locale), " [--")
+	u, _, _ = strings.Cut(u, " [set")
+	u, _, _ = strings.Cut(u, " [-n")
+	return u
+}
+
+func upperFirst(s, locale string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return s
+	}
+	first := strings.ToUpper(string(r[0]))
+	if r[0] == 'i' && locale == "tr" {
+		first = "İ"
+	}
+	return first + string(r[1:])
+}
