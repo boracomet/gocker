@@ -1,7 +1,7 @@
 // Everything before the panel: first setup, sign-in, forgotten password, invitations.
 import { get, post } from '../api.js';
 import { t, tx, lang, setLang } from '../i18n.js';
-import { h, fill, btn, form, field, note } from '../ui.js';
+import { h, fill, btn, form, field, note, themeToggle } from '../ui.js';
 
 export function show(root, kind, token, query, done) {
   const box = h('div'), again = () => show(root, kind, token, query, done);
@@ -10,7 +10,7 @@ export function show(root, kind, token, query, done) {
   document.title = 'Gocker';
   fill(root, h('div', { class: 'gate' },
     h('div', { class: 'gate-art' }, h('img', { src: '/assets/img/gocker.svg', alt: t('The Gocker gopher standing on its whale', "Balinasının üstünde duran Gocker gopher'ı") }), h('p', null, t('Your apps, on your own machine, without the hard parts.', 'Uygulamalarınız kendi makinenizde, zor kısımları olmadan.'))),
-    h('main', { class: 'gate-form' }, h('div', null, h('div', { class: 'gate-top' }, h('strong', null, 'Gocker'), btn(lang() === 'tr' ? 'English' : 'Türkçe', () => { setLang(lang() === 'tr' ? 'en' : 'tr'); again(); }, { kind: 'quiet s', icon: 'globe' })), box))));
+    h('main', { class: 'gate-form' }, h('div', null, h('div', { class: 'gate-top' }, h('strong', null, 'Gocker'), h('div', { class: 'row', style: 'gap:.2rem' }, btn(lang() === 'tr' ? 'English' : 'Türkçe', () => { setLang(lang() === 'tr' ? 'en' : 'tr'); again(); }, { kind: 'quiet s', icon: 'globe' }), themeToggle())), box))));
   ({ setup, login, forgot, reset, invite })[kind](box, { token, query, swap, done }).catch((e) => fill(box, note('bad', e.message), btn(t('Go to sign-in', 'Girişe git'), () => swap('login'))));
 }
 

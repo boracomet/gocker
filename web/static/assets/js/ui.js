@@ -103,6 +103,14 @@ export const confirm = (title, text, label, o = {}) => dialog(title, (close) => 
   return [h('p', { class: 'muted' }, text), extra, h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), btn(label, () => close({ extra: !!extra && extra.querySelector('input').checked }), { kind: 'primary ' + (o.danger ? 'danger' : '') }))];
 });
 
+// themeToggle switches between light and dark. Every copy on the page stays in step.
+export function themeToggle() {
+  const b = h('button', { type: 'button', class: 'btn quiet icon theme-toggle', onclick: () => { window.gockerTheme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); document.querySelectorAll('.theme-toggle').forEach((x) => x.draw()); } });
+  b.draw = () => { const dark = document.documentElement.dataset.theme === 'dark', label = dark ? t('Switch to light', 'Açık görünüme geç') : t('Switch to dark', 'Koyu görünüme geç'); b.setAttribute('aria-label', label); b.title = label; fill(b, icon(dark ? 'sun' : 'moon')); };
+  b.draw();
+  return b;
+}
+
 let toasts;
 export function toast(text, kind = '') {
   if (!toasts) document.body.append(toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }));

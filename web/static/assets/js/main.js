@@ -1,7 +1,7 @@
 // Router and frame. Addresses are hash based (#/apps/app_x/logs), so the server only serves one page.
 import { configure, get, post } from './api.js';
 import { t, setLang, lang } from './i18n.js';
-import { h, fill, btn, dialog, form, field, note, head, skeleton, toast } from './ui.js';
+import { h, fill, btn, dialog, form, field, note, head, skeleton, toast, themeToggle } from './ui.js';
 import { icon as glyph } from './icons.js';
 import * as gate from './pages/gate.js';
 
@@ -44,8 +44,8 @@ function frame() {
   });
   main = h('main', { class: 'main', id: 'main' });
   const me = state.me, initials = (me.name || me.email).split(/\s+/).map((w) => [...w][0]).slice(0, 2).join('').toLocaleUpperCase(lang());
-  fill(root, h('header', { class: 'topbar' }, brand(), btn('', () => toggle(true), { icon: 'menu', kind: 'quiet icon', aria: t('Open menu', 'Menüyü aç') })), h('div', { class: 'scrim', onclick: () => toggle(false) }),
-    h('div', { class: 'shell' }, h('aside', { class: 'side', onclick: (e) => e.target.closest('a') && toggle(false) }, brand(), nav, h('div', { class: 'me' }, h('a', { href: '#/settings/profile' }, h('span', { class: 'avatar' }, initials), h('span', { class: 'grow' }, h('strong', { class: 'break' }, me.name), h('span', { class: 'small muted', style: 'display:block' }, roleName(me))))) ), main));
+  fill(root, h('header', { class: 'topbar' }, brand(), h('div', { class: 'row', style: 'gap:.2rem' }, themeToggle(), btn('', () => toggle(true), { icon: 'menu', kind: 'quiet icon', aria: t('Open menu', 'Menüyü aç') }))), h('div', { class: 'scrim', onclick: () => toggle(false) }),
+    h('div', { class: 'shell' }, h('aside', { class: 'side', onclick: (e) => e.target.closest('a') && toggle(false) }, h('div', { class: 'brand-row' }, brand(), themeToggle()), nav, h('div', { class: 'me' }, h('a', { href: '#/settings/profile' }, h('span', { class: 'avatar' }, initials), h('span', { class: 'grow' }, h('strong', { class: 'break' }, me.name), h('span', { class: 'small muted', style: 'display:block' }, roleName(me))))) ), main));
 }
 export const roleName = (x) => ({ owner: t('Owner', 'Sahip'), admin: t('Administrator', 'Yönetici'), developer: t('Developer', 'Geliştirici'), viewer: t('Viewer', 'İzleyici') })[x.roleId || x.id] || x.roleName || x.name;
 
