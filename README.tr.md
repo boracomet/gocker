@@ -54,7 +54,7 @@ Zaten root musunuz? `sudo` yazmayın. curl yok mu? `wget -qO- <adres> | sudo sh`
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-Bu depo özelken `install.sh` dosyasını sürüm sayfasından indirin, `GITHUB_TOKEN` değişkenine depoyu okuyabilen bir anahtar yazın ve `sudo --preserve-env=GITHUB_TOKEN sh install.sh` çalıştırın.
+Bu depo özelken `install.sh` dosyasını sürüm sayfasından indirin, `GITHUB_TOKEN` değişkenine depoyu okuyabilen bir anahtar yazın ve `sudo --preserve-env=GITHUB_TOKEN sh install.sh` çalıştırın. Windows'ta, yönetici olarak açılmış PowerShell'de: `Get-Content install.sh -Raw | iex`.
 
 **Kaynaktan** (Go 1.27):
 

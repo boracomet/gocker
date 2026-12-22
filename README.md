@@ -131,7 +131,7 @@ Already root? Leave out `sudo`. No curl? `wget -qO- <address> | sudo sh`, or on 
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-While this repository is private, download `install.sh` from the release page, set `GITHUB_TOKEN` to a token that can read it, and run `sudo --preserve-env=GITHUB_TOKEN sh install.sh`.
+While this repository is private, download `install.sh` from the release page, set `GITHUB_TOKEN` to a token that can read it, and run `sudo --preserve-env=GITHUB_TOKEN sh install.sh`. On Windows, in PowerShell as administrator: `Get-Content install.sh -Raw | iex`.
 
 **From source** (Go 1.27):
 
