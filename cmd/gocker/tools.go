@@ -148,7 +148,7 @@ func printWelcome(cfg config.Config, token string) {
   Is this a remote server? Run this on your own computer first and keep it open:
   Uzak bir sunucu mu? Önce kendi bilgisayarınızda bunu çalıştırıp açık bırakın:
 
-    ssh -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER
+    ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER
 
   Does the address not open? Write 127.0.0.1 instead of gocker.localhost.
   Adres açılmıyor mu? gocker.localhost yerine 127.0.0.1 yazın.

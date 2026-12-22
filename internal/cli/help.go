@@ -29,6 +29,14 @@ func commands() []command {
 			example: "gocker status",
 		},
 		{
+			name: "tui", usage: core.T("tui", "tui"), run: (*session).tui,
+			about: core.T("manage everything on one screen, with keys or the mouse", "her şeyi tek ekranda, klavye ya da fareyle yönetir"),
+			more: core.T(
+				"Shows your apps with their live state and logs, the machine and the security check. Press ? there to see all keys.",
+				"Uygulamalarınızı canlı durumları ve günlükleriyle, makineyi ve güvenlik kontrolünü gösterir. Tüm tuşları görmek için orada ? tuşuna basın."),
+			example: "gocker tui",
+		},
+		{
 			name: "apps", usage: core.T("apps [--json]", "apps [--json]"), options: []option{asJSON}, run: (*session).apps,
 			about:   core.T("list your apps", "uygulamalarınızı listeler"),
 			example: "gocker apps",

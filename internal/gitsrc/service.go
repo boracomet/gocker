@@ -25,8 +25,8 @@ type Options struct {
 	HookBase func() string
 	// DataDir is Gocker's own folder. Code that is only looked at is kept there for a moment; "" uses the system's temporary folder.
 	DataDir string
-	// Detect recognises the project in a folder.
-	Detect func(dir string) (Detected, error)
+	// Detect recognises the project in the folder sub of a repository that was checked out into dir.
+	Detect func(dir, sub string) (Detected, error)
 }
 
 // Detected is what Options.Detect found out about a project, in the form the panel shows it.
@@ -45,7 +45,7 @@ type Service struct {
 	store  *store.Store
 	audit  core.Auditor
 	base   func() string
-	detect func(string) (Detected, error)
+	detect func(dir, sub string) (Detected, error)
 	gh     *github
 	git    *gitHost
 	now    func() time.Time

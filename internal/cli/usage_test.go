@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,7 +67,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestOptionsAnywhere(t *testing.T) {
-	c := commands()[4]
+	c := commands()[slices.IndexFunc(commands(), func(c command) bool { return c.name == "deploy" })]
 	for _, args := range []string{"blog --commit abc --no-wait", "--commit=abc --no-wait blog", "--no-wait --commit abc -- blog"} {
 		in, err := parse(c, strings.Fields(args))
 		if err != nil || len(in.words) != 1 || in.words[0] != "blog" || in.options["commit"] != "abc" || !in.has("no-wait") {

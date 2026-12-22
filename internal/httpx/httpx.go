@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 const (
 	principalKey = "gocker.principal"
 	stillKey     = "gocker.still"
+	networkKey   = "gocker.network"
 )
 
 // MaxBody is the largest JSON body the API reads.
@@ -129,6 +131,19 @@ func limitBody() gin.HandlerFunc {
 	}
 }
 
+// plainPolicy is a NetPolicy with a stricter rule for requests without TLS: opening the panel to the internet
+// must not open it for passwords that anybody on the way can read.
+type plainPolicy interface {
+	AllowedPlain(ip netip.Addr) bool
+}
+
+func addressAllowed(p core.NetPolicy, r *http.Request, ip netip.Addr) bool {
+	if strict, ok := p.(plainPolicy); ok && r.TLS == nil {
+		return strict.AllowedPlain(ip)
+	}
+	return p.Allowed(ip)
+}
+
 // guardNetwork lets in only the addresses and host names the owner chose.
 // Webhooks are exempt: they carry their own signature.
 func guardNetwork(p core.NetPolicy) gin.HandlerFunc {
@@ -137,13 +152,21 @@ func guardNetwork(p core.NetPolicy) gin.HandlerFunc {
 			return
 		}
 		ip, err := netip.ParseAddr(c.RemoteIP())
-		if err != nil || !p.Allowed(ip.Unmap()) {
+		if err != nil || !addressAllowed(p, c.Request, ip.Unmap()) {
 			refuse(c, &core.Error{Status: 403, Code: "address_not_allowed", Message: core.T("This panel does not accept connections from your address.", "Bu panel sizin adresinizden gelen bağlantıları kabul etmiyor.")})
 			return
 		}
 		if !p.HostAllowed(hostOnly(c.Request.Host)) {
 			refuse(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name in Settings → Access.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Ayarlar → Erişim bölümüne ekleyin.")})
+			return
 		}
+		if ip.IsLoopback() && c.Request.TLS == nil && passedOn(c.Request) {
+			refuse(c, &core.Error{Status: 403, Code: "address_not_allowed", Message: core.T("Another program on the server passes visitors on to this panel without saying which name they opened. Remove that rule, or let it pass on the name and add the name in Private access.", "Sunucudaki başka bir program ziyaretçileri, hangi adı açtıklarını bildirmeden bu panele aktarıyor. O kuralı kaldırın ya da adı da iletmesini sağlayıp Özel erişim bölümüne ekleyin.")})
+			return
+		}
+		c.Set(networkKey, func() bool {
+			return addressAllowed(p, c.Request, ip.Unmap()) && p.HostAllowed(hostOnly(c.Request.Host))
+		})
 	}
 }
 
@@ -157,6 +180,17 @@ func refuse(c *gin.Context, e *core.Error) {
 		`<body style="font:17px/1.6 system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.5rem"><h1 style="font-size:1.4rem">Gocker</h1>`+
 		`<p>`+html.EscapeString(e.Message.EN)+`</p><p lang="tr">`+html.EscapeString(e.Message.TR)+`</p>`))
 	c.Abort()
+}
+
+// passedOn recognises a web server on this machine that forwards strangers to the panel: they all look like this
+// machine. A name the owner added for such a server is fine; the machine's own names mean nobody decided it.
+func passedOn(r *http.Request) bool {
+	host := hostOnly(r.Host)
+	_, err := netip.ParseAddr(host)
+	if err != nil && host != "localhost" && host != "gocker.localhost" {
+		return false
+	}
+	return slices.ContainsFunc([]string{"X-Forwarded-For", "Forwarded", "X-Real-Ip", "Cf-Connecting-Ip"}, func(h string) bool { return r.Header.Get(h) != "" })
 }
 
 func hostOnly(h string) string {
@@ -209,6 +243,9 @@ func requireUser(a Authenticator) gin.HandlerFunc {
 // still reports whether the person has kept their rights since the request began. Requests can stay open long
 // enough for an owner to take them away: while a body arrives slowly, and for hours on a live stream.
 func still(c *gin.Context) bool {
+	if f, ok := c.Get(networkKey); ok && !f.(func() bool)() {
+		return false // the owner has shut out this address since
+	}
 	f, ok := c.Get(stillKey)
 	return !ok || f.(func() bool)()
 }

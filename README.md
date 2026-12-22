@@ -45,7 +45,7 @@ While this repository is private, download `install.sh` from the release page, s
 go run ./cmd/gocker
 ```
 
-Gocker prints an address with a one-time setup code. Open it and create your account. On a remote server, first run `ssh -L 7878:127.0.0.1:7878 you@server` on your own computer; later the panel guides you through a tunnel for your phone and laptop.
+Gocker prints an address with a one-time setup code. Open it and create your account. On a remote server, first run `ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 you@server` on your own computer; later the panel guides you through a tunnel for your phone and laptop.
 
 ## In the terminal
 

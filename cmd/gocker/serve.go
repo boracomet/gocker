@@ -242,8 +242,8 @@ func setting(st *store.Store, key string) string {
 	return v
 }
 
-func detect(dir string) (gitsrc.Detected, error) {
-	p, err := build.Detect(dir)
+func detect(dir, sub string) (gitsrc.Detected, error) {
+	_, p, err := build.Find(dir, core.App{RootDir: sub})
 	if err != nil {
 		return gitsrc.Detected{}, err
 	}

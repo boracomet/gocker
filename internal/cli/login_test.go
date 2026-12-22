@@ -231,7 +231,7 @@ func TestNoKeyIntoAnotherNetwork(t *testing.T) {
 			t.Errorf("%s: key sent %v, want %v\n%s", c.name, sent, c.want, r.err)
 		}
 		if !c.want {
-			r.want(t, 1, "no tunnel leads there", "turn it on", "ssh -L 7878:127.0.0.1:7878")
+			r.want(t, 1, "no tunnel leads there", "turn it on", "ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878")
 		}
 	}
 	if all, err := links(); err != nil || !slices.ContainsFunc(all, func(l link) bool { return len(l.nets) > 0 }) {
@@ -252,7 +252,7 @@ func TestPlainHTTPOnlyToPrivateAddresses(t *testing.T) {
 			s.keyboard = true
 			s.readHidden = func() (string, error) { typed = true; return testToken, nil }
 		}
-		runWith(t, names, "login", "http://"+host).want(t, 1, "anybody on the way could read your key", "ssh -L 7878:127.0.0.1:7878")
+		runWith(t, names, "login", "http://"+host).want(t, 1, "anybody on the way could read your key", "ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878")
 		if typed {
 			t.Errorf("%s: asked for the key before refusing", host)
 		}
@@ -332,7 +332,7 @@ func TestPanelProblems(t *testing.T) {
 	gocker(t, "apps").want(t, 1, "Your key is ••••••")
 
 	f.Close()
-	gocker(t, "apps").want(t, 1, "does not answer", "ssh -L "+f.URL[strings.LastIndex(f.URL, ":")+1:]+":127.0.0.1:7878")
+	gocker(t, "apps").want(t, 1, "does not answer", "ssh -o ExitOnForwardFailure=yes -L "+f.URL[strings.LastIndex(f.URL, ":")+1:]+":127.0.0.1:7878")
 	t.Setenv("LANG", "tr_TR.UTF-8")
 	gocker(t, "apps").want(t, 1, "yanıt vermiyor", "KULLANICINIZ@SUNUCUNUZ")
 

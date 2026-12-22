@@ -1,0 +1,328 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"sync"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// DockerOptions configures NewDocker.
+type DockerOptions struct {
+	// Host is the engine's address, like DOCKER_HOST. Empty = DOCKER_HOST, then the usual places.
+	Host string
+	// Dir keeps the random name of this panel, which marks its containers. Without it every panel
+	// on the same engine shares one name.
+	Dir string
+}
+
+// Docker runs apps in containers, with Docker or anything that speaks its API.
+type Docker struct {
+	opts      DockerOptions
+	sampleGap time.Duration                    // between the two readings a first CPU figure needs
+	cli       func(ctx context.Context) string // finds a docker command with BuildKit, "" = none
+
+	mu       sync.Mutex
+	eng      *engine
+	bound    string // the engine used first; a panel never moves to another one by itself
+	failure  error
+	failedAt time.Time
+	state    *panelState
+	buildx   string // path of a docker command with buildx, once found
+
+	netLock chan struct{} // holds one token; unlike with a mutex, waiting for it can be given up
+	statsMu sync.Mutex
+	stats   map[string]statsEntry
+}
+
+var _ core.Driver = (*Docker)(nil)
+
+// NewDocker returns the driver. It connects when it is first used and keeps trying after that.
+func NewDocker(o DockerOptions) *Docker {
+	d := &Docker{opts: o, sampleGap: 500 * time.Millisecond, netLock: make(chan struct{}, 1), stats: map[string]statsEntry{}}
+	d.cli = d.findBuildx
+	return d
+}
+
+// Name returns core.DriverDocker.
+func (d *Docker) Name() string { return core.DriverDocker }
+
+// panelState is kept in <Dir>/docker.json.
+type panelState struct {
+	Panel string `json:"panel"`
+	// Pulled lists images this panel downloaded. Only those may be deleted later: the others belong to the person.
+	Pulled []string `json:"pulled"`
+	// Tags holds the names these downloads also got, such as nginx:1.29. An image stays as long as one is left.
+	Tags map[string][]string `json:"tags,omitempty"`
+	// Bases lists what a name in a FROM line stood for, the newest last.
+	Bases map[string][]string `json:"bases,omitempty"`
+}
+
+const sharedPanel = "default"
+
+// loadState must be called with d.mu held.
+func (d *Docker) loadState() (*panelState, error) {
+	if d.state != nil {
+		return d.state, nil
+	}
+	if d.opts.Dir == "" {
+		d.state = &panelState{Panel: sharedPanel}
+		return d.state, nil
+	}
+	raw, err := os.ReadFile(d.stateFile())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, errPanelFile.With(err)
+	}
+	var st panelState
+	if err == nil {
+		if err := json.Unmarshal(raw, &st); err != nil || !idPattern.MatchString(st.Panel) {
+			// Making up a new name would orphan every running app.
+			return nil, errPanelFile.With(errors.New("docker.json has no valid panel name"))
+		}
+	} else {
+		st.Panel = core.NewID("pnl")
+		if err := d.saveState(&st); err != nil {
+			return nil, errPanelFile.With(err)
+		}
+	}
+	d.state = &st
+	return d.state, nil
+}
+
+func (d *Docker) stateFile() string { return filepath.Join(d.opts.Dir, "docker.json") }
+
+func (d *Docker) saveState(st *panelState) error {
+	if d.opts.Dir == "" {
+		return nil
+	}
+	return writeJSON(d.stateFile(), st)
+}
+
+// writeJSON replaces a small private file in one step.
+func writeJSON(name string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, name)
+}
+
+// remember changes the state and saves it.
+func (d *Docker) remember(change func(*panelState)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st, err := d.loadState()
+	if err != nil {
+		return
+	}
+	change(st)
+	if err := d.saveState(st); err != nil {
+		slog.Warn("docker: could not remember a downloaded image", "err", err)
+	}
+}
+
+// look reads the state.
+func (d *Docker) look(read func(*panelState)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if st, err := d.loadState(); err == nil {
+		read(st)
+	}
+}
+
+// connect returns a working engine and this panel's name. A failure is remembered for two seconds,
+// so that many callers do not each try every address.
+func (d *Docker) connect(ctx context.Context) (*engine, string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st, err := d.loadState()
+	if err != nil {
+		return nil, "", err
+	}
+	if d.eng != nil {
+		return d.eng, st.Panel, nil
+	}
+	if d.failure != nil && time.Since(d.failedAt) < 2*time.Second {
+		return nil, "", d.failure
+	}
+	var failure error = fs.ErrNotExist
+	for _, host := range d.hosts() {
+		e, err := newEngine(host)
+		if err == nil {
+			err = e.probe(ctx)
+		}
+		if err == nil {
+			e.down = func() { d.forget(e) }
+			d.eng, d.bound, d.failure = e, host, nil
+			return e, st.Panel, nil
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		if errors.Is(failure, fs.ErrNotExist) { // the first engine that is there but does not work tells the most
+			failure = err
+		}
+	}
+	d.failure, d.failedAt = unavailable(explain(failure, goruntime.GOOS, findDocker() != "")).With(failure), time.Now()
+	return nil, "", d.failure
+}
+
+func (d *Docker) forget(e *engine) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.eng == e {
+		d.eng = nil
+	}
+}
+
+func (d *Docker) hosts() []string {
+	switch {
+	case d.bound != "":
+		return []string{d.bound}
+	case d.opts.Host != "":
+		return []string{d.opts.Host}
+	case os.Getenv("DOCKER_HOST") != "":
+		return []string{os.Getenv("DOCKER_HOST")}
+	}
+	home, _ := os.UserHomeDir()
+	return usualHosts(goruntime.GOOS, home, os.Getenv("XDG_RUNTIME_DIR"))
+}
+
+// usualHosts lists where Docker Desktop, OrbStack, Colima, Rancher Desktop and Podman listen.
+func usualHosts(goos, home, runtimeDir string) []string {
+	if goos == "windows" {
+		return []string{"npipe:////./pipe/docker_engine", "npipe:////./pipe/podman-machine-default"}
+	}
+	sockets := []string{"/var/run/docker.sock"}
+	if home != "" {
+		for _, s := range []string{"/.docker/run/docker.sock", "/.orbstack/run/docker.sock", "/.colima/default/docker.sock", "/.rd/docker.sock"} {
+			sockets = append(sockets, home+s)
+		}
+	}
+	if runtimeDir != "" {
+		sockets = append(sockets, runtimeDir+"/docker.sock", runtimeDir+"/podman/podman.sock")
+	}
+	sockets = append(sockets, "/run/podman/podman.sock", "/var/run/podman/podman.sock")
+	for i := range sockets {
+		sockets[i] = "unix://" + sockets[i]
+	}
+	return sockets
+}
+
+// Status tells whether containers can be used and, when not, what to do.
+func (d *Docker) Status(ctx context.Context) core.DriverStatus {
+	st := core.DriverStatus{Name: core.DriverDocker, Engine: "Docker"}
+	e, _, err := d.connect(ctx)
+	if err == nil {
+		// Ask again: the engine may have been stopped since the last request.
+		if err = e.probeAgain(ctx); err != nil {
+			d.forget(e)
+			err = unavailable(explain(err, goruntime.GOOS, true)).With(err)
+		}
+	}
+	if err == nil {
+		if e.podman {
+			st.Engine = "Podman"
+		}
+		st.Available, st.Version = true, e.version
+		return st
+	}
+	if errors.Is(err, errPanelFile) {
+		st.Problem = errPanelFile.Message
+		return st
+	}
+	h := explain(err, goruntime.GOOS, findDocker() != "")
+	st.Problem, st.Fix, st.HelpURL = h.problem, h.fix, h.url
+	return st
+}
+
+// probeAgain checks a connected engine without changing it: others may be using it right now.
+func (e *engine) probeAgain(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, probeTime)
+	defer cancel()
+	res, err := e.do(ctx, "GET", "/_ping", nil, nil, "")
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+// help explains to a person why containers cannot be used.
+type help struct {
+	problem, fix core.Text
+	url          string
+}
+
+func unavailable(h help) *core.Error {
+	return core.Unavailable("containers_unavailable", core.Text{EN: h.problem.EN + " " + h.fix.EN, TR: h.problem.TR + " " + h.fix.TR})
+}
+
+func explain(err error, goos string, installed bool) help {
+	where := map[string]string{
+		"darwin":  "https://docs.docker.com/desktop/setup/install/mac-install/",
+		"windows": "https://docs.docker.com/desktop/setup/install/windows-install/",
+		"freebsd": "https://podman.io/docs/installation",
+	}[goos]
+	if where == "" {
+		where = "https://docs.docker.com/engine/install/"
+	}
+	switch {
+	case errors.Is(err, errRemoteEngine):
+		return help{core.T("The DOCKER_HOST setting points to another machine, or to an address Gocker cannot use.", "DOCKER_HOST ayarı başka bir makineyi ya da Gocker'ın kullanamadığı bir adresi gösteriyor."),
+			core.T("Gocker needs Docker on the same machine. Remove DOCKER_HOST and restart Gocker.", "Gocker, Docker'ın aynı makinede olmasını gerektirir. DOCKER_HOST ayarını kaldırıp Gocker'ı yeniden başlatın."), where}
+	case errors.Is(err, errWindowsContainers):
+		return help{core.T("Docker is set to Windows containers.", "Docker, Windows kapsayıcılarına ayarlı."),
+			core.T("Right-click the Docker icon next to the clock and choose “Switch to Linux containers”.", "Saatin yanındaki Docker simgesine sağ tıklayıp “Switch to Linux containers” seçeneğini seçin."), where}
+	case errors.Is(err, errOldEngine):
+		return help{core.T("The installed Docker version is too old.", "Kurulu Docker sürümü çok eski."),
+			core.T("Update Docker and try again.", "Docker'ı güncelleyip tekrar deneyin."), where}
+	case errors.Is(err, fs.ErrPermission) && goos == "windows":
+		return help{core.T("Docker is running, but Gocker is not allowed to use it.", "Docker çalışıyor ama Gocker'ın onu kullanma izni yok."),
+			core.T("Add your Windows user to the “docker-users” group, sign out of Windows and in again.", "Windows kullanıcınızı “docker-users” grubuna ekleyin, ardından Windows oturumunu kapatıp yeniden açın."), where}
+	case errors.Is(err, fs.ErrPermission):
+		return help{core.T("Docker is running, but Gocker is not allowed to use it.", "Docker çalışıyor ama Gocker'ın onu kullanma izni yok."),
+			core.T("Add the user that runs Gocker to the “docker” group (sudo usermod -aG docker <user>) and restart Gocker.", "Gocker'ı çalıştıran kullanıcıyı “docker” grubuna ekleyin (sudo usermod -aG docker <kullanıcı>) ve Gocker'ı yeniden başlatın."),
+			"https://docs.docker.com/engine/install/linux-postinstall/"}
+	}
+	missing := errors.Is(err, fs.ErrNotExist) && !installed
+	switch goos {
+	case "darwin":
+		if missing {
+			return help{core.T("Docker is not installed on this Mac.", "Bu Mac'te Docker kurulu değil."),
+				core.T("Install Docker Desktop or OrbStack and open it once.", "Docker Desktop ya da OrbStack kurun ve bir kez açın."), where}
+		}
+		return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
+			core.T("Open Docker Desktop or OrbStack and wait until it says it is running.", "Docker Desktop'ı ya da OrbStack'i açın ve çalıştığını söyleyene kadar bekleyin."), where}
+	case "windows":
+		if missing {
+			return help{core.T("Docker is not installed on this computer.", "Bu bilgisayarda Docker kurulu değil."),
+				core.T("Install Docker Desktop and open it once.", "Docker Desktop'ı kurun ve bir kez açın."), where}
+		}
+		return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
+			core.T("Open Docker Desktop and wait until it says it is running.", "Docker Desktop'ı açın ve çalıştığını söyleyene kadar bekleyin."), where}
+	case "freebsd":
+		return help{core.T("No container engine answers on this machine.", "Bu makinede yanıt veren bir kapsayıcı motoru yok."),
+			core.T("Install Podman and start its service (service podman_service start), or run apps directly on this machine without containers.", "Podman'ı kurup hizmetini başlatın (service podman_service start) ya da uygulamaları kapsayıcı olmadan doğrudan bu makinede çalıştırın."), where}
+	}
+	if missing {
+		return help{core.T("Docker is not installed on this server.", "Bu sunucuda Docker kurulu değil."),
+			core.T("Install Docker by following the guide for your Linux version, then come back here.", "Linux sürümünüze uygun kılavuzu izleyerek Docker'ı kurun, sonra buraya dönün."), where}
+	}
+	return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
+		core.T("Start it with: sudo systemctl start docker", "Şu komutla başlatın: sudo systemctl start docker"), where}
+}

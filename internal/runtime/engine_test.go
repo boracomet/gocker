@@ -1,0 +1,378 @@
+package runtime
+
+import (
+	"archive/tar"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeEngine answers like the Docker Engine API, from memory.
+type fakeEngine struct {
+	t   *testing.T
+	srv *httptest.Server
+
+	mu              sync.Mutex
+	calls           []string // "METHOD /path", without the version
+	queries         map[string]string
+	api, minAPI, os string
+	component       string
+	next            int
+	containers      map[string]*fakeContainer
+	volumes         map[string]labels
+	images          map[string]*image // by reference
+	networks        map[string]bool
+	user            string            // of every created container
+	archives        map[string][]byte // what GET archive returns, by path
+	put             map[string][]byte // what PUT archive received, by container
+	pullStream      string
+	buildReply      string
+	built           []byte
+	startError      string
+	waitCode        int
+	logs            func(w http.ResponseWriter, r *http.Request)
+	stats           []string
+	pullID, pullSum string // what a download brings
+	digestName      string // under which the engine lists it, when that differs from the name asked for
+	inUse           string // an image that cannot be deleted
+	hang            string // requests that begin like this are never answered
+	warnings        []string
+}
+
+// ownImage is an image that this panel built for an app.
+func ownImage(panel, app string, volumes ...string) *image {
+	i := &image{ID: "sha256:" + app}
+	i.Config.Labels = labels{labelImagePanel: panel, labelImageApp: app}
+	i.Config.Volumes = map[string]struct{}{}
+	for _, v := range volumes {
+		i.Config.Volumes[v] = struct{}{}
+	}
+	return i
+}
+
+// find also knows gocker/blog:3-<random> when a test only gave gocker/blog:3.
+func (f *fakeEngine) find(ref string) *image {
+	if i := f.images[ref]; i != nil || !strings.HasPrefix(ref, imagePrefix) {
+		return i
+	}
+	name, random, _ := strings.Cut(ref[strings.LastIndex(ref, ":"):], "-")
+	if random == "" {
+		return nil
+	}
+	return f.images[ref[:strings.LastIndex(ref, ":")]+name]
+}
+
+type fakeContainer struct {
+	req     createRequest
+	name    string
+	running bool
+	port    int
+	started time.Time
+}
+
+func newFakeEngine(t *testing.T) *fakeEngine {
+	f := &fakeEngine{t: t, api: "1.51", minAPI: "1.24", os: "linux", component: "Engine", containers: map[string]*fakeContainer{},
+		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, queries: map[string]string{},
+		networks: map[string]bool{}, pullID: "sha256:new", pullSum: strings.Repeat("ab", 32)}
+	f.srv = httptest.NewServer(f)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeEngine) driver(dir string) *Docker {
+	d := NewDocker(DockerOptions{Host: "tcp://" + strings.TrimPrefix(f.srv.URL, "http://"), Dir: dir})
+	d.sampleGap = time.Millisecond
+	d.cli = func(ctxT) string { return "" }
+	return d
+}
+
+func (f *fakeEngine) did(call string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, call) })
+}
+
+func (f *fakeEngine) forget() {
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+}
+
+func (f *fakeEngine) add(l labels) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.addLocked(createRequest{Labels: l}, "")
+}
+
+func (f *fakeEngine) addLocked(r createRequest, name string) string {
+	f.next++
+	id := fmt.Sprintf("%064x", f.next)
+	f.containers[id] = &fakeContainer{req: r, name: name, started: time.Unix(1700000000, 5).UTC()}
+	return id
+}
+
+func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	if rest, ok := strings.CutPrefix(path, "/v1."); ok {
+		_, rest, _ = strings.Cut(rest, "/")
+		path = "/" + rest
+	} else if path != "/version" {
+		f.t.Errorf("%s has no API version", path)
+	}
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hang != "" && strings.HasPrefix(r.Method+" "+path, f.hang) {
+		f.mu.Unlock()
+		<-r.Context().Done()
+		f.mu.Lock()
+		return
+	}
+	f.calls = append(f.calls, r.Method+" "+path)
+	f.queries[r.Method+" "+path] = r.URL.RawQuery
+	reply := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if v != nil {
+			_ = json.NewEncoder(w).Encode(v)
+		}
+	}
+	missing := func() { reply(404, map[string]string{"message": "No such thing"}) }
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	switch {
+	case path == "/version":
+		reply(200, map[string]any{"Version": "29.1", "ApiVersion": f.api, "MinAPIVersion": f.minAPI, "Os": f.os, "Components": []map[string]string{{"Name": f.component}}})
+	case path == "/_ping":
+		reply(200, nil)
+	case path == "/info":
+		reply(200, map[string]any{"NCPU": 2, "MemoryLimit": true})
+	case path == "/networks/create":
+		var n struct{ Name string }
+		_ = json.Unmarshal(body, &n)
+		f.networks[n.Name] = true
+		reply(201, nil)
+	case parts[0] == "networks":
+		if !f.networks[parts[1]] {
+			missing()
+			return
+		}
+		reply(200, map[string]string{"Name": parts[1]})
+	case path == "/volumes":
+		var out []map[string]any
+		for name, l := range f.volumes {
+			out = append(out, map[string]any{"Name": name, "Labels": l})
+		}
+		reply(200, map[string]any{"Volumes": out})
+	case path == "/volumes/create":
+		var v struct {
+			Name   string
+			Labels labels
+		}
+		_ = json.Unmarshal(body, &v)
+		f.volumes[v.Name] = v.Labels
+		reply(201, v)
+	case parts[0] == "volumes":
+		l, ok := f.volumes[parts[1]]
+		switch {
+		case !ok:
+			missing()
+		case r.Method == "DELETE":
+			delete(f.volumes, parts[1])
+			reply(204, nil)
+		default:
+			reply(200, map[string]any{"Name": parts[1], "Labels": l})
+		}
+	case path == "/build":
+		f.built = body
+		io.WriteString(w, f.buildReply)
+	case path == "/images/prune":
+		reply(200, nil)
+	case path == "/images/json":
+		out := []map[string]any{}
+		for ref, i := range f.images {
+			if !strings.Contains(ref, "@") {
+				out = append(out, map[string]any{"Id": i.ID, "RepoTags": []string{ref}})
+			}
+		}
+		reply(200, out)
+	case path == "/images/create":
+		if strings.HasPrefix(f.pullStream, "{") {
+			io.WriteString(w, f.pullStream)
+			if !strings.Contains(f.pullStream, "errorDetail") {
+				ref := r.URL.Query().Get("fromImage") + ":" + r.URL.Query().Get("tag")
+				name := r.URL.Query().Get("fromImage")
+				if f.digestName != "" {
+					name = f.digestName
+				}
+				i := &image{ID: f.pullID, RepoDigests: []string{"other@sha256:" + strings.Repeat("00", 32), name + "@sha256:" + f.pullSum}}
+				f.images[ref] = i
+				f.images[i.RepoDigests[1]] = i
+				f.images[strings.Replace(ref, ":sha256:", "@sha256:", 1)] = i
+			}
+			return
+		}
+		reply(404, map[string]string{"message": f.pullStream})
+	case parts[0] == "images":
+		ref := strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json")
+		i := f.find(ref)
+		switch {
+		case i == nil:
+			missing()
+		case r.Method == "DELETE" && ref == f.inUse:
+			reply(409, map[string]string{"message": "image is being used"})
+		case r.Method == "DELETE":
+			f.untag(ref, i)
+			reply(200, []string{})
+		default:
+			reply(200, i)
+		}
+	case path == "/containers/create":
+		var c createRequest
+		if err := json.Unmarshal(body, &c); err != nil {
+			f.t.Error(err)
+		}
+		if f.find(c.Image) == nil {
+			reply(404, map[string]string{"message": "No such image: " + c.Image})
+			return
+		}
+		reply(201, map[string]any{"Id": f.addLocked(c, r.URL.Query().Get("name")), "Warnings": f.warnings})
+	case path == "/containers/json":
+		out := []map[string]any{}
+		for id, c := range f.containers {
+			var mounts []map[string]string
+			for _, m := range c.req.HostConfig.Mounts {
+				mounts = append(mounts, map[string]string{"Name": m.Source})
+			}
+			if c.running || r.URL.Query().Get("all") == "1" {
+				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Mounts": mounts})
+			}
+		}
+		reply(200, out)
+	case parts[0] == "containers":
+		f.container(w, r, parts, body, reply, missing)
+	default:
+		f.t.Errorf("unexpected request %s %s", r.Method, path)
+		missing()
+	}
+}
+
+// untag follows the engine: the last tag takes the digests with it, but a digest alone leaves the tags.
+func (f *fakeEngine) untag(ref string, i *image) {
+	delete(f.images, ref)
+	for name, other := range f.images {
+		if other.ID == i.ID && !strings.Contains(name, "@") {
+			return
+		}
+	}
+	if !strings.Contains(ref, "@") {
+		for name, other := range f.images {
+			if other.ID == i.ID {
+				delete(f.images, name)
+			}
+		}
+	}
+}
+
+func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []string, body []byte, reply func(int, any), missing func()) {
+	id := parts[1]
+	c := f.containers[id]
+	if c == nil {
+		missing()
+		return
+	}
+	action := ""
+	if len(parts) > 2 {
+		action = parts[2]
+	}
+	switch {
+	case r.Method == "DELETE":
+		delete(f.containers, id)
+		reply(204, nil)
+	case action == "json":
+		reply(200, f.inspect(id, c))
+	case action == "start":
+		if f.startError != "" {
+			reply(400, map[string]string{"message": f.startError})
+			return
+		}
+		c.running, c.port = true, 40000+f.next
+		f.next++
+		reply(204, nil)
+	case action == "stop":
+		if !c.running {
+			reply(304, nil)
+			return
+		}
+		c.running = false
+		reply(204, nil)
+	case action == "wait":
+		reply(200, map[string]int{"StatusCode": f.waitCode})
+	case action == "archive" && r.Method == "PUT":
+		f.put[id] = body
+		reply(200, nil)
+	case action == "archive":
+		a, ok := f.archives[r.URL.Query().Get("path")]
+		if !ok {
+			missing()
+			return
+		}
+		_, _ = w.Write(a)
+	case action == "logs":
+		f.mu.Unlock() // it may stay open while the test goes on
+		defer f.mu.Lock()
+		f.logs(w, r)
+	case action == "stats":
+		s := f.stats[0]
+		f.stats = f.stats[1:]
+		io.WriteString(w, s)
+	default:
+		f.t.Errorf("unexpected %s %v", r.Method, parts)
+		missing()
+	}
+}
+
+func (f *fakeEngine) inspect(id string, c *fakeContainer) map[string]any {
+	ports := map[string]any{}
+	if c.running {
+		for p := range c.req.HostConfig.PortBindings {
+			ports[p] = []portBinding{{HostIp: "127.0.0.1", HostPort: fmt.Sprint(c.port)}}
+		}
+		ports["9999/tcp"] = nil // exposed by the image, not published
+	}
+	return map[string]any{
+		"Id": id, "RestartCount": 2,
+		"State":           map[string]any{"Running": c.running, "ExitCode": 0, "StartedAt": c.started},
+		"Config":          map[string]any{"Labels": c.req.Labels, "User": f.user},
+		"HostConfig":      map[string]any{"Memory": c.req.HostConfig.Memory},
+		"NetworkSettings": map[string]any{"Ports": ports},
+	}
+}
+
+func frame(stream byte, text string) string {
+	n := len(text)
+	return string([]byte{stream, 0, 0, 0, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}) + text
+}
+
+func tarHeaders(t *testing.T, raw []byte) map[string]tar.Header {
+	t.Helper()
+	out := map[string]tar.Header{}
+	tr := tar.NewReader(bytes.NewReader(raw))
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[h.Name] = *h
+	}
+}

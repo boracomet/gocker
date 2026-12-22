@@ -1,0 +1,235 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const (
+	labelManaged    = "dev.gocker.managed"
+	labelPanel      = "dev.gocker.panel"
+	labelApp        = "dev.gocker.app"
+	labelDeployment = "dev.gocker.deployment"
+	labelVolume     = "dev.gocker.volume"
+	labelHelper     = "dev.gocker.helper" // short-lived containers that read or write a volume
+
+	stopTimeout = 30 * time.Second // on top of the grace time, for the engine's own work
+)
+
+var containerID = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
+
+type labels map[string]string
+
+func panelLabels(panel string, more labels) labels {
+	l := labels{labelManaged: "true", labelPanel: panel}
+	maps.Copy(l, more)
+	return l
+}
+
+// networkFor names the network over which a panel's apps reach each other. Two panels on one engine must not share
+// one: an app name would lead to the other panel's app.
+func networkFor(panel string) string {
+	if panel == sharedPanel {
+		return "gocker"
+	}
+	return "gocker-" + panel
+}
+
+func (l labels) ours(panel string) bool { return l[labelManaged] == "true" && l[labelPanel] == panel }
+
+// container is the part of an inspect answer we use.
+type container struct {
+	ID           string `json:"Id"`
+	Created      time.Time
+	RestartCount int
+	State        struct {
+		Running, Restarting bool
+		ExitCode            int
+		StartedAt           time.Time
+	}
+	Config struct {
+		Labels labels
+		Tty    bool
+		User   string
+	}
+	HostConfig      struct{ Memory uint64 }
+	NetworkSettings struct {
+		Ports map[string][]struct{ HostIp, HostPort string }
+	}
+}
+
+func (c container) instance() core.Instance {
+	in := core.Instance{
+		ID: c.ID, AppID: c.Config.Labels[labelApp], DeploymentID: c.Config.Labels[labelDeployment],
+		Running: c.State.Running && !c.State.Restarting, ExitCode: c.State.ExitCode, Restarts: c.RestartCount,
+	}
+	if c.State.StartedAt.Year() > 1 { // the engine writes year 1 for "never"
+		in.StartedAt = c.State.StartedAt.UnixMilli()
+	}
+	for _, bindings := range c.NetworkSettings.Ports {
+		for _, b := range bindings { // we publish exactly one port, on 127.0.0.1
+			if b.HostPort != "" && b.HostPort != "0" {
+				in.Addr = net.JoinHostPort("127.0.0.1", b.HostPort)
+			}
+		}
+	}
+	return in
+}
+
+func (e *engine) inspect(ctx context.Context, id string) (container, error) {
+	var c container
+	err := e.call(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &c)
+	return c, err
+}
+
+// owned returns a container only when this panel started it. Anything else on the machine is "not found".
+func (d *Docker) owned(ctx context.Context, id string) (*engine, container, error) {
+	if !containerID.MatchString(id) {
+		return nil, container{}, core.ErrNotFound
+	}
+	e, panel, err := d.connect(ctx)
+	if err != nil {
+		return nil, container{}, err
+	}
+	c, err := e.inspect(ctx, id)
+	if hasStatus(err, http.StatusNotFound) {
+		return nil, container{}, core.ErrNotFound
+	}
+	if err != nil {
+		return nil, container{}, d.engineError(err)
+	}
+	if !c.Config.Labels.ours(panel) {
+		return nil, container{}, core.ErrNotFound.With(errors.New("the container does not belong to this panel"))
+	}
+	return e, c, nil
+}
+
+// engineError makes a failed request presentable when the engine itself is the problem.
+func (d *Docker) engineError(err error) error {
+	var dial *dialError
+	if errors.As(err, &dial) || errors.Is(err, errSilent) {
+		return core.Unavailable("containers_unavailable", core.T(
+			"Docker does not answer. Check that it is running and try again.",
+			"Docker yanıt vermiyor. Çalıştığını kontrol edip tekrar deneyin.")).With(err)
+	}
+	return err
+}
+
+// Stop ends a container and keeps it.
+func (d *Docker) Stop(ctx context.Context, id string, grace time.Duration) error {
+	e, _, err := d.owned(ctx, id)
+	if err != nil {
+		return err
+	}
+	grace = max(grace, 0)
+	seconds := int((grace + time.Second - 1) / time.Second)
+	err = e.callWithin(context.WithoutCancel(ctx), grace+stopTimeout, http.MethodPost, "/containers/"+id+"/stop", url.Values{"t": {strconv.Itoa(seconds)}}, nil, nil)
+	return d.engineError(err)
+}
+
+// StartExisting runs a stopped container again. It usually gets another port.
+func (d *Docker) StartExisting(ctx context.Context, id string) (core.Instance, error) {
+	e, _, err := d.owned(ctx, id)
+	if err != nil {
+		return core.Instance{}, err
+	}
+	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
+		return core.Instance{}, d.startError(err)
+	}
+	c, err := e.inspect(ctx, id)
+	if err != nil {
+		return core.Instance{}, d.engineError(err)
+	}
+	return c.instance(), nil
+}
+
+// remove deletes a container. Volumes always stay, also nameless ones: nobody was asked about that data.
+func (e *engine) remove(ctx context.Context, id string) error {
+	err := e.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}}, nil, nil)
+	if hasStatus(err, http.StatusNotFound) || hasStatus(err, http.StatusConflict) { // gone, or being removed already
+		return nil
+	}
+	return err
+}
+
+// Remove deletes a container; the app's storage stays.
+func (d *Docker) Remove(ctx context.Context, id string) error {
+	e, c, err := d.owned(ctx, id)
+	if err == core.ErrNotFound { // the plain value: it does not exist. One that is not ours carries a cause.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	d.dropStats(c.ID)
+	return d.engineError(e.remove(ctx, c.ID))
+}
+
+// LimitsMemory reports whether the engine can hold an app to its memory limit. Some Linux systems, for example
+// on a Raspberry Pi, start without that ability, and then the limit is silently ignored.
+func (d *Docker) LimitsMemory(ctx context.Context) (bool, error) {
+	e, _, err := d.connect(ctx)
+	if err != nil {
+		return false, err
+	}
+	var info struct{ MemoryLimit bool }
+	err = e.call(ctx, http.MethodGet, "/info", nil, nil, &info)
+	return info.MemoryLimit, d.engineError(err)
+}
+
+// List returns this panel's containers.
+func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
+	e, panel, err := d.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found []struct {
+		Id      string
+		Created int64
+		Labels  labels
+	}
+	q := url.Values{"all": {"1"}, "filters": {`{"label":["` + labelManaged + `=true","` + labelPanel + `=` + panel + `"]}`}}
+	if err := e.call(ctx, http.MethodGet, "/containers/json", q, nil, &found); err != nil {
+		return nil, d.engineError(err)
+	}
+	out := make([]core.Instance, 0, len(found))
+	for _, f := range found {
+		if !f.Labels.ours(panel) || !containerID.MatchString(f.Id) {
+			continue
+		}
+		if f.Labels[labelHelper] != "" {
+			// Left behind when the panel ended in the middle of a backup.
+			if time.Since(time.Unix(f.Created, 0)) > 6*time.Hour {
+				if err := e.remove(ctx, f.Id); err != nil {
+					slog.Warn("docker: could not remove an old helper container", "err", err)
+				}
+			}
+			continue
+		}
+		c, err := e.inspect(ctx, f.Id)
+		if hasStatus(err, http.StatusNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, d.engineError(err)
+		}
+		out = append(out, c.instance())
+	}
+	d.keepStats(out)
+	slices.SortFunc(out, func(a, b core.Instance) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
+}

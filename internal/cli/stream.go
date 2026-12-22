@@ -85,7 +85,7 @@ func (s *session) connect(parent context.Context, w watcher) (news, done bool, o
 	path := w.path()
 	go func() {
 		defer close(events)
-		open, err := s.panel.stream(ctx, path, func(e event) bool {
+		open, err := s.panel.stream(ctx, path, func() {}, func(e event) bool {
 			select {
 			case events <- e:
 				return true
@@ -127,8 +127,8 @@ func (s *session) connect(parent context.Context, w watcher) (news, done bool, o
 }
 
 // stream reads one live route and tells for how long there was a sign of life after the panel had answered.
-// No error means that the panel ended it properly.
-func (p *panel) stream(ctx context.Context, path string, emit func(event) bool) (open time.Duration, err error) {
+// No error means that the panel ended it properly. opened is called when the panel has answered.
+func (p *panel) stream(ctx context.Context, path string, opened func(), emit func(event) bool) (open time.Duration, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watchdog := time.AfterFunc(silence, cancel)
@@ -143,6 +143,7 @@ func (p *panel) stream(ctx context.Context, path string, emit func(event) bool) 
 		e.Status = http.StatusNotAcceptable // final: the next answer would be the same
 		return 0, &e
 	}
+	opened()
 	began := time.Now()
 	last := began
 	err = readEvents(res.Body, func() { last = time.Now(); watchdog.Reset(silence) }, emit)

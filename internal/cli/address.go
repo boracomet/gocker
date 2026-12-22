@@ -58,8 +58,8 @@ func isPrivate(ip netip.Addr) bool {
 
 func errOpenRoad(host string) *core.Error {
 	return problem("plain_http",
-		"We did not connect to %s: over http:// anybody on the way could read your key. Use its https:// address. If it has none, open a tunnel in another window and keep it open:\n\n  ssh -L 7878:127.0.0.1:7878 YOUR-USER@YOUR-SERVER\n\nThen: gocker login http://127.0.0.1:7878",
-		"%s adresine bağlanmadık: http:// ile yoldaki herkes anahtarınızı okuyabilir. https:// adresini kullanın. Yoksa başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -L 7878:127.0.0.1:7878 KULLANICINIZ@SUNUCUNUZ\n\nSonra: gocker login http://127.0.0.1:7878",
+		"We did not connect to %s: over http:// anybody on the way could read your key. Use its https:// address. If it has none, open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 YOUR-USER@YOUR-SERVER\n\nThen: gocker login http://127.0.0.1:7878",
+		"%s adresine bağlanmadık: http:// ile yoldaki herkes anahtarınızı okuyabilir. https:// adresini kullanın. Yoksa başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 KULLANICINIZ@SUNUCUNUZ\n\nSonra: gocker login http://127.0.0.1:7878",
 		word(host))
 }
 
@@ -114,8 +114,8 @@ func (s *session) dialPrivate(ctx context.Context, network, addr string) (net.Co
 
 func errOtherNetwork(host string) *core.Error {
 	return problem("other_network",
-		"We did not send your key to %s: this computer is not in the network of that address right now, and no tunnel leads there. If you use a tunnel or a VPN, turn it on and try again. If you do not, use the https:// address of the panel, or open a tunnel in another window and keep it open:\n\n  ssh -L 7878:127.0.0.1:7878 YOUR-USER@YOUR-SERVER\n\nThen: gocker login http://127.0.0.1:7878",
-		"Anahtarınızı %s adresine göndermedik: bu bilgisayar şu anda o adresin ağında değil ve oraya giden bir tünel yok. Tünel ya da VPN kullanıyorsanız açıp yeniden deneyin. Kullanmıyorsanız panelin https:// adresini kullanın ya da başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -L 7878:127.0.0.1:7878 KULLANICINIZ@SUNUCUNUZ\n\nSonra: gocker login http://127.0.0.1:7878",
+		"We did not send your key to %s: this computer is not in the network of that address right now, and no tunnel leads there. If you use a tunnel or a VPN, turn it on and try again. If you do not, use the https:// address of the panel, or open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 YOUR-USER@YOUR-SERVER\n\nThen: gocker login http://127.0.0.1:7878",
+		"Anahtarınızı %s adresine göndermedik: bu bilgisayar şu anda o adresin ağında değil ve oraya giden bir tünel yok. Tünel ya da VPN kullanıyorsanız açıp yeniden deneyin. Kullanmıyorsanız panelin https:// adresini kullanın ya da başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 KULLANICINIZ@SUNUCUNUZ\n\nSonra: gocker login http://127.0.0.1:7878",
 		word(host))
 }
 

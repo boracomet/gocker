@@ -13,7 +13,7 @@ import (
 func TestAccessLevels(t *testing.T) {
 	b := newBench(t)
 	id := b.connect()
-	b.s.detect = func(string) (Detected, error) { return Detected{}, nil }
+	b.s.detect = func(string, string) (Detected, error) { return Detected{}, nil }
 	b.gh.tarball = archive(t, file{name: "r/a", body: "x"})
 	routes := []struct {
 		method, path, body string
@@ -192,8 +192,9 @@ func TestInspect(t *testing.T) {
 	id := b.connect()
 	b.wantFail("GET", "/repos/"+id+"/inspect", "", 503, "inspect_unavailable")
 	seen := ""
-	b.s.detect = func(dir string) (Detected, error) {
+	b.s.detect = func(dir, sub string) (Detected, error) {
 		seen = dir
+		dir = filepath.Join(dir, filepath.FromSlash(sub))
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
 			return Detected{}, err
 		}

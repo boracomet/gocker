@@ -209,9 +209,9 @@ func (s *session) open(ctx context.Context, in input) error {
 	if app.URL == "" {
 		return problem("no_address", "%s has no web address.", "%s uygulamasının bir web adresi yok.", word(app.Name))
 	}
-	u, err := url.Parse(app.URL)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || strings.ContainsFunc(app.URL, unsafeRune) {
-		return errNotGocker
+	u, err := webAddress(app.URL)
+	if err != nil {
+		return err
 	}
 	s.put(s.out, "", u.String())
 	if isLocalName(u.Hostname()) && !s.appsAreHere(ctx, u) {

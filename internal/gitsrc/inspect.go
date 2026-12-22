@@ -97,7 +97,7 @@ func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (d 
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return d, core.Bad("dir", "dir_not_found", core.Tf("There is no folder “%s” in this branch.", "Bu dalda “%s” klasörü yok.", sub))
 	}
-	d, err = s.detect(dir)
+	d, err = s.detect(tmp, sub)
 	if err != nil {
 		var known *core.Error
 		if !errors.As(err, &known) {

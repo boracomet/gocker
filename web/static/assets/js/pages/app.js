@@ -30,7 +30,7 @@ export default async function app({ params, signal, refresh }) {
     const url = new URL(a.localUrl), port = url.port || '80';
     if (port === '80') url.port = '8080'; // the person's own computer may not allow port 80
     return h('details', { class: 'small' }, h('summary', null, t('Gocker runs on another machine?', 'Gocker başka bir makinede mi çalışıyor?')), h('div', { class: 'stack-s' },
-      command(`ssh -L ${url.port}:127.0.0.1:${port} ${t('YOUR-USER@YOUR-SERVER', 'KULLANICINIZ@SUNUCUNUZ')}`, t('Run this on your own computer and keep the window open:', 'Bunu kendi bilgisayarınızda çalıştırın ve pencereyi açık bırakın:')),
+      command(`ssh -o ExitOnForwardFailure=yes -L ${url.port}:127.0.0.1:${port} ${t('YOUR-USER@YOUR-SERVER', 'KULLANICINIZ@SUNUCUNUZ')}`, t('Run this on your own computer and keep the window open:', 'Bunu kendi bilgisayarınızda çalıştırın ve pencereyi açık bırakın:')),
       h('p', { class: 'muted' }, t('Then open ', 'Sonra şu adresi açın: '), h('a', { href: url.origin, target: '_blank', rel: 'noopener' }, url.origin))));
   };
   const onlyThere = () => HERE ? t('Only on this machine. ', 'Yalnızca bu makinede açılır. ') : t('This address only works on the server itself. ', 'Bu adres yalnızca sunucunun kendisinde açılır. ');

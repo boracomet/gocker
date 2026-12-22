@@ -45,7 +45,7 @@ Bu depo özelken `install.sh` dosyasını sürüm sayfasından indirin, `GITHUB_
 go run ./cmd/gocker
 ```
 
-Gocker, içinde tek kullanımlık kurulum kodu olan bir adres yazar. Açın ve hesabınızı oluşturun. Uzak bir sunucudaysanız önce kendi bilgisayarınızda `ssh -L 7878:127.0.0.1:7878 siz@sunucu` çalıştırın; sonrasında panel, telefonunuz ve bilgisayarınız için tünel kurmanıza yardım eder.
+Gocker, içinde tek kullanımlık kurulum kodu olan bir adres yazar. Açın ve hesabınızı oluşturun. Uzak bir sunucudaysanız önce kendi bilgisayarınızda `ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 siz@sunucu` çalıştırın; sonrasında panel, telefonunuz ve bilgisayarınız için tünel kurmanıza yardım eder.
 
 ## Terminalde
 

@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -201,12 +202,17 @@ func linkStaysInside(name, target string) bool {
 	return true
 }
 
+// workspaceFiles above the chosen folder tell how a JavaScript workspace installs its packages.
+var workspaceFiles = []string{"package.json", "pnpm-workspace.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+	"bun.lock", "bun.lockb", ".yarnrc.yml", ".npmrc", ".nvmrc", ".node-version"}
+
 // nearTop reports whether name is one of the upper files below the folder under, or leads to it.
 func nearTop(name, under string) bool {
 	if under != "" {
 		rest, ok := strings.CutPrefix(name, under+"/")
 		if !ok {
-			return name == under || strings.HasPrefix(under, name+"/")
+			dir, file := path.Split(name)
+			return name == under || strings.HasPrefix(under, name+"/") || strings.HasPrefix(under, dir) && slices.Contains(workspaceFiles, file)
 		}
 		name = rest
 	}

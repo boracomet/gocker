@@ -228,8 +228,8 @@ func (p *panel) tunnelHint() *core.Error {
 		}
 	}
 	e := problem("unreachable",
-		"The panel at %s does not answer. Is Gocker running? If it is on another server that only answers locally, open a tunnel in another window and keep it open:\n\n  ssh -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER",
-		"%s adresindeki panel yanıt vermiyor. Gocker çalışıyor mu? Yalnızca kendi içinden erişilen başka bir sunucudaysa başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -L %s:127.0.0.1:%s KULLANICINIZ@SUNUCUNUZ",
+		"The panel at %s does not answer. Is Gocker running? If it is on another server that only answers locally, open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER",
+		"%s adresindeki panel yanıt vermiyor. Gocker çalışıyor mu? Yalnızca kendi içinden erişilen başka bir sunucudaysa başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s KULLANICINIZ@SUNUCUNUZ",
 		p.base, port, panelPort)
 	if !local {
 		e.Message.EN += "\n\nThen: gocker login http://127.0.0.1:" + port
