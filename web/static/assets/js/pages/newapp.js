@@ -4,7 +4,7 @@ import { t, tx, bytes } from '../i18n.js';
 import { h, fill, btn, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
-import { envEditor, noPort } from '../parts.js';
+import { envEditor, noPort, publicOnly } from '../parts.js';
 
 export default async function newapp({ query, signal }) {
   const [drivers, repos, catalog] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal })]);
@@ -42,7 +42,7 @@ export default async function newapp({ query, signal }) {
   function image() {
     const env = envEditor(), [port, web] = portAndWeb(80);
     fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await post('/apps', { name: v.name, source: 'image', image: v.image.trim(), port: v.port, web: v.web, env: env.get() })) },
-      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0.', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres.") }), field('name', t('Name', 'Ad'), { maxlength: 60 }), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
+      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { maxlength: 60 }), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
   }
 
   function git() {

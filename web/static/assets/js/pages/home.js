@@ -67,14 +67,17 @@ const gauge = (label, value, text) => h('div', { class: 'stack-s' }, h('div', { 
 
 export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version', 'sürüm') + ' ' + a.current.number)));
 
+// Keeping "Only this machine" is a choice too. The access page remembers here that it was made.
+const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };
+
 // The first steps for somebody new. It disappears once everything is done.
 function checklist({ items, repos, access, backups }) {
   const steps = [
     can('repos.manage') && [repos?.items.length > 0, 'github', t('Connect GitHub', "GitHub'ı bağlayın"), t('So new code goes online by itself.', 'Yeni kodunuz kendiliğinden yayına çıksın.'), '#/repos'],
     can('apps.create') && [items.length > 0, 'rocket', t('Publish your first app', 'İlk uygulamanızı yayınlayın'), t('From your code or ready-made.', 'Kendi kodunuzdan ya da hazır olarak.'), '#/apps/new'],
     [state.me.twoFactor, 'phone', t('Turn on two-step sign-in', 'İki adımlı girişi açın'), t('A stolen password is then not enough.', 'Parolanız çalınsa bile yetmez.'), '#/settings/profile'],
-    access && [access.mode !== 'local', 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],
-    backups && [backups.schedule.panel, 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
+    access && [access.mode !== 'local' || decided(), 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],
+    backups && can('*') && [backups.schedule.panel, 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
   ].filter(Boolean);
   const left = steps.filter((s) => !s[0]);
   if (!left.length) return null;

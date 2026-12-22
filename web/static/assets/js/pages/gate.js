@@ -4,7 +4,7 @@ import { t, tx, lang, setLang } from '../i18n.js';
 import { h, fill, btn, form, field, note, themeToggle } from '../ui.js';
 
 export function show(root, kind, token, query, done) {
-  const box = h('div'), again = () => show(root, kind, token, query, done);
+  const box = h('div', { class: 'gate-box' }), again = () => show(root, kind, token, query, done);
   const swap = (k) => { history.replaceState(null, '', '#/' + k); show(root, k, '', new URLSearchParams(), done); };
   root.classList.remove('menu-open');
   document.title = 'Gocker';
@@ -17,6 +17,9 @@ export function show(root, kind, token, query, done) {
 // The secret of a link must not stay readable in the address bar and in the list of closed tabs.
 const hideToken = (kind) => history.replaceState(null, '', '#/' + kind);
 const noToken = () => new Error(t('The secret part of the link is missing. Please open the link you received again.', 'Bağlantının gizli bölümü eksik. Lütfen size gelen bağlantıyı yeniden açın.'));
+
+// The commands must open the data of the installed service, and that belongs to the system.
+const asAdmin = () => t('If Gocker was installed for the whole machine, put sudo in front; on Windows use PowerShell as administrator.', 'Gocker tüm makine için kurulduysa başına sudo yazın; Windows’ta PowerShell’i yönetici olarak açın.');
 
 const title = (a, b) => h('div', null, h('h1', null, a), b && h('p', null, b));
 
@@ -45,7 +48,7 @@ const againField = () => field('again', t('Password again', 'Parola tekrar'), { 
 async function setup(box, { query, done }) {
   const token = query.get('token');
   if (token) hideToken('setup');
-  const code = field('token', t('Setup code', 'Kurulum kodu'), { value: token, mono: true, autocomplete: 'off', help: t('Gocker printed it in the terminal when it started. To see it again, run: gocker setup-token', 'Gocker başlarken terminale yazdı. Tekrar görmek için şunu çalıştırın: gocker setup-token') });
+  const code = field('token', t('Setup code', 'Kurulum kodu'), { value: token, mono: true, autocomplete: 'off', help: [t('Gocker printed it in the terminal when it started. To see it again, run this on the machine itself: ', 'Gocker başlarken terminale yazdı. Tekrar görmek için makinenin kendisinde şunu çalıştırın: '), h('code', null, 'gocker setup-token'), '. ', asAdmin()] });
   code.hidden = !!token; // it came with the link; only when that turns out wrong the person needs the field
   const f = form({ label: t('Create my panel', 'Panelimi oluştur'), onsubmit: async (v) => {
     same(v);
@@ -79,13 +82,13 @@ async function forgot(box, { swap }) {
     await post('/auth/forgot', v, { quiet: true });
     fill(box, title(t('Check your mail', 'E-postanıza bakın'), t('If this address belongs to somebody here, a link is on its way. It works for one hour.', 'Bu adres buradaki birine aitse bağlantı yolda. Bir saat geçerlidir.')), btn(t('Back to sign-in', 'Girişe dön'), () => swap('login')));
   } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' })),
-  h('p', { class: 'small muted' }, t('No mail set up on this panel? On the machine itself, run: gocker reset-password you@example.com', 'Bu panelde e-posta ayarlı değil mi? Makinenin kendisinde şunu çalıştırın: gocker reset-password siz@example.com')));
+  h('p', { class: 'small muted' }, t('No mail set up on this panel? Run this on the machine itself: ', 'Bu panelde e-posta ayarlı değil mi? Makinenin kendisinde şunu çalıştırın: '), h('code', { class: 'break' }, t('gocker reset-password you@example.com', 'gocker reset-password siz@example.com')), '. ', asAdmin()));
 }
 
 async function reset(box, { token, swap }) {
   if (!token) throw noToken();
   hideToken('reset');
-  fill(box, title(t('Choose a new password', 'Yeni parola seçin'), t('You will be signed out everywhere else.', 'Diğer tüm oturumlarınız kapatılır.')), form({ label: t('Save password', 'Parolayı kaydet'), extra: btn(t('Back to sign-in', 'Girişe dön'), () => swap('login'), { kind: 'quiet' }), onsubmit: async (v) => {
+  fill(box, title(t('Choose a new password', 'Yeni parola seçin'), t('You will be signed out everywhere else, and your keys for programs (API) will be deleted.', 'Diğer tüm oturumlarınız kapatılır ve programlar için anahtarlarınız (API) silinir.')), form({ label: t('Save password', 'Parolayı kaydet'), extra: btn(t('Back to sign-in', 'Girişe dön'), () => swap('login'), { kind: 'quiet' }), onsubmit: async (v) => {
     same(v);
     await post('/auth/reset', { token, password: v.password }, { quiet: true });
     fill(box, title(t('Your password is changed', 'Parolanız değişti')), btn(t('Sign in', 'Giriş yap'), () => swap('login'), { kind: 'primary' }));

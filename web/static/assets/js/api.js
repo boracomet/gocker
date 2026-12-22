@@ -25,14 +25,41 @@ async function request(method, path, body, opt = {}) {
     if (e.name === 'AbortError') throw e;
     throw new ApiError(0, { code: 'offline', message: { en: 'The panel is not answering. Is Gocker still running?', tr: 'Panel yanıt vermiyor. Gocker hâlâ çalışıyor mu?' } });
   }
-  const data = await r.json().catch(() => ({}));
-  if (r.ok) { if (path === '/auth/confirm') confirmedUntil = Date.now() + 9 * 60000; return data; }
-  const err = new ApiError(r.status, data.error || {});
-  if (err.code === 'confirm_required' && !opt.retried && await askPassword()) return request(method, path, body, { ...opt, retried: true });
-  if (r.status === 401) confirmedUntil = 0;
-  if (r.status === 401 && !opt.quiet) onSignedOut();
-  if (r.status === 403 && err.code === 'two_factor_required') onTwoFactor();
+  return answer(r.status, await r.json().catch(() => ({})), path, opt, (o) => request(method, path, body, o));
+}
+
+// answer gives back what the server said, or throws it as an error. again repeats the request once the password was typed.
+async function answer(status, data, path, opt, again) {
+  if (status >= 200 && status < 300) { if (path === '/auth/confirm') confirmedUntil = Date.now() + 9 * 60000; return data; }
+  const err = new ApiError(status, data.error || {});
+  if (err.code === 'confirm_required' && !opt.retried && await askPassword()) return again({ ...opt, retried: true });
+  if (status === 401) confirmedUntil = 0;
+  if (status === 401 && !opt.quiet) onSignedOut();
+  if (status === 403 && err.code === 'two_factor_required') onTwoFactor();
   throw err;
+}
+
+// upload sends a file just as it is. opt: signal, onprogress (0 to 1). fetch cannot tell how far it is, XMLHttpRequest can.
+export async function upload(path, file, opt = {}) {
+  const canceled = () => Object.assign(new Error('canceled'), { name: 'AbortError' });
+  // Asked first: a big file should not travel twice, and a server that refuses early only breaks the connection.
+  if (!opt.retried && !await ensureConfirmed()) throw canceled();
+  const x = new XMLHttpRequest();
+  await new Promise((resolve, reject) => {
+    if (opt.signal?.aborted) return reject(canceled());
+    opt.signal?.addEventListener('abort', () => x.abort());
+    x.upload.addEventListener('progress', (e) => e.lengthComputable && opt.onprogress?.(e.loaded / e.total));
+    x.addEventListener('load', resolve);
+    x.addEventListener('abort', () => reject(canceled()));
+    x.addEventListener('error', () => reject(new ApiError(0, { code: 'upload_broken', message: { en: 'The connection ended before the whole file was sent. Please try again.', tr: 'Dosyanın tamamı gönderilmeden bağlantı kesildi. Lütfen yeniden deneyin.' } })));
+    x.open('POST', '/api/v1' + path);
+    x.setRequestHeader('X-Gocker', '1');
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.send(file);
+  });
+  let data = {};
+  try { data = JSON.parse(x.responseText); } catch { /* not from us */ }
+  return answer(x.status, data, path, opt, (o) => upload(path, file, o));
 }
 
 export const get = (path, opt) => request('GET', path, undefined, opt);

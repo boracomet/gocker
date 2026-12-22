@@ -1,16 +1,47 @@
-import { get, post, put, del, ensureConfirmed } from '../api.js';
-import { t, bytes, ago } from '../i18n.js';
+import { get, post, put, del, upload, ensureConfirmed } from '../api.js';
+import { t, bytes, ago, dateTime, percent } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, dialog, confirm, empty, status, toast } from '../ui.js';
 import { icon } from '../icons.js';
+import { can } from '../main.js';
 
 export default async function backups({ signal, refresh }) {
   const [b, apps] = await Promise.all([get('/backups', { signal }), get('/apps', { signal })]);
+  // A backup of the panel holds every secret, so it is only for owners and administrators.
+  const all = can('*'), mine = apps.items.filter((a) => a.level === 'manage');
   const st = { running: ['busy', t('Running', 'Sürüyor')], done: ['ok', t('Ready', 'Hazır')], failed: ['bad', t('Failed', 'Başarısız')] };
-  const now = () => dialog(t('Back up now', 'Şimdi yedekle'), (close) => form({ label: t('Start', 'Başlat'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await post('/backups', v.what === 'panel' ? { kind: 'panel' } : { kind: 'app', appId: v.what }); close(); reload(); } }, field('what', t('What', 'Neyi'), { options: [['panel', t('The panel (settings, people, apps list)', 'Paneli (ayarlar, kişiler, uygulama listesi)')], ...apps.items.map((a) => [a.id, a.name + t(' (its stored data)', ' (saklanan verileri)')])] }), note('info', t('An app with stored data pauses for a moment while it is copied, so the copy is consistent.', 'Verisi olan bir uygulama, kopya tutarlı olsun diye yedeklenirken kısa süre durur.'))));
+  const now = () => dialog(t('Back up now', 'Şimdi yedekle'), (close) => form({ label: t('Start', 'Başlat'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await post('/backups', v.what === 'panel' ? { kind: 'panel' } : { kind: 'app', appId: v.what }); close(); reload(); } }, field('what', t('What', 'Neyi'), { options: [...(all ? [['panel', t('The panel (settings, people, apps list)', 'Paneli (ayarlar, kişiler, uygulama listesi)')]] : []), ...mine.map((a) => [a.id, a.name + t(' (its stored data)', ' (saklanan verileri)')])] }), note('info', t('An app with stored data pauses for a moment while it is copied, so the copy is consistent.', 'Verisi olan bir uygulama, kopya tutarlı olsun diye yedeklenirken kısa süre durur.'))));
   const download = async (i) => { if (await ensureConfirmed()) h('a', { href: `/api/v1/backups/${i.id}/download`, download: true }).click(); };
+
+  const target = (list, label, help) => field('appId', label, { options: list.map((a) => [a.id, a.name]), help });
+  const chosen = (v) => { if (!v.appId) throw Object.assign(new Error(t('Please choose an app.', 'Lütfen bir uygulama seçin.')), { field: 'appId' }); return v.appId; };
+  // The app of the backup comes first. When it is gone nothing is chosen, so no other app loses its data by accident.
+  const restore = (i) => dialog(t('Restore this backup', 'Bu yedeği geri yükle'), (close) => {
+    const own = mine.find((a) => a.id === i.appId), others = mine.filter((a) => a !== own);
+    return form({ label: t('Restore', 'Geri yükle'), danger: true, footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const appId = chosen(v); await post(`/backups/${i.id}/restore`, appId === i.appId ? {} : { appId }); close(); toast(t('Started', 'Başladı')); reload(); } },
+      h('p', { class: 'muted' }, t(`Data of ${i.appName || i.appId} from ${dateTime(i.createdAt)}. It replaces the data of the app you choose; we save that first.`, `${i.appName || i.appId} verileri, ${dateTime(i.createdAt)}. Seçtiğiniz uygulamanın verilerinin yerine geçer; önce onları yedekleriz.`)),
+      !own && note('info', t('This app is gone. Create one of the same kind first, then choose it here.', 'Bu uygulama artık yok. Önce aynı türden bir uygulama oluşturun, sonra burada onu seçin.')),
+      target([own || { id: '', name: t('Choose…', 'Seçin…') }, ...others], t('Into which app', 'Hangi uygulamaya'), t('Another app needs storage folders with the same names.', 'Başka bir uygulamada aynı adlı depolama klasörleri olmalı.')));
+  });
+
+  const bring = () => dialog(t('Upload a backup', 'Yedek yükle'), (close) => {
+    const stop = new AbortController(), fillBar = h('i'), text = h('span', { class: 'small muted num' });
+    signal.addEventListener('abort', () => { stop.abort(); close(); }, { signal: stop.signal });
+    const bar = h('div', { class: 'meter ok', role: 'progressbar', 'aria-label': t('Sent', 'Gönderilen'), 'aria-valuemin': 0, 'aria-valuemax': 100 }, fillBar), progress = h('div', { class: 'stack-s', hidden: true }, bar, text);
+    const at = (part) => { fillBar.style.width = part * 100 + '%'; bar.setAttribute('aria-valuenow', Math.round(part * 100)); fill(text, part < 1 ? percent(part * 100) : t('Checking the file…', 'Dosya denetleniyor…')); };
+    return form({ label: t('Upload', 'Yükle'), footClass: 'dlg-foot', cancel: () => { stop.abort(); close(); }, onsubmit: async (v, f) => {
+      const file = f.elements.file.files[0], appId = chosen(v);
+      if (!file) throw Object.assign(new Error(t('Please choose a file.', 'Lütfen bir dosya seçin.')), { field: 'file' });
+      try { await upload('/backups/upload?appId=' + encodeURIComponent(appId), file, { signal: stop.signal, onprogress: (part) => { progress.hidden = false; at(part); } }); } finally { progress.hidden = true; }
+      close();
+      toast(t('Uploaded. You can restore it from the list.', 'Yüklendi. Listeden geri yükleyebilirsiniz.'));
+      reload();
+    } }, h('p', { class: 'muted' }, t('An app backup you downloaded from this or another Gocker. Nothing changes in the app until you restore it.', 'Bu ya da başka bir Gocker’dan indirdiğiniz uygulama yedeği. Geri yükleyene kadar uygulamada hiçbir şey değişmez.')),
+    field('file', t('File', 'Dosya'), { type: 'file', accept: '.gz,.tgz' }), target(mine, t('For which app', 'Hangi uygulama için')), progress);
+  }, { sticky: true });
+
   const list = h('div'), running = (items) => items.some((i) => i.status === 'running');
   const drawList = (items) => fill(list, items.length ? h('section', { class: 'card flush' }, h('div', { class: 'list' }, items.map((i) => h('div', null, icon('archive'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, i.kind === 'panel' ? t('Panel', 'Panel') : i.appName || i.appId), h('div', { class: 'small muted break' }, [ago(i.createdAt), i.size && bytes(i.size), i.error].filter(Boolean).join(' · '))), status(...st[i.status]),
-      i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && i.kind === 'app' && btn(t('Restore', 'Geri yükle'), async () => { if (await confirm(t(`Put back the data of ${i.appName}?`, `${i.appName} verileri geri yüklensin mi?`), t('Its current data is replaced with this copy. We save the current data first.', 'Şimdiki verilerin yerine bu kopya gelir. Önce şimdiki verileri yedekleriz.'), t('Restore', 'Geri yükle'), { danger: true })) { await post(`/backups/${i.id}/restore`); toast(t('Started', 'Başladı')); reload(); } }, { kind: 's' }),
+      i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && i.kind === 'app' && btn(t('Restore', 'Geri yükle'), () => restore(i), { kind: 's' }),
       i.status !== 'running' && btn('', async () => { if (await confirm(t('Delete this backup?', 'Bu yedek silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/backups/' + i.id); reload(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))))
       : h('div', { class: 'card' }, empty(t('No backups yet', 'Henüz yedek yok'), t('Make the first one now, it takes a few seconds.', 'İlkini şimdi alın, birkaç saniye sürer.'))));
   let timer;
@@ -26,10 +57,10 @@ export default async function backups({ signal, refresh }) {
   drawList(b.items);
   if (running(b.items)) timer = setTimeout(reload, 3000);
   return [
-    head(t('Backups', 'Yedekler'), t('Copies for the day something goes wrong.', 'Bir şey ters gittiğinde elinizde bir kopya olsun.'), btn(t('Back up now', 'Şimdi yedekle'), now, { kind: 'primary', icon: 'archive' })),
-    card(t('Every day, by itself', 'Her gün, kendiliğinden'), form({ class: 'narrow', onsubmit: async (v) => { await put('/backups/schedule', { panel: v.panel, hour: Number(v.hour), keep: v.keep, apps: [...b.schedule.apps.filter((id) => !apps.items.some((a) => a.id === id)), ...apps.items.filter((a) => v['app_' + a.id]).map((a) => a.id)] }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, check('panel', t('The panel', 'Panel'), b.schedule.panel, t('Settings, people, the list of apps and their variables.', 'Ayarlar, kişiler, uygulama listesi ve değişkenleri.')), apps.items.map((a) => check('app_' + a.id, a.name, b.schedule.apps.includes(a.id))),
+    head(t('Backups', 'Yedekler'), t('Copies for the day something goes wrong.', 'Bir şey ters gittiğinde elinizde bir kopya olsun.'), [mine.length > 0 && btn(t('Upload a backup', 'Yedek yükle'), bring), (all || mine.length > 0) && btn(t('Back up now', 'Şimdi yedekle'), now, { kind: 'primary', icon: 'archive' })]),
+    card(t('Every day, by itself', 'Her gün, kendiliğinden'), form({ class: 'narrow', onsubmit: async (v) => { await put('/backups/schedule', { panel: v.panel ?? b.schedule.panel, hour: Number(v.hour), keep: v.keep, apps: [...b.schedule.apps.filter((id) => !mine.some((a) => a.id === id)), ...mine.filter((a) => v['app_' + a.id]).map((a) => a.id)] }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, all && check('panel', t('The panel', 'Panel'), b.schedule.panel, t('Settings, people, the list of apps and their variables.', 'Ayarlar, kişiler, uygulama listesi ve değişkenleri.')), mine.map((a) => check('app_' + a.id, a.name, b.schedule.apps.includes(a.id))),
       h('div', { class: 'cols' }, field('hour', t('At', 'Saat'), { value: b.schedule.hour, options: Array.from({ length: 24 }, (_, i) => [i, String(i).padStart(2, '0') + ':00']) }), field('keep', t('Keep the newest', 'Son kaç yedek kalsın'), { type: 'number', min: 1, max: 60, value: b.schedule.keep })))),
-    note('warn', t('These copies are on the same disk. Download one now and then and keep it somewhere else. A panel backup contains the encryption key, so store it like a password.', 'Bu kopyalar aynı diskte duruyor. Arada bir indirip başka bir yerde saklayın. Panel yedeği şifreleme anahtarını da içerir, bu yüzden onu bir parola gibi koruyun.'), h('div', { class: 'small muted break' }, b.folder)),
+    note('warn', t('These copies are on the same disk. If it breaks they are lost too, so download one now and then and keep it somewhere else.', 'Bu kopyalar aynı diskte duruyor. Disk bozulursa onlar da kaybolur; arada bir indirip başka bir yerde saklayın.'), all && t(' A panel backup contains the encryption key, so guard it like a password.', ' Panel yedeği şifreleme anahtarını da içerir, onu bir parola gibi koruyun.'), h('div', { class: 'small muted break' }, b.folder)),
     list,
   ];
 }

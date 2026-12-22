@@ -1,6 +1,6 @@
 // Pieces that several pages about apps share.
 import { t, tx, ago, duration } from './i18n.js';
-import { h, fill, btn, status, dialog, toast } from './ui.js';
+import { h, fill, btn, status, dialog, toast, note } from './ui.js';
 import { icon } from './icons.js';
 
 export const appState = (a) => status(...({
@@ -20,9 +20,21 @@ export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
 
+export const publicOnly = () => t('Only public images, without a sign-in, for now.', 'Şimdilik yalnızca giriş istemeyen, herkese açık imajlar.');
+
 export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
 
+// readOnly shows form fields that this person may look at but not change.
+export const readOnly = (...c) => h('fieldset', { class: 'form', disabled: true, style: 'border:0;padding:0;margin:0;min-width:0' }, c);
+
+// certTerms belongs wherever https is switched on, because that asks Let's Encrypt for a certificate.
+export const certTerms = () => [t('Using https accepts the ', 'https kullanarak '), h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noopener' }, t('terms of Let’s Encrypt', 'Let’s Encrypt koşullarını')), t('.', ' kabul etmiş olursunuz.')];
+// portProblems are the reasons why the proxy could not open its ports, as warnings.
+export const portProblems = (...texts) => texts.map(tx).filter(Boolean).map((text) => note('warn', text));
+
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// Build tools write variables with these names into the public pages, so calling them secret would be wrong.
+const PUBLIC = /^(NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_|VITE_|REACT_APP_|VUE_APP_|GATSBY_)/;
 // envEditor edits variables. items: [{key, value, secret}]. get() returns them; an untouched stored secret comes back as null.
 export function envEditor(items = [], stored = false) {
   const rows = h('div', { class: 'stack-s' }), box = h('div', { class: 'stack-s' });
@@ -42,8 +54,8 @@ export function envEditor(items = [], stored = false) {
   items.forEach((v) => row(v, stored));
   const paste = () => dialog(t('Paste a .env file', '.env dosyası yapıştırın'), (close) => {
     const area = h('textarea', { class: 'input mono', rows: 10, placeholder: 'API_KEY=…\nDEBUG=false', 'aria-label': '.env' });
-    return [h('p', { class: 'muted' }, t('One NAME=value per line. All of them are kept secret.', 'Her satıra bir AD=değer. Hepsi gizli tutulur.')), area, h('div', { class: 'dlg-foot' }, btn(t('Add them', 'Ekle'), () => close(area.value), { kind: 'primary' }))];
-  }).then((text) => { for (const [key, value] of parseEnv(text || '')) { [...rows.children].find((r) => r.read().key === key)?.remove(); row({ key, value, secret: true }); } });
+    return [h('p', { class: 'muted' }, t('One NAME=value per line. They are kept secret, except names such as VITE_… or NEXT_PUBLIC_…, which end up in public pages anyway.', 'Her satıra bir AD=değer. Gizli tutulurlar; yalnızca VITE_… ya da NEXT_PUBLIC_… gibi adlar gizlenmez, çünkü onlar zaten herkese açık sayfalara yazılır.')), area, h('div', { class: 'dlg-foot' }, btn(t('Add them', 'Ekle'), () => close(area.value), { kind: 'primary' }))];
+  }).then((text) => { for (const [key, value] of parseEnv(text || '')) { [...rows.children].find((r) => r.read().key === key)?.remove(); row({ key, value, secret: !PUBLIC.test(key) }); } });
   fill(box, rows, h('div', { class: 'row' }, btn(t('Add a variable', 'Değişken ekle'), () => row().focus(), { icon: 'plus', kind: 's' }), btn(t('Paste .env', '.env yapıştır'), paste, { kind: 's quiet' })));
   return { el: box, get() {
     const list = [...rows.children].map((r) => r.read()).filter((v) => v.key || v.value);

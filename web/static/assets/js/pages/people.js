@@ -8,6 +8,15 @@ import { state, can, roleName } from '../main.js';
 const LEVELS = () => [['none', t('Cannot see', 'Göremez')], ['view', t('Can see', 'Görebilir')], ['use', t('Can use', 'Kullanabilir')], ['manage', t('Can change', 'Değiştirebilir')]];
 const about = (r) => ({ owner: t('Everything, including other owners.', 'Diğer sahipler dahil her şey.'), admin: t('Everything except changing owners.', 'Sahipleri değiştirmek dışında her şey.'), developer: t('Creates apps and publishes every app.', 'Uygulama oluşturur, tüm uygulamaları yayınlar.'), viewer: t('Sees every app, repository and the resource use, changes nothing.', 'Tüm uygulamaları, depoları ve kaynak kullanımını görür, hiçbir şeyi değiştirmez.') })[r.id] || r.description;
 
+// away says why a link of a private panel does not open for somebody else, and what to do about it.
+function away(link) {
+  const host = /^https?:\/\/(\[[^\]]*\]|[^:/]+)/.exec(link || '')?.[1] || '', manage = can('network.manage');
+  const go = (href, label) => h('div', { style: 'margin-top:.4rem' }, manage ? h('a', { href }, label) : t('Somebody who manages private access can help you with that.', 'Özel erişimi yöneten biri bu konuda size yardımcı olabilir.'));
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || host.startsWith('127.')) return note('warn', t('This panel opens only on this machine, so the link works only here or over SSH. Choose how others reach the panel first, then invite again: the link changes with it.', 'Bu panel yalnızca bu makinede açılıyor; bağlantı da yalnızca burada ya da SSH üzerinden çalışır. Önce başkalarının panele nasıl ulaşacağını seçin, sonra yeniden davet edin: bağlantı da değişir.'), go('#/access', t('Open private access', 'Özel erişimi aç')));
+  if (/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host)) return note('warn', t('This panel is private. The link works once this person has a device in your tunnel: add one and give them its settings.', 'Bu panel özel. Bağlantı, bu kişinin tünelinizde bir cihazı olduğunda çalışır: bir cihaz ekleyip ayarlarını ona verin.'), go('#/access/devices', t('Add a device', 'Cihaz ekle')));
+  return null;
+}
+
 export default async function people({ params, signal, refresh }) {
   const manage = can('users.manage'), audit = can('audit.view'), tab = params.tab || (manage ? 'list' : 'activity');
   if (!manage && !audit) throw new Error(t('Your role does not include this page.', 'Rolünüz bu sayfayı içermiyor.'));
@@ -20,7 +29,7 @@ export default async function people({ params, signal, refresh }) {
     const roleOptions = rs.items.filter((r) => r.id !== 'owner' || state.me.roleId === 'owner').map((r) => [r.id, roleName(r)]);
     const invite = () => dialog(t('Invite somebody', 'Birini davet et'), (close) => form({ label: t('Create the invitation', 'Daveti oluştur'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { close({ ...await post('/invites', v), email: v.email }); } }, field('email', t('E-mail', 'E-posta'), { type: 'email' }), field('roleId', t('Role', 'Rol'), { value: 'developer', options: roleOptions, help: t('What this person may see and do.', 'Bu kişinin görebileceği ve yapabileceği şeyler.') }))).then(async (r) => {
       if (!r) return;
-      await dialog(t('Invitation ready', 'Davet hazır'), () => [r.mailed ? note('ok', t(`We sent it to ${r.email}.`, `${r.email} adresine gönderdik.`)) : note('info', t('Mail is not set up, so send this link yourself.', 'E-posta ayarlı değil, bu bağlantıyı siz gönderin.')), h('div', { class: 'cmd' }, h('code', null, r.link), btn('', () => copy(r.link), { icon: 'copy', kind: 'quiet icon s', aria: t('Copy', 'Kopyala') })), h('p', { class: 'small muted' }, t('It works once, for 7 days.', 'Bir kez kullanılır, 7 gün geçerlidir.'))]);
+      await dialog(t('Invitation ready', 'Davet hazır'), () => [r.mailed ? note('ok', t(`We sent it to ${r.email}.`, `${r.email} adresine gönderdik.`)) : note('info', t('Mail is not set up, so send this link yourself.', 'E-posta ayarlı değil, bu bağlantıyı siz gönderin.')), h('div', { class: 'cmd' }, h('code', null, r.link), btn('', () => copy(r.link), { icon: 'copy', kind: 'quiet icon s', aria: t('Copy', 'Kopyala') })), away(r.link), h('p', { class: 'small muted' }, t('It works once, for 7 days.', 'Bir kez kullanılır, 7 gün geçerlidir.'))]);
       refresh();
     });
     const edit = (u) => dialog(u.name, (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await patch('/users/' + u.id, { name: v.name, roleId: v.roleId, disabled: !v.active }); close(); refresh(); } }, field('name', t('Name', 'Ad'), { value: u.name }), field('roleId', t('Role', 'Rol'), { value: u.roleId, options: roleOptions }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'active', checked: !u.disabled }), h('span', null, t('May sign in', 'Giriş yapabilir'))),
@@ -49,9 +58,16 @@ export default async function people({ params, signal, refresh }) {
 
   async function activity() {
     const out = h('div', { class: 'list' }), more = h('div', { style: 'padding:0 1.25rem 1.1rem' });
+    // An app may have a new name since then. When it is gone, the entry itself still knows what it was called.
+    const apps = await get('/apps', { signal }).catch((e) => { if (e.name === 'AbortError' || e.status === 401) throw e; return { items: [] }; });
+    const names = new Map(apps.items.map((a) => [a.id, a.name]));
+    const what = (e) => {
+      const d = e.detail || {}, name = names.get(e.targetId) || d.name || d.repo || d.login || d.app || (d.kind === 'panel' && t('Panel', 'Panel'));
+      return [name || (!d.host && e.targetId), d.host, e.ip].filter(Boolean).join(' · ');
+    };
     const load = async (before) => {
       const r = await get('/audit?limit=50' + (before ? '&before=' + before : ''), { signal });
-      out.append(...r.items.map((e) => h('div', null, h('div', { class: 'grow' }, h('span', { class: 'break' }, h('strong', null, e.userEmail), ' ', h('code', null, e.action)), h('div', { class: 'small muted break' }, [e.detail?.name || e.detail?.host || e.targetId, e.ip].filter(Boolean).join(' · '))), h('span', { class: 'small muted nowrap', title: dateTime(e.at) }, ago(e.at)))));
+      out.append(...r.items.map((e) => h('div', null, h('div', { class: 'grow' }, h('span', { class: 'break' }, h('strong', null, e.userEmail), ' ', h('code', null, e.action)), h('div', { class: 'small muted break' }, what(e))), h('span', { class: 'small muted nowrap', title: dateTime(e.at) }, ago(e.at)))));
       fill(more, r.items.length === 50 && btn(t('Show older', 'Daha eskiler'), () => load(r.items.at(-1).id), { kind: 's' }));
     };
     await load();
