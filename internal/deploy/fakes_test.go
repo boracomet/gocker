@@ -302,6 +302,8 @@ func (n *fakeNotifier) kinds() (out []string) {
 
 type fakeProxy struct{ noTLS bool }
 
+func (fakeProxy) Retry(string) {}
+
 func (f fakeProxy) Status() ProxyStatus {
 	if f.noTLS {
 		return ProxyStatus{HTTP: ":80", HTTPS: ":443", HTTPSProblem: core.T("the port is taken", "port dolu")}

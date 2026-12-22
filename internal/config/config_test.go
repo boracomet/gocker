@@ -1,13 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
 )
 
 func clear(t *testing.T) {
-	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_SECRET", "GOCKER_DEV", "GOCKER_SERVICE"} {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_SECRET", "GOCKER_DEV", "GOCKER_SERVICE"} {
 		t.Setenv(k, "")
 	}
 }
@@ -51,6 +52,26 @@ func TestEnvironment(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("GOCKER_ADDR=%s must be refused", bad)
 		}
+	}
+}
+
+func TestServersInFront(t *testing.T) {
+	clear(t)
+	t.Setenv("GOCKER_DATA", t.TempDir())
+	t.Setenv("GOCKER_HTTPS_PORT", "8443")
+	t.Setenv("GOCKER_FRONT", "127.0.0.1, 10.0.0.0/8,::1")
+	c, err := Load()
+	if err != nil || c.HTTPSPort != "8443" || fmt.Sprint(c.Front) != "[127.0.0.1/32 10.0.0.0/8 ::1/128]" {
+		t.Fatalf("%v, port %s, in front %v", err, c.HTTPSPort, c.Front)
+	}
+	t.Setenv("GOCKER_FRONT", "nginx")
+	if _, err := Load(); err == nil {
+		t.Error("a name must be refused")
+	}
+	t.Setenv("GOCKER_FRONT", "")
+	t.Setenv("GOCKER_HTTPS_PORT", "0")
+	if _, err := Load(); err == nil {
+		t.Error("port 0 must be refused")
 	}
 }
 

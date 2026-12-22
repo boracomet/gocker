@@ -26,6 +26,18 @@ func (s *Service) notifyDeployment(ctx context.Context, app core.App, d core.Dep
 	}
 }
 
+// notifyCertificate is about names that visitors already use, the panel's own name included.
+func (s *Service) notifyCertificate(ctx context.Context, host, severity string, why core.Text) {
+	e := core.Event{
+		Kind: core.EventCertificate, Severity: severity, Link: "/settings", Key: host,
+		Title: core.Tf("%s: the certificate could not be renewed", "%s: sertifika yenilenemedi", host), Body: why,
+	}
+	if s.st.DB.QueryRowContext(ctx, `SELECT app_id FROM domains WHERE host=?`, host).Scan(&e.AppID) == nil {
+		e.Link = "/apps/" + e.AppID
+	}
+	s.o.Notify.Notify(ctx, e)
+}
+
 func (s *Service) notifyCrash(ctx context.Context, app core.App, exitCode int) {
 	s.o.Notify.Notify(ctx, core.Event{
 		Kind: core.EventAppCrashed, Severity: core.SeverityCritical, AppID: app.ID, Link: "/apps/" + app.ID,

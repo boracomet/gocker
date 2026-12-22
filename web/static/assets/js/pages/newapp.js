@@ -60,7 +60,8 @@ export default async function newapp({ query, signal }) {
         const b = await get(`/repos/${id}/branches`, { signal });
         if (my !== turn) return;
         const names = b.items.map((x) => x.name);
-        inspect(repo, names.includes(repo.defaultBranch) ? repo.defaultBranch : names[0], names, '');
+        const main = b.defaultBranch || repo.defaultBranch; // the first is what GitHub says now
+        inspect(repo, names.includes(main) ? main : names[0], names, '');
       } catch (e) { if (my === turn && e.name !== 'AbortError') fill(details, note('bad', e.message)); }
     }
     // kept: what was already typed, so another branch or folder does not throw it away.

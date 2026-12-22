@@ -16,6 +16,7 @@ const SettingProxyEmail = "proxy.email"
 // ProxyInfo tells how the proxy is doing.
 type ProxyInfo interface {
 	Status() ProxyStatus
+	Retry(host string) // try for a certificate again soon, because a person asked
 }
 
 // ProxyStatus is where the proxy listens and which certificates it holds.

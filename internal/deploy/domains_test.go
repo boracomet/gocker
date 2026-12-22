@@ -106,6 +106,43 @@ func TestDomains(t *testing.T) {
 	}
 }
 
+type retried struct {
+	fakeProxy
+	hosts []string
+}
+
+func (r *retried) Retry(host string) { r.hosts = append(r.hosts, host) }
+
+func TestCertificateNews(t *testing.T) {
+	w := newWeb(t)
+	proxy := &retried{}
+	w.o.Proxy = proxy
+	w.o.LookupHost = func(context.Context, string) ([]string, error) { return []string{"198.51.100.1"}, nil }
+	app := w.addApp(nil, nil, nil)
+	path := "/apps/" + app.ID + "/domains"
+	id := item(w.ok("owner", "POST", path, `{"host":"a.example.com"}`), "item", "id").(string)
+	w.OnCert("a.example.com", nil)
+	for _, c := range []struct{ host, code, status string }{
+		{"a.example.com", "certificate_not_saved", domainActive},
+		{"a.example.com", "certificate_not_renewed", domainActive},
+		{"a.example.com", "certificate_expired", domainError},
+		{"panel.example.com", "certificate_expired", domainError},
+	} {
+		w.OnCert(c.host, core.Unavailable(c.code, core.T(c.code, c.code)))
+		d := w.ok("owner", "GET", path, "")["items"].([]any)[0].(map[string]any)
+		if d["status"] != c.status || d["lastError"] == "" {
+			t.Errorf("%s: %v", c.code, d)
+		}
+	}
+	if k := w.notes.kinds(); !slices.Equal(k, []string{core.EventCertificate, core.EventCertificate, core.EventCertificate}) {
+		t.Errorf("told %v", k)
+	}
+	w.ok("dev", "POST", path+"/"+id+"/check", "") // the addresses differ, as behind a router
+	if !slices.Equal(proxy.hosts, []string{"a.example.com"}) {
+		t.Errorf("the proxy was asked for %v", proxy.hosts)
+	}
+}
+
 func TestDNSCheck(t *testing.T) {
 	b := newBench(t)
 	for name, c := range map[string]struct {

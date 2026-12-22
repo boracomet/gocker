@@ -31,7 +31,10 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
 | `internal/backup` | backups of the panel and of app storage |
-| `cmd/gocker` | command line, wiring, system service |
+| `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles |
+| `internal/service` | installs Gocker as a system service on every platform |
+| `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
+| `cmd/gocker` | command line and wiring |
 | `web` | the panel's pages: plain HTML, CSS and ES modules, no build step, embedded in the binary |
 
 ## How a deployment works
@@ -44,6 +47,6 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 
 ## Access
 
-A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak. Lists contain only what the role may see. Whoever created an app manages it while their role may still create such apps. `core.Principal.LevelOn` is the only place that decides this.
+A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak (exception: notification channels, which whoever has `alerts.manage` chooses). Lists contain only what the role may see. Whoever created an app manages it while their role may still create such apps. `core.Principal.LevelOn` is the only place that decides this.
 
 Built-in roles: `owner`, `admin`, `developer`, `viewer` (seeded in `internal/store`). Only an owner may create, change or remove an owner. Nobody can hand out a capability or grant they do not have, or change their own role. The last owner cannot be removed or disabled.

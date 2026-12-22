@@ -37,7 +37,8 @@ const (
   gocker version
 
 Settings come from the environment: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
-GOCKER_HTTP, GOCKER_HTTPS, GOCKER_SECRET. See the README.
+GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET.
+See the README.
 
 With a panel, here or on a server (gocker help <command> tells more):
 
@@ -56,7 +57,8 @@ With a panel, here or on a server (gocker help <command> tells more):
   gocker version
 
 Ayarlar ortam değişkenlerinden okunur: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
-GOCKER_HTTP, GOCKER_HTTPS, GOCKER_SECRET. Ayrıntılar README dosyasında.
+GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET.
+Ayrıntılar README dosyasında.
 
 Buradaki ya da bir sunucudaki panelle (ayrıntı için: gocker help <komut>):
 
@@ -76,6 +78,7 @@ func main() {
 		return
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	slog.SetLogLoggerLevel(slog.LevelDebug) // package log is only used by Go's HTTP client, when a broken app talks out of turn
 	if err := run(os.Args[1:]); err != nil {
 		var exit *cli.ExitError // the client already said what went wrong
 		if errors.As(err, &exit) {

@@ -91,12 +91,12 @@ People and roles *(users.manage)*
 |---|---|
 | `GET /apps` | → `{items: [AppView]}` |
 | `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
-| `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage*, otherwise `""` |
+| `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
 | `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
-| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine |
-| `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; needs *host.run* too for `driver: "process"` |
-| `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}` |
+| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. Without `items` 400 `missing_items`; `[]` removes everything. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine |
+| `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; without `items` 400 `missing_items`; needs *host.run* too for `driver: "process"` |
+| `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
 | `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |
 | `GET /apps/:id/deployments?limit=30` *(view)* | → `{items: [Deployment + {createdByName, canRollback}]}` |
@@ -105,9 +105,9 @@ People and roles *(users.manage)*
 | `GET /deployments/:id/stream` *(view)* | live: `log` `{line}`, `status` `Deployment`, `end` `{}`; starts with the lines so far |
 | `POST /deployments/:id/cancel` *(use)* | → `{}` |
 | `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
-| `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps |
+| `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps; `state: "deleted"` when one is gone |
 | `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
-| `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS |
+| `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS and tries for a certificate again soon |
 | `GET /catalog` | → `{items: [{id, name, category: "app"\|"database", description: Text, icon, web: bool, memoryMb, fields: [{key, label: Text, help: Text, secret: bool, generated: bool, default}]}]}` |
 | `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, httpProblem: Text, httpsProblem: Text, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; the problems say why a port could not be opened and are empty when all is well; PUT `{email}` |
 
@@ -116,7 +116,7 @@ People and roles *(users.manage)*
 | Route | Body → answer |
 |---|---|
 | `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}` |
-| `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}` |
+| `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}`; with `app`, `memoryTotal` and `diskTotal` are 0 for people without *monitoring.view* |
 | `GET /metrics/apps` *(monitoring.view)* | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit}]}` only visible apps |
 | `GET /metrics/stream` *(monitoring.view)* | live: `sample` `Sample` every 2 seconds, sampled only while somebody watches |
 | `GET /alerts` *(monitoring.view)* | → `{rules: [{id, metric, threshold, forSeconds, appId, enabled, firing: bool, value}], history: [{ruleId, metric, appId, value, startedAt, resolvedAt}]}` |
@@ -140,22 +140,24 @@ People and roles *(users.manage)*
 |---|---|
 | `GET /mail/settings` *(mail.manage)*, `PUT` *(`*`)* *confirm* | whoever chooses the mail server also receives every password link, so only owners and admins may change it.  `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`; the password is never returned: `hasPassword: bool`, and `null` keeps it |
 | `GET /mail/presets` *(mail.manage)* | → `{items: [{id, name, host, port, security, help: Text, url}]}` |
-| `POST /mail/test` *(mail.manage)* | `{to}` → `{ok, message: Text, detail}`; sends at once |
-| `GET /mail/outbox?status=&limit=50` *(mail.manage)* | → `{items: [{id, to, subject, status: "queued"\|"sent"\|"failed", attempts, nextAt, lastError, createdAt, sentAt}], counts: {queued, sent, failed}}` |
+| `POST /mail/test` *(mail.manage)* | `{to}` → `{ok, message: Text, detail}`; sends at once; 429 after 20 per person and hour |
+| `GET /mail/outbox?status=&limit=50` *(mail.manage)* | → `{items: [{id, to, subject, status: "queued"\|"sent"\|"failed", attempts, nextAt, lastError, createdAt, sentAt}], counts: {queued, sent, failed}}`; `subject` is a general sentence for roles without *view* on all apps |
 | `POST /mail/outbox/:id/retry`, `DELETE /mail/outbox/:id` *(mail.manage)* | |
-| `GET /mail/dns?domain=` *(mail.manage)* | → `{items: [{id: "mx"\|"spf"\|"dkim"\|"dmarc", status: "ok"\|"warn"\|"bad"\|"unknown", found: [string], title: Text, explain: Text, suggestion: {type, name, value}\|null}]}` |
-| `GET /channels` *(alerts.manage)* | → `{items: [{id, kind: "mail"\|"webhook"\|"slack"\|"discord"\|"telegram", name, target, events, enabled, lastError}], events: [{id, name: Text}]}`; `target` is masked |
-| `POST /channels`, `PUT /channels/:id`, `DELETE /channels/:id` *(alerts.manage)* | `{kind, name, config: {to?, url?, botToken?, chatId?}, events, enabled}` |
-| `POST /channels/:id/test` *(alerts.manage)* | → `{ok, message: Text}` |
+| `GET /mail/dns?domain=&selector=` *(mail.manage)* | `selector` is optional, for the DKIM key (400 `bad_selector`) → `{items: [{id: "mx"\|"spf"\|"dkim"\|"dmarc", status: "ok"\|"warn"\|"bad"\|"unknown", found: [string], title: Text, explain: Text, suggestion: {type, name, value}\|null}]}` |
+| `GET /channels` *(alerts.manage)* | → `{items: [{id, kind: "mail"\|"webhook"\|"slack"\|"discord"\|"telegram", name, target, events, enabled, lastError}], events: [{id, name: Text}]}`; `target` is masked; `lastError` of a mail channel also reports problems of the outbox. Messages name every app, also apps this role cannot see, so give *alerts.manage* only to people who may know all apps |
+| `POST /channels`, `PUT /channels/:id`, `DELETE /channels/:id` *(alerts.manage)* | `{kind, name, config: {to?, url?, secret?, botToken?, chatId?}, events, enabled}`; `secret` (webhook, 16 to 200 characters) is never returned. 403 `needs_all_apps` when an event other than `security.signin` is chosen without *view* on all apps |
+| `POST /channels/:id/test` *(alerts.manage)* | → `{ok, message: Text}`; one per channel in 10 seconds (429) |
+
+A webhook channel sends `{id, event, severity, title, message, appId, link, at, panel}`. `X-Gocker-Signature: sha256=<hex>` is the HMAC-SHA256 of the exact body with the channel's secret. `id` and `at` are the same in every attempt, so ignore an `id` you have already seen. After a restart a message can arrive up to 24 hours after `at`.
 
 ## Private access — `internal/tunnel`
 
 | Route | Body → answer |
 |---|---|
-| `GET /access` *(network.manage)* | → `{mode: "local"\|"tunnel"\|"public", allow: [cidr], hosts: [string], panelHost, listen: string, yourIp, publicIps: [string]}` |
-| `PUT /access` *(network.manage)* *confirm* | `{mode, allow, hosts, panelHost}`. Changing `mode`, `hosts` or `panelHost` needs `*` (403 otherwise), because the links in invitation and password mails point there; `allow` alone needs only *network.manage*. Answers like GET. More refusals: 400 `panel_host_required`, `bad_allow` (public ranges wider than /16 or /32 for IPv6, more than 64), 409 `two_factor_required`, `name_in_use` (the domain of an app). Refused with 409 `would_lock_you_out` when the caller's own address would no longer be let in; `public` needs `panelHost` and 2FA on the caller's account |
-| `GET /tunnel` *(network.manage)* | before the setup `enabled` is false and `endpoint`, `port` and `network` are suggestions; `steps` holds only what is still missing → `{enabled, serverAddress, network, endpoint, port, publicKey, status: {installed: bool, running: bool, message: Text}, peers: [{id, name, address, createdAt, lastHandshake}], steps: [Step]}` |
-| `POST /tunnel` *(network.manage)* *confirm* | `{endpoint, port?, network?}` prepares the server side → same as GET. Without `network` the first free one of 10.77.0.0/24 to 10.99.0.0/24 is taken; 409 `network_has_devices` when it would change while devices exist |
+| `GET /access` *(network.manage)* | → `{mode: "local"\|"tunnel"\|"public", allow: [cidr], hosts: [string], panelHost, listen: string, yourIp, publicIps: [string], problem: Text}`; `problem` is empty when all is well |
+| `PUT /access` *(network.manage)* *confirm* | `{mode, allow, hosts, panelHost}`. Changing `mode`, `hosts` or `panelHost` needs `*` (403 otherwise), because the links in invitation and password mails point there; `allow` alone needs only *network.manage*. Answers like GET. More refusals: 400 `panel_host_required`, `bad_allow` (public ranges wider than /16 or /32 for IPv6, more than 64), 409 `two_factor_required`, `name_in_use` (the domain of an app). Refused with 409 `would_lock_you_out` when the caller's own address would no longer be let in, when the panel would not listen where the caller comes from, or when a remote caller changes the public name without another way in; `public` needs `panelHost` and 2FA on the caller's account |
+| `GET /tunnel` *(network.manage)* | before the setup `enabled` is false and `endpoint`, `port` and `network` are suggestions; `steps` holds only what is still missing → `{enabled, serverAddress, network, endpoint, port, publicKey, status: {installed: bool, running: bool, message: Text}, peers: [{id, name, address, createdAt, lastHandshake}], steps: [Step]}`; `lastHandshake` is 0 when never or not known |
+| `POST /tunnel` *(network.manage)* *confirm* | `{endpoint, port?, network?}` prepares the server side → same as GET. Without `network` the first free one of 10.77.0.0/24 to 10.99.0.0/24 is taken; 409 `network_has_devices` when it would change while devices exist. The first setup and every change of `endpoint` or `network` need `*` (403 otherwise). 400 `port_in_use`. After a change of `endpoint` or `port`, `steps` also says what to do on existing devices |
 | `GET /tunnel/server-config?os=` *(network.manage)* *confirm* | → `{config, path, steps: [Step]}` |
 | `POST /tunnel/peers` *(network.manage)* *confirm* | `{name, os: "macos"\|"windows"\|"linux"\|"freebsd"\|"ios"\|"android"}` → `{item, config, qr, fileName, steps: [Step]}`; the config holds the device's private key and is shown once |
 | `DELETE /tunnel/peers/:id` *(network.manage)* | → `{steps: [Step]}` |

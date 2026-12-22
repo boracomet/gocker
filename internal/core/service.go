@@ -150,7 +150,8 @@ const (
 	EventSignIn         = "security.signin" // from a browser or address not seen before
 	EventAccountChanged = "security.account"
 	EventBackupFailed   = "backup.failed"
-	EventScanFound      = "security.scan" // a new serious finding in an app's code
+	EventCertificate    = "certificate.failed" // visitors rely on it, and it could not be renewed
+	EventScanFound      = "security.scan"      // a new serious finding in an app's code
 )
 
 // Event is something worth telling people about.

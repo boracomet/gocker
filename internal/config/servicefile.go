@@ -14,7 +14,7 @@ import (
 // it means the same panel as the service. A variable that is set wins.
 const ServiceFile = "service.env"
 
-var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "DOCKER_HOST"}
+var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"}
 
 func readServiceFile() error {
 	dir, err := defaultDataDir()

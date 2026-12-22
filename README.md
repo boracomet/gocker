@@ -58,6 +58,7 @@ gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker rollback blog
 gocker env blog set API_KEY --secret
+gocker tui              # everything above on one screen, with keys or the mouse
 gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
 
@@ -78,6 +79,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `GOCKER_ADDR` | `127.0.0.1:7878` | where the panel listens |
 | `GOCKER_DATA` | installed for the machine: `/var/lib/gocker`, FreeBSD `/var/db/gocker`, Windows `C:\ProgramData\Gocker`; else your configuration folder | everything Gocker stores |
 | `GOCKER_HTTP`, `GOCKER_HTTPS` | installed for the machine: `:80`, `:443`; else `127.0.0.1:8080`, `off` | where apps answer; own domains need both open to the internet |
+| `GOCKER_HTTPS_PORT` | `443` | the port visitors use for https, when it is another one |
+| `GOCKER_FRONT` | | addresses of web servers that pass visitors on to Gocker, e.g. `127.0.0.1, 10.0.0.0/8`; only they are believed about who the visitor is |
 | `GOCKER_SECRET` | a key file in the data folder | passphrase that protects stored secrets, for people who start Gocker without `service install` |
 
 ## Good to know

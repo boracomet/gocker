@@ -58,6 +58,7 @@ gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 
 gocker logs blog
 gocker rollback blog
 gocker env blog set API_KEY --secret
+gocker tui              # hepsi tek ekranda, klavyeyle ya da fareyle
 gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
 ```
 
@@ -78,6 +79,8 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 | `GOCKER_ADDR` | `127.0.0.1:7878` | panelin dinlediği adres |
 | `GOCKER_DATA` | makine geneline kurulduysa `/var/lib/gocker`, FreeBSD'de `/var/db/gocker`, Windows'ta `C:\ProgramData\Gocker`; yoksa ayar klasörünüz | Gocker'ın sakladığı her şey |
 | `GOCKER_HTTP`, `GOCKER_HTTPS` | makine geneline kurulduysa `:80`, `:443`; yoksa `127.0.0.1:8080`, `off` | uygulamaların yanıt verdiği yer; kendi alan adınız için ikisi de internete açık olmalı |
+| `GOCKER_HTTPS_PORT` | `443` | 443 değilse ziyaretçilerin https için kullandığı port |
+| `GOCKER_FRONT` | | ziyaretçileri Gocker'a aktaran web sunucularının adresleri, örneğin `127.0.0.1, 10.0.0.0/8`; ziyaretçinin kim olduğu konusunda yalnızca onlara güvenilir |
 | `GOCKER_SECRET` | veri klasöründe bir anahtar dosyası | saklanan sırları koruyan parola; Gocker'ı `service install` kullanmadan başlatanlar için |
 
 ## Bilmeniz iyi olur

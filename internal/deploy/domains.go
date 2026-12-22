@@ -201,8 +201,8 @@ func (s *Service) checkDomain(c *gin.Context) {
 	}
 	r := s.checkDNS(ctx, d.Host)
 	s.noteDNS(ctx, app, d.ID, r)
-	if r.OK {
-		s.applyRoutes(ctx) // the proxy may try for a certificate again
+	if len(r.Found) > 0 && s.o.Proxy != nil { // not only when r.OK: behind a router or Cloudflare the addresses differ
+		s.o.Proxy.Retry(d.Host)
 	}
 	httpx.OK(c, r)
 }
@@ -311,10 +311,23 @@ func (s *Service) OnCert(host string, err error) {
 		s.setDomain(ctx, host, domainActive, core.Text{})
 		return
 	}
-	slog.Warn("no certificate", "host", host, "err", err)
-	s.setDomain(ctx, host, domainError, messageOf(plain(err, "no_certificate", core.T(
+	why := messageOf(plain(err, "no_certificate", core.T(
 		"We could not get a certificate for this name. Usually it does not lead to this server yet, or port 80 cannot be reached from the internet. We try again by itself.",
-		"Bu ad için sertifika alınamadı. Genellikle ad henüz bu sunucuya götürmüyordur ya da 80 numaralı porta internetten ulaşılamıyordur. Kendiliğinden yeniden denenir."))))
+		"Bu ad için sertifika alınamadı. Genellikle ad henüz bu sunucuya götürmüyordur ya da 80 numaralı porta internetten ulaşılamıyordur. Kendiliğinden yeniden denenir."))) // the proxy has logged err
+	var e *core.Error
+	_ = errors.As(err, &e)
+	switch {
+	case e != nil && e.Code == "certificate_not_saved":
+		s.setDomain(ctx, host, domainActive, why) // visitors do not notice anything yet
+	case e != nil && e.Code == "certificate_not_renewed":
+		s.setDomain(ctx, host, domainActive, why)
+		s.notifyCertificate(ctx, host, core.SeverityWarning, why)
+	case e != nil && e.Code == "certificate_expired":
+		s.setDomain(ctx, host, domainError, why)
+		s.notifyCertificate(ctx, host, core.SeverityCritical, why)
+	default:
+		s.setDomain(ctx, host, domainError, why)
+	}
 }
 
 // setDomain saves a status when it changed and tells open pages. The problem is stored in both languages.

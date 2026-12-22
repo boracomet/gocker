@@ -25,6 +25,7 @@ var offered = []struct {
 	{core.EventAlertResolved, core.T("A warning ended", "Bir uyarı sona erdi")},
 	{core.EventSignIn, core.T("Sign-in from a new device or address", "Yeni bir cihazdan ya da adresten giriş")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
+	{core.EventCertificate, core.T("A certificate could not be renewed", "Bir sertifika yenilenemedi")},
 	{core.EventScanFound, core.T("A serious problem was found in an app's code", "Bir uygulamanın kodunda ciddi bir sorun bulundu")},
 }
 

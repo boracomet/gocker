@@ -5,20 +5,24 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
 // Config is read from the environment.
 type Config struct {
-	DataDir   string // GOCKER_DATA
-	PanelAddr string // GOCKER_ADDR, where the panel listens
-	HTTPAddr  string // GOCKER_HTTP, where apps answer over http
-	HTTPSAddr string // GOCKER_HTTPS, where apps answer over https; "off" disables it
-	Secret    string // GOCKER_SECRET, optional passphrase instead of the key file
-	Dev       bool   // GOCKER_DEV=1 serves web/ from disk and logs requests
+	DataDir   string         // GOCKER_DATA
+	PanelAddr string         // GOCKER_ADDR, where the panel listens
+	HTTPAddr  string         // GOCKER_HTTP, where apps answer over http
+	HTTPSAddr string         // GOCKER_HTTPS, where apps answer over https; "off" disables it
+	HTTPSPort string         // GOCKER_HTTPS_PORT, the port visitors use for https when it is not 443
+	Front     []netip.Prefix // GOCKER_FRONT, web servers in front of Gocker, e.g. "127.0.0.1, 10.0.0.0/8"
+	Secret    string         // GOCKER_SECRET, optional passphrase instead of the key file
+	Dev       bool           // GOCKER_DEV=1 serves web/ from disk and logs requests
 }
 
 // Load reads the environment and fills in defaults that work without administrator rights.
@@ -67,6 +71,25 @@ func Load() (Config, error) {
 		if _, _, err := net.SplitHostPort(a); err != nil {
 			return c, fmt.Errorf("%s: %q is not host:port", name, a)
 		}
+	}
+	if c.HTTPSPort = strings.TrimSpace(os.Getenv("GOCKER_HTTPS_PORT")); c.HTTPSPort != "" {
+		if n, err := strconv.ParseUint(c.HTTPSPort, 10, 16); err != nil || n == 0 {
+			return c, fmt.Errorf("GOCKER_HTTPS_PORT: %q is not a port", c.HTTPSPort)
+		}
+	}
+	for v := range strings.SplitSeq(os.Getenv("GOCKER_FRONT"), ",") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(v)
+		if a, aerr := netip.ParseAddr(v); aerr == nil {
+			a = a.Unmap().WithZone("")
+			p, err = a.Prefix(a.BitLen())
+		}
+		if err != nil {
+			return c, fmt.Errorf("GOCKER_FRONT: %q is not an IP address or a range such as 10.0.0.0/8", v)
+		}
+		c.Front = append(c.Front, p)
 	}
 	return c, nil
 }

@@ -1,7 +1,5 @@
 # Wiring
 
-> **Who writes what right now.** `internal/tunnel` belongs to the engineer labelled `tunnel`, `internal/backup` to the one labelled `backup`. The older combined assignment (`access`) was stopped at 21:37 and writes nothing any more. The seven files it left in `internal/tunnel` now belong to `tunnel`: build on them, keep what is good, change or delete the rest.
-
 The constructor each package must offer, so `cmd/gocker` can join them. `Run(ctx)` blocks until ctx ends and is called in its own goroutine.
 
 ```go
@@ -17,11 +15,11 @@ runtime.NewDocker(runtime.DockerOptions{Host, Dir string}) *runtime.Docker    //
 runtime.NewProcess(dir string) (*runtime.Process, error)                                                // core.Driver
 runtime.NewAPI(drivers map[string]core.Driver) httpx.Module
 
-gitsrc.New(gitsrc.Options{Store, Audit core.Auditor, HookBase func() string}) *gitsrc.Service
+gitsrc.New(gitsrc.Options{Store, Audit core.Auditor, HookBase func() string, Detect func(dir, sub string) (gitsrc.Detected, error), DataDir string}) *gitsrc.Service
     // httpx.Module, core.SourceFetcher; SetDeployer(core.Deployer); HookHandler() http.Handler; Run(ctx)
 
-proxy.New(proxy.Options{HTTPAddr, HTTPSAddr, CertDir string, Email func() string, PanelHost func() string, Panel http.Handler, HookHost func() string, Hooks http.Handler, OnCert func(host string, err error)}) *proxy.Proxy
-    // core.Router; Run(ctx) error; Certificates() []proxy.Certificate; Status() proxy.Status
+proxy.New(proxy.Options{HTTPAddr, HTTPSAddr, CertDir string, Email func() string, PanelHost func() string, Panel http.Handler, HookHost func() string, Hooks http.Handler, HTTPSPort string, Front []netip.Prefix, OnCert func(host string, err error)}) *proxy.Proxy
+    // core.Router; Run(ctx) error; Certificates() []proxy.Certificate; Status() proxy.Status; Retry(host string)
 
 deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.SourceFetcher, Router core.Router, Proxy deploy.ProxyInfo, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string, PublicIPs func(context.Context) []string}) *deploy.Service
     // httpx.Module, core.Deployer; Run(ctx)
@@ -32,9 +30,10 @@ security.New(security.Options{Store, Drivers, Access func() string /* access mod
 
 mail.New(mail.Options{Store, Audit, PanelURL func() string}) *mail.Service       // httpx.Module, core.Mailer; Run(ctx)
 notify.New(notify.Options{Store, Mail core.Mailer, Audit, PanelURL func() string}) *notify.Service    // httpx.Module, core.Notifier; Run(ctx)
-tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string}) (*tunnel.Service, error)
+tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm gin.HandlerFunc}) (*tunnel.Service, error)
     // httpx.Module, core.NetPolicy; Mode() string; PanelHost() string; PanelURL() string
-    // ExtraListen() []string: private addresses the panel should also listen on; Changed() <-chan struct{}
+    // ExtraListen() []string: private addresses the panel should also listen on; Changed() <-chan struct{}; Listened(addr string, err error): result of opening an address of ExtraListen
+    // AllowedPlain(ip netip.Addr) bool: may this address use the panel without TLS
     // PublicIPs(ctx) []string: addresses of this machine that are reachable from outside, from its own interfaces only
 backup.New(backup.Options{Store, Drivers, Deployer core.Deployer, DataDir string, Notify, Audit}) *backup.Service   // httpx.Module; Run(ctx)
 ```

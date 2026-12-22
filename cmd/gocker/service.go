@@ -54,7 +54,7 @@ func ownService() bool { return runtime.GOOS != "windows" && os.Geteuid() != 0 }
 func newService(cfg config.Config) (service.Service, error) {
 	own := ownService()
 	env := map[string]string{}
-	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "DOCKER_HOST"} {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"} {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v
 		}
