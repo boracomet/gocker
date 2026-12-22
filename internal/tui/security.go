@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 var urgency = map[string]int{"bad": 0, "warn": 1, "unknown": 2, "ok": 3, "ignored": 4}
@@ -79,7 +81,9 @@ func (m *model) drawSecurity(p *pane) {
 			if label := k.Label.In(m.Locale); label != "" {
 				detail.text(m.th.faint, label)
 			}
-			detail.add(strong(m.th.apricot, "$ "+one(k.Command)), func() tea.Cmd { m.copied = i; return m.copy() })
+			for _, l := range strings.Split(ansi.Hardwrap("$ "+one(k.Command), max(1, detail.w), true), "\n") {
+				detail.add(strong(m.th.apricot, l), func() tea.Cmd { m.copied = i; return m.copy() })
+			}
 		}
 	}
 	join()

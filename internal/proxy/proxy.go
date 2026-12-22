@@ -1,0 +1,239 @@
+// Package proxy is the only part of Gocker that faces the internet. It sends every host name to its
+// app, gets certificates by itself and shows visitors a friendly page when an app cannot answer.
+package proxy
+
+import (
+	"bytes"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/crypto/acme"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const (
+	hooksPath     = "/hooks/"
+	challengePath = "/.well-known/acme-challenge/"
+	off           = "off"
+)
+
+// Options configures New.
+type Options struct {
+	HTTPAddr  string // e.g. ":80"; "off" disables it
+	HTTPSAddr string // e.g. ":443"; "off" disables it
+	CertDir   string // certificates and the account key, readable by Gocker only; lies directly in the data folder
+	HTTPSPort string // the port visitors use for https; "" = 443, also when a router passes that on to another port
+
+	// Front lists the web servers that pass visitors on to Gocker. Only they are believed when they tell who the
+	// visitor is and that he came over https. Names like blog.localhost do not work through them.
+	Front []netip.Prefix
+
+	Email     func() string // told to the certificate authority when the account is created; may be ""
+	PanelHost func() string // the panel's public name, "" when it has none
+	Panel     http.Handler
+	HookHost  func() string // the name Git webhooks arrive at, "" when there is none
+	Hooks     http.Handler
+	OnCert    func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
+
+	ACME *acme.Client // directory address and HTTP client to use; nil = Let's Encrypt
+}
+
+// Proxy implements core.Router.
+type Proxy struct {
+	o         Options
+	table     atomic.Pointer[table] // nil until the first Apply
+	first     sync.Once
+	known     chan struct{} // closed by the first Apply
+	transport *http.Transport
+	buffers   buffers
+	certs     *certs
+	http      side
+	https     side
+	log       *log.Logger
+	requests  *crowd      // running requests
+	conns     connections // open connections
+
+	retry time.Duration // between two tries to open a busy port
+	grace time.Duration // for running requests when Gocker stops
+	stall time.Duration // see stallTime
+}
+
+// New builds a proxy without any route. Run opens its ports.
+func New(o Options) *Proxy {
+	for _, a := range []*string{&o.HTTPAddr, &o.HTTPSAddr} {
+		if *a == "" {
+			*a = off
+		}
+	}
+	p := &Proxy{
+		o: o, transport: newTransport(), retry: 30 * time.Second, grace: 10 * time.Second, stall: stallTime,
+		known: make(chan struct{}), requests: newCrowd(requestLimit()),
+		http:  side{addr: o.HTTPAddr, variable: "GOCKER_HTTP"},
+		https: side{addr: o.HTTPSAddr, variable: "GOCKER_HTTPS"},
+		// Strangers cause most of these lines (broken handshakes, closed tabs), so they stay out of the normal log.
+		log: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
+	}
+	p.conns = connections{crowd: newCrowd(2 * requestLimit()), home: p.home, open: map[net.Conn]netip.Addr{}}
+	p.certs = newCerts(o, certNeeds{wanted: p.wantsCert, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, known: p.known})
+	return p
+}
+
+// Apply replaces the whole table at once. Requests that already run finish on their old target.
+func (p *Proxy) Apply(routes []core.Route) {
+	p.table.Store(p.build(routes))
+	p.first.Do(func() { close(p.known) })
+	p.certs.wakeUp()
+}
+
+// Retry is for a person who had a name checked: the reason why it has no certificate may be gone, so a long
+// wait is cut short, as far as the limits of the authority allow. Apply does not do that, because it is also
+// called whenever an app crashes.
+func (p *Proxy) Retry(host string) { p.certs.retry(cleanHost(host)) }
+
+// LocalURL is where an app answers on this machine. It is "" when plain http is switched off.
+func (p *Proxy) LocalURL(slug string) string {
+	if !p.http.on() {
+		return ""
+	}
+	u := "http://" + slug + ".localhost"
+	if port := p.http.port(); port != "80" {
+		u += ":" + port
+	}
+	return u
+}
+
+// Status tells whether visitors can reach the proxy.
+type Status struct {
+	HTTP  Listener `json:"http"`
+	HTTPS Listener `json:"https"`
+}
+
+// Listener is one of the proxy's two ports.
+type Listener struct {
+	Addr      string    `json:"addr"` // as configured, "off" when it is not used
+	Listening bool      `json:"listening"`
+	Problem   core.Text `json:"problem"` // why it does not listen, with what to do about it
+}
+
+// Status returns the state of both ports.
+func (p *Proxy) Status() Status { return Status{HTTP: p.http.status(), HTTPS: p.https.status()} }
+
+// Certificate is what is known about the certificate of one host.
+type Certificate struct {
+	Host      string    `json:"host"`
+	ExpiresAt int64     `json:"expiresAt"` // unix milliseconds, 0 while there is none
+	Error     core.Text `json:"error"`     // why there is none, or why it is about to end
+}
+
+// Certificates lists every host that should have a certificate, in alphabetical order.
+func (p *Proxy) Certificates() []Certificate {
+	if !p.https.on() {
+		return []Certificate{}
+	}
+	return p.certs.list()
+}
+
+// ServeHTTP answers for both ports; a request over TLS has r.TLS set.
+func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	w := newAnswer(rw, p.stall)
+	defer w.finish(r.ContentLength != 0)
+	// Only "METHOD /path" makes sense here. This also refuses CONNECT and addresses such as "http:@other".
+	if r.URL.Opaque != "" || !strings.HasPrefix(r.URL.Path, "/") || !goodHost(r.Host) {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	v := p.visitor(r)
+	from := p.home(v.addr)
+	if !p.requests.enter(from) {
+		showPage(w, r, pageBusy())
+		return
+	}
+	defer p.requests.leave(from)
+
+	host := cleanHost(r.Host)
+	if p.https.on() && p.wantsCert(host) {
+		if p.http.on() && strings.HasPrefix(r.URL.Path, challengePath) {
+			p.certs.issuer.answerHTTP(w, r)
+			return
+		}
+		// Without a certificate the visitor would only see an error of his browser.
+		if !v.secure && p.https.up.Load() && p.certs.usable(host) {
+			p.toHTTPS(w, r, host)
+			return
+		}
+	}
+	to := p.place(host)
+	if to != nil && to.local && !v.local {
+		to = nil // *.localhost is for this machine; a stranger can write any name into a request
+	}
+	panel := host != "" && host == p.panelHost()
+	switch {
+	case p.o.Hooks != nil && host != "" && host == p.hookHost() && strings.HasPrefix(r.URL.Path, hooksPath):
+		p.o.Hooks.ServeHTTP(w, r)
+	case panel && r.TLS == nil:
+		showPage(w, r, pageNeedsTLS())
+	case panel && p.o.Panel != nil:
+		p.o.Panel.ServeHTTP(w, r)
+	case to == nil && p.table.Load() == nil:
+		showPage(w, r, pageStarting()) // a 404 would tell search engines that the site is gone
+	case to == nil:
+		showPage(w, r, pageUnknown())
+	case to.app.target == "":
+		showPage(w, r, pageStopped(to.app.name))
+	default:
+		p.pass(w, r, to.app)
+	}
+}
+
+// pass gives a request to its app.
+func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
+	if r.ContentLength != 0 {
+		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
+		r.Body = body
+		// Many apps answer one request after the other, so a slow sender would keep everybody else waiting.
+		if 0 < r.ContentLength && r.ContentLength <= smallBody {
+			b, err := io.ReadAll(body)
+			if err != nil {
+				showPage(w, r, pageIncomplete())
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+		}
+	}
+	_ = w.ctl.EnableFullDuplex() // an app may answer while the upload still runs
+	to.forward.ServeHTTP(w, r)
+}
+
+// toHTTPS sends a visitor to the same page over a secure connection. host is one of our own names,
+// so this cannot be used to send people somewhere else.
+func (p *Proxy) toHTTPS(w http.ResponseWriter, r *http.Request, host string) {
+	u := "https://" + host
+	if port := p.o.HTTPSPort; port != "" && port != "443" {
+		u += ":" + port
+	}
+	u += r.URL.EscapedPath()
+	if r.URL.RawQuery != "" {
+		u += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Cache-Control", "no-store") // browsers may keep a 308 for ever, but the owner can turn https off
+	http.Redirect(w, r, u, http.StatusPermanentRedirect)
+}
+
+func (p *Proxy) panelHost() string { return hostFrom(p.o.PanelHost) }
+func (p *Proxy) hookHost() string  { return hostFrom(p.o.HookHost) }
+
+func hostFrom(f func() string) string {
+	if f == nil {
+		return ""
+	}
+	return cleanHost(f())
+}

@@ -105,6 +105,7 @@ type dialog struct {
 	title, text string
 	yes         string // what the button says
 	danger      bool
+	table       []hint
 	fields      []*input
 	at          int
 	do          func() tea.Cmd // nil: there is nothing to decide
@@ -165,6 +166,12 @@ func (d *dialog) over(m *model, behind []string, at *pane) []string {
 		}
 		p.add("")
 	}
+	for _, h := range d.table {
+		p.add(strong(m.th.apricot, fit(h.key, 8)) + paint(m.th.ink, h.text))
+	}
+	if len(d.table) > 0 {
+		p.add("")
+	}
 	spots := map[int]int{} // line → field
 	for i, f := range d.fields {
 		if !f.flag {
@@ -196,7 +203,10 @@ func (d *dialog) over(m *model, behind []string, at *pane) []string {
 		box = append(box, line("│")+"  "+l+"  "+line("│"))
 	}
 	box = append(box, box[1], line("╰"+strings.Repeat("─", w-2)+"╯"))
-	out := append([]string(nil), behind...)
+	out := make([]string, len(behind))
+	for i, l := range behind { // steps back while the question is open
+		out[i] = paint(m.th.line, ansi.Strip(l))
+	}
 	for i, l := range box {
 		if y+i < len(out) {
 			b := out[y+i]

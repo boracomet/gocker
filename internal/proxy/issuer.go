@@ -1,0 +1,252 @@
+package proxy
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/acme"
+)
+
+// The ways in which the authority can check that a name leads here.
+const (
+	checkTLS  = "tls-alpn-01"
+	checkHTTP = "http-01"
+)
+
+// issuer gets certificates from Let's Encrypt, or from another authority that speaks RFC 8555.
+type issuer struct {
+	files certFiles
+	email func() string
+	kinds func() []string
+
+	account sync.Mutex // held while the account is made
+	known   bool       // the authority knows our key
+	client  *acme.Client
+
+	mu     sync.Mutex
+	tokens map[string]string           // what the authority wants to see over http, by path
+	proofs map[string]*tls.Certificate // and over TLS, by host
+}
+
+func newIssuer(o Options, kinds func() []string) *issuer {
+	i := &issuer{
+		files: certFiles(o.CertDir), email: o.Email, kinds: kinds,
+		client: &acme.Client{DirectoryURL: acme.LetsEncryptURL, UserAgent: "gocker", RetryBackoff: again},
+		tokens: map[string]string{}, proofs: map[string]*tls.Certificate{},
+	}
+	hc := &http.Client{Timeout: 30 * time.Second}
+	if o.ACME != nil {
+		i.client.DirectoryURL = o.ACME.DirectoryURL
+		if o.ACME.HTTPClient != nil {
+			hc.Transport = o.ACME.HTTPClient.Transport
+		}
+	}
+	i.client.HTTPClient = hc
+	return i
+}
+
+// again tells the ACME client how long to wait before it repeats a request; 0 = give up. Without this
+// it would keep asking for minutes, even when the authority has just told us to stop.
+func again(n int, _ *http.Request, res *http.Response) time.Duration {
+	if n > 3 || res.StatusCode == http.StatusTooManyRequests {
+		return 0
+	}
+	return time.Second << (n - 1)
+}
+
+// checksFailed means that the authority looked at a name and was not convinced.
+type checksFailed struct {
+	count int // it only allows a few of them
+	err   error
+}
+
+func (e *checksFailed) Error() string { return e.err.Error() }
+func (e *checksFailed) Unwrap() error { return e.err }
+
+// issue gets a new certificate and returns it as it is kept on disk.
+func (i *issuer) issue(ctx context.Context, host string) ([]byte, error) {
+	if err := i.register(ctx); err != nil {
+		return nil, err
+	}
+	failed := &checksFailed{}
+	for kinds := i.kinds(); len(kinds) > 0; { // a failed check ends the order, so the next kind gets a new one
+		order, err := i.client.AuthorizeOrder(ctx, acme.DomainIDs(host))
+		if err == nil {
+			order, kinds, err = i.prove(ctx, order, host, kinds)
+		}
+		if err == nil {
+			return i.fetch(ctx, order, host)
+		}
+		failed.err = errors.Join(failed.err, err)
+		var no *acme.AuthorizationError
+		if !errors.As(err, &no) {
+			break
+		}
+		failed.count++
+		if e := explainCheck(no); e == errCAA || e == errDNS {
+			break // it would end the same way with every kind
+		}
+	}
+	if failed.count == 0 {
+		return nil, failed.err
+	}
+	return nil, failed
+}
+
+// register tells the authority our key, once per start.
+func (i *issuer) register(ctx context.Context) error {
+	i.account.Lock()
+	defer i.account.Unlock()
+	if i.known {
+		return nil
+	}
+	if i.client.Key == nil {
+		key, err := i.files.account()
+		if err != nil {
+			return err
+		}
+		i.client.Key = key
+	}
+	a := &acme.Account{}
+	if i.email != nil {
+		if mail := i.email(); mail != "" {
+			a.Contact = []string{"mailto:" + mail}
+		}
+	}
+	_, err := i.client.Register(ctx, a, acme.AcceptTOS)
+	var p *acme.Error
+	if errors.As(err, &p) && a.Contact != nil && strings.HasSuffix(p.ProblemType, "Contact") {
+		// It does not like the address (invalidContact, unsupportedContact). The certificate matters more.
+		_, err = i.client.Register(ctx, &acme.Account{}, acme.AcceptTOS)
+	}
+	if err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
+		return err
+	}
+	i.known = true
+	return nil
+}
+
+var errNotOffered = errors.New("the authority offers no check that can work here")
+
+// prove lets the authority check that the name leads to this server. It uses the first kind that the authority
+// offers and returns those that are left for another try.
+func (i *issuer) prove(ctx context.Context, order *acme.Order, host string, kinds []string) (*acme.Order, []string, error) {
+	if order.Status == acme.StatusReady {
+		return order, nil, nil // it remembers an earlier check
+	}
+	for _, url := range order.AuthzURLs { // one, because there is one name
+		z, err := i.client.GetAuthorization(ctx, url)
+		if err != nil {
+			return nil, nil, err
+		}
+		if z.Status == acme.StatusValid {
+			continue
+		}
+		var check *acme.Challenge
+		for check == nil {
+			if len(kinds) == 0 {
+				return nil, nil, errNotOffered
+			}
+			if n := slices.IndexFunc(z.Challenges, func(c *acme.Challenge) bool { return c.Type == kinds[0] }); n >= 0 {
+				check = z.Challenges[n]
+			}
+			kinds = kinds[1:]
+		}
+		forget, err := i.prepare(check, host)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer forget()
+		if _, err := i.client.Accept(ctx, check); err != nil {
+			return nil, nil, err
+		}
+		if _, err := i.client.WaitAuthorization(ctx, url); err != nil {
+			return nil, kinds, err
+		}
+	}
+	order, err := i.client.WaitOrder(ctx, order.URI)
+	return order, nil, err
+}
+
+// prepare puts the answer to a check where the authority will look for it.
+func (i *issuer) prepare(c *acme.Challenge, host string) (forget func(), err error) {
+	if c.Type == checkTLS {
+		proof, err := i.client.TLSALPN01ChallengeCert(c.Token, host)
+		if err != nil {
+			return nil, err
+		}
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		i.proofs[host] = &proof
+		return func() { i.mu.Lock(); defer i.mu.Unlock(); delete(i.proofs, host) }, nil
+	}
+	text, err := i.client.HTTP01ChallengeResponse(c.Token)
+	if err != nil {
+		return nil, err
+	}
+	path := i.client.HTTP01ChallengePath(c.Token)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.tokens[path] = text
+	return func() { i.mu.Lock(); defer i.mu.Unlock(); delete(i.tokens, path) }, nil
+}
+
+// answerHTTP answers the authority over plain http. Strangers may ask for anything here, so the answer only
+// comes from memory.
+func (i *issuer) answerHTTP(w http.ResponseWriter, r *http.Request) {
+	i.mu.Lock()
+	text, ok := i.tokens[r.URL.Path]
+	i.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = io.WriteString(w, text)
+}
+
+// answerTLS is the same for a check over TLS.
+func (i *issuer) answerTLS(host string) (*tls.Certificate, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if proof := i.proofs[host]; proof != nil {
+		return proof, nil
+	}
+	return nil, errNotOurs
+}
+
+// fetch turns a finished order into a certificate with a key of its own.
+func (i *issuer) fetch(ctx context.Context, order *acme.Order, host string) ([]byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{host}}, key)
+	if err != nil {
+		return nil, err
+	}
+	chain, _, err := i.client.CreateCertFromOrder(ctx, order, csr, true)
+	if err != nil {
+		return nil, err
+	}
+	data, err := keyPEM(key)
+	if err != nil {
+		return nil, err
+	}
+	for _, der := range chain {
+		data = append(data, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	return data, nil
+}

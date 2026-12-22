@@ -1,0 +1,431 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"log/slog"
+	"net"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/acme"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const (
+	patience   = 9 * time.Second // how long a visitor waits for a new certificate; the server ends handshakes after 10
+	checkEvery = time.Minute     // how often the certificates are looked at
+	tryTime    = 5 * time.Minute // for one try
+	soonest    = 5 * time.Minute // after a try that did not get as far as a check by the authority
+
+	// Let's Encrypt allows 5 failed checks of a name and forgives one every 12 minutes. A try can cost two.
+	allowedChecks = 5
+	perTry        = 2
+	forgivenIn    = 12 * time.Minute
+)
+
+// waits is how long a host is left alone after each failure in a row, always within the limit above. In the end
+// it is a day: Let's Encrypt locks out a name after 1152 failures in a row, and only its owner can undo that.
+var waits = []time.Duration{time.Minute, 15 * time.Minute, 2 * time.Hour, 24 * time.Hour}
+
+var errNotOurs = errors.New("not one of our host names")
+
+// certNeeds is what the certificates have to know about the rest of the proxy.
+type certNeeds struct {
+	wanted func(host string) bool
+	hosts  func() []string
+	open   func() bool     // whether the https port is open; without it a try can only fail
+	kinds  func() []string // of checks that can work
+	known  <-chan struct{} // closed when the first table is here
+}
+
+// certs gets certificates before the first visitor needs them and renews them in time, keeps failing hosts
+// away from the certificate authority for a while, and tells what happened.
+type certs struct {
+	certNeeds
+	issuer *issuer
+	files  certFiles
+	report func(host string, err error)
+	wake   chan struct{}
+	life   context.Context // ends with Run and takes requests to the authority with it
+	end    context.CancelFunc
+	busy   sync.WaitGroup
+
+	// Replaced in tests.
+	issue  func(ctx context.Context, host string) ([]byte, error)
+	lookup func(ctx context.Context, host string) ([]string, error)
+	now    func() time.Time
+
+	mu    sync.Mutex
+	state map[string]*certState
+}
+
+// certState is what we know about one host.
+type certState struct {
+	cert    *tls.Certificate // what visitors get, nil while there is none
+	unsaved []byte           // its file, while the disk does not take it
+	cause   *core.Error      // why the last try failed, nil when it did not
+	told    string           // what OnCert heard last
+	running chan struct{}    // closed when the try that runs now has ended
+	fails   int
+	last    time.Time // end of the last try
+	next    time.Time // no try before this
+	asked   time.Time // until then the authority wants to be left alone; nothing may shorten that
+	settled time.Time // when the authority has forgiven all failed checks
+}
+
+func newCerts(o Options, needs certNeeds) *certs {
+	c := &certs{
+		certNeeds: needs, issuer: newIssuer(o, needs.kinds), files: certFiles(o.CertDir), report: o.OnCert,
+		wake: make(chan struct{}, 1), state: map[string]*certState{}, lookup: net.DefaultResolver.LookupHost,
+		// Without Round a machine that slept would count the days wrong.
+		now: func() time.Time { return time.Now().Round(0) },
+	}
+	c.issue = c.issuer.issue
+	c.life, c.end = context.WithCancel(context.Background())
+	return c
+}
+
+func (c *certs) tlsConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: c.get, NextProtos: []string{"h2", "http/1.1", acme.ALPNProto}}
+}
+
+// get is called for every handshake.
+func (c *certs) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	ctx, cancel := context.WithTimeout(hello.Context(), patience)
+	defer cancel()
+	host := cleanHost(hello.ServerName)
+	if host != "" && !c.wanted(host) {
+		select { // right after the start nobody knows yet which names are ours
+		case <-c.known:
+		case <-ctx.Done():
+		}
+	}
+	if !c.wanted(host) {
+		return nil, errNotOurs
+	}
+	if len(hello.SupportedProtos) == 1 && hello.SupportedProtos[0] == acme.ALPNProto {
+		return c.issuer.answerTLS(host) // the authority checks that the name leads here
+	}
+	return c.obtain(ctx, host)
+}
+
+// of returns the state of a wanted host. The first time it looks for a certificate on the disk.
+func (c *certs) of(host string) *certState { // c.mu is held
+	s := c.state[host]
+	if s == nil {
+		s = &certState{cert: c.files.cert(host, c.now())}
+		c.state[host] = s
+	}
+	return s
+}
+
+// usable tells whether visitors can be sent to https.
+func (c *certs) usable(host string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.of(host)
+	return s.cert != nil && c.now().Before(s.cert.Leaf.NotAfter)
+}
+
+// obtain returns the certificate of a host. All callers share one try, which goes on when they leave.
+func (c *certs) obtain(ctx context.Context, host string) (*tls.Certificate, error) {
+	c.mu.Lock()
+	s := c.of(host)
+	if s.cert == nil {
+		if running := c.start(host, s); running != nil {
+			c.mu.Unlock()
+			select {
+			case <-running:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			c.mu.Lock()
+		}
+	}
+	defer c.mu.Unlock()
+	switch {
+	case s.cert != nil:
+		return s.cert, nil
+	case s.cause != nil:
+		return nil, s.cause
+	}
+	return nil, context.Canceled // Gocker is stopping
+}
+
+// start begins a try, or joins the one that runs. It returns nil when it is too early for another one.
+func (c *certs) start(host string, s *certState) <-chan struct{} { // c.mu is held
+	if s.running != nil {
+		return s.running
+	}
+	now := c.now()
+	// When the last try lies in the future, the clock was corrected and the wait means nothing.
+	if (now.Before(s.next) && !now.Before(s.last)) || c.life.Err() != nil {
+		return nil
+	}
+	running := make(chan struct{})
+	s.running = running
+	c.busy.Go(func() { c.try(host, s) })
+	return running
+}
+
+// try asks once and records the result.
+func (c *certs) try(host string, s *certState) {
+	data, cert, err := c.ask(host)
+	var full error
+	if err == nil {
+		full = c.files.write(host, data)
+	}
+	stopping := c.life.Err() != nil
+
+	c.mu.Lock()
+	close(s.running)
+	s.running = nil
+	if stopping && err != nil { // it says nothing about the host
+		c.mu.Unlock()
+		return
+	}
+	s.last = c.now()
+	if err != nil {
+		c.failed(host, s, err)
+	} else {
+		s.cert, s.cause, s.unsaved, s.fails = cert, nil, nil, 0
+		// With a wrong clock a new certificate can look old. Without this it would be renewed again and again.
+		s.next = s.last.Add(cert.Leaf.NotAfter.Sub(cert.Leaf.NotBefore) / 6)
+		if full != nil { // used all the same: the authority only gives out a few per week
+			s.unsaved = data
+			slog.Error("a certificate could not be saved", "host", host, "err", full)
+		}
+	}
+	tell := c.news(host, s)
+	c.mu.Unlock()
+	tell()
+}
+
+// failed decides when the next try may be.
+func (c *certs) failed(host string, s *certState, err error) { // c.mu is held
+	e, asked := explainCert(err)
+	var checks *checksFailed
+	if errors.As(err, &checks) {
+		if s.settled.Before(s.last) {
+			s.settled = s.last
+		}
+		s.settled = s.settled.Add(time.Duration(checks.count) * forgivenIn)
+	}
+	switch {
+	case asked > 0:
+		s.asked = s.last.Add(asked)
+		s.next = s.asked
+	case isCheap(e):
+		s.next = s.last.Add(soonest)
+	default:
+		s.next = s.last.Add(waits[min(s.fails, len(waits)-1)])
+		s.fails++
+	}
+	if s.cause == nil || !errors.Is(e, errLimited) { // "wait" does not tell the owner what to repair
+		s.cause = e
+	}
+	slog.Warn("no certificate", "host", host, "renewal", s.cert != nil, "code", e.Code, "next", s.next.Format(time.DateTime), "err", err)
+}
+
+// affordable is when a try can fail without running into the limit.
+func (s *certState) affordable() time.Time {
+	return s.settled.Add(-(allowedChecks - perTry) * forgivenIn)
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// ask gets a certificate. A name that does not exist is not taken to the authority: that would only
+// use up the few failures it allows.
+func (c *certs) ask(host string) ([]byte, *tls.Certificate, error) {
+	ctx, cancel := context.WithTimeout(c.life, 10*time.Second)
+	_, err := c.lookup(ctx, host)
+	cancel()
+	var dns *net.DNSError
+	if errors.As(err, &dns) && dns.IsNotFound {
+		return nil, nil, errNoName.With(err)
+	}
+	ctx, cancel = context.WithTimeout(c.life, tryTime)
+	defer cancel()
+	data, err := c.issue(ctx, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	cert, err := readPair(host, data)
+	return data, cert, err
+}
+
+// problem is what the owner of a host should know, nil when all is well.
+func (s *certState) problem(now time.Time) *core.Error {
+	if s.cert == nil {
+		return s.cause
+	}
+	leaf := s.cert.Leaf
+	switch left := leaf.NotAfter.Sub(now); {
+	case left <= 0:
+		return because(errExpired, s.cause)
+	case left < leaf.NotAfter.Sub(leaf.NotBefore)/6:
+		return because(errNotRenewed, s.cause)
+	case s.unsaved != nil:
+		return errNotSaved
+	}
+	return nil
+}
+
+// due tells whether a new certificate is needed: 30 days or a third of its life before the end. This looks at
+// the clock on the wall every time, because timers stand still while a machine sleeps.
+func (s *certState) due(now time.Time) bool {
+	if s.cert == nil {
+		return true
+	}
+	leaf := s.cert.Leaf
+	return leaf.NotAfter.Sub(now) < min(leaf.NotAfter.Sub(leaf.NotBefore)/3, 30*24*time.Hour)
+}
+
+// news returns the function that tells OnCert, which does nothing when there is nothing new.
+func (c *certs) news(host string, s *certState) func() { // c.mu is held
+	word, err := "ok", error(nil)
+	if e := s.problem(c.now()); e != nil {
+		word, err = e.Code, e
+		if s.cause != nil {
+			word += " " + s.cause.Code
+		}
+	} else if s.cert == nil {
+		return func() {} // not tried yet
+	}
+	if word == s.told || c.report == nil {
+		return func() {}
+	}
+	s.told = word
+	return func() { c.report(host, err) }
+}
+
+// run looks after the certificates until ctx ends.
+func (c *certs) run(ctx context.Context) {
+	tick := time.NewTicker(checkEvery)
+	defer tick.Stop()
+	for {
+		if c.open() {
+			c.round(ctx)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.wake:
+		case <-tick.C:
+		}
+	}
+}
+
+// round gets what is missing or about to end, one host after another.
+func (c *certs) round(ctx context.Context) {
+	for _, host := range c.hosts() {
+		if ctx.Err() != nil {
+			return
+		}
+		c.saveAgain(host)
+		c.mu.Lock()
+		s := c.of(host)
+		var running <-chan struct{}
+		if s.due(c.now()) {
+			running = c.start(host, s)
+		}
+		tell := c.news(host, s)
+		c.mu.Unlock()
+		tell()
+		if running != nil {
+			select {
+			case <-running:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for host, s := range c.state {
+		if s.running == nil && !c.wanted(host) {
+			delete(c.state, host)
+		}
+	}
+}
+
+// saveAgain writes a certificate the disk did not take before.
+func (c *certs) saveAgain(host string) {
+	c.mu.Lock()
+	data := c.of(host).unsaved
+	c.mu.Unlock()
+	if data == nil || c.files.write(host, data) != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.of(host); bytes.Equal(s.unsaved, data) {
+		s.unsaved = nil
+	}
+}
+
+// retry forgets the wait of a host, as far as the authority allows it.
+func (c *certs) retry(host string) {
+	c.mu.Lock()
+	if s := c.state[host]; s != nil && s.cause != nil {
+		early := later(s.asked, s.affordable())
+		if !isCheap(s.cause) {
+			early = later(early, s.last.Add(waits[0]))
+		}
+		if early.Before(s.next) {
+			s.next = early
+		}
+		s.told = "" // whoever asked waits for an answer, also when it is the same again
+	}
+	c.mu.Unlock()
+	c.wakeUp()
+}
+
+func (c *certs) wakeUp() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *certs) list() []Certificate {
+	hosts := c.hosts()
+	out := make([]Certificate, 0, len(hosts))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, host := range hosts {
+		v := Certificate{Host: host}
+		if s := c.state[host]; s != nil {
+			if s.cert != nil {
+				v.ExpiresAt = s.cert.Leaf.NotAfter.UnixMilli()
+			}
+			if e := s.problem(c.now()); e != nil {
+				v.Error = e.Message
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// stop ends every request to the authority and waits a moment for the tries that made them.
+func (c *certs) stop() {
+	c.mu.Lock() // no try starts after this
+	c.end()
+	c.mu.Unlock()
+	done := make(chan struct{})
+	go func() { c.busy.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
+}

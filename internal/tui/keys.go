@@ -131,7 +131,7 @@ func (m *model) press(key, text string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case "?":
-		m.dialog = &dialog{title: m.t("Keys", "Tuşlar"), text: m.help()}
+		m.dialog = &dialog{title: m.t("Keys", "Tuşlar"), table: m.help()}
 		return nil
 	case "tab":
 		if m.opened == "" {
@@ -313,26 +313,24 @@ func (m *model) move(by int) tea.Cmd {
 	return nil
 }
 
-func (m *model) help() string {
-	return m.t(`↑ ↓  move        enter  open        esc  back
-tab  next page or tab        1 2 3  pages
-d  publish the newest version
-s  stop or start        r  restart
-b  go back to the chosen version
-x  cancel a version, delete a variable
-o  open the app in the browser        w  web panel
-/  search an app
-m  mouse on or off, to select text
-t  light or dark        l  English or Turkish
-q  quit`, `↑ ↓  gezin        enter  aç        esc  geri
-tab  sonraki sayfa ya da sekme        1 2 3  sayfalar
-d  en yeni sürümü yayınla
-s  durdur ya da başlat        r  yeniden başlat
-b  seçili sürüme dön
-x  sürümü iptal et, değişkeni sil
-o  uygulamayı tarayıcıda aç        w  web paneli
-/  uygulama ara
-m  fareyi aç ya da kapat, metin seçmek için
-t  açık ya da koyu        l  Türkçe ya da İngilizce
-q  çık`)
+// help is a table of all keys.
+func (m *model) help() []hint {
+	return []hint{
+		{"↑ ↓", m.t("move", "gezin")},
+		{"enter", m.t("open", "aç")},
+		{"esc", m.t("back", "geri")},
+		{"tab", m.t("next page or tab, also 1 2 3", "sonraki sayfa ya da sekme, 1 2 3 de olur")},
+		{"d", m.t("publish the newest version", "en yeni sürümü yayınla")},
+		{"s", m.t("stop or start", "durdur ya da başlat")},
+		{"r", m.t("restart", "yeniden başlat")},
+		{"b", m.t("go back to the chosen version", "seçili sürüme dön")},
+		{"x", m.t("cancel a version, delete a variable", "sürümü iptal et, değişkeni sil")},
+		{"o", m.t("open the app in the browser", "uygulamayı tarayıcıda aç")},
+		{"w", m.t("open the web panel", "web panelini aç")},
+		{"/", m.t("search an app", "uygulama ara")},
+		{"m", m.t("mouse on or off, to select text", "metin seçmek için fareyi aç ya da kapat")},
+		{"t", m.t("light or dark", "açık ya da koyu")},
+		{"l", m.t("Türkçe", "English")},
+		{"q", m.t("quit", "çık")},
+	}
 }

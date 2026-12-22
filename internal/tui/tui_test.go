@@ -395,20 +395,29 @@ func TestShow(t *testing.T) {
 	if os.Getenv("GOCKER_TUI_SHOW") == "" {
 		t.Skip()
 	}
-	s := start(t, newFake(), 120, 32)
-	s.see("Blog")
-	fmt.Println(s.m.View().Content)
-	s.keys("enter")
-	s.see("GET /")
-	fmt.Println(s.m.View().Content)
-	s.keys("left")
-	s.see("NODE_ENV")
-	s.keys("a")
-	fmt.Println(s.m.View().Content)
-	s.keys("esc", "2")
-	s.see("90 MB / 512 MB", "son bir saat")
-	fmt.Println(s.m.View().Content)
-	s.keys("3")
-	s.see("ssh-copy-id")
-	fmt.Println(s.m.View().Content)
+	dark := false
+	for range 2 { // dark, then light
+		s := start(t, newFake(), 120, 32)
+		print := func() { fmt.Println(s.m.View().Content + "\n@@") }
+		s.see("Blog")
+		if dark = !dark; !dark {
+			s.keys("t")
+		}
+		print()
+		s.keys("enter")
+		s.see("GET /")
+		print()
+		s.keys("left")
+		s.see("NODE_ENV")
+		s.keys("a")
+		print()
+		s.keys("esc", "2")
+		s.see("90 MB", "son bir saat")
+		print()
+		s.keys("3")
+		s.see("ssh-copy-id")
+		print()
+		s.keys("1", "?")
+		print()
+	}
 }

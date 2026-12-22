@@ -1,0 +1,94 @@
+package proxy
+
+import (
+	"net/http/httputil"
+	"slices"
+	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// table is never changed once it is built; Apply swaps the whole of it.
+type table struct {
+	hosts map[string]*place
+}
+
+// place is what a host name leads to.
+type place struct {
+	app   *app
+	https bool
+	local bool // a name that only means something on this machine
+}
+
+type app struct {
+	name    string
+	target  string // host:port, "" while the app is stopped
+	forward *httputil.ReverseProxy
+}
+
+func (p *Proxy) build(routes []core.Route) *table {
+	t := &table{hosts: make(map[string]*place, 2*len(routes))}
+	for _, r := range routes {
+		a := &app{name: r.AppName, target: r.Target}
+		if a.target != "" {
+			a.forward = p.forwarder(a.name, a.target)
+		}
+		for _, h := range r.Hosts {
+			host := cleanHost(h.Host)
+			if _, taken := t.hosts[host]; host == "" || taken {
+				continue // the first app keeps the name
+			}
+			local := host == "localhost" || strings.HasSuffix(host, ".localhost")
+			t.hosts[host] = &place{app: a, https: h.HTTPS && !local, local: local}
+		}
+	}
+	return t
+}
+
+// place is what a host leads to, nil when it is not in the table.
+func (p *Proxy) place(host string) *place {
+	if t := p.table.Load(); t != nil {
+		return t.hosts[host]
+	}
+	return nil
+}
+
+// wantsCert tells whether a host is one we get certificates for: nothing else ever reaches the authority.
+func (p *Proxy) wantsCert(host string) bool {
+	if host == "" {
+		return false
+	}
+	if to := p.place(host); to != nil && to.https {
+		return true
+	}
+	return host == p.panelHost() || host == p.hookHost()
+}
+
+// certHosts lists those hosts in alphabetical order.
+func (p *Proxy) certHosts() []string {
+	var out []string
+	if t := p.table.Load(); t != nil {
+		for host, to := range t.hosts {
+			if to.https {
+				out = append(out, host)
+			}
+		}
+	}
+	for _, h := range []string{p.panelHost(), p.hookHost()} {
+		if h != "" {
+			out = append(out, h)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// checkKinds lists how the authority can convince itself that a name leads here. Only open ports count,
+// because every failed check uses up one of the few it allows.
+func (p *Proxy) checkKinds() []string {
+	kinds := []string{checkTLS}
+	if p.http.up.Load() {
+		kinds = append(kinds, checkHTTP)
+	}
+	return kinds
+}
