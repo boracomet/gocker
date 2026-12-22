@@ -1,0 +1,48 @@
+# The slow, real thing: builds a small project in every language Gocker knows and starts every ready-made app,
+# with a real container engine. Once a week, because images change without us, and by hand
+# (Actions → Real apps → Run workflow).
+name: Real apps
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipes:
+    name: A project in every language
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build, start and visit
+        env:
+          GOCKER_RECIPE_TEST: "1"
+        run: go test -count=1 -timeout 55m -v -run TestReal ./internal/build
+
+  catalog:
+    name: Every ready-made app
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start, visit and restart
+        env:
+          GOCKER_TEMPLATE_TEST: "1"
+        run: go test -count=1 -timeout 85m -v -run TestReadyMadeApps ./cmd/gocker

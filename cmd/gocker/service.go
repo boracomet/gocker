@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
 
 	"github.com/kardianos/service"
 
+	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
+	gservice "github.com/boracomet/gocker/internal/service"
 )
 
 // program lets the system's service manager start and stop Gocker.
@@ -19,15 +22,20 @@ type program struct {
 	done   chan error
 }
 
-func (p *program) Start(service.Service) error {
+func (p *program) Start(s service.Service) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	p.done = make(chan error, 1)
 	go func() {
-		err := serve(ctx, p.cfg)
+		err := serveWithLog(ctx, p.cfg)
 		p.done <- err
 		if err != nil && ctx.Err() == nil {
-			fmt.Fprintln(os.Stderr, "gocker:", err)
+			var logged *cli.ExitError
+			if !errors.As(err, &logged) { // no log file yet: the event log of Windows is all there is
+				if l, lerr := s.Logger(nil); lerr == nil {
+					_ = l.Error(err)
+				}
+			}
 			os.Exit(1) // the service manager starts it again
 		}
 	}()
@@ -39,14 +47,19 @@ func (p *program) Stop(service.Service) error {
 	return <-p.done
 }
 
+// ownService: a normal user on macOS or Linux gets a service of their own; administrators get a system one.
+func ownService() bool { return runtime.GOOS != "windows" && os.Geteuid() != 0 }
+
 func newService(cfg config.Config) (service.Service, error) {
-	// A normal user on macOS or Linux gets a service of their own; administrators get a system one.
-	own := runtime.GOOS != "windows" && os.Geteuid() != 0
+	own := ownService()
 	env := map[string]string{}
 	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "DOCKER_HOST"} {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v
 		}
+	}
+	if env["GOCKER_DATA"] != "" {
+		env["GOCKER_DATA"] = cfg.DataDir // a service does not start in the folder of today
 	}
 	if runtime.GOOS == "windows" {
 		env["GOCKER_SERVICE"] = "1" // a service has no user folder: keep the data in ProgramData
@@ -54,28 +67,60 @@ func newService(cfg config.Config) (service.Service, error) {
 	if own {
 		env["PATH"] = os.Getenv("PATH") // launchd and systemd start user services with an almost empty PATH
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	unit := gservice.Unit{Description: "Gocker panel, deploy engine and proxy", Exe: exe, Own: own, Env: env}
+	option := service.KeyValue{"UserService": own, "RunAtLoad": true, "KeepAlive": true, "OnFailure": "restart", "OnFailureDelayDuration": "5s"}
+	switch service.Platform() {
+	case "linux-systemd":
+		option["SystemdScript"] = unit.Systemd()
+	case "freebsd":
+		option["SysvScript"] = unit.FreeBSD()
+	case "linux-openrc", "unix-systemv": // the library writes "export NAME=value" into a shell script
+		for k, v := range env {
+			env[k] = gservice.ShellQuote(v)
+		}
+	}
 	return service.New(&program{cfg: cfg}, &service.Config{
-		Name:        "gocker",
-		DisplayName: "Gocker",
-		Description: "Gocker panel, deploy engine and proxy",
-		Arguments:   []string{"serve"},
-		EnvVars:     env,
-		Option: service.KeyValue{
-			"UserService": own, "RunAtLoad": true, "KeepAlive": true, "Restart": "always",
-			"OnFailure": "restart", "OnFailureDelayDuration": "5s", "LimitNOFILE": 65536,
-		},
+		Name: "gocker", DisplayName: "Gocker", Description: unit.Description, Arguments: []string{"serve"}, EnvVars: env, Option: option,
 	})
 }
 
 func serveOrService(ctx context.Context, cfg config.Config) error {
-	if runtime.GOOS != "windows" || service.Interactive() {
+	if service.Interactive() || gservice.KeepsOutput(service.Platform()) {
 		return serve(ctx, cfg)
+	}
+	if runtime.GOOS != "windows" {
+		gservice.Trim(gservice.FreeBSDOutput)
+		return serveWithLog(ctx, cfg)
 	}
 	s, err := newService(cfg)
 	if err != nil {
 		return err
 	}
 	return s.Run()
+}
+
+// serveWithLog is serve where nobody keeps what a service prints. When it answers a cli.ExitError, the reason is
+// in the log.
+func serveWithLog(ctx context.Context, cfg config.Config) error {
+	if err := cfg.MakeDataDir(); err != nil {
+		return err
+	}
+	l, err := gservice.OpenLog(gservice.LogFile(cfg.DataDir))
+	if err != nil {
+		slog.Error("there will be no log file", "err", err) // the sites matter more than the log
+		return serve(ctx, cfg)
+	}
+	defer l.Close()
+	slog.SetDefault(slog.New(slog.NewTextHandler(l, nil)))
+	if err := serve(ctx, cfg); err != nil {
+		slog.Error("Gocker stopped", "err", err)
+		return &cli.ExitError{Code: 1}
+	}
+	return nil
 }
 
 func controlService(cfg config.Config, action string) error {
@@ -97,6 +142,11 @@ func controlService(cfg config.Config, action string) error {
 			fmt.Println("not installed")
 			return nil
 		}
+		home, _ := os.UserHomeDir()
+		if where := gservice.WhereLog(service.Platform(), ownService(), home, cfg.DataDir); where != "" {
+			// Also when the service failed, and not on standard output: scripts compare the one word there.
+			fmt.Fprintf(os.Stderr, say("The log: %s\n", "Günlük: %s\n"), where)
+		}
 		if err != nil {
 			return err
 		}
@@ -106,6 +156,9 @@ func controlService(cfg config.Config, action string) error {
 		if cfg.Secret != "" {
 			return errors.New(say("GOCKER_SECRET is set, but the service would not see it and would use a key file instead. Unset it and install again; only Gocker can read the key file. The passphrase is for people who start Gocker themselves",
 				"GOCKER_SECRET ayarlı ama servis onu görmez, yerine bir anahtar dosyası kullanır. Değişkeni kaldırıp yeniden kurun; anahtar dosyasını yalnızca Gocker okuyabilir. Parola, Gocker'ı kendisi başlatanlar içindir"))
+		}
+		if err := cfg.MakeDataDir(); err != nil { // better refused here than later, where nobody looks
+			return err
 		}
 		if err := s.Install(); err != nil {
 			return err

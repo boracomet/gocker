@@ -241,7 +241,9 @@ func (s site) visit() (int, string) {
 	return res.StatusCode, string(body)
 }
 
-func (s site) waitLive(number int) {
+func (s site) waitLive(number int) { s.t.Helper(); s.waitLiveWithin(number, 3*time.Minute) }
+
+func (s site) waitLiveWithin(number int, limit time.Duration) {
 	s.t.Helper()
 	var last appAnswer
 	defer func() {
@@ -256,7 +258,7 @@ func (s site) waitLive(number int) {
 			s.t.Logf("last state: %+v", last)
 		}
 	}()
-	eventually(s.t, fmt.Sprintf("version %d to be live", number), 3*time.Minute, func() bool {
+	eventually(s.t, fmt.Sprintf("version %d to be live", number), limit, func() bool {
 		last = s.view()
 		return last.Item.State == "running" && last.Item.Current != nil && last.Item.Current.Number == number
 	})
