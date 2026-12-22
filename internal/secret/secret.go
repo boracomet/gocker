@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -20,37 +20,32 @@ const prefix = "v1:"
 // Box seals and opens short values with XChaCha20-Poly1305.
 type Box struct{ aead cipher.AEAD }
 
-// Open loads the key file in dir (created on first use), or derives the key from a passphrase.
+// Open loads the key file in dir, or derives the key from a passphrase. The first start makes the file.
 func Open(dir, passphrase string) (*Box, error) {
 	if passphrase != "" {
 		salt := sha256.Sum256([]byte("gocker secret box"))
 		return newBox(argon2.IDKey([]byte(passphrase), salt[:], 3, 64*1024, 2, chacha20poly1305.KeySize))
 	}
-	path := filepath.Join(dir, "secret.key")
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		key := make([]byte, chacha20poly1305.KeySize)
-		_, _ = rand.Read(key)
-		b = []byte(base64.StdEncoding.EncodeToString(key))
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = f.Write(b); err == nil {
-			err = f.Sync()
-		}
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return nil, err
-		}
-	} else if err != nil {
+	path := filepath.Join(dir, keyName)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		raw, err = makeKeyFile(dir, path)
+	}
+	if err != nil {
 		return nil, err
 	}
-	key, err := base64.StdEncoding.DecodeString(string(b))
+	b, err := FromKeyFile(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s is damaged: %w", path, err)
+		return nil, damaged(path).With(err)
+	}
+	return b, nil
+}
+
+// FromKeyFile makes a Box from the content of a key file.
+func FromKeyFile(raw []byte) (*Box, error) {
+	key, err := base64.StdEncoding.DecodeString(string(raw))
+	if err != nil {
+		return nil, err
 	}
 	return newBox(key)
 }

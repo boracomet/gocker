@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -61,7 +62,8 @@ func New(o Options) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.HandleMethodNotAllowed = true
-	_ = r.SetTrustedProxies(nil) // the address is the TCP peer, never a header
+	r.RedirectTrailingSlash = false // gin would answer before the checks below
+	_ = r.SetTrustedProxies(nil)    // the address is the TCP peer, never a header
 	r.Use(recovery(), headers(), limitBody(), guardNetwork(o.Net), guardOrigin())
 	if o.Dev {
 		r.Use(gin.LoggerWithWriter(gin.DefaultWriter))
@@ -92,7 +94,7 @@ func New(o Options) *gin.Engine {
 
 func recovery() gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, v any) {
-		slog.Error("panic in a request", "path", c.FullPath(), "err", v)
+		slog.Error("panic in a request", "path", c.FullPath(), "err", v, "stack", string(debug.Stack()))
 		Fail(c, errors.New("panic"))
 	})
 }

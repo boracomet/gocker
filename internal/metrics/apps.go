@@ -1,0 +1,141 @@
+package metrics
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const (
+	statsParallel = 4
+	driverWait    = 5 * time.Second
+)
+
+// runApps looks at the apps once a minute and tidies the history once an hour.
+func (s *Service) runApps(ctx context.Context) {
+	defer s.flushApps(ctx)
+	t := time.NewTicker(appsEvery)
+	defer t.Stop()
+	var cleaned time.Time
+	for {
+		if s.now().Sub(cleaned) >= time.Hour {
+			s.clean(ctx)
+			cleaned = s.now()
+		}
+		s.sampleApps(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// collect asks the drivers what every running instance uses and adds them up per app.
+// A driver that cannot be reached is skipped: the driver page already says why.
+func (s *Service) collect(ctx context.Context) map[string]AppUsage {
+	type job struct {
+		d  core.Driver
+		in core.Instance
+	}
+	var jobs []job
+	for _, d := range s.drivers {
+		lctx, cancel := context.WithTimeout(ctx, driverWait)
+		list, err := d.List(lctx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		for _, in := range list {
+			if in.Running && in.AppID != "" {
+				jobs = append(jobs, job{d, in})
+			}
+		}
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	out := map[string]AppUsage{}
+	slots := make(chan struct{}, statsParallel)
+	for _, j := range jobs {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			sctx, cancel := context.WithTimeout(ctx, driverWait)
+			defer cancel()
+			st, err := j.d.Stats(sctx, j.in.ID)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			// Two instances of one app run side by side during a deployment.
+			u := out[j.in.AppID]
+			u.AppID = j.in.AppID
+			u.CPUPercent += st.CPUPercent
+			u.MemoryBytes += st.MemoryBytes
+			u.MemoryLimit += st.MemoryLimit
+			out[j.in.AppID] = u
+		})
+	}
+	wg.Wait()
+	return out
+}
+
+func (s *Service) sampleApps(ctx context.Context) {
+	found := s.collect(ctx)
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("apps not measured", "err", err)
+		}
+		return
+	}
+	now := s.now().UnixMilli()
+	list := []AppUsage{}
+	for _, a := range apps {
+		u, ok := found[a.ID]
+		if !ok {
+			continue
+		}
+		u.At = now
+		list = append(list, u)
+		r := Reading{Sample: Sample{At: now, CPU: u.CPUPercent, MemUsed: u.MemoryBytes}}
+		s.save(ctx, a.ID, 60, Sample{At: now - now%60_000, CPU: u.CPUPercent, MemUsed: u.MemoryBytes})
+		b := s.appLong[a.ID]
+		if b == nil {
+			b = &bucket{width: (15 * time.Minute).Milliseconds()}
+			s.appLong[a.ID] = b
+		}
+		if done, full := b.add(r); full {
+			s.save(ctx, a.ID, 900, done)
+		}
+	}
+	// An app that stopped still has its last quarter hour waiting.
+	for id, b := range s.appLong {
+		if _, ok := found[id]; !ok && now-b.start >= b.width {
+			if done, ok := b.take(); ok && slices.ContainsFunc(apps, func(a core.App) bool { return a.ID == id }) {
+				s.save(ctx, id, 900, done)
+			}
+			delete(s.appLong, id)
+		}
+	}
+	slices.SortFunc(list, func(a, b AppUsage) int { return strings.Compare(a.AppID, b.AppID) })
+	s.mu.Lock()
+	s.apps = list
+	s.mu.Unlock()
+}
+
+func (s *Service) flushApps(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	for id, b := range s.appLong {
+		if done, ok := b.take(); ok {
+			s.save(ctx, id, 900, done)
+		}
+	}
+}

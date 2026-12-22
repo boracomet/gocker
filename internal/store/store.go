@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"modernc.org/sqlite"
 
@@ -32,7 +33,8 @@ type Store struct {
 	Box *secret.Box
 }
 
-// Open opens (or creates) the database file and brings its schema up to date.
+// Open opens (or creates) the database file and brings its schema up to date. It refuses a box whose key does not
+// fit (ErrWrongKey); with a nil box no secret can be read and the key is not checked.
 func Open(path string, box *secret.Box) (*Store, error) {
 	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err != nil {
 		return nil, err
@@ -47,7 +49,14 @@ func Open(path string, box *secret.Box) (*Store, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 	s := &Store{DB: db, Box: box}
-	if err := s.migrate(context.Background()); err != nil {
+	// When two processes open a new database at the same moment, SQLite tells one of them at once that the file is
+	// locked; busy_timeout does not cover that.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err = s.prepare(context.Background()); !isBusy(err) || time.Now().After(end) {
+			break
+		}
+	}
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
@@ -57,16 +66,32 @@ func Open(path string, box *secret.Box) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.DB.Close() }
 
-func (s *Store) migrate(ctx context.Context) error {
-	var v int
-	if err := s.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+// prepare may run again after it failed halfway.
+func (s *Store) prepare(ctx context.Context) error {
+	if err := s.migrate(ctx); err != nil || s.Box == nil {
 		return err
 	}
-	if v > len(migrations) {
-		return fmt.Errorf("it was written by a newer Gocker (schema %d, this one knows %d)", v, len(migrations))
-	}
-	for ; v < len(migrations); v++ {
+	return s.ensureKey(ctx)
+}
+
+func (s *Store) migrate(ctx context.Context) error {
+	for {
+		var v int
+		if err := s.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+			return err
+		}
+		if v > len(migrations) {
+			return fmt.Errorf("it was written by a newer Gocker (schema %d, this one knows %d)", v, len(migrations))
+		}
+		if v == len(migrations) {
+			return nil
+		}
 		err := s.Tx(ctx, func(tx *sql.Tx) error {
+			// Only from here on nobody else can change the schema: another process may just have done this step.
+			var now int
+			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&now); err != nil || now != v {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
 				return err
 			}
@@ -82,7 +107,6 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
-	return nil
 }
 
 func seedRoles(ctx context.Context, tx *sql.Tx) error {
@@ -135,6 +159,11 @@ func NotFound(err error) error {
 		return core.ErrNotFound.With(err)
 	}
 	return err
+}
+
+func isBusy(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code()&0xff == 5
 }
 
 // IsUnique reports whether err is a broken UNIQUE or PRIMARY KEY rule.

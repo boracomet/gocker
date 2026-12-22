@@ -1,8 +1,10 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -69,6 +71,9 @@ func TestGuards(t *testing.T) {
 		{name: "read-only token", method: "POST", path: "/api/v1/change", user: &core.Principal{Caps: []core.Cap{core.CapAll}, ReadOnly: true}, body: `{}`, header: map[string]string{"Authorization": "Bearer x"}, want: 403},
 		{name: "panic", path: "/api/v1/panic", user: owner, want: 500},
 		{name: "unknown path", path: "/api/v1/none", want: 404},
+		{name: "slash at the end", path: "/api/v1/hello/", want: 404},
+		{name: "slash at the end, other name", path: "/api/v1/hello/", host: "evil.example", want: 421},
+		{name: "slash at the end, other address", path: "/api/v1/hello/", ip: "8.8.8.8:1", want: 403},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -92,7 +97,22 @@ func TestGuards(t *testing.T) {
 			if w.Code != c.want {
 				t.Errorf("got %d %s, want %d", w.Code, w.Body, c.want)
 			}
+			if w.Header().Get("X-Frame-Options") == "" {
+				t.Error("the answer has no security headers")
+			}
 		})
+	}
+}
+
+// People are told that the details are in the log, so the log must say where it happened.
+func TestPanicLogsTheLine(t *testing.T) {
+	var log bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	r := httptest.NewRequest("GET", "/api/v1/panic", nil)
+	New(Options{Auth: fakeAuth{&core.Principal{}}, Modules: []Module{mod{}}}).ServeHTTP(httptest.NewRecorder(), r)
+	if !strings.Contains(log.String(), "httpx_test.go:") {
+		t.Errorf("the log does not say where: %s", &log)
 	}
 }
 
