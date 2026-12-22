@@ -29,7 +29,7 @@ export function envEditor(items = [], stored = false) {
     const hiddenValue = old && v.secret;
     const value = h('input', { class: 'input mono', value: v.value || '', type: v.secret ? 'password' : 'text', autocomplete: 'off', placeholder: hiddenValue ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', 'aria-label': t('Value', 'Değer'), spellcheck: 'false' });
     const secret = h('input', { type: 'checkbox', checked: v.secret, disabled: hiddenValue, onchange: () => { value.type = secret.checked ? 'password' : 'text'; } });
-    const e = h('div', { class: 'row env-row', style: 'flex-wrap:nowrap' }, h('div', { class: 'grow' }, key), h('div', { class: 'grow' }, value), h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, secret, t('Secret', 'Gizli')), btn('', () => e.remove(), { icon: 'trash', kind: 'quiet icon s', aria: t('Remove', 'Kaldır') }));
+    const e = h('div', { class: 'env-row' }, h('div', null, key), h('div', null, value), h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, secret, t('Secret', 'Gizli')), btn('', () => e.remove(), { icon: 'trash', kind: 'quiet icon s', aria: t('Remove', 'Kaldır') }));
     e.read = () => ({ key: key.value.trim(), value: hiddenValue && !value.value ? null : value.value, secret: secret.checked });
     rows.append(e);
     return key;

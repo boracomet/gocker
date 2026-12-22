@@ -87,6 +87,7 @@ async function route() {
     const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => my === seq && route() });
     if (my !== seq) return;
     fill(view, content);
+    view.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     const h1 = view.querySelector('h1');
     document.title = (h1?.textContent || 'Gocker') + ' · Gocker';
     if (my > 1) h1?.focus({ preventScroll: true });
