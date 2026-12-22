@@ -15,6 +15,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
+	"github.com/boracomet/gocker/internal/core"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
 )
 
@@ -80,9 +81,23 @@ func main() {
 		if errors.As(err, &exit) {
 			os.Exit(exit.Code)
 		}
-		fmt.Fprintln(os.Stderr, "gocker:", err)
+		fmt.Fprintln(os.Stderr, "gocker:", plain(err))
 		os.Exit(1)
 	}
+}
+
+// plain is the sentence for the person in front of the terminal: in their language when we have it,
+// with the technical reason behind it, because here it helps and nobody else reads it.
+func plain(err error) string {
+	var e *core.Error
+	if !errors.As(err, &e) {
+		return err.Error()
+	}
+	s := e.Message.In(cli.Locale())
+	if e.Err != nil {
+		s += " (" + e.Err.Error() + ")"
+	}
+	return s
 }
 
 func run(args []string) error {

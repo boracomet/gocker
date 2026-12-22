@@ -212,6 +212,10 @@ func writeBackup(ctx context.Context, cfg config.Config, file string) (err error
 	if err := backup.New(backup.Options{Store: st, DataDir: cfg.DataDir}).WriteBackup(ctx, f); err != nil {
 		return err
 	}
+	if cfg.Secret != "" {
+		fmt.Printf(say("Saved to %s. Your passphrase (GOCKER_SECRET) is not in it, and without it the backup cannot be opened: keep both.\n", "%s dosyasına kaydedildi. Parolanız (GOCKER_SECRET) içinde yok ve onsuz yedek açılamaz: ikisini de saklayın.\n"), file)
+		return nil
+	}
 	fmt.Printf(say("Saved to %s. It contains your encryption key: keep it as safe as a password.\n", "%s dosyasına kaydedildi. Şifreleme anahtarınızı içerir: bir parola gibi saklayın.\n"), file)
 	return nil
 }
@@ -227,7 +231,8 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err := backup.RestorePanel(file, cfg.DataDir); err != nil {
 		return err
 	}
-	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.", "Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur."))
+	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.\nThe panel is now as it was on the day of the backup. Look through People and roles and the API keys: whoever you removed since then is back.",
+		"Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur.\nPanel artık yedeğin alındığı günkü halinde. Kişiler ve roller ile API anahtarlarına bakın: o günden sonra çıkardığınız kişiler geri gelmiştir."))
 	return nil
 }
 
