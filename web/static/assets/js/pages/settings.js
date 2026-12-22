@@ -3,7 +3,7 @@ import { get, post, put, patch, del } from '../api.js';
 import { t, tx, ago, dateTime, setLang, lang } from '../i18n.js';
 import { h, btn, card, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
 import { icon } from '../icons.js';
-import { state, can, reloadMe, roleName } from '../main.js';
+import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { passwordField } from './gate.js';
 
 export default async function settings({ params, signal, refresh }) {
@@ -21,7 +21,7 @@ export default async function settings({ params, signal, refresh }) {
       h('div', { class: 'grid two' },
         card(t('About you', 'Bilgileriniz'), form({ onsubmit: async (v) => { await patch('/me', { name: v.name, locale: v.locale }); window.gockerTheme.set(v.theme); setLang(v.locale); location.reload(); } }, field('name', t('Name', 'Ad'), { value: me.name, maxlength: 80, autocomplete: 'name' }), h('div', { class: 'cols' }, field('locale', t('Language', 'Dil'), { value: lang(), options: [['tr', 'Türkçe'], ['en', 'English']] }), field('theme', t('Look', 'Görünüm'), { value: window.gockerTheme.get(), options: [['light', t('Light', 'Açık')], ['dark', t('Dark', 'Koyu')], ['system', t('Like my device', 'Cihazım gibi')]] })), h('p', { class: 'small muted' }, `${me.email} · ${roleName(me)}`))),
         card(t('Change password', 'Parola değiştir'), form({ onsubmit: async (v, f) => { await post('/me/password', { current: v.current, password: v.password }); f.reset(); toast(t('Password changed. Your other devices were signed out.', 'Parola değişti. Diğer cihazlarınızdaki oturumlar kapatıldı.')); } }, field('current', t('Current password', 'Şimdiki parola'), { type: 'password', autocomplete: 'current-password' }), passwordField('password', t('New password', 'Yeni parola'), () => ({ email: me.email, name: me.name }))))),
-      h('div', null, btn(t('Sign out', 'Çıkış yap'), async () => { await post('/auth/logout'); location.hash = ''; location.reload(); }, { icon: 'out' })));
+      h('div', null, btn(t('Sign out', 'Çıkış yap'), signOut, { icon: 'out' })));
   }
 
   async function enable() {
@@ -29,7 +29,7 @@ export default async function settings({ params, signal, refresh }) {
     const got = await dialog(t('Turn on two-step sign-in', 'İki adımlı girişi aç'), (close) => h('ol', { class: 'steps' },
       h('li', null, h('h3', null, t('Get an authenticator app', 'Bir doğrulama uygulaması edinin')), h('p', { class: 'muted' }, t('For example Google Authenticator, Microsoft Authenticator, 1Password or Apple Passwords.', 'Örneğin Google Authenticator, Microsoft Authenticator, 1Password ya da Apple Parolalar.'))),
       h('li', null, h('div', { class: 'stack-s' }, h('h3', null, t('Scan this code with it', 'Bu kodu onunla okutun')), h('img', { src: s.qr, alt: t('QR code for your authenticator app', 'Doğrulama uygulamanız için QR kod'), width: 200, height: 200, style: 'background:#fff;border-radius:12px;padding:10px;image-rendering:pixelated' }), h('details', null, h('summary', { class: 'small' }, t('I cannot scan it', 'Okutamıyorum')), h('code', { class: 'break' }, s.secret)))),
-      h('li', null, h('h3', null, t('Type the 6 digits it shows', 'Gösterdiği 6 rakamı yazın')), form({ label: t('Turn on', 'Aç'), onsubmit: async (v) => close(await post('/me/2fa/enable', { code: v.code.trim() })) }, h('div', { class: 'code-inputs' }, field('code', t('Code', 'Kod'), { inputmode: 'numeric', maxlength: 6, autocomplete: 'one-time-code' }))))));
+      h('li', null, h('h3', null, t('Type the 6 digits it shows', 'Gösterdiği 6 rakamı yazın')), form({ label: t('Turn on', 'Aç'), onsubmit: async (v) => close(await post('/me/2fa/enable', { code: v.code.trim() })) }, h('div', { class: 'code-inputs' }, field('code', t('Code', 'Kod'), { inputmode: 'numeric', maxlength: 24, autocomplete: 'one-time-code' }))))));
     if (!got) return;
     await codes(got.recoveryCodes);
     await reloadMe();

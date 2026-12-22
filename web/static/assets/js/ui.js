@@ -71,6 +71,7 @@ export function choices(name, label, items, value, onchange) {
 }
 
 // form: values() of all named inputs go to onsubmit; an error is shown at its field, or on top.
+// o.names is for fields the server calls differently than their input: {server: input}.
 export function form(o, ...children) {
   const top = h('div', { hidden: true });
   const submit = h('button', { class: 'btn primary ' + (o.danger ? 'danger' : ''), type: 'submit' }, o.label || t('Save', 'Kaydet'));
@@ -79,11 +80,11 @@ export function form(o, ...children) {
     clear();
     const slow = setTimeout(() => submit.setAttribute('aria-busy', 'true'), 120);
     submit.disabled = true;
-    try { await o.onsubmit(values(f), f); } catch (err) { if (err.name !== 'AbortError') show(err); } finally { clearTimeout(slow); submit.disabled = false; submit.removeAttribute('aria-busy'); }
+    try { checkNumbers(f); await o.onsubmit(values(f), f); } catch (err) { if (err.name !== 'AbortError') show(err); } finally { clearTimeout(slow); submit.disabled = false; submit.removeAttribute('aria-busy'); }
   } }, top, children, h('div', { class: o.footClass || 'row' }, o.cancel && btn(t('Cancel', 'Vazgeç'), o.cancel), submit, o.extra));
   function clear() { top.hidden = true; f.querySelectorAll('.error').forEach((x) => x.remove()); f.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid')); }
   function show(err) {
-    const input = err.field && f.querySelector(`[name="${CSS.escape(err.field)}"]:not([type=hidden])`);
+    const input = err.field && f.querySelector(`[name="${CSS.escape(o.names?.[err.field] || err.field)}"]:not([type=hidden])`);
     if (!input) { top.hidden = false; fill(top, note('bad', err.message)); top.scrollIntoView({ block: 'nearest' }); return; }
     for (let d = input.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
     input.setAttribute('aria-invalid', 'true');
@@ -91,6 +92,15 @@ export function form(o, ...children) {
     input.focus();
   }
   return f;
+}
+// checkNumbers stops what the server could not read (0.5 where it wants a whole number), and text in a number field:
+// the browser gives that out as "", which would pass as 0, "no limit".
+function checkNumbers(f) {
+  for (const e of f.elements) {
+    if (e.type !== 'number' || e.disabled) continue;
+    const any = e.step === 'any';
+    if (e.validity.badInput || (!any && !Number.isSafeInteger(Number(e.value)))) throw Object.assign(new Error(any ? t('Please type a number.', 'Lütfen bir sayı yazın.') : t('Please type a whole number, without a unit.', 'Lütfen birim yazmadan bir tam sayı girin.')), { field: e.name });
+  }
 }
 export function values(f) {
   const out = {};
@@ -119,6 +129,16 @@ export const confirm = (title, text, label, o = {}) => dialog(title, (close) => 
   return [h('p', { class: 'muted' }, text), extra, h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), btn(label, () => close({ extra: !!extra && extra.querySelector('input').checked }), { kind: 'primary ' + (o.danger ? 'danger' : '') }))];
 });
 
+// keepFocus remembers which element inside box has the keyboard focus. The function it returns gives the focus to
+// the same element after box was drawn again, or to the title when it is gone.
+export function keepFocus(box) {
+  const had = document.activeElement;
+  if (had === box || !box.contains(had)) return () => {};
+  const sign = (e) => [e.href, e.name, e.href || e.name ? '' : e.textContent + e.getAttribute('aria-label')].join('\n');
+  const mark = sign(had), all = () => [...box.querySelectorAll(had.tagName)].filter((e) => sign(e) === mark), nth = all().indexOf(had);
+  return () => (all()[nth] || box.querySelector('h1'))?.focus({ preventScroll: true });
+}
+
 // themeToggle switches between light and dark. Every copy on the page stays in step.
 export function themeToggle() {
   const b = h('button', { type: 'button', class: 'btn quiet icon theme-toggle', onclick: () => { window.gockerTheme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); document.querySelectorAll('.theme-toggle').forEach((x) => x.draw()); } });
@@ -134,7 +154,7 @@ export function toast(text, kind = '') {
   if (toasts.showPopover) { if (toasts.matches(':popover-open')) toasts.hidePopover(); toasts.showPopover(); }
   const e = h('div', { class: 'toast ' + kind }, text);
   toasts.append(e);
-  setTimeout(() => e.remove(), kind === 'bad' ? 8000 : 4000);
+  setTimeout(() => e.remove(), Math.max(kind === 'bad' ? 8000 : 4000, text.length * 70)); // long ones need time to read
 }
 
 export async function copy(text) {

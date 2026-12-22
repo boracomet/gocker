@@ -1,7 +1,7 @@
 // Router and frame. Addresses are hash based (#/apps/app_x/logs), so the server only serves one page.
 import { configure, get, post } from './api.js';
 import { t, setLang, lang } from './i18n.js';
-import { h, fill, btn, dialog, form, field, note, head, skeleton, toast, themeToggle } from './ui.js';
+import { h, fill, btn, dialog, form, field, note, head, skeleton, toast, themeToggle, keepFocus } from './ui.js';
 import { icon as glyph } from './icons.js';
 import * as gate from './pages/gate.js';
 
@@ -51,17 +51,35 @@ function frame() {
 }
 export const roleName = (x) => ({ owner: t('Owner', 'Sahip'), admin: t('Administrator', 'Yönetici'), developer: t('Developer', 'Geliştirici'), viewer: t('Viewer', 'İzleyici') })[x.roleId || x.id] || x.roleName || x.name;
 
+// IDs and tab names. Pages put them into request addresses, where a "?" or ".." from a prepared link would change the request.
+const WORD = /^[\w-]+$/;
 function match(path) {
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = path.split('/').filter(Boolean);
   // Fixed words win over :params, so apps/new is not an app called "new".
   let best = null;
   for (const [pattern, mod, cap, id] of routes) {
     const want = pattern.split('/').filter(Boolean), params = {};
-    if (want.length !== parts.length || !want.every((w, i) => (w[0] === ':' ? (params[w.slice(1)] = parts[i]) : w === parts[i]))) continue;
+    if (want.length !== parts.length || !want.every((w, i) => (w[0] === ':' ? WORD.test(parts[i]) && (params[w.slice(1)] = parts[i]) : w === parts[i]))) continue;
     const score = want.filter((w) => w[0] !== ':').length;
     if (!best || score > best.score) best = { mod, cap, id, params, score };
   }
   return best;
+}
+
+// load brings the file of a page. The first time it also asks for the version: after an update a new page must not run
+// with the old files this tab still has in memory, so the whole panel is loaded again.
+const loaded = new Set();
+let started; // the version this tab began with; state.info may already be newer
+async function load(name) {
+  const file = import(`./pages/${name}.js`).catch(() => null);
+  if (!loaded.has(name)) {
+    const { version } = await get('/me').catch((e) => { throw Object.assign(e, { reload: true }); }); // a browser may not ask again for a file that failed once
+    if (version !== started) { location.reload(); return new Promise(() => {}); }
+  }
+  const mod = await file;
+  if (!mod) throw Object.assign(new Error(t('A part of the panel could not be loaded. Please try again.', 'Panelin bir parçası yüklenemedi. Lütfen tekrar deneyin.')), { reload: true });
+  loaded.add(name);
+  return mod;
 }
 
 async function route() {
@@ -87,11 +105,12 @@ async function route() {
   try {
     if (!m) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
     if (m.cap && !can(m.cap)) throw Object.assign(new Error(t('Your role does not include this page. Ask an administrator if you need it.', 'Rolünüz bu sayfayı içermiyor. Gerekiyorsa bir yöneticiye sorun.')), { status: 403 });
-    const mod = await import(`./pages/${m.mod}.js`).catch(() => { throw Object.assign(new Error(t('The panel is not answering. Is Gocker still running?', 'Panel yanıt vermiyor. Gocker hâlâ çalışıyor mu?')), { reload: true }); });
+    const mod = await load(m.mod);
+    if (my !== seq) return;
     const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => location.hash === here && route() });
     if (my !== seq) return;
     fill(view, content);
-    if (same) fill(main, view);
+    if (same) { const refocus = keepFocus(main); fill(main, view); refocus(); }
     shown = location.hash;
     // Brings the current tab into view by moving only the strip, never the page.
     const strip = view.querySelector('.tabs'), cur = strip?.querySelector('[aria-current]');
@@ -110,6 +129,7 @@ async function route() {
 export async function reloadMe() {
   state.info = await get('/me', { quiet: true });
   state.me = state.info.user;
+  started ??= state.info.version;
 }
 
 async function start() {
@@ -127,9 +147,38 @@ async function start() {
   route();
 }
 
-let asking = null;
+function onSignedOut() {
+  if (!state.me) return;
+  state.me = null;
+  page?.abort();
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  toast(t('You were signed out. Please sign in again.', 'Oturumunuz kapandı. Lütfen tekrar giriş yapın.'));
+  start();
+}
+// Signing out in one tab also clears what the other tabs of this browser still show.
+const otherTabs = new BroadcastChannel('gocker.signout');
+otherTabs.onmessage = onSignedOut;
+export async function signOut() {
+  await post('/auth/logout');
+  otherTabs.postMessage('');
+  location.hash = '';
+  location.reload();
+}
+
+let asking = null, looking = false, stale = null;
 configure({
-  onSignedOut() { if (state.me) { state.me = null; page?.abort(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); toast(t('You were signed out. Please sign in again.', 'Oturumunuz kapandı. Lütfen tekrar giriş yapın.')); start(); } },
+  onSignedOut,
+  // The rule was switched on while this tab was open: read our own account again, then route() leads to the right page.
+  async onTwoFactor() {
+    if (looking || !state.me || state.me.mustEnableTwoFactor) return;
+    looking = true;
+    try { await reloadMe(); if (state.me.mustEnableTwoFactor) route(); } catch { /* the page already says what went wrong */ } finally { looking = false; }
+  },
+  onStale(on) {
+    stale?.remove();
+    stale = on ? h('div', { class: 'page', role: 'status', style: 'margin-bottom:1.5rem' }, note('warn', t('Live updates have stopped, so this page may be out of date. We keep trying.', 'Canlı güncelleme durdu, bu yüzden sayfa güncel olmayabilir. Denemeye devam ediyoruz.'))) : null;
+    if (stale) main.prepend(stale);
+  },
   askPassword() {
     asking ||= dialog(t('Is it really you?', 'Gerçekten siz misiniz?'), (close) => form({ label: t('Continue', 'Devam'), cancel: () => close(false), footClass: 'dlg-foot', onsubmit: async (v) => { await post('/auth/confirm', v); close(true); } },
       h('p', { class: 'muted' }, t('This is a sensitive step. Type your password once more; we will not ask again for 10 minutes.', 'Bu hassas bir adım. Parolanızı bir kez daha yazın, 10 dakika boyunca tekrar sormayacağız.')), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' }))).then((ok) => { asking = null; return !!ok; });
@@ -139,4 +188,4 @@ configure({
 
 window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]:not([data-sticky])').forEach((d) => d.close()); route(); });
 // Links from mails must reach their own page; everything else first asks who is signed in.
-if (/^#\/(invite|reset)\//.test(location.hash)) route(); else start();
+if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else start();

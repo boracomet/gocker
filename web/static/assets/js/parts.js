@@ -18,6 +18,8 @@ export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code
 export const deployTitle = (d) => d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version', 'Sürüm') + ' ' + d.number);
 export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
 
+export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
+
 export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
 
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;

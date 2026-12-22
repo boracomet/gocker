@@ -14,6 +14,10 @@ export function show(root, kind, token, query, done) {
   ({ setup, login, forgot, reset, invite })[kind](box, { token, query, swap, done }).catch((e) => fill(box, note('bad', e.message), btn(t('Go to sign-in', 'Girişe git'), () => swap('login'))));
 }
 
+// The secret of a link must not stay readable in the address bar and in the list of closed tabs.
+const hideToken = (kind) => history.replaceState(null, '', '#/' + kind);
+const noToken = () => new Error(t('The secret part of the link is missing. Please open the link you received again.', 'Bağlantının gizli bölümü eksik. Lütfen size gelen bağlantıyı yeniden açın.'));
+
 const title = (a, b) => h('div', null, h('h1', null, a), b && h('p', null, b));
 
 // passwordField shows while typing how strong the password is and what would make it better.
@@ -39,15 +43,17 @@ const same = (v) => { if (v.password !== v.again) throw Object.assign(new Error(
 const againField = () => field('again', t('Password again', 'Parola tekrar'), { type: 'password', autocomplete: 'new-password' });
 
 async function setup(box, { query, done }) {
-  const token = query.get('token') || '';
+  const token = query.get('token');
+  if (token) hideToken('setup');
+  const code = field('token', t('Setup code', 'Kurulum kodu'), { value: token, mono: true, autocomplete: 'off', help: t('Gocker printed it in the terminal when it started. To see it again, run: gocker setup-token', 'Gocker başlarken terminale yazdı. Tekrar görmek için şunu çalıştırın: gocker setup-token') });
+  code.hidden = !!token; // it came with the link; only when that turns out wrong the person needs the field
   const f = form({ label: t('Create my panel', 'Panelimi oluştur'), onsubmit: async (v) => {
     same(v);
-    await post('/setup', { token: v.token ?? token, name: v.name, email: v.email, password: v.password, locale: lang() });
+    await post('/setup', { token: v.token, name: v.name, email: v.email, password: v.password, locale: lang() }).catch((e) => { if (e.field === 'token') code.hidden = false; throw e; });
     history.replaceState(null, '', '#/');
     done();
   } },
-  token ? null : field('token', t('Setup code', 'Kurulum kodu'), { mono: true, autocomplete: 'off', help: t('Gocker printed it in the terminal when it started. To see it again, run: gocker setup-token', 'Gocker başlarken terminale yazdı. Tekrar görmek için şunu çalıştırın: gocker setup-token') }),
-  field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }),
+  code, field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }),
   field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username', help: t('You sign in with it. Nothing is sent anywhere.', 'Bununla giriş yaparsınız. Hiçbir yere gönderilmez.') }),
   passwordField('password', t('Password', 'Parola'), () => ({ email: f.elements.email.value, name: f.elements.name.value })), againField());
   fill(box, title(t('Welcome aboard', 'Hoş geldiniz, kaptan'), t('Create the owner account of this panel. It takes a minute.', 'Bu panelin sahip hesabını oluşturun. Bir dakika sürer.')), f);
@@ -77,7 +83,9 @@ async function forgot(box, { swap }) {
 }
 
 async function reset(box, { token, swap }) {
-  fill(box, title(t('Choose a new password', 'Yeni parola seçin'), t('You will be signed out everywhere else.', 'Diğer tüm oturumlarınız kapatılır.')), form({ label: t('Save password', 'Parolayı kaydet'), onsubmit: async (v) => {
+  if (!token) throw noToken();
+  hideToken('reset');
+  fill(box, title(t('Choose a new password', 'Yeni parola seçin'), t('You will be signed out everywhere else.', 'Diğer tüm oturumlarınız kapatılır.')), form({ label: t('Save password', 'Parolayı kaydet'), extra: btn(t('Back to sign-in', 'Girişe dön'), () => swap('login'), { kind: 'quiet' }), onsubmit: async (v) => {
     same(v);
     await post('/auth/reset', { token, password: v.password }, { quiet: true });
     fill(box, title(t('Your password is changed', 'Parolanız değişti')), btn(t('Sign in', 'Giriş yap'), () => swap('login'), { kind: 'primary' }));
@@ -85,6 +93,8 @@ async function reset(box, { token, swap }) {
 }
 
 async function invite(box, { token, done }) {
+  if (!token) throw noToken();
+  hideToken('invite');
   const i = await get('/auth/invite/' + encodeURIComponent(token), { quiet: true });
   const f = form({ label: t('Join', 'Katıl'), onsubmit: async (v) => { same(v); await post('/auth/invite/' + encodeURIComponent(token), { name: v.name, password: v.password, locale: lang() }, { quiet: true }); history.replaceState(null, '', '#/'); done(); } },
     field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }), passwordField('password', t('Password', 'Parola'), () => ({ email: i.email, name: f.elements.name.value })), againField());

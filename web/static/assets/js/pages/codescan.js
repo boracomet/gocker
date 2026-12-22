@@ -16,16 +16,23 @@ export function countTags(c) {
 // codeScan is the "Code scan" tab of an app.
 export async function codeScan(app, signal) {
   const box = h('div', { class: 'stack-l' }), manage = app.level === 'manage';
-  let timer;
+  let timer, failed = false;
   signal.addEventListener('abort', () => clearTimeout(timer));
   async function load() {
     clearTimeout(timer);
     const s = document.hidden && box.firstChild ? null : await get(`/apps/${app.id}/scan`, { signal });
     if (signal.aborted) return;
-    if (s) draw(s);
-    if (!s || s.status === 'running') timer = setTimeout(() => load().catch((e) => { if (e.name !== 'AbortError') toast(e.message, 'bad'); }), 3000);
+    if (s) { failed = false; draw(s); }
+    if (!s || s.status === 'running') timer = setTimeout(poll, 3000);
   }
-  const start = async () => { await post(`/apps/${app.id}/scan`); await load(); };
+  // One failed question does not end the watching, because the scan goes on without us. The message comes only once.
+  const poll = () => load().catch((e) => {
+    if (e.name === 'AbortError' || e.status === 401) return;
+    if (!failed) toast(e.message, 'bad');
+    failed = true;
+    timer = setTimeout(poll, 10000);
+  });
+  const start = async () => { await post(`/apps/${app.id}/scan`); await poll(); };
   function draw(s) {
     const open = s.findings.filter((f) => !f.ignored), ignored = s.findings.filter((f) => f.ignored), again = btn(t('Scan now', 'Şimdi tara'), start, { icon: 'shield', kind: 'primary' });
     if (s.status === 'unsupported') return fill(box, h('div', { class: 'card' }, empty(t('Nothing to scan', 'Taranacak bir şey yok'), t('Only apps made from your own code can be scanned.', 'Yalnızca kendi kodunuzdan oluşturulan uygulamalar taranabilir.'))));
@@ -40,7 +47,7 @@ export async function codeScan(app, signal) {
   }
   const group = (name, list) => list.length > 0 && h('section', { class: 'card flush' }, name && h('div', { class: 'between' }, h('h2', null, name)), h('div', { class: 'list' }, list.sort((a, b) => LEVELS.indexOf(a.severity) - LEVELS.indexOf(b.severity)).map((f) => h('details', { style: 'display:block' },
     h('summary', { style: 'color:inherit;font-weight:400' }, h('span', { class: 'between', style: 'display:inline-flex;width:calc(100% - 1.4rem);vertical-align:middle' }, h('span', { class: 'break' }, h('strong', null, tx(f.title)), h('span', { class: 'small muted', style: 'display:block' }, f.package ? `${f.package} ${f.version}${f.fixedIn ? ' → ' + f.fixedIn : ''}` : f.file + (f.line ? ':' + f.line : ''))), h('span', { class: 'tag ' + level(f.severity)[0] }, level(f.severity)[1]))),
-    h('div', { class: 'stack-s', style: 'padding-left:1.1rem' }, h('p', { class: 'muted' }, tx(f.detail)), h('p', null, tx(f.fix)), f.package && h('p', { class: 'small muted break' }, t('Found in ', 'Bulunduğu dosya: ') + f.file), h('div', { class: 'row' }, f.link && btn(f.advisory || t('Read more', 'Ayrıntılar'), null, { href: f.link, target: '_blank', icon: 'open', kind: 's' }), manage && btn(f.ignored ? t('Show it again', 'Yeniden göster') : t('Ignore this', 'Bunu yok say'), async () => { await post(`/apps/${app.id}/scan/ignore`, { key: f.key, ignored: !f.ignored }); await load(); }, { kind: 's quiet' })))))));
+    h('div', { class: 'stack-s', style: 'padding-left:1.1rem' }, h('p', { class: 'muted' }, tx(f.detail)), h('p', null, tx(f.fix)), f.package && h('p', { class: 'small muted break' }, t('Found in ', 'Bulunduğu dosya: ') + f.file), h('div', { class: 'row' }, f.link && btn(f.advisory || t('Read more', 'Ayrıntılar'), null, { href: f.link, target: '_blank', icon: 'open', kind: 's' }), manage && btn(f.ignored ? t('Show it again', 'Yeniden göster') : t('Ignore this', 'Bunu yok say'), async () => { await post(`/apps/${app.id}/scan/ignore`, { key: f.key, ignored: !f.ignored }); await poll(); }, { kind: 's quiet' })))))));
   await load();
   return box;
 }
