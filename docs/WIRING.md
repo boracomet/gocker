@@ -63,4 +63,4 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 - The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.
 - `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.
 - Built images are called `gocker/<slug>:<number>-<random>`, so nobody can guess another app's image.
-- `(*auth.Service) LocalToken(ctx, name string) (token string, err error)` makes a token with write access for the first active owner and records it; for `gocker login` on the machine itself.
+- `(*auth.Service) LocalToken(ctx, name string) (token string, err error)` makes a token with write access for the first active owner, valid for one year, and records it; an earlier one of the same name is replaced. For `gocker login` on the machine itself.

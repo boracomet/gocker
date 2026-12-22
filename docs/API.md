@@ -19,7 +19,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `POST /setup` *open* | `{token, name, email, password, locale}` → `{user: Me}` and the session cookie. `token` is the one-time setup token printed in the terminal. 409 `already_set_up` |
 | `POST /auth/password-check` *open* | `{password, email, name}` → `{score: 0-4, ok: bool, problems: [Text], tips: [Text]}` |
 | `POST /auth/login` *open* | `{email, password}` → `{user: Me}` or `{twoFactor: true, ticket}` |
-| `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) → `{user: Me}` |
+| `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) → `{user: Me}`; 503 `code_unreadable` when the panel's encryption key has changed (recovery codes still work) |
 | `POST /auth/logout` | → `{}` |
 | `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
 | `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person and deletes their API tokens |

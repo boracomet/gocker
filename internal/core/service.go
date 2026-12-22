@@ -187,6 +187,7 @@ type Mail struct {
 	Body    Text // plain text, blank lines separate paragraphs
 	Button  Text
 	Link    string // absolute URL for the button
+	Until   int64  // unix milliseconds: when the link stops working; a mail that waited longer is not sent. 0 = no end
 }
 
 // Auditor records who did what.
