@@ -93,4 +93,4 @@ export default async function newapp({ query, signal }) {
   return [head(t('New app', 'Yeni uygulama'), t('Answer one or two questions. You can change everything later.', 'Bir iki soruyu yanıtlayın. Sonradan her şeyi değiştirebilirsiniz.'), null, ['#/apps', t('Apps', 'Uygulamalar')]), body];
 }
 
-const portField = (value) => field('port', t('Port', 'Port'), { type: 'number', min: 1, max: 65535, value, help: t('The port your app listens on.', 'Uygulamanızın dinlediği port.') });
+const portField = (value) => field('port', t('Port', 'Port'), { type: 'number', min: 1, max: 65535, value, help: t('The number your program uses to receive visitors. Keep the suggested one unless your project says otherwise (often 3000, 8000 or 8080).', 'Programınızın ziyaretçileri karşılamak için kullandığı numara. Projeniz başka bir şey söylemiyorsa önerileni bırakın (çoğu zaman 3000, 8000 ya da 8080).') });

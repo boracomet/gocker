@@ -23,8 +23,10 @@ export default async function monitoring({ signal, refresh }) {
 
   const charts = h('div', { class: 'grid two' }), ranges = [['1h', t('Hour', 'Saat')], ['24h', t('Day', 'Gün')], ['7d', t('Week', 'Hafta')], ['30d', t('Month', 'Ay')]];
   const picker = h('div', { class: 'row', role: 'group', 'aria-label': t('Period', 'Dönem') });
+  const buttons = ranges.map(([r, l]) => h('button', { type: 'button', onclick: () => load(r) }, l));
+  fill(picker, buttons);
   async function load(range) {
-    fill(picker, ranges.map(([r, l]) => h('button', { class: 'btn s ' + (r === range ? 'primary' : 'quiet'), type: 'button', 'aria-pressed': String(r === range), onclick: () => load(r) }, l)));
+    buttons.forEach((b, i) => { const on = ranges[i][0] === range; b.className = 'btn s ' + (on ? 'primary' : 'quiet'); b.setAttribute('aria-pressed', String(on)); });
     if (!charts.children.length) fill(charts, skeleton(), skeleton());
     const m = await get('/metrics?range=' + range, { signal }).catch((e) => { if (e.name !== 'AbortError') toast(e.message, 'bad'); });
     if (!m) return;
@@ -38,10 +40,14 @@ export default async function monitoring({ signal, refresh }) {
   load('1h');
 
   const manage = can('alerts.manage'), appName = (id) => apps.items.find((a) => a.id === id)?.name || id;
-  const sentence = (r) => `${metricName(r.metric)}${r.appId ? ' · ' + appName(r.appId) : ''} ${t('above', 'şunun üstünde:')} ${r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold)} · ${duration(r.forSeconds * 1000)}`;
+  const sentence = (r) => {
+    const what = metricName(r.metric) + (r.appId ? ' · ' + appName(r.appId) : ''), limit = r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold), min = num(r.forSeconds / 60);
+    return t(`${what}: above ${limit} for ${min} min`, `${what}: ${min} dakika boyunca ${limit} üstünde`);
+  };
+  const limitLabel = (metric) => metric === 'load' ? t('Warn above (waiting jobs per core)', 'Şunun üstünde uyar (çekirdek başına bekleyen iş)') : t('Warn above (%)', 'Şunun üstünde uyar (%)');
   const edit = (r) => dialog(r ? t('Change warning', 'Uyarıyı değiştir') : t('New warning', 'Yeni uyarı'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const b = { metric: v.metric, threshold: v.threshold, forSeconds: v.minutes * 60, appId: v.appId, enabled: v.enabled }; await (r ? put('/alerts/' + r.id, b) : post('/alerts', b)); close(); refresh(); } },
-    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]) }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
-    h('div', { class: 'cols' }, field('threshold', t('Warn above (%)', 'Şunun üstünde uyar (%)'), { type: 'number', min: 1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
+    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = e.target.value === 'load' ? 2 : 90; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
+    h('div', { class: 'cols' }, field('threshold', limitLabel(r?.metric), { type: 'number', min: 0.1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
 
   return [
     head(t('Resources', 'Kaynaklar'), `${sys.hostname} · ${sys.platform || sys.os} · ${t('up for', 'açık kalma süresi:')} ${duration(sys.uptimeSeconds * 1000)}`),

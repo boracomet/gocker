@@ -9,7 +9,7 @@ export default async function notifications({ params, signal, refresh }) {
   const mail = can('mail.manage'), alerts = can('alerts.manage'), tab = params.tab || (mail ? 'mail' : 'channels');
   if (!mail && !alerts) throw new Error(t('Your role does not include this page.', 'Rolünüz bu sayfayı içermiyor.'));
   return [head(t('Mail and alerts', 'E-posta ve bildirimler'), t('How Gocker reaches you and your team.', 'Gocker’ın size ve ekibinize nasıl haber vereceği.')),
-    tabs([mail && ['mail', t('Mail account', 'E-posta hesabı'), '#/notifications/mail'], mail && ['outbox', t('Sent mail', 'Giden kutusu'), '#/notifications/outbox'], mail && ['dns', t('Will it reach the inbox?', 'Gelen kutusuna düşer mi?'), '#/notifications/dns'], alerts && ['channels', t('Alerts', 'Bildirimler'), '#/notifications/channels']], tab, t('Mail and alerts', 'E-posta ve bildirimler')),
+    tabs([mail && ['mail', t('Mail account', 'E-posta hesabı'), '#/notifications/mail'], mail && ['outbox', t('Sent mail', 'Giden kutusu'), '#/notifications/outbox'], mail && ['dns', t('Will it reach the inbox?', 'Gelen kutusuna düşer mi?'), '#/notifications/dns'], alerts && ['channels', t('Alerts', 'Uyarılar'), '#/notifications/channels']], tab, t('Mail and alerts', 'E-posta ve bildirimler')),
     await ({ mail: account, outbox, dns, channels }[tab] || account)()];
 
   async function account() {

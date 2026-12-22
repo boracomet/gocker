@@ -32,10 +32,12 @@ const menu = () => [
 ];
 
 const root = document.getElementById('app');
-let main, page = null, seq = 0;
+let main, page = null, seq = 0, shown = null;
 
 function frame() {
-  const toggle = (open) => root.classList.toggle('menu-open', open);
+  const opener = () => root.querySelector('.topbar [aria-expanded]');
+  const toggle = (open) => { root.classList.toggle('menu-open', open); opener()?.setAttribute('aria-expanded', String(open)); if (open) requestAnimationFrame(() => root.querySelector('.side .nav a')?.focus()); };
+  root.onkeydown = (e) => { if (e.key === 'Escape' && root.classList.contains('menu-open')) { toggle(false); opener()?.focus(); } };
   const brand = () => h('a', { class: 'brand', href: '#/' }, h('img', { src: '/assets/img/mark.svg', alt: '' }), 'Gocker');
   const items = menu(), nav = h('nav', { class: 'nav', 'aria-label': t('Main menu', 'Ana menü') });
   items.forEach((m, i) => {
@@ -44,7 +46,7 @@ function frame() {
   });
   main = h('main', { class: 'main', id: 'main' });
   const me = state.me, initials = (me.name || me.email).split(/\s+/).map((w) => [...w][0]).slice(0, 2).join('').toLocaleUpperCase(lang());
-  fill(root, h('header', { class: 'topbar' }, brand(), h('div', { class: 'row', style: 'gap:.2rem' }, themeToggle(), btn('', () => toggle(true), { icon: 'menu', kind: 'quiet icon', aria: t('Open menu', 'Menüyü aç') }))), h('div', { class: 'scrim', onclick: () => toggle(false) }),
+  fill(root, h('header', { class: 'topbar' }, brand(), h('div', { class: 'row', style: 'gap:.2rem' }, themeToggle(), btn('', () => toggle(true), { icon: 'menu', kind: 'quiet icon', aria: t('Open menu', 'Menüyü aç'), expanded: 'false' }))), h('div', { class: 'scrim', onclick: () => toggle(false) }),
     h('div', { class: 'shell' }, h('aside', { class: 'side', onclick: (e) => e.target.closest('a') && toggle(false) }, h('div', { class: 'brand-row' }, brand(), themeToggle()), nav, h('div', { class: 'me' }, h('a', { href: '#/settings/profile' }, h('span', { class: 'avatar' }, initials), h('span', { class: 'grow' }, h('strong', { class: 'break' }, me.name), h('span', { class: 'small muted', style: 'display:block' }, roleName(me))))) ), main));
 }
 export const roleName = (x) => ({ owner: t('Owner', 'Sahip'), admin: t('Administrator', 'Yönetici'), developer: t('Developer', 'Geliştirici'), viewer: t('Viewer', 'İzleyici') })[x.roleId || x.id] || x.roleName || x.name;
@@ -78,8 +80,10 @@ async function route() {
   if (!main?.isConnected) frame();
   const m = match(path);
   for (const a of root.querySelectorAll('.nav a')) { if (a.dataset.id === m?.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
-  const view = h('div', { class: 'page' }, skeleton());
-  fill(main, view);
+  // The page that is already open stays visible while it loads again.
+  const same = shown === location.hash && !!main.firstChild;
+  const view = h('div', { class: 'page' }, !same && skeleton());
+  if (!same) fill(main, view);
   try {
     if (!m) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
     if (m.cap && !can(m.cap)) throw Object.assign(new Error(t('Your role does not include this page. Ask an administrator if you need it.', 'Rolünüz bu sayfayı içermiyor. Gerekiyorsa bir yöneticiye sorun.')), { status: 403 });
@@ -87,12 +91,16 @@ async function route() {
     const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => my === seq && route() });
     if (my !== seq) return;
     fill(view, content);
+    if (same) fill(main, view);
+    shown = location.hash;
     view.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     const h1 = view.querySelector('h1');
     document.title = (h1?.textContent || 'Gocker') + ' · Gocker';
-    if (my > 1) h1?.focus({ preventScroll: true });
+    if (my > 1 && !same) h1?.focus({ preventScroll: true });
   } catch (e) {
     if (my !== seq || e.name === 'AbortError' || e.status === 401) return;
+    shown = null;
+    fill(main, view);
     fill(view, head(e.status === 404 ? t('Not found', 'Bulunamadı') : t('This page could not be opened', 'Bu sayfa açılamadı')), note('bad', e.message), h('div', { class: 'row' }, btn(t('Try again', 'Tekrar dene'), route, { icon: 'restart' }), btn(t('Go to overview', 'Genel bakışa git'), null, { href: '#/', kind: 'quiet' })));
   }
 }
@@ -103,7 +111,7 @@ export async function reloadMe() {
 }
 
 async function start() {
-  main = null;
+  main = shown = null;
   try { await reloadMe(); } catch (e) {
     state.me = null;
     if (e.status !== 401) return fill(root, h('div', { class: 'gate-form', style: 'min-height:100dvh' }, h('div', null, h('img', { src: '/assets/img/gocker.svg', alt: '', width: 220 }), h('h1', null, t('We cannot reach the panel', 'Panele ulaşamıyoruz')), note('bad', e.message), btn(t('Try again', 'Tekrar dene'), start, { icon: 'restart' }))));

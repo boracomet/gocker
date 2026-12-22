@@ -36,5 +36,6 @@ export function duration(ms) {
   if (s < 60) return s + t(' s', ' sn');
   if (s < 3600) return Math.floor(s / 60) + t(' min ', ' dk ') + (s % 60) + t(' s', ' sn');
   if (s < 86400) return Math.floor(s / 3600) + t(' h ', ' sa ') + Math.floor((s % 3600) / 60) + t(' min', ' dk');
-  return Math.floor(s / 86400) + t(' days', ' gün');
+  const d = Math.floor(s / 86400);
+  return d + t(d === 1 ? ' day' : ' days', ' gün');
 }

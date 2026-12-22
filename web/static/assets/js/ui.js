@@ -21,7 +21,7 @@ function add(e, children) {
 }
 export function fill(e, ...children) { e.replaceChildren(); add(e, children); return e; }
 
-export const btn = (label, onclick, o = {}) => h(o.href ? 'a' : 'button', { class: 'btn ' + (o.kind || ''), type: o.href ? undefined : o.submit ? 'submit' : 'button', href: o.href, target: o.target, rel: o.target ? 'noopener' : undefined, 'aria-label': o.aria, title: o.aria, disabled: o.disabled, onclick: onclick && ((e) => run(e.currentTarget, onclick)) }, o.icon && icon(o.icon), label);
+export const btn = (label, onclick, o = {}) => h(o.href ? 'a' : 'button', { class: 'btn ' + (o.kind || ''), type: o.href ? undefined : o.submit ? 'submit' : 'button', href: o.href, target: o.target, rel: o.target ? 'noopener' : undefined, 'aria-label': o.aria, title: o.aria, 'aria-expanded': o.expanded, disabled: o.disabled, onclick: onclick && ((e) => run(e.currentTarget, onclick)) }, o.icon && icon(o.icon), label);
 
 // run shows a button as busy while its work is going on, and says so when it fails.
 export async function run(el, fn) {
@@ -53,7 +53,19 @@ export const check = (name, label, checked, help) => h('label', { class: 'check'
 export function choices(name, label, items, value, onchange) {
   const hidden = h('input', { type: 'hidden', name, value: value ?? '' });
   const buttons = items.map((i) => h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(i.value === value), disabled: i.disabled, onclick: (e) => { hidden.value = i.value; for (const b of buttons) b.setAttribute('aria-checked', String(b === e.currentTarget)); onchange?.(i.value); } }, i.icon && icon(i.icon), h('span', null, h('strong', null, i.title), i.text && h('span', null, i.text))));
-  return h('div', { class: 'choices', role: 'radiogroup', 'aria-label': label }, buttons, hidden);
+  // Like real radio buttons: one stop for the Tab key, arrows move between the cards.
+  const live = () => buttons.filter((b) => !b.disabled);
+  const stop = (cur) => { for (const b of buttons) b.tabIndex = b === cur ? 0 : -1; };
+  stop(live().find((b) => b.getAttribute('aria-checked') === 'true') || live()[0]);
+  return h('div', { class: 'choices', role: 'radiogroup', 'aria-label': label, onclick: (e) => { const b = e.target.closest('.choice'); if (b) stop(b); }, onkeydown: (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], all = live();
+    if (!step || !all.length) return;
+    e.preventDefault();
+    const b = all[(all.indexOf(e.target.closest('.choice')) + step + all.length) % all.length];
+    stop(b);
+    b.focus();
+    if (value !== null) b.click(); // null: choosing opens the next step, so arrows only move
+  } }, buttons, hidden);
 }
 
 // form: values() of all named inputs go to onsubmit; an error is shown at its field, or on top.
@@ -71,6 +83,7 @@ export function form(o, ...children) {
   function show(err) {
     const input = err.field && f.querySelector(`[name="${CSS.escape(err.field)}"]:not([type=hidden])`);
     if (!input) { top.hidden = false; fill(top, note('bad', err.message)); top.scrollIntoView({ block: 'nearest' }); return; }
+    for (let d = input.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
     input.setAttribute('aria-invalid', 'true');
     document.getElementById(input.id + 'h')?.append(h('div', { class: 'error', role: 'alert' }, err.message));
     input.focus();
@@ -94,7 +107,8 @@ export function dialog(title, build, o = {}) {
     d.append(h('div', { class: 'dlg' }, h('div', { class: 'between' }, h('h2', null, title), !o.sticky && btn('', () => close(), { icon: 'x', kind: 'quiet icon s', aria: t('Close', 'Kapat') })), build(close)));
     document.body.append(d);
     d.showModal();
-    d.querySelector('[autofocus], input:not([type=hidden]), select, textarea')?.focus();
+    // Not in a dialog that scrolls: focus would jump over the first steps.
+    if (d.scrollHeight <= d.clientHeight) d.querySelector('[autofocus], input:not([type=hidden]), select, textarea')?.focus();
   });
 }
 // confirm resolves with {extra} when the person agreed, else undefined.
@@ -111,9 +125,11 @@ export function themeToggle() {
   return b;
 }
 
-let toasts;
+const toasts = h('div', { class: 'toasts', popover: 'manual', role: 'status', 'aria-live': 'polite' });
+document.body.append(toasts);
 export function toast(text, kind = '') {
-  if (!toasts) document.body.append(toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }));
+  // Shown again each time, so it lies above a dialog that opened in the meantime.
+  if (toasts.showPopover) { if (toasts.matches(':popover-open')) toasts.hidePopover(); toasts.showPopover(); }
   const e = h('div', { class: 'toast ' + kind }, text);
   toasts.append(e);
   setTimeout(() => e.remove(), kind === 'bad' ? 8000 : 4000);
