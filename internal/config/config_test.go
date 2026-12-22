@@ -1,0 +1,54 @@
+package config
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func clear(t *testing.T) {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_SECRET", "GOCKER_DEV", "GOCKER_SERVICE"} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	clear(t)
+	t.Setenv("HOME", t.TempDir()) // the user folder is looked up from here on Unix
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PanelAddr != "127.0.0.1:7878" {
+		t.Fatalf("the panel must only listen on this machine by default, got %s", c.PanelAddr)
+	}
+	if !filepath.IsAbs(c.DataDir) {
+		t.Fatalf("data folder is not absolute: %s", c.DataDir)
+	}
+	if !privileged() && (c.HTTPAddr != "127.0.0.1:8080" || c.HTTPSAddr != "off") {
+		t.Fatalf("without administrator rights: %s, %s", c.HTTPAddr, c.HTTPSAddr)
+	}
+	if c.Dev {
+		t.Fatal("developer mode must be off by default")
+	}
+}
+
+func TestEnvironment(t *testing.T) {
+	clear(t)
+	dir := t.TempDir()
+	t.Setenv("GOCKER_DATA", dir)
+	t.Setenv("GOCKER_ADDR", "127.0.0.1:9000")
+	t.Setenv("GOCKER_HTTP", "off")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HTTPAddr != "off" || c.PanelAddr != "127.0.0.1:9000" || c.Path("a", "b") != filepath.Join(dir, "a", "b") {
+		t.Fatalf("got %+v", c)
+	}
+	for _, bad := range []string{"7878", "off"} {
+		t.Setenv("GOCKER_ADDR", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("GOCKER_ADDR=%s must be refused", bad)
+		}
+	}
+}
