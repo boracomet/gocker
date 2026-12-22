@@ -1,0 +1,225 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/alerts"
+	"github.com/boracomet/gocker/internal/auth"
+	"github.com/boracomet/gocker/internal/backup"
+	"github.com/boracomet/gocker/internal/build"
+	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/config"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/deploy"
+	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/gitsrc"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/mail"
+	"github.com/boracomet/gocker/internal/metrics"
+	"github.com/boracomet/gocker/internal/notify"
+	"github.com/boracomet/gocker/internal/proxy"
+	gruntime "github.com/boracomet/gocker/internal/runtime"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/security"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/tunnel"
+	"github.com/boracomet/gocker/web"
+)
+
+func openStore(cfg config.Config) (*store.Store, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	box, err := secret.Open(cfg.DataDir, cfg.Secret)
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(cfg.Path("gocker.db"), box)
+}
+
+// serve runs everything until ctx ends.
+func serve(ctx context.Context, cfg config.Config) error {
+	debug.SetGCPercent(50) // a little more work for the processor, clearly less memory
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	unlock, err := backup.Lock(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("another Gocker is already using %s: %w", cfg.DataDir, err)
+	}
+	defer unlock()
+
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm()})
+	if err != nil {
+		return err
+	}
+	bus := events.New()
+	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL})
+	notes := notify.New(notify.Options{Store: st, Mail: mailer, Audit: st, PanelURL: tun.PanelURL})
+	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL})
+	if err != nil {
+		return err
+	}
+	process, err := gruntime.NewProcess(cfg.Path("process"))
+	if err != nil {
+		return err
+	}
+	drivers := map[string]core.Driver{
+		core.DriverDocker:  gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir}),
+		core.DriverProcess: process,
+	}
+
+	hookBase := func() string {
+		if tun.Mode() == "public" {
+			return tun.PanelURL()
+		}
+		return "" // GitHub cannot reach a private panel; branches are checked on a timer instead
+	}
+	git := gitsrc.New(gitsrc.Options{Store: st, Audit: st, HookBase: hookBase, Detect: detect})
+
+	var handler http.Handler // set below; the proxy only calls it once it runs
+	var apps *deploy.Service
+	hookHost := func() string {
+		if tun.Mode() == "public" {
+			return tun.PanelHost()
+		}
+		return ""
+	}
+	front := proxy.New(proxy.Options{
+		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"),
+		Email:     func() string { return setting(st, "proxy.email") },
+		PanelHost: hookHost, HookHost: hookHost,
+		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
+		Hooks:  git.HookHandler(),
+		OnCert: func(host string, err error) { apps.OnCert(host, err) },
+	})
+	apps = deploy.New(deploy.Options{
+		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, Confirm: auth.RequireConfirm(),
+	})
+	git.SetDeployer(apps)
+	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
+	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Notify: notes, Audit: st})
+	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir})
+	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
+
+	engine := httpx.New(httpx.Options{
+		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
+		Modules: []httpx.Module{people, about{drivers}, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, mailer, notes, tun, copies},
+	})
+	engine.GET("/healthz", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	handler = engine
+
+	// The address must be free before anything else starts, so a second copy fails with a clear message.
+	main, err := net.Listen("tcp", cfg.PanelAddr)
+	if err != nil {
+		return fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, usage.Run, warn.Run, copies.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+		if err := front.Run(ctx); err != nil {
+			slog.Error("proxy stopped", "err", err)
+		}
+	}} {
+		wg.Go(func() { f(ctx) })
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(main) }()
+	slog.Info("Gocker is running", "version", version, "panel", "http://"+cfg.PanelAddr, "data", cfg.DataDir)
+	if token, needed, err := people.SetupToken(ctx); err != nil {
+		slog.Error("no setup code", "err", err)
+	} else if needed {
+		printWelcome(cfg, token)
+	}
+
+	select {
+	case err = <-failed:
+	case <-ctx.Done():
+		err = nil
+	}
+	cancel()
+	sctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	_ = srv.Shutdown(sctx) // open live streams are cut when time is up
+	_ = srv.Close()
+	wg.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+// extraListeners opens the panel on the tunnel's address too. That address only exists while the tunnel
+// is up, so binding is tried again until it works.
+func extraListeners(ctx context.Context, srv *http.Server, tun *tunnel.Service) {
+	open := map[string]net.Listener{}
+	defer func() {
+		for _, l := range open {
+			_ = l.Close()
+		}
+	}()
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	for {
+		want := map[string]bool{}
+		for _, a := range tun.ExtraListen() {
+			want[a] = true
+			if open[a] != nil {
+				continue
+			}
+			l, err := net.Listen("tcp", a)
+			if err != nil {
+				slog.Debug("tunnel address not available yet", "addr", a, "err", err)
+				continue
+			}
+			open[a] = l
+			slog.Info("the panel also listens on the tunnel", "addr", a)
+			go func() { _ = srv.Serve(l) }()
+		}
+		for a, l := range open {
+			if !want[a] {
+				_ = l.Close()
+				delete(open, a)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tun.Changed():
+		case <-tick.C:
+		}
+	}
+}
+
+func setting(st *store.Store, key string) string {
+	var v string
+	if _, err := st.Setting(context.Background(), key, &v); err != nil {
+		slog.Error("setting not read", "key", key, "err", err)
+	}
+	return v
+}
+
+func detect(dir string) (gitsrc.Detected, error) {
+	p, err := build.Detect(dir)
+	if err != nil {
+		return gitsrc.Detected{}, err
+	}
+	return gitsrc.Detected{Detected: p.Lang, Label: p.Label, Dockerfile: p.HasDockerfile, Port: p.Port, BuildCmd: p.BuildCmd, RunCmd: p.RunCmd, Notes: p.Notes}, nil
+}
