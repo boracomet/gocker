@@ -112,21 +112,21 @@ func openPorts(ctx context.Context, e *env) *Check {
 	}
 	fix := core.T("Make the service listen on 127.0.0.1 only, or block the port in the firewall.", "Hizmetin yalnızca 127.0.0.1 üzerinde dinlemesini sağlayın ya da portu güvenlik duvarında kapatın.")
 	if e.goos == "linux" {
-		fix = core.T(fix.EN+" Ports that Docker opens go around ufw and firewalld: publish those on 127.0.0.1.", fix.TR+" Docker'ın açtığı portlar ufw ve firewalld'yi atlar: onları 127.0.0.1 üzerinde yayınlayın.")
+		fix = core.Join(" ", fix, core.T("Ports that Docker opens go around ufw and firewalld: publish those on 127.0.0.1.", "Docker'ın açtığı portlar ufw ve firewalld'yi atlar: onları 127.0.0.1 üzerinde yayınlayın."))
 	}
 	switch {
 	case len(dangerous) > 0:
 		all := some(dangerous, other)
 		return bad(core.T("A database or control port is open to the network", "Bir veritabanı veya yönetim portu ağa açık"),
-			core.T("These can be attacked directly and may give away all data or the whole machine: "+all, "Bunlara doğrudan saldırılabilir; tüm veriler ya da makinenin kendisi ele geçirilebilir: "+all), fix, portCommand(e))
+			core.Tf("These can be attacked directly and may give away all data or the whole machine: %s", "Bunlara doğrudan saldırılabilir; tüm veriler ya da makinenin kendisi ele geçirilebilir: %s", all), fix, portCommand(e))
 	case len(other) > 0:
 		all := some(other)
 		return warn(core.T("Some ports are open to the network", "Bazı portlar ağa açık"),
-			core.T("Check that you meant to open these: "+all, "Bunları bilerek açtığınızdan emin olun: "+all), fix, portCommand(e))
+			core.Tf("Check that you meant to open these: %s", "Bunları bilerek açtığınızdan emin olun: %s", all), fix, portCommand(e))
 	case len(unsure) > 0:
 		all := some(unsure)
 		return warn(core.T("Some services rely on the firewall alone", "Bazı hizmetleri yalnızca güvenlik duvarı koruyor"),
-			core.T("They listen on all addresses; your firewall may already block them: "+all, "Tüm adreslerde dinliyorlar; güvenlik duvarınız onları zaten engelliyor olabilir: "+all),
+			core.Tf("They listen on all addresses; your firewall may already block them: %s", "Tüm adreslerde dinliyorlar; güvenlik duvarınız onları zaten engelliyor olabilir: %s", all),
 			core.T("Look at the rules and make sure they do not let these ports in. It is safer still when the service listens on 127.0.0.1 only.", "Kurallara bakın ve bu portlara izin vermediklerinden emin olun. Hizmetin yalnızca 127.0.0.1 üzerinde dinlemesi daha da güvenlidir."),
 			rulesCommand(e, wall), portCommand(e))
 	case !e.admin && !seesAll(e):
@@ -135,7 +135,7 @@ func openPorts(ctx context.Context, e *env) *Check {
 	case len(guarded) > 0:
 		all := some(guarded)
 		return okay(core.T("The firewall guards the other ports", "Diğer portları güvenlik duvarı koruyor"),
-			core.T("These programs listen on all addresses, but the firewall lets in only what you allowed: "+all, "Bu programlar tüm adreslerde dinliyor, ancak güvenlik duvarı yalnızca izin verdiklerinizi içeri alıyor: "+all))
+			core.Tf("These programs listen on all addresses, but the firewall lets in only what you allowed: %s", "Bu programlar tüm adreslerde dinliyor, ancak güvenlik duvarı yalnızca izin verdiklerinizi içeri alıyor: %s", all))
 	}
 	return okay(core.T("Only the expected ports are open", "Yalnızca beklenen portlar açık"),
 		core.T("Besides SSH and the web, no program waits for TCP connections on all addresses. We did not look at UDP.", "SSH ve web dışında tüm adreslerde TCP bağlantısı bekleyen bir program yok. UDP'ye bakmadık."))

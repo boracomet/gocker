@@ -147,7 +147,7 @@ func (s *session) askValues(ctx context.Context, app appView, changes []variable
 		if v.Value != nil {
 			continue
 		}
-		value, err := s.secret(ctx, core.T("Value of "+v.Key+" (not shown while you type):", v.Key+" değeri (yazarken görünmez):"), func() (string, error) { return readValue(s.Stdin) })
+		value, err := s.secret(ctx, core.Tf("Value of %s (not shown while you type):", "%s değeri (yazarken görünmez):", v.Key), func() (string, error) { return readValue(s.Stdin) })
 		again := word(app.Slug) + " set " + v.Key
 		switch {
 		case errors.Is(err, errSeveralLines):

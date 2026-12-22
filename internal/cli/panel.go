@@ -172,9 +172,9 @@ func (p *panel) refused(method string, res *http.Response) *core.Error {
 			"The panel does not accept the key in GOCKER_TOKEN. It may have expired or been deleted. Create a new one in the panel: Settings → Devices and keys → New key.",
 			"Panel, GOCKER_TOKEN içindeki anahtarı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. Panelde yenisini oluşturun: Ayarlar → Oturumlar ve anahtarlar → Yeni anahtar.")
 	case e.Status == http.StatusUnauthorized:
-		e.Message = core.T(
-			"The panel does not accept your key. It may have expired or been deleted. Create a new one in the panel (Settings → Devices and keys → New key), then: gocker login "+p.base,
-			"Panel anahtarınızı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. Panelde yenisini oluşturun (Ayarlar → Oturumlar ve anahtarlar → Yeni anahtar), sonra: gocker login "+p.base)
+		e.Message = core.Tf(
+			"The panel does not accept your key. It may have expired or been deleted. Create a new one in the panel (Settings → Devices and keys → New key), then: gocker login %s",
+			"Panel anahtarınızı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. Panelde yenisini oluşturun (Ayarlar → Oturumlar ve anahtarlar → Yeni anahtar), sonra: gocker login %s", p.base)
 	case e.Code == core.ErrForbidden.Code && method != http.MethodGet:
 		e.Message = core.T(
 			"This is not allowed: either your role does not permit it, or your key may only look. For a key that can change things, turn off “May only look, not change” when you create it.",
@@ -232,8 +232,7 @@ func (p *panel) tunnelHint() *core.Error {
 		"%s adresindeki panel yanıt vermiyor. Gocker çalışıyor mu? Yalnızca kendi içinden erişilen başka bir sunucudaysa başka bir pencerede bir tünel açıp açık bırakın:\n\n  ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s KULLANICINIZ@SUNUCUNUZ",
 		p.base, port, panelPort)
 	if !local {
-		e.Message.EN += "\n\nThen: gocker login http://127.0.0.1:" + port
-		e.Message.TR += "\n\nSonra: gocker login http://127.0.0.1:" + port
+		e.Message = core.Join("\n\n", e.Message, core.Tf("Then: gocker login http://127.0.0.1:%s", "Sonra: gocker login http://127.0.0.1:%s", port))
 	}
 	return e
 }

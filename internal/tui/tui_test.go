@@ -324,7 +324,7 @@ func TestVariables(t *testing.T) {
 
 func TestMachineAndSecurity(t *testing.T) {
 	s := start(t, newFake(), 110, 34)
-	s.see("Blog")
+	s.see("Blog", "Makine") // the pages somebody may open are known a moment later
 	s.keys("2")
 	s.see("kaptan", "34%", "5.0 GB / 8.0 GB", "son bir saat", "90 MB / 512 MB")
 	s.keys("tab")
@@ -332,6 +332,8 @@ func TestMachineAndSecurity(t *testing.T) {
 	s.keys("c", "c")
 	s.see("sudo sed")
 	s.keys("l")
+	s.see("Dil", "日本語")
+	s.keys("1")
 	s.see("Anybody can try passwords over SSH")
 }
 

@@ -66,12 +66,7 @@ Buradaki ya da bir sunucudaki panelle (ayrıntı için: gocker help <komut>):
 )
 
 // say picks the language of the person at the terminal.
-func say(en, tr string) string {
-	if cli.Locale() == "tr" {
-		return tr
-	}
-	return en
-}
+func say(en, tr string) string { return core.T(en, tr).In(cli.Locale()) }
 
 func main() {
 	if gruntime.RunHelper() { // started by ourselves to serve a folder of web pages

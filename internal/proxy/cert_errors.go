@@ -68,7 +68,7 @@ func because(e, cause *core.Error) *core.Error {
 		why = cause.Message
 	}
 	full := *e
-	full.Message = core.T(e.Message.EN+" "+why.EN, e.Message.TR+" "+why.TR)
+	full.Message = core.Join(" ", e.Message, why)
 	return &full
 }
 

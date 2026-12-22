@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -126,6 +125,6 @@ func (m *model) saveVar(name string, to *variableValue) tea.Cmd {
 }
 
 func (m *model) dropVar(v core.EnvVar) tea.Cmd {
-	m.ask(fmt.Sprintf(m.t("Delete %s?", "%s silinsin mi?"), one(m.Clean(v.Key, false))), m.t("Its value cannot be brought back.", "Değeri geri getirilemez."), m.t("Delete", "Sil"), true, func() tea.Cmd { return m.saveVar(v.Key, nil) })
+	m.ask(m.tf("Delete %s?", "%s silinsin mi?", one(m.Clean(v.Key, false))), m.t("Its value cannot be brought back.", "Değeri geri getirilemez."), m.t("Delete", "Sil"), true, func() tea.Cmd { return m.saveVar(v.Key, nil) })
 	return nil
 }

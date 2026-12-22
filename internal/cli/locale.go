@@ -1,24 +1,28 @@
 package cli
 
 import (
+	"cmp"
 	"os"
-	"strings"
+
+	"github.com/boracomet/gocker/internal/lang"
 )
 
-// Locale is the language of the person at the terminal, "tr" or "en".
-// The first variable that is set decides, as everywhere on Unix.
+// Locale is the language at the terminal: GOCKER_LANG, then the one of the last sign-in or the one chosen in
+// "gocker tui", else English.
 func Locale() string {
-	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if v := os.Getenv(name); v != "" {
-			return language(v)
-		}
+	if v := os.Getenv("GOCKER_LANG"); v != "" {
+		return cmp.Or(lang.Match(v), "en")
 	}
-	return language(systemLanguage())
+	v, _ := load()
+	return cmp.Or(lang.Match(v.Locale), "en")
 }
 
-func language(tag string) string {
-	if strings.HasPrefix(strings.ToLower(tag), "tr") {
-		return "tr"
+// remember keeps a language that was chosen in the full-screen view.
+func remember(code string) error {
+	v, err := load()
+	if err != nil {
+		return err
 	}
-	return "en"
+	v.Locale = code
+	return save(v)
 }

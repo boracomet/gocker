@@ -59,9 +59,10 @@ func detectGo(s source) (Plan, bool) {
 }
 
 func severalNote(chosen string, others []string) core.Text {
-	return core.Text{
-		EN: "This project holds several programs. Gocker will run " + chosen + "; to run another one, change the build command. Also found: " + strings.Join(others, ", ") + ".",
-		TR: "Bu projede birden fazla program var. Gocker " + chosen + " programını çalıştıracak; başka birini çalıştırmak için derleme komutunu değiştirin. Diğerleri: " + strings.Join(others, ", ") + "."}
+	return core.Tf(
+		"This project holds several programs. Gocker will run %s; to run another one, change the build command. Also found: %s.",
+		"Bu projede birden fazla program var. Gocker %s programını çalıştıracak; başka birini çalıştırmak için derleme komutunu değiştirin. Diğerleri: %s.",
+		chosen, strings.Join(others, ", "))
 }
 
 // goMainPackage finds the program: the top folder, or one under cmd/. others are programs it passed over.
@@ -321,9 +322,10 @@ func detectDotnet(s source) (Plan, bool) {
 		p.recipe.env = []string{"DOTNET_ROLL_FORWARD=Major"} // lets it start on a newer .NET
 		roll, winRoll = "DOTNET_ROLL_FORWARD=Major ", `set "DOTNET_ROLL_FORWARD=Major" && `
 		now := strings.TrimSuffix(version, ".0")
-		p.Notes = append(p.Notes, core.Text{
-			EN: "This project was written for .NET " + old + ", which is no longer supported. Gocker will run it with .NET " + now + ". If something does not work, raise TargetFramework in " + proj + " to net" + version + ".",
-			TR: "Bu proje artık desteklenmeyen .NET " + old + " için yazılmış. Gocker onu .NET " + now + " ile çalıştıracak. Bir şey çalışmazsa " + proj + " dosyasındaki TargetFramework değerini net" + version + " yapın."})
+		p.Notes = append(p.Notes, core.Tf(
+			"This project was written for .NET %s, which is no longer supported. Gocker will run it with .NET %s. If something does not work, raise TargetFramework in %s to net%s.",
+			"Bu proje artık desteklenmeyen .NET %s için yazılmış. Gocker onu .NET %s ile çalıştıracak. Bir şey çalışmazsa %s dosyasındaki TargetFramework değerini net%s yapın.",
+			old, now, proj, version))
 	}
 	if atTop && !strings.Contains(text, "<ProjectReference") {
 		p.recipe.manifests = append([]string{proj}, s.existing("Directory.Build.props", "Directory.Packages.props", "global.json", "nuget.config", "NuGet.Config", "NuGet.config")...)

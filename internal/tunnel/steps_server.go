@@ -145,7 +145,7 @@ func richRule(t tunnelSettings, panel string) string {
 	return fmt.Sprintf(`rule family="ipv4" source address="%s" port port="%s" protocol="tcp" accept`, t.Network, panel)
 }
 
-func join(a, b core.Text) core.Text { return core.T(a.EN+b.EN, a.TR+b.TR) }
+func join(a, b core.Text) core.Text { return core.Join("", a, b) }
 
 // startServerStep can be followed again at any time: every line also restarts a tunnel that is on, because
 // "start" alone would leave the old settings in it.

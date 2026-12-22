@@ -112,7 +112,7 @@ func TestFailingHostsWaitLongerAndLonger(t *testing.T) {
 	if got := b.news.String(); got != "a.example.com name_not_verified" {
 		t.Errorf("the same problem must be told once: %s", got)
 	}
-	if l := b.list(); len(l) != 1 || l[0].Error != errNotReached.Message || l[0].ExpiresAt != 0 {
+	if l := b.list(); len(l) != 1 || l[0].Error.EN != errNotReached.Message.EN || l[0].ExpiresAt != 0 {
 		t.Errorf("list: %+v", l)
 	}
 	b.fail = nil
@@ -175,7 +175,7 @@ func TestTheOwnerCanCutAWaitShort(t *testing.T) {
 
 	b.fail = &acme.Error{ProblemType: "urn:ietf:params:acme:error:rateLimited", StatusCode: 429, Header: map[string][]string{"Retry-After": {"1800"}}}
 	b.after(t, 24*time.Hour)
-	if l := b.list(); l[0].Error != errNotReached.Message {
+	if l := b.list(); l[0].Error.EN != errNotReached.Message.EN {
 		t.Errorf("the useful reason is gone: %+v", l)
 	}
 	b.retry("a.example.com")

@@ -33,7 +33,10 @@ func TestReadyMadeApps(t *testing.T) {
 		here.call("POST", "/apps", m{"name": name, "source": "template", "templateId": id, "env": env}, &a, 200)
 		return site{t, &here, cfg, a.Item.ID, a.Item.Slug}
 	}
-	remove := func(s site) { s.b.call("DELETE", "/apps/"+s.id+"?data=1", nil, nil, 200) }
+	remove := func(s site) { // the password again: this test takes longer than one confirmation lasts
+		s.b.call("POST", "/auth/confirm", m{"password": e2ePassword}, nil, 200)
+		s.b.call("DELETE", "/apps/"+s.id+"?data=1", nil, nil, 200)
+	}
 
 	db := create(t, "postgresql", "Shared database", []m{})
 	defer remove(db)
@@ -50,11 +53,23 @@ func TestReadyMadeApps(t *testing.T) {
 		t.Fatalf("the database does not tell its address: %+v", info)
 	}
 
+	const password = "only-for-this-test-1"
+	shop := create(t, "mariadb", "Shop database", []m{{"key": "password", "value": password, "secret": true}})
+	defer remove(shop)
+	shop.waitLiveWithin(1, 5*time.Minute)
+	// What a person has to fill in, because Gocker cannot know it.
+	fields := map[string][]m{
+		"umami":     {{"key": "databaseUrl", "value": address, "secret": true}},
+		"wordpress": {{"key": "host", "value": shop.slug}, {"key": "password", "value": password, "secret": true}},
+		"adminer":   {{"key": "server", "value": shop.slug}},
+		"static":    {{"key": "title", "value": "Opening soon"}, {"key": "text", "value": "Come back on Monday."}},
+	}
+
 	for _, x := range list.Items {
 		t.Run(x.ID, func(t *testing.T) {
-			env := []m{}
-			if x.ID == "umami" {
-				env = []m{{"key": "databaseUrl", "value": address, "secret": true}}
+			env := fields[x.ID]
+			if env == nil {
+				env = []m{}
 			}
 			s := create(t, x.ID, "Try "+x.ID, env)
 			defer func() {

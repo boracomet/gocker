@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -53,7 +52,7 @@ func (s *session) security(ctx context.Context, in input) error {
 	if in.has("json") {
 		return s.writeJSON(raw)
 	}
-	s.put(s.out, bold, fmt.Sprintf(s.text("Security: %d of 100 (checked %s)", "Güvenlik: 100 üzerinden %d (kontrol: %s)"), v.Score, when(v.CheckedAt)))
+	s.put(s.out, bold, s.textf("Security: %d of 100 (checked %s)", "Güvenlik: 100 üzerinden %d (kontrol: %s)", v.Score, when(v.CheckedAt)))
 	commands := false
 	for _, group := range []struct{ status, name, style string }{
 		{"bad", s.text("Fix this", "Düzeltin"), red},
@@ -77,9 +76,9 @@ func (s *session) security(ctx context.Context, in input) error {
 		}
 	}
 	s.write(s.out, "")
-	rest := fmt.Sprintf(s.text("Good: %d", "İyi: %d"), v.count("ok"))
+	rest := s.textf("Good: %d", "İyi: %d", v.count("ok"))
 	if n := v.count("ignored"); n > 0 {
-		rest += fmt.Sprintf(s.text(" · Ignored: %d", " · Yok sayılan: %d"), n)
+		rest += s.textf(" · Ignored: %d", " · Yok sayılan: %d", n)
 	}
 	s.put(s.out, faint, rest)
 	if commands {

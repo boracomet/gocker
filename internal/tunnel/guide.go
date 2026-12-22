@@ -112,9 +112,11 @@ func (s *Service) sshGuide(os, server string) guide {
 	}
 	busy := core.Tf(" If it says that the address is already in use, port %[1]s is taken on your own computer, for example by a Gocker there. Use the second line then.",
 		" Adresin zaten kullanıldığını (address already in use) söylerse %[1]s portu kendi bilgisayarınızda doludur, örneğin oradaki bir Gocker tarafından. O zaman ikinci satırı kullanın.", s.listenPort)
+	busyCmd := cmd(os, "", "", forward(other))
+	busyCmd.Label = core.Tf("Only if port %s is already in use here", "Yalnızca %s portu burada zaten kullanılıyorsa", s.listenPort)
 	connect := []Command{
 		cmd(os, "Connect", "Bağlanın", forward(s.listenPort)),
-		cmd(os, "Only if port "+s.listenPort+" is already in use here", "Yalnızca "+s.listenPort+" portu burada zaten kullanılıyorsa", forward(other)),
+		busyCmd,
 	}
 	if os == osWindows {
 		connect = append(connect, cmd(os, "Only if ssh is not found (Terminal as administrator)", "Yalnızca ssh bulunamazsa (yönetici Terminal)", "Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0"))

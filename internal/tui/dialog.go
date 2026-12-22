@@ -108,7 +108,8 @@ type dialog struct {
 	table       []hint
 	fields      []*input
 	at          int
-	do          func() tea.Cmd // nil: there is nothing to decide
+	do          func() tea.Cmd       // nil: there is nothing to decide
+	choose      func(at int) tea.Cmd // a digit picks a line of the table
 }
 
 func (d *dialog) press(m *model, key, text string) tea.Cmd {
@@ -122,6 +123,9 @@ func (d *dialog) press(m *model, key, text string) tea.Cmd {
 			return nil
 		}
 		return d.do()
+	}
+	if d.choose != nil && len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+		return d.choose(int(key[0] - '1'))
 	}
 	if len(d.fields) == 0 {
 		switch key {

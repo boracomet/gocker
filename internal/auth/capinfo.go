@@ -49,5 +49,5 @@ func roleLabel(id, name string) core.Text {
 	case core.RoleViewer:
 		return core.T("Viewer", "İzleyici")
 	}
-	return core.T(name, name)
+	return core.Plain(name)
 }

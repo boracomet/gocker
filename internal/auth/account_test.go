@@ -220,7 +220,7 @@ func TestMe(t *testing.T) {
 	if r.header.Get("Set-Cookie") == "" {
 		t.Error("the cookie is not extended together with the session")
 	}
-	c.want(400, "bad_locale", "PATCH", "/me", obj{"locale": "de"})
+	c.want(400, "bad_locale", "PATCH", "/me", obj{"locale": "xx"})
 	u := c.want(200, "", "PATCH", "/me", obj{"locale": "tr-TR", "name": " Ayşe "}).body["user"].(obj)
 	if u["locale"] != "tr" || u["name"] != "Ayşe" {
 		t.Errorf("me: %v", u)

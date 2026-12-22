@@ -18,8 +18,8 @@ export default async function home({ signal, refresh }) {
   const items = apps.items, bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
 
   const name = state.me.name.split(' ')[0];
-  const [title, text] = !items.length ? [t(`Hello ${name}, what shall we put online?`, `Merhaba ${name}, neyi yayına alalım?`), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
-    : bad.length ? [bad.length === 1 ? t(`${bad[0].name} needs your attention`, `${bad[0].name} ilginizi bekliyor`) : t(`${bad.length} apps need your attention`, `${bad.length} uygulama ilginizi bekliyor`), tx(bad[0].health) || t('Open it to see what happened.', 'Ne olduğunu görmek için açın.')]
+  const [title, text] = !items.length ? [t('Hello {0}, what shall we put online?', 'Merhaba {0}, neyi yayına alalım?', name), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
+    : bad.length ? [bad.length === 1 ? t('{0} needs your attention', '{0} ilginizi bekliyor', bad[0].name) : t('{0} apps need your attention', '{0} uygulama ilginizi bekliyor', bad.length), tx(bad[0].health) || t('Open it to see what happened.', 'Ne olduğunu görmek için açın.')]
       : busy.length ? [t('A new version is on its way', 'Yeni sürüm yolda'), busy.map((a) => a.name).join(', ')]
         : [t('All your apps are fine', 'Uygulamalarınızın hepsi iyi'), t('Nothing needs you right now.', 'Şu an yapmanız gereken bir şey yok.')];
   const lead = h('p', null, text), check = h('section', { class: 'card' }, h('h2', null, t('Security check', 'Güvenlik kontrolü')), skeleton());
@@ -65,7 +65,7 @@ export function watchApps(signal, refresh, ms, appId) {
 
 const gauge = (label, value, text) => h('div', { class: 'stack-s' }, h('div', { class: 'between small' }, h('span', null, label), h('span', { class: 'num muted' }, text)), meter(value, label));
 
-export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version', 'sürüm') + ' ' + a.current.number)));
+export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))));
 
 // Keeping "Only this machine" is a choice too. The access page remembers here that it was made.
 const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };

@@ -199,9 +199,9 @@ func (s *session) showScan(v scanView, toAllow core.Text) {
 		return
 	}
 	if v.Packages > 0 && !v.Online {
-		s.note(core.T("Packages were not compared with the list of known holes. "+toAllow.EN, "Paketler bilinen açıklar listesiyle karşılaştırılmadı. "+toAllow.TR))
+		s.note(core.Join(" ", core.T("Packages were not compared with the list of known holes.", "Paketler bilinen açıklar listesiyle karşılaştırılmadı."), toAllow))
 	}
-	looked := fmt.Sprintf(s.text("%d files, %d packages", "%d dosya, %d paket"), v.Files, v.Packages)
+	looked := s.textf("%d files, %d packages", "%d dosya, %d paket", v.Files, v.Packages)
 	if len(open) == 0 {
 		s.good(core.Tf("Nothing found (%s).", "Bir şey bulunmadı (%s).", looked))
 		return

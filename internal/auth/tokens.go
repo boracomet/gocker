@@ -87,8 +87,8 @@ func (s *Service) postToken(c *gin.Context) {
 	}
 	s.store.Record(ctx, u, "token.create", "token", t.ID, map[string]any{"name": t.Name, "readOnly": t.ReadOnly, "days": in.Days})
 	s.tellAccount(ctx, u.UserID, core.T("New API token", "Yeni API anahtarı"),
-		core.T("An API token named \""+t.Name+"\" was created for your Gocker account. Programs that have it can act in your name.\n\nIf this was not you, delete it on your account page and change your password.",
-			"Gocker hesabınız için \""+t.Name+"\" adında bir API anahtarı oluşturuldu. Bu anahtara sahip programlar sizin adınıza işlem yapabilir.\n\nBunu siz yapmadıysanız anahtarı hesap sayfanızdan silin ve parolanızı değiştirin."))
+		core.Tf("An API token named \"%s\" was created for your Gocker account. Programs that have it can act in your name.\n\nIf this was not you, delete it on your account page and change your password.",
+			"Gocker hesabınız için \"%s\" adında bir API anahtarı oluşturuldu. Bu anahtara sahip programlar sizin adınıza işlem yapabilir.\n\nBunu siz yapmadıysanız anahtarı hesap sayfanızdan silin ve parolanızı değiştirin.", t.Name))
 	httpx.OK(c, gin.H{"token": token, "item": t})
 }
 

@@ -27,7 +27,7 @@ export default async function newapp({ query, signal }) {
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
 
   function shelf(category) {
-    fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'grid' }, catalog.items.filter((x) => x.category === category).map((x) => h('button', { class: 'card stack-s', type: 'button', onclick: () => template(x) }, h('span', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tile warm' }, icon(x.icon)), h('strong', null, x.name)), h('span', { class: 'muted small' }, tx(x.description)), x.memoryMb > 0 && h('span', { class: 'faint small' }, t('needs about ', 'yaklaşık ') + bytes(x.memoryMb * 1048576) + t(' of memory', ' bellek ister'))))));
+    fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'grid' }, catalog.items.filter((x) => x.category === category).map((x) => h('button', { class: 'card stack-s', type: 'button', onclick: () => template(x) }, h('span', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tile warm' }, icon(x.icon)), h('strong', null, x.name)), h('span', { class: 'muted small' }, tx(x.description)), x.memoryMb > 0 && h('span', { class: 'faint small' }, t('needs about {0} of memory', 'yaklaşık {0} bellek ister', bytes(x.memoryMb * 1048576)))))));
   }
 
   function template(x) {
@@ -90,7 +90,7 @@ export default async function newapp({ query, signal }) {
         if (unused) more.open = true;
         fill(told, problem ? note('warn', problem)
           : unused ? note('warn', h('strong', null, t('This project has a Dockerfile, and that needs Docker.', 'Bu projenin bir Dockerfile dosyası var ve bunun için Docker gerekir.')), h('p', null, t('To run it directly on this machine, type its start command below, under Advanced.', 'Doğrudan bu makinede çalıştırmak için başlatma komutunu aşağıda, Gelişmiş bölümüne yazın.')), notes)
-            : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t(`This looks like ${found.label}. We know how to run it.`, `Bu bir ${found.label} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.`)), notes)
+            : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t('This looks like {0}. We know how to run it.', 'Bu bir {0} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.', found.label)), notes)
               : note('warn', t('We could not recognise this code. Add a Dockerfile, or fill in the commands below.', 'Bu kodu tanıyamadık. Bir Dockerfile ekleyin ya da aşağıdaki komutları doldurun.')));
       };
       tell(driver);
@@ -101,7 +101,7 @@ export default async function newapp({ query, signal }) {
         } },
         field('name', t('Name', 'Ad'), { value: old.name ?? repo.fullName.split('/').pop(), maxlength: 60 }),
         h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) }), port),
-        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t(`Whenever ${branch} changes on GitHub.`, `GitHub'da ${branch} her değiştiğinde.`)),
+        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t('Whenever {0} changes on GitHub.', "GitHub'da {0} her değiştiğinde.", branch)),
         web,
         h('details', null, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     }

@@ -326,11 +326,11 @@ func (m *model) ago(ms int64) string {
 	case d < time.Minute:
 		return m.t("just now", "az önce")
 	case d < time.Hour:
-		return fmt.Sprintf(m.t("%d min ago", "%d dk önce"), int(d.Minutes()))
+		return m.tf("%d min ago", "%d dk önce", int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf(m.t("%d h ago", "%d sa önce"), int(d.Hours()))
+		return m.tf("%d h ago", "%d sa önce", int(d.Hours()))
 	case d < 30*24*time.Hour:
-		return fmt.Sprintf(m.t("%d days ago", "%d gün önce"), int(d.Hours()/24))
+		return m.tf("%d days ago", "%d gün önce", int(d.Hours()/24))
 	}
 	return time.UnixMilli(ms).Format("2006-01-02")
 }
@@ -338,9 +338,9 @@ func (m *model) ago(ms int64) string {
 func (m *model) long(seconds uint64) string {
 	d := time.Duration(seconds) * time.Second
 	if d >= 48*time.Hour {
-		return fmt.Sprintf(m.t("%d days", "%d gün"), int(d.Hours()/24))
+		return m.tf("%d days", "%d gün", int(d.Hours()/24))
 	}
-	return fmt.Sprintf(m.t("%d h %d min", "%d sa %d dk"), int(d.Hours()), int(d.Minutes())%60)
+	return m.tf("%d h %d min", "%d sa %d dk", int(d.Hours()), int(d.Minutes())%60)
 }
 
 const whale = `        ʕ◔ϖ◔ʔ

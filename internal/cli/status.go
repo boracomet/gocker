@@ -129,7 +129,7 @@ func (s *session) machineLines(m systemView, p part) {
 		facts = append(facts, word(m.Platform))
 	}
 	if m.Cores > 0 {
-		facts = append(facts, fmt.Sprintf(s.text("%d cores", "%d çekirdek"), m.Cores))
+		facts = append(facts, s.textf("%d cores", "%d çekirdek", m.Cores))
 	}
 	if m.UptimeSeconds > 0 {
 		facts = append(facts, s.uptime(time.Duration(m.UptimeSeconds)*time.Second))
@@ -199,7 +199,7 @@ func (s *session) alertLines(list alertView, apps []appView, p part) {
 		s.fact(name, s.text("none", "yok"))
 		return
 	}
-	s.fact(name, fmt.Sprintf(s.text("%d open", "%d açık"), len(open)))
+	s.fact(name, s.textf("%d open", "%d açık", len(open)))
 	for _, line := range open {
 		s.detail(yellow, line)
 	}
@@ -224,12 +224,12 @@ func (s *session) securityFact(v securityView, err error) string {
 		return s.unread()
 	}
 	bad, warn := v.count("bad"), v.count("warn")
-	fact := fmt.Sprintf(s.text("%d of 100", "100 üzerinden %d"), v.Score)
+	fact := s.textf("%d of 100", "100 üzerinden %d", v.Score)
 	if bad > 0 {
-		fact += fmt.Sprintf(s.text(" · %d to fix", " · düzeltilmesi gereken: %d"), bad)
+		fact += s.textf(" · %d to fix", " · düzeltilmesi gereken: %d", bad)
 	}
 	if warn > 0 {
-		fact += fmt.Sprintf(s.text(" · %d better to fix", " · düzeltilmesi iyi olur: %d"), warn)
+		fact += s.textf(" · %d better to fix", " · düzeltilmesi iyi olur: %d", warn)
 	}
 	if bad+warn > 0 {
 		fact += " · gocker security"
@@ -239,14 +239,15 @@ func (s *session) securityFact(v securityView, err error) string {
 
 func (s *session) decimal(v float64) string {
 	n := fmt.Sprintf("%.1f", v)
-	if s.locale == "tr" {
+	switch s.locale {
+	case "tr", "de", "es", "fr", "pt":
 		n = strings.Replace(n, ".", ",", 1)
 	}
 	return n
 }
 
 func (s *session) percent(v float64) string {
-	return fmt.Sprintf(s.text("%.0f%%", "%%%.0f"), v)
+	return s.textf("%.0f%%", "%%%.0f", v)
 }
 
 func (s *session) share(used, total uint64) string {
@@ -269,15 +270,18 @@ func (s *session) bytes(n uint64) string {
 }
 
 func (s *session) uptime(d time.Duration) string {
-	n, one, many, tr := int(d.Hours())/24, "up for %d day", "up for %d days", "%d gündür açık"
-	if n == 0 {
-		n, one, many, tr = int(d.Hours()), "up for %d hour", "up for %d hours", "%d saattir açık"
+	switch hours, minutes := int(d.Hours()), int(d.Minutes()); {
+	case hours >= 48:
+		return s.textf("up for %d days", "%d gündür açık", hours/24)
+	case hours >= 24:
+		return s.text("up for 1 day", "1 gündür açık")
+	case hours >= 2:
+		return s.textf("up for %d hours", "%d saattir açık", hours)
+	case hours == 1:
+		return s.text("up for 1 hour", "1 saattir açık")
+	case minutes == 1:
+		return s.text("up for 1 minute", "1 dakikadır açık")
+	default:
+		return s.textf("up for %d minutes", "%d dakikadır açık", minutes)
 	}
-	if n == 0 {
-		n, one, many, tr = int(d.Minutes()), "up for %d minute", "up for %d minutes", "%d dakikadır açık"
-	}
-	if n != 1 {
-		one = many
-	}
-	return fmt.Sprintf(s.text(one, tr), n)
 }

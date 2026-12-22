@@ -274,7 +274,7 @@ func (m *model) drawCard(p *pane, a app) {
 	}
 	if d := a.Latest; d != nil && d.Status == core.DeployFailed {
 		p.add("")
-		p.add(strong(m.th.bad, fmt.Sprintf(m.t("Version %d did not go live", "%d numaralı sürüm yayına giremedi"), d.Number)))
+		p.add(strong(m.th.bad, m.tf("Version %d did not go live", "%d numaralı sürüm yayına giremedi", d.Number)))
 		p.text(m.th.soft, d.Error.In(m.Locale))
 	}
 }
@@ -425,7 +425,7 @@ type started struct {
 
 func (m *model) deploy(a app) tea.Cmd {
 	m.ask(m.t("Publish the newest version?", "En yeni sürüm yayınlansın mı?"),
-		fmt.Sprintf(m.t("The newest code or image of %s is prepared and then takes over. The version that is online now keeps running until then.", "%s uygulamasının en yeni kodu ya da imajı hazırlanır, sonra yayına geçer. O ana kadar şu anki sürüm çalışmaya devam eder."), one(a.Name)),
+		m.tf("The newest code or image of %s is prepared and then takes over. The version that is online now keeps running until then.", "%s uygulamasının en yeni kodu ya da imajı hazırlanır, sonra yayına geçer. O ana kadar şu anki sürüm çalışmaya devam eder.", one(a.Name)),
 		m.t("Publish", "Yayınla"), false, func() tea.Cmd {
 			return fetch(m, false, http.MethodPost, "/apps/"+url.PathEscape(a.ID)+"/deploy", struct{}{}, func(s started) tea.Cmd { return m.openVersion(s.Deployment) })
 		})
@@ -436,8 +436,8 @@ func (m *model) rollback(a app, v version) tea.Cmd {
 	if !v.CanRollback {
 		return m.say("", m.t("You cannot go back to this version: it is online now, never worked or is not kept any more.", "Bu sürüme dönülemez: şu an yayında, hiç çalışmadı ya da artık saklanmıyor."))
 	}
-	m.ask(fmt.Sprintf(m.t("Go back to version %d?", "%d numaralı sürüme dönülsün mü?"), v.Number),
-		fmt.Sprintf(m.t("%s runs the way it did then. Your stored data is not changed.", "%s o zamanki haliyle çalışır. Saklanan verileriniz değişmez."), one(a.Name)),
+	m.ask(m.tf("Go back to version %d?", "%d numaralı sürüme dönülsün mü?", v.Number),
+		m.tf("%s runs the way it did then. Your stored data is not changed.", "%s o zamanki haliyle çalışır. Saklanan verileriniz değişmez.", one(a.Name)),
 		m.t("Go back", "Geri dön"), false, func() tea.Cmd {
 			return fetch(m, false, http.MethodPost, "/apps/"+url.PathEscape(a.ID)+"/rollback", map[string]string{"deploymentId": v.ID}, func(s started) tea.Cmd { return m.openVersion(s.Deployment) })
 		})
@@ -445,7 +445,7 @@ func (m *model) rollback(a app, v version) tea.Cmd {
 }
 
 func (m *model) stopVersion(d core.Deployment) tea.Cmd {
-	m.ask(fmt.Sprintf(m.t("Cancel version %d?", "%d numaralı sürüm iptal edilsin mi?"), d.Number), "", m.t("Cancel the version", "Sürümü iptal et"), true, func() tea.Cmd {
+	m.ask(m.tf("Cancel version %d?", "%d numaralı sürüm iptal edilsin mi?", d.Number), "", m.t("Cancel the version", "Sürümü iptal et"), true, func() tea.Cmd {
 		return fetch(m, false, http.MethodPost, "/deployments/"+url.PathEscape(d.ID)+"/cancel", struct{}{}, func(struct{}) tea.Cmd { return nil })
 	})
 	return nil
@@ -461,14 +461,14 @@ func (m *model) startOrStop(a app) tea.Cmd {
 	if a.State == "stopped" {
 		return m.act(a, "start", m.t("%s was started.", "%s başlatıldı."))
 	}
-	m.ask(fmt.Sprintf(m.t("Stop %s?", "%s durdurulsun mu?"), one(a.Name)), m.t("Nobody can reach it until you start it again. Its data is kept.", "Yeniden başlatana kadar kimse ulaşamaz. Verileri saklanır."), m.t("Stop", "Durdur"), true, func() tea.Cmd {
+	m.ask(m.tf("Stop %s?", "%s durdurulsun mu?", one(a.Name)), m.t("Nobody can reach it until you start it again. Its data is kept.", "Yeniden başlatana kadar kimse ulaşamaz. Verileri saklanır."), m.t("Stop", "Durdur"), true, func() tea.Cmd {
 		return m.act(a, "stop", m.t("%s was stopped. Its data is kept.", "%s durduruldu. Verileri saklanıyor."))
 	})
 	return nil
 }
 
 func (m *model) restart(a app) tea.Cmd {
-	m.ask(fmt.Sprintf(m.t("Restart %s?", "%s yeniden başlatılsın mı?"), one(a.Name)), m.t("It is not reachable for a few seconds.", "Birkaç saniye ulaşılamaz."), m.t("Restart", "Yeniden başlat"), false, func() tea.Cmd {
+	m.ask(m.tf("Restart %s?", "%s yeniden başlatılsın mı?", one(a.Name)), m.t("It is not reachable for a few seconds.", "Birkaç saniye ulaşılamaz."), m.t("Restart", "Yeniden başlat"), false, func() tea.Cmd {
 		return m.act(a, "restart", m.t("%s was restarted.", "%s yeniden başlatıldı."))
 	})
 	return nil

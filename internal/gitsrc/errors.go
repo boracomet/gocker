@@ -130,9 +130,9 @@ func githubError(status int, h http.Header, body []byte, n need, anonymous bool,
 				"GitHub hesap bağlamadan saatte yalnızca birkaç isteğe izin veriyor. Bir GitHub hesabı bağlamak bu sınırı kaldırır.")
 		}
 		if n := int(until.Sub(now).Round(time.Minute) / time.Minute); n > 1 {
-			msg = core.Text{EN: fmt.Sprintf("%s Try again in about %d minutes.", msg.EN, n), TR: fmt.Sprintf("%s Yaklaşık %d dakika sonra tekrar deneyin.", msg.TR, n)}
+			msg = core.Join(" ", msg, core.Tf("Try again in about %d minutes.", "Yaklaşık %d dakika sonra tekrar deneyin.", n))
 		} else {
-			msg = core.Text{EN: msg.EN + " Try again in a minute.", TR: msg.TR + " Bir dakika sonra tekrar deneyin."}
+			msg = core.Join(" ", msg, core.T("Try again in a minute.", "Bir dakika sonra tekrar deneyin."))
 		}
 		return (&core.Error{Status: http.StatusTooManyRequests, Code: "github_rate_limited", Message: msg}).With(cause)
 	}

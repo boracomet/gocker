@@ -233,10 +233,7 @@ func messageOf(err error) core.Text {
 }
 
 func join(a, b core.Text) core.Text {
-	if a.IsZero() || b.IsZero() {
-		return core.T(a.EN+b.EN, a.TR+b.TR)
-	}
-	return core.T(a.EN+" "+b.EN, a.TR+" "+b.TR)
+	return core.Join(" ", a, b)
 }
 
 // explain puts a sentence behind the message of an error and keeps its cause for the log.

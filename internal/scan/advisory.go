@@ -312,7 +312,7 @@ func packageFinding(p pkg, g []*advisory) (f Finding, problem string) {
 	}
 	detail := core.T("The database of known problems gives no short description.", "Bilinen sorunlar veritabanında kısa bir açıklama yok.")
 	if summary != "" {
-		detail = core.T("From the database of known problems: "+summary, "Bilinen sorunlar veritabanından (İngilizce): "+summary)
+		detail = core.Tf("From the database of known problems: %s", "Bilinen sorunlar veritabanından (İngilizce): %s", summary)
 	}
 	if p.Dev {
 		severity = lower(severity, 1)

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 // The rule browsers use for <input type="email"> (HTML standard). ASCII only, so look-alike letters cannot imitate somebody.
@@ -59,14 +60,13 @@ func hasHidden(s string) bool {
 	return before == joiner || !utf8.ValidString(s)
 }
 
-// validLocale accepts "en" and "tr", also with a region such as "tr-TR". Empty means English.
+// validLocale accepts every language Gocker speaks, also with a region such as "tr-TR". Empty means English.
 func validLocale(s string) (string, error) {
-	lang, _, _ := strings.Cut(strings.ToLower(s), "-")
-	switch lang {
-	case "", "en":
+	if s == "" {
 		return "en", nil
-	case "tr":
-		return "tr", nil
 	}
-	return "", core.Bad("locale", "bad_locale", core.T("Choose English or Turkish.", "İngilizce ya da Türkçe seçin."))
+	if code := lang.Match(s); code != "" {
+		return code, nil
+	}
+	return "", core.Bad("locale", "bad_locale", core.T("Gocker does not speak this language yet.", "Gocker bu dili henüz bilmiyor."))
 }

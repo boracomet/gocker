@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -77,7 +78,7 @@ func (s *Service) streamDeployment(c *gin.Context) {
 			if !more {
 				return
 			}
-			if d != sent {
+			if !reflect.DeepEqual(d, sent) {
 				if !send(events.Message{Event: "status", Data: d}) {
 					return
 				}

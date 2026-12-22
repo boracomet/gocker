@@ -9,9 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// systemLanguage is unknown here: terminals on these systems set LANG themselves.
-func systemLanguage() string { return "" }
-
 func understandsColour(*os.File) bool { return os.Getenv("TERM") != "dumb" }
 
 // arrives reports whether a terminal has something to read now or within the time.

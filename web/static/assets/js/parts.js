@@ -15,7 +15,7 @@ export const deployState = (d) => status(...({
 export const isBusy = (d) => ['queued', 'building', 'starting'].includes(d?.status);
 
 export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği') })[d.trigger] || d.trigger;
-export const deployTitle = (d) => d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version', 'Sürüm') + ' ' + d.number);
+export const deployTitle = (d) => d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
 export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
@@ -60,7 +60,7 @@ export function envEditor(items = [], stored = false) {
   return { el: box, get() {
     const list = [...rows.children].map((r) => r.read()).filter((v) => v.key || v.value);
     const bad = list.find((v) => !KEY.test(v.key));
-    if (bad) throw new Error(t(`"${bad.key}" cannot be a variable name. Use letters, digits and _.`, `"${bad.key}" değişken adı olamaz. Harf, rakam ve _ kullanın.`));
+    if (bad) throw new Error(t('"{0}" cannot be a variable name. Use letters, digits and _.', '"{0}" değişken adı olamaz. Harf, rakam ve _ kullanın.', bad.key));
     return list;
   } };
 }

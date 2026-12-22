@@ -1,14 +1,13 @@
 package proxy
 
 import (
-	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 // page is what a visitor sees instead of an app. It never tells how the server works inside.
@@ -77,11 +76,11 @@ func pageIncomplete() page {
 }
 
 // named puts an app's name into a title. The name is a person's own words, so it is escaped by the template.
-func named(name, en, tr string) core.Text {
+func named(name, enFormat, trFormat string) core.Text {
 	if name = strings.TrimSpace(name); name == "" {
-		return core.T(fmt.Sprintf(en, "This app"), fmt.Sprintf(tr, "Bu uygulama"))
+		return core.Tf(enFormat, trFormat, core.T("This app", "Bu uygulama"))
 	}
-	return core.Tf(en, tr, name)
+	return core.Tf(enFormat, trFormat, name)
 }
 
 var pageHTML = template.Must(template.New("page").Parse(`<!doctype html>
@@ -110,7 +109,7 @@ a:focus-visible{outline:3px solid var(--main);outline-offset:3px}
 
 // showPage answers people with a small page and programs with one line of text.
 func showPage(w http.ResponseWriter, r *http.Request, p page) {
-	lang := language(r.Header.Values("Accept-Language"))
+	locale := lang.Accept(r.Header.Values("Accept-Language"))
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Vary", "Accept, Accept-Language")
@@ -121,7 +120,7 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 	if !strings.Contains(strings.ToLower(strings.Join(r.Header.Values("Accept"), ",")), "text/html") {
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(p.status)
-		_, _ = w.Write([]byte(p.title.In(lang) + ". " + p.what.In(lang) + "\n"))
+		_, _ = w.Write([]byte(p.title.In(locale) + ". " + p.what.In(locale) + "\n"))
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -129,36 +128,10 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 	w.WriteHeader(p.status)
 	again := ""
 	if p.again {
-		again = core.T("Try again", "Tekrar dene").In(lang)
+		again = core.T("Try again", "Tekrar dene").In(locale)
 	}
-	err := pageHTML.Execute(w, map[string]string{"Lang": lang, "Title": p.title.In(lang), "What": p.what.In(lang), "Todo": p.todo.In(lang), "Again": again})
+	err := pageHTML.Execute(w, map[string]string{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again})
 	if err != nil {
 		slog.Debug("page not sent", "err", err)
 	}
-}
-
-// language picks Turkish or English from Accept-Language: the one the browser ranks higher, else English.
-func language(accept []string) string {
-	best, rank := "en", 0.0
-	for i, part := range strings.SplitN(strings.Join(accept, ","), ",", 21) {
-		if i == 20 {
-			break // nobody lists that many languages
-		}
-		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		if base != "tr" && base != "en" {
-			continue
-		}
-		q := 1.0
-		if v, ok := strings.CutPrefix(strings.ReplaceAll(params, " ", ""), "q="); ok {
-			var err error
-			if q, err = strconv.ParseFloat(v, 64); err != nil {
-				continue
-			}
-		}
-		if q > rank && q <= 1 {
-			best, rank = base, q
-		}
-	}
-	return best
 }

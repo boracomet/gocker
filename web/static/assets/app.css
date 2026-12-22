@@ -164,6 +164,7 @@ dialog { width: min(540px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
 .gate { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .gate-art { display: grid; place-items: center; align-content: center; gap: 1.4rem; padding: 3rem; background: var(--hero); text-align: center; } .gate-art img { width: min(420px, 80%); } .gate-art p { font-size: 1.15rem; font-weight: 560; color: var(--hero-ink); max-width: 26ch; text-wrap: balance; } .gate-form { display: grid; place-items: center; padding: 2rem 1.25rem; } .gate-form > div { width: min(420px, 100%); display: flex; flex-direction: column; gap: 1.4rem; } .gate-form h1 + p { color: var(--ink-2); margin-top: .4rem; }
 .gate-box > * + * { margin-top: 1.4rem; }
 .gate-top { display: flex; justify-content: space-between; align-items: center; }
+.lang-pick { min-height: 36px; padding: .3rem .5rem; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; } .lang-pick:hover { background: var(--sunken); } .lang-pick:focus-visible { outline: 3px solid var(--focus); }
 @media (max-width: 860px) { .gate { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .gate-art { padding: 1.1rem 1rem 0; } .gate-art img { width: 170px; } .gate-art p { display: none; } .gate-form { place-items: start center; } }
 
 /* charts */

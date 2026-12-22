@@ -16,6 +16,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/auth"
 	"github.com/boracomet/gocker/internal/backup"
+	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -245,7 +246,7 @@ func restoreBackup(cfg config.Config, file string) error {
 	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.\nThe panel is now as it was on the day of the backup. Look through People and roles and the API keys: whoever you removed since then is back.",
 		"Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur.\nPanel artık yedeğin alındığı günkü halinde. Kişiler ve roller ile API anahtarlarına bakın: o günden sonra çıkardığınız kişiler geri gelmiştir."))
 	if !note.IsZero() {
-		fmt.Println("\n" + say(note.EN, note.TR))
+		fmt.Println("\n" + note.In(cli.Locale()))
 	}
 	return nil
 }

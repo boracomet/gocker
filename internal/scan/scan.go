@@ -251,10 +251,7 @@ func (c *collection) list() []Finding {
 
 // join puts two sentences after each other in both languages.
 func join(a, b core.Text) core.Text {
-	if a.IsZero() || b.IsZero() {
-		return core.T(a.EN+b.EN, a.TR+b.TR)
-	}
-	return core.T(a.EN+" "+b.EN, a.TR+" "+b.TR)
+	return core.Join(" ", a, b)
 }
 
 // clean makes a text from outside safe to show: no control characters, which could steer a terminal, and not endless.

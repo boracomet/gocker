@@ -58,8 +58,5 @@ func messageOf(err error) core.Text {
 
 // join puts two sentences after each other in both languages.
 func join(a, b core.Text) core.Text {
-	if a.IsZero() || b.IsZero() {
-		return core.T(a.EN+b.EN, a.TR+b.TR)
-	}
-	return core.T(a.EN+" "+b.EN, a.TR+" "+b.TR)
+	return core.Join(" ", a, b)
 }

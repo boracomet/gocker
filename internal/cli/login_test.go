@@ -333,14 +333,14 @@ func TestPanelProblems(t *testing.T) {
 
 	f.Close()
 	gocker(t, "apps").want(t, 1, "does not answer", "ssh -o ExitOnForwardFailure=yes -L "+f.URL[strings.LastIndex(f.URL, ":")+1:]+":127.0.0.1:7878")
-	t.Setenv("LANG", "tr_TR.UTF-8")
+	t.Setenv("GOCKER_LANG", "tr_TR.UTF-8")
 	gocker(t, "apps").want(t, 1, "yanıt vermiyor", "KULLANICINIZ@SUNUCUNUZ")
 
 	secure := httptest.NewUnstartedServer(http.NotFoundHandler())
 	secure.Config.ErrorLog = quietLog()
 	secure.StartTLS()
 	defer secure.Close()
-	t.Setenv("LANG", "en")
+	t.Setenv("GOCKER_LANG", "en")
 	t.Setenv("GOCKER_URL", secure.URL)
 	gocker(t, "apps").want(t, 1, "certificate", "cannot be trusted")
 	t.Setenv("GOCKER_URL", strings.Replace(other.URL, "http://", "https://", 1))

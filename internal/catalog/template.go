@@ -67,7 +67,7 @@ func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, 
 		case f.Default != "":
 			v[f.Key] = f.Default
 		default:
-			return nil, core.Bad(f.Key, "missing_field", core.Text{EN: "Please fill in: " + f.Label.EN, TR: "Lütfen doldurun: " + f.Label.TR})
+			return nil, core.Bad(f.Key, "missing_field", core.Tf("Please fill in: %s", "Lütfen doldurun: %s", f.Label))
 		}
 	}
 	for k := range values {

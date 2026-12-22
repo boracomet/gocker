@@ -18,7 +18,7 @@ echo --% >/dev/null;: ' | out-null
 set -eu
 
 repo=boracomet/gocker
-tr=; case "${LC_ALL:-${LANG:-}}" in tr*) tr=1 ;; esac
+tr=; case "${GOCKER_LANG:-}" in tr*) tr=1 ;; esac # English, or Turkish with GOCKER_LANG=tr
 say() { if [ -n "$tr" ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 fail() { say "gocker: $1" "gocker: $2" >&2; exit 1; }
 
@@ -177,7 +177,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 function Install-Gocker {
     $repo = 'boracomet/gocker'
-    $tr = (Get-UICulture).TwoLetterISOLanguageName -eq 'tr'
+    $tr = "$env:GOCKER_LANG" -like 'tr*'
     function Pick($en, $turkish) { if ($tr) { $turkish } else { $en } }
     function Quiet { $ErrorActionPreference = 'SilentlyContinue'; $global:LASTEXITCODE = 1; & $exe @args 2>$null | Out-Null; $LASTEXITCODE -eq 0 }
     function Wait-Panel { foreach ($i in 1..30) { if (Quiet healthcheck) { return $true }; Start-Sleep 1 }; $false }

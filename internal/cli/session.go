@@ -107,6 +107,10 @@ func (s *session) warn(t core.Text) { s.put(s.err, red, t.In(s.locale)) }
 
 func (s *session) text(en, tr string) string { return core.T(en, tr).In(s.locale) }
 
+func (s *session) textf(enFormat, trFormat string, args ...any) string {
+	return core.Tf(enFormat, trFormat, args...).In(s.locale)
+}
+
 // hide keeps the API key out of everything that is printed, also when an app or a panel repeats it.
 func (s *session) hide(text string) string {
 	if s.panel == nil || s.panel.token == "" {

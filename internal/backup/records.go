@@ -50,7 +50,7 @@ func (r record) safety() bool {
 
 // sentences is what the column "error" holds.
 type sentences struct {
-	core.Text
+	Note core.Text `json:"note,omitzero"`
 	From core.Text `json:"from,omitzero"`
 }
 
@@ -63,7 +63,7 @@ func scanRecord(scan func(...any) error) (r record, err error) {
 	}
 	var t sentences
 	err = json.Unmarshal([]byte(raw), &t)
-	r.Note, r.From = t.Text, t.From
+	r.Note, r.From = t.Note, t.From
 	return r, err
 }
 

@@ -126,10 +126,10 @@ func home(t *testing.T) {
 	for _, v := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(v, dir)
 	}
-	for _, v := range []string{"LC_ALL", "LC_MESSAGES", "GOCKER_URL", "GOCKER_TOKEN", "SUDO_UID"} {
+	for _, v := range []string{"GOCKER_URL", "GOCKER_TOKEN", "SUDO_UID"} {
 		t.Setenv(v, "")
 	}
-	t.Setenv("LANG", "en_US.UTF-8")
+	t.Setenv("GOCKER_LANG", "en_US.UTF-8")
 }
 
 // signIn makes the next commands use the fake panel.

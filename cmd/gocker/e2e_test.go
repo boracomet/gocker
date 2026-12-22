@@ -229,16 +229,29 @@ type site struct {
 
 func (s site) view() (a appAnswer) { s.b.call("GET", "/apps/"+s.id, nil, &a, 200); return a }
 
+// visit opens the first page. It follows an app that sends visitors to another page of its own, by hand, because
+// the address in such an answer has no port and the proxy of a test does not listen on port 80.
 func (s site) visit() (int, string) {
-	req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+"/", nil)
-	req.Host = s.slug + ".localhost"
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, err.Error()
+	host, path := s.slug+".localhost", "/"
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for hop := 0; ; hop++ {
+		req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+path, nil)
+		req.Host = host
+		res, err := client.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		to, err := res.Location()
+		if err != nil || hop == 5 {
+			return res.StatusCode, string(body)
+		}
+		if name := to.Hostname(); name != host && to.Host != s.cfg.HTTPAddr {
+			return 0, "sends visitors away to " + to.String()
+		}
+		path = to.RequestURI()
 	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	return res.StatusCode, string(body)
 }
 
 func (s site) waitLive(number int) { s.t.Helper(); s.waitLiveWithin(number, 3*time.Minute) }

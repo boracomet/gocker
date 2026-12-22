@@ -10,9 +10,9 @@ export default async function monitoring({ signal, refresh }) {
   const now = h('div', { class: 'grid four' });
   const stat = (label, value, pct, sub) => h('div', { class: 'card stat stack-s' }, h('span', { class: 'label' }, label), h('span', { class: 'value' }, value), pct !== null && meter(pct, label), h('span', { class: 'small muted num' }, sub));
   const draw = (s) => fill(now,
-    stat(t('Processor', 'İşlemci'), percent(s.cpu), s.cpu, t(`${sys.cores} cores`, `${sys.cores} çekirdek`) + (s.load1 ? ' · ' + t('load ', 'yük ') + num(s.load1, 1) : '')),
+    stat(t('Processor', 'İşlemci'), percent(s.cpu), s.cpu, t('{0} cores', '{0} çekirdek', sys.cores) + (s.load1 ? ' · ' + t('load {0}', 'yük {0}', num(s.load1, 1)) : '')),
     stat(t('Memory', 'Bellek'), percent(s.memUsed / sys.memoryTotal * 100), s.memUsed / sys.memoryTotal * 100, `${bytes(s.memUsed)} / ${bytes(sys.memoryTotal)}`),
-    stat(t('Disk', 'Disk'), percent(s.diskUsed / sys.diskTotal * 100), s.diskUsed / sys.diskTotal * 100, t(`${bytes(sys.diskTotal - s.diskUsed)} free`, `${bytes(sys.diskTotal - s.diskUsed)} boş`)),
+    stat(t('Disk', 'Disk'), percent(s.diskUsed / sys.diskTotal * 100), s.diskUsed / sys.diskTotal * 100, t('{0} free', '{0} boş', bytes(sys.diskTotal - s.diskUsed))),
     stat(t('Network', 'Ağ'), '↓ ' + bytes(s.netRx) + '/s', null, '↑ ' + bytes(s.netTx) + '/s'));
   draw(sys.now);
   const used = sys.now.diskUsed / sys.diskTotal * 100;
@@ -51,7 +51,7 @@ export default async function monitoring({ signal, refresh }) {
   const manage = can('alerts.manage'), appName = (id) => apps.items.find((a) => a.id === id)?.name || id;
   const sentence = (r) => {
     const what = metricName(r.metric) + (r.appId ? ' · ' + appName(r.appId) : ''), limit = r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold), min = num(r.forSeconds / 60);
-    return t(`${what}: above ${limit} for ${min} min`, `${what}: ${min} dakika boyunca ${limit} üstünde`);
+    return t('{0}: above {1} for {2} min', '{0}: {2} dakika boyunca {1} üstünde', what, limit, min);
   };
   const wholeOnly = (metric) => ['disk', 'load'].includes(metric); // not measured per app
   const limitLabel = (metric) => metric === 'load' ? t('Warn above (waiting jobs per core)', 'Şunun üstünde uyar (çekirdek başına bekleyen iş)') : t('Warn above (%)', 'Şunun üstünde uyar (%)');

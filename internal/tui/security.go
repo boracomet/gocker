@@ -53,7 +53,7 @@ func (m *model) drawSecurity(p *pane) {
 	case r.Score < 80:
 		c = m.th.warn
 	}
-	p.add(strong(c, fmt.Sprintf("%d / 100", r.Score)) + "   " + paint(m.th.soft, fmt.Sprintf(m.t("%d to fix, %d better to fix, %d good", "%d düzeltilmeli, %d düzeltilse iyi olur, %d iyi"), count["bad"], count["warn"], count["ok"])) + paint(m.th.faint, "   "+m.ago(r.CheckedAt)))
+	p.add(strong(c, fmt.Sprintf("%d / 100", r.Score)) + "   " + paint(m.th.soft, m.tf("%d to fix, %d better to fix, %d good", "%d düzeltilmeli, %d düzeltilse iyi olur, %d iyi", count["bad"], count["warn"], count["ok"])) + paint(m.th.faint, "   "+m.ago(r.CheckedAt)))
 	p.add("")
 	if len(r.Items) == 0 {
 		return

@@ -138,7 +138,7 @@ func (s *Service) changePerson(ctx context.Context, by *core.Principal, id strin
 	if newRole.ID != "" {
 		label := roleLabel(newRole.ID, newRole.Name)
 		s.tellAccount(ctx, id, core.T("Your role has changed", "Rolünüz değişti"),
-			core.T("An administrator changed your role in Gocker. Your role is now: "+label.EN+".", "Bir yönetici Gocker'daki rolünüzü değiştirdi. Yeni rolünüz: "+label.TR+"."))
+			core.Tf("An administrator changed your role in Gocker. Your role is now: %s.", "Bir yönetici Gocker'daki rolünüzü değiştirdi. Yeni rolünüz: %s.", label))
 	}
 	return nil
 }

@@ -229,16 +229,16 @@ func (s *Service) seenBefore(ctx context.Context, userID, network, device string
 }
 
 func (s *Service) notifySignIn(ctx context.Context, userID, device, ip string) {
-	en, tr := device, device
+	browser := core.Plain(device)
 	if device == "?" {
-		en, tr = "an unknown browser", "bilinmeyen bir tarayıcı"
+		browser = core.T("an unknown browser", "bilinmeyen bir tarayıcı")
 	}
 	s.notify(ctx, core.Event{
 		Kind: core.EventSignIn, Severity: core.SeverityWarning, UserID: userID,
 		Title: core.T("New sign-in to your account", "Hesabınıza yeni bir giriş yapıldı"),
-		Body: core.T(
-			"Somebody signed in to your Gocker account from a browser or address we have not seen before: "+en+", address "+ip+".\n\nIf this was you, there is nothing to do. If not, change your password now and end the other sessions on your account page.",
-			"Gocker hesabınıza daha önce görmediğimiz bir tarayıcıdan ya da adresten giriş yapıldı: "+tr+", adres "+ip+".\n\nBu sizseniz yapmanız gereken bir şey yok. Değilseniz parolanızı hemen değiştirin ve hesap sayfanızdan diğer oturumları kapatın."),
+		Body: core.Tf(
+			"Somebody signed in to your Gocker account from a browser or address we have not seen before: %s, address %s.\n\nIf this was you, there is nothing to do. If not, change your password now and end the other sessions on your account page.",
+			"Gocker hesabınıza daha önce görmediğimiz bir tarayıcıdan ya da adresten giriş yapıldı: %s, adres %s.\n\nBu sizseniz yapmanız gereken bir şey yok. Değilseniz parolanızı hemen değiştirin ve hesap sayfanızdan diğer oturumları kapatın.", browser, ip),
 	})
 }
 

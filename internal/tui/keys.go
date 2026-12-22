@@ -2,11 +2,13 @@ package tui
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 func (m *model) maySee(p page) bool {
@@ -170,12 +172,7 @@ func (m *model) press(key, text string) tea.Cmd {
 		m.th = newTheme(m.dark)
 		return nil
 	case "l":
-		if m.Locale == "tr" {
-			m.Locale = "en"
-		} else {
-			m.Locale = "tr"
-		}
-		return nil
+		return m.askLanguage()
 	}
 	switch m.page {
 	case pageSecurity:
@@ -330,7 +327,32 @@ func (m *model) help() []hint {
 		{"/", m.t("search an app", "uygulama ara")},
 		{"m", m.t("mouse on or off, to select text", "metin seçmek için fareyi aç ya da kapat")},
 		{"t", m.t("light or dark", "açık ya da koyu")},
-		{"l", m.t("Türkçe", "English")},
+		{"l", m.t("language", "dil")},
 		{"q", m.t("quit", "çık")},
 	}
+}
+
+// askLanguage lists the languages. A digit chooses one, and the next start remembers it.
+func (m *model) askLanguage() tea.Cmd {
+	d := &dialog{title: m.t("Language", "Dil"), choose: func(at int) tea.Cmd {
+		if at >= len(lang.All) {
+			return nil
+		}
+		m.dialog, m.Locale = nil, lang.All[at].Code
+		if m.Speak == nil {
+			return nil
+		}
+		speak, code := m.Speak, m.Locale
+		return func() tea.Msg {
+			if err := speak(code); err != nil {
+				return answer(func() tea.Cmd { m.busy++; return m.fail(err) }) // answer takes one away
+			}
+			return nil
+		}
+	}}
+	for i, l := range lang.All {
+		d.table = append(d.table, hint{strconv.Itoa(i + 1), l.Name})
+	}
+	m.dialog = d
+	return nil
 }

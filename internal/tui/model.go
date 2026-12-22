@@ -20,11 +20,13 @@ import (
 type Options struct {
 	Client  Client
 	Address string // of the panel
-	Locale  string // "tr" or "en"
+	Locale  string // such as "en"
 	// Clean takes everything out of a text that could take over the terminal.
 	Clean func(text string, colours bool) string
 	// Open shows an address in the browser of this machine.
-	Open   func(address string) error
+	Open func(address string) error
+	// Speak keeps the language somebody chose for the next time.
+	Speak  func(code string) error
 	Input  io.Reader
 	Output io.Writer
 }
@@ -133,6 +135,10 @@ func (m *model) can(what string) bool {
 }
 
 func (m *model) t(en, tr string) string { return core.T(en, tr).In(m.Locale) }
+
+func (m *model) tf(enFormat, trFormat string, args ...any) string {
+	return core.Tf(enFormat, trFormat, args...).In(m.Locale)
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd

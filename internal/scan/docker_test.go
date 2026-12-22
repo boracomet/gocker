@@ -52,7 +52,7 @@ CMD ["node", "."]`, ""},
 			for _, f := range r.Findings {
 				rule := f.Kind
 				for _, x := range []dockerRule{ruleEnv, rulePipe, ruleAdd, ruleRoot, ruleTag, ruleChmod} {
-					if x.title == f.Title {
+					if x.title.EN == f.Title.EN {
 						rule = x.id
 					}
 				}

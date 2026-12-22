@@ -271,7 +271,7 @@ type help struct {
 }
 
 func unavailable(h help) *core.Error {
-	return core.Unavailable("containers_unavailable", core.Text{EN: h.problem.EN + " " + h.fix.EN, TR: h.problem.TR + " " + h.fix.TR})
+	return core.Unavailable("containers_unavailable", core.Join(" ", h.problem, h.fix))
 }
 
 func explain(err error, goos string, installed bool) help {

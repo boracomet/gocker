@@ -75,9 +75,9 @@ func detectPHP(s source) (Plan, bool) {
 	ext, unknown := phpWanted(c, laravel)
 	if len(unknown) > 0 {
 		names := strings.Join(unknown, ", ")
-		p.Notes = append(p.Notes, core.Text{
-			EN: "This project asks for PHP extensions that Gocker does not add by itself: " + names + ". If the app needs them, add a Dockerfile.",
-			TR: "Bu proje Gocker'ın kendiliğinden eklemediği PHP eklentileri istiyor: " + names + ". Uygulama bunlara ihtiyaç duyuyorsa bir Dockerfile ekleyin."})
+		p.Notes = append(p.Notes, core.Tf(
+			"This project asks for PHP extensions that Gocker does not add by itself: %s. If the app needs them, add a Dockerfile.",
+			"Bu proje Gocker'ın kendiliğinden eklemediği PHP eklentileri istiyor: %s. Uygulama bunlara ihtiyaç duyuyorsa bir Dockerfile ekleyin.", names))
 	}
 	r := recipe{
 		base:  "composer:2",

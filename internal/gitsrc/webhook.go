@@ -284,8 +284,7 @@ func (s *Service) webhookInfo(r repoRow) webhookInfo {
 		"The automatic check is off, so nothing tells Gocker about new versions. Turn it on, or deploy by hand.",
 		"Otomatik kontrol kapalı, bu yüzden Gocker yeni sürümlerden haberdar olmaz. Onu açın ya da elle yayınlayın.")
 	if r.PollSeconds > 0 {
-		en, tr := everyText(r.PollSeconds)
-		self = core.Text{EN: "Gocker checks the branch " + en + " by itself, so nothing else is needed.", TR: "Gocker dalı " + tr + " kendisi kontrol eder, başka bir şey yapmanız gerekmez."}
+		self = core.Tf("Gocker checks the branch %s by itself, so nothing else is needed.", "Gocker dalı %s kendisi kontrol eder, başka bir şey yapmanız gerekmez.", everyText(r.PollSeconds))
 	}
 	first := core.Text{}
 	switch {
@@ -301,18 +300,18 @@ func (s *Service) webhookInfo(r repoRow) webhookInfo {
 	default:
 		first = core.T("You can let GitHub tell Gocker about every push right away. This is optional.", "GitHub'ın her gönderimi (push) Gocker'a hemen bildirmesini sağlayabilirsiniz. Bu isteğe bağlıdır.")
 	}
-	info.Help = core.Text{EN: first.EN + " " + self.EN, TR: first.TR + " " + self.TR}
+	info.Help = core.Join(" ", first, self)
 	return info
 }
 
-func everyText(seconds int) (en, tr string) {
+func everyText(seconds int) core.Text {
 	switch {
 	case seconds == 60:
-		return "every minute", "her dakika"
+		return core.T("every minute", "her dakika")
 	case seconds < 60:
-		return "every " + itoa(seconds) + " seconds", "her " + itoa(seconds) + " saniyede bir"
+		return core.Tf("every %d seconds", "her %d saniyede bir", seconds)
 	}
-	return "every " + itoa(seconds/60) + " minutes", "her " + itoa(seconds/60) + " dakikada bir"
+	return core.Tf("every %d minutes", "her %d dakikada bir", seconds/60)
 }
 
 func (s *Service) createWebhook(c *gin.Context, r repoRow) {

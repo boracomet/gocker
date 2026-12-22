@@ -173,7 +173,7 @@ func sshUnsure(title core.Text, err error) *Check {
 func sshCommands(e *env, c *sshd, file string, lines ...string) []Command {
 	if e.goos == "windows" {
 		return []Command{
-			cmd("Edit the settings and add: "+strings.Join(lines, ", "), "Ayarları düzenleyip şunu ekleyin: "+strings.Join(lines, ", "), `notepad $env:ProgramData\ssh\sshd_config`),
+			{Label: core.Tf("Edit the settings and add: %s", "Ayarları düzenleyip şunu ekleyin: %s", strings.Join(lines, ", ")), Command: `notepad $env:ProgramData\ssh\sshd_config`},
 			cmd("Restart the SSH server (PowerShell as administrator)", "SSH sunucusunu yeniden başlatın (yönetici PowerShell)", "Restart-Service sshd"),
 		}
 	}
@@ -184,7 +184,7 @@ func sshCommands(e *env, c *sshd, file string, lines ...string) []Command {
 		out = append(out, cmd("On your own computer: copy your key to the server (replace user@server)", "Kendi bilgisayarınızda: anahtarınızı sunucuya kopyalayın (user@server yerine kendinizinkini yazın)", "ssh-copy-id user@server"))
 		out = append(out, Command{Label: rootLabel(e, core.T("Write the setting", "Ayarı yazın")), Command: "printf '%s\\n' '" + strings.Join(lines, "' '") + "' | " + tee})
 	} else {
-		out = append(out, rootCmd(e, "Edit the settings and put these at the top: "+strings.Join(lines, ", "), "Ayarları düzenleyip en üste şunları yazın: "+strings.Join(lines, ", "), "vi "+c.file))
+		out = append(out, Command{Label: rootLabel(e, core.Tf("Edit the settings and put these at the top: %s", "Ayarları düzenleyip en üste şunları yazın: %s", strings.Join(lines, ", "))), Command: asRoot(e, "vi "+c.file)})
 	}
 	out = append(out, rootCmd(e, "Check the settings for mistakes", "Ayarlarda hata var mı bakın", "sshd -t"))
 	switch e.goos {

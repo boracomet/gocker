@@ -49,16 +49,16 @@ func (s *session) publish(ctx context.Context, app appView, action string, body 
 	}
 	s.say(core.Tf("Version %d of %s is on its way.", "%[2]s uygulamasının %[1]d numaralı sürümü hazırlanıyor.", d.Number, word(app.Name)))
 	if noWait {
-		s.say(core.T("See how it went: gocker versions "+app.Slug, "Sonucu görmek için: gocker versions "+app.Slug))
+		s.say(core.Tf("See how it went: gocker versions %s", "Sonucu görmek için: gocker versions %s", app.Slug))
 		return nil
 	}
 	w := &deployWatcher{s: s, id: d.ID, last: d}
 	var known *core.Error
 	switch err := s.watch(ctx, w); {
 	case ctx.Err() != nil:
-		s.note(core.T(
-			"You stopped watching. The deployment goes on in the panel. See how it went: gocker versions "+app.Slug,
-			"İzlemeyi bıraktınız. Yayına alma panelde sürüyor. Sonucu görmek için: gocker versions "+app.Slug))
+		s.note(core.Tf(
+			"You stopped watching. The deployment goes on in the panel. See how it went: gocker versions %s",
+			"İzlemeyi bıraktınız. Yayına alma panelde sürüyor. Sonucu görmek için: gocker versions %s", app.Slug))
 		return &ExitError{exitFailed} // a script must not take this for a success
 	case errors.As(err, &known) && (known.Status >= 400 && known.Status < 500 || s.out.err != nil): // we know the reason
 		s.warn(known.Message)
@@ -171,7 +171,7 @@ func (s *session) versions(ctx context.Context, in input) error {
 		return s.writeJSON(raw)
 	}
 	if len(ds) == 0 {
-		s.say(core.T("There is no version yet. Create the first one: gocker deploy "+app.Slug, "Henüz bir sürüm yok. İlkini oluşturun: gocker deploy "+app.Slug))
+		s.say(core.Tf("There is no version yet. Create the first one: gocker deploy %s", "Henüz bir sürüm yok. İlkini oluşturun: gocker deploy %s", app.Slug))
 		return nil
 	}
 	rows := make([][]cell, 0, len(ds))
@@ -192,7 +192,7 @@ func (s *session) versions(ctx context.Context, in input) error {
 		s.text("CAN GO BACK", "DÖNÜLEBİLİR"), s.text("BY", "KİM"), s.text("MESSAGE", "MESAJ"),
 	}, rows)
 	if canGoBack {
-		s.note(core.T("Go back with: gocker rollback "+app.Slug+" <number>", "Geri dönmek için: gocker rollback "+app.Slug+" <numara>"))
+		s.note(core.Tf("Go back with: gocker rollback %s <number>", "Geri dönmek için: gocker rollback %s <numara>", app.Slug))
 	}
 	return nil
 }

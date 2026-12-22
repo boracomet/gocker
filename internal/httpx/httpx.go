@@ -22,6 +22,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 const (
@@ -176,9 +177,10 @@ func refuse(c *gin.Context, e *core.Error) {
 		Fail(c, e)
 		return
 	}
-	c.Data(e.Status, "text/html; charset=utf-8", []byte(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Gocker</title>`+
+	locale := lang.Accept(c.Request.Header.Values("Accept-Language"))
+	c.Data(e.Status, "text/html; charset=utf-8", []byte(`<!doctype html><html lang="`+lang.Tag(locale)+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Gocker</title>`+
 		`<body style="font:17px/1.6 system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.5rem"><h1 style="font-size:1.4rem">Gocker</h1>`+
-		`<p>`+html.EscapeString(e.Message.EN)+`</p><p lang="tr">`+html.EscapeString(e.Message.TR)+`</p>`))
+		`<p>`+html.EscapeString(e.Message.In(locale))+`</p>`))
 	c.Abort()
 }
 

@@ -32,7 +32,7 @@ type plan struct {
 }
 
 func firewallOn(name string) *Check {
-	c := okay(core.T("A firewall is on ("+name+")", "Güvenlik duvarı açık ("+name+")"), fwWhy)
+	c := okay(core.Tf("A firewall is on (%s)", "Güvenlik duvarı açık (%s)", name), fwWhy)
 	c.firewall = name
 	return c
 }
@@ -44,7 +44,7 @@ func firewallOff(p plan) *Check {
 func firewallUnknown(p plan) *Check {
 	fix := core.T("Check the rules yourself. Your server provider may also run a firewall in front of the machine.", "Kuralları kendiniz kontrol edin. Sunucu sağlayıcınız makinenin önünde bir güvenlik duvarı da işletiyor olabilir.")
 	if !p.fix.IsZero() {
-		fix = core.T(fix.EN+" "+p.fix.EN, fix.TR+" "+p.fix.TR)
+		fix = core.Join(" ", fix, p.fix)
 	}
 	return unknown(fwTitle, core.T("We could not see whether a firewall is on; reading the raw rules needs administrator rights.", "Güvenlik duvarının açık olup olmadığını göremedik; ham kuralları okumak yönetici yetkisi ister."), fix, p.cmds...)
 }
@@ -181,7 +181,7 @@ func linuxFirewall(ctx context.Context, e *env) *Check {
 	if p.fix.IsZero() {
 		p.fix = core.T("Turn on the firewall that belongs to your system, and allow SSH before you do.", "Sisteminizin kendi güvenlik duvarını açın; bundan önce SSH'ye izin verin.")
 	}
-	return warn(core.T("The machine lets in everything", "Makine her şeyi içeri alıyor"), core.T(fwWhy.EN+" Here no rule closes what you did not allow.", fwWhy.TR+" Burada izin vermediklerinizi kapatan bir kural yok."), p.fix, p.cmds...)
+	return warn(core.T("The machine lets in everything", "Makine her şeyi içeri alıyor"), core.Join(" ", fwWhy, core.T("Here no rule closes what you did not allow.", "Burada izin vermediklerinizi kapatan bir kural yok.")), p.fix, p.cmds...)
 }
 
 func firewall(ctx context.Context, e *env) *Check {

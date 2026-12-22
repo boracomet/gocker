@@ -1,19 +1,38 @@
-// Every sentence is written in both languages right where it is used: t('Save', 'Kaydet').
-let locale = 'en';
-try { locale = localStorage.getItem('gocker.locale') || ((navigator.language || '').startsWith('tr') ? 'tr' : 'en'); } catch { /* storage is off */ }
-document.documentElement.lang = locale;
+// English and Turkish stand right where a sentence is used: t('Save', 'Kaydet'). The other languages come from one
+// file per language that maps the English sentence to its translation; it is only loaded when somebody uses it.
+// Values are {0}, {1}: t('Hello {0}', 'Merhaba {0}', name).
+export const LANGS = [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['pt', 'Português (Brasil)'], ['tr', 'Türkçe'], ['zh', '简体中文'], ['ja', '日本語'], ['ko', '한국어']];
+const TAGS = { en: 'en-GB', de: 'de-DE', es: 'es-ES', fr: 'fr-FR', pt: 'pt-BR', tr: 'tr-TR', zh: 'zh-Hans-CN', ja: 'ja-JP', ko: 'ko-KR' };
+let locale = 'en', book = {};
 
 export const lang = () => locale;
-export function setLang(l) {
-  locale = l === 'tr' ? 'tr' : 'en';
-  document.documentElement.lang = locale;
-  try { localStorage.setItem('gocker.locale', locale); } catch { /* not kept */ }
+// setLang changes the language of everything that is drawn from now on.
+export async function setLang(l) {
+  if (!TAGS[l]) l = 'en';
+  let next = {};
+  if (l !== 'en' && l !== 'tr') {
+    try {
+      const r = await fetch(`/assets/lang/${l}.json`);
+      if (r.ok) next = await r.json();
+    } catch { /* English is better than nothing */ }
+  }
+  locale = l;
+  book = next;
+  document.documentElement.lang = TAGS[l];
+  try { localStorage.setItem('gocker.locale', l); } catch { /* not kept */ }
 }
-export const t = (en, tr) => (locale === 'tr' ? tr : en);
-// tx reads a {en, tr} text that came from the server.
-export const tx = (text) => (text ? (locale === 'tr' ? text.tr || text.en : text.en) || '' : '');
 
-const tag = () => (locale === 'tr' ? 'tr-TR' : 'en-GB');
+const put = (s, args) => (args?.length ? s.replace(/\{(\d)\}/g, (all, n) => (n in args ? args[n] : all)) : s);
+export const t = (en, tr, ...args) => put(locale === 'tr' ? tr : book[en] || en, args);
+// tx reads a text that came from the server: {en, tr} are complete, {key, args} are the parts for other languages.
+export function tx(text) {
+  if (!text) return '';
+  if (locale === 'tr') return text.tr || text.en || '';
+  if (locale === 'en' || !text.key) return book[text.en] || text.en || '';
+  return put(book[text.key] || text.key, text.args?.map((a) => (typeof a === 'object' ? tx(a) : a)));
+}
+
+const tag = () => TAGS[locale];
 export const num = (n, digits = 0) => new Intl.NumberFormat(tag(), { maximumFractionDigits: digits }).format(n);
 export const percent = (n) => new Intl.NumberFormat(tag(), { style: 'percent', maximumFractionDigits: n < 10 ? 1 : 0 }).format(n / 100);
 export function bytes(n) {
@@ -33,9 +52,13 @@ export function ago(ms) {
 }
 export function duration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return s + t(' s', ' sn');
-  if (s < 3600) return Math.floor(s / 60) + t(' min ', ' dk ') + (s % 60) + t(' s', ' sn');
-  if (s < 86400) return Math.floor(s / 3600) + t(' h ', ' sa ') + Math.floor((s % 3600) / 60) + t(' min', ' dk');
-  const d = Math.floor(s / 86400);
-  return d + t(d === 1 ? ' day' : ' days', ' gün');
+  const unit = (n, name, unitDisplay = 'narrow') => new Intl.NumberFormat(tag(), { style: 'unit', unit: name, unitDisplay }).format(Math.floor(n));
+  if (s < 60) return unit(s, 'second');
+  if (s < 3600) return unit(s / 60, 'minute') + ' ' + unit(s % 60, 'second');
+  if (s < 86400) return unit(s / 3600, 'hour') + ' ' + unit((s % 3600) / 60, 'minute');
+  return unit(s / 86400, 'day', 'long');
 }
+
+let kept = 'en';
+try { kept = localStorage.getItem('gocker.locale') || 'en'; } catch { /* storage is off */ }
+await setLang(kept);

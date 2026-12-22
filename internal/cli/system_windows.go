@@ -9,15 +9,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// systemLanguage is the language of Windows' own menus, for example "tr-TR".
-func systemLanguage() string {
-	tags, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME)
-	if err != nil || len(tags) == 0 {
-		return ""
-	}
-	return tags[0]
-}
-
 // understandsColour turns on colour codes for a console window. Old consoles cannot do it.
 func understandsColour(f *os.File) bool {
 	h := windows.Handle(f.Fd())

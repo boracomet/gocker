@@ -141,9 +141,9 @@ func unknownNote(s source) core.Text {
 	}
 	if len(found) > 0 {
 		names := strings.Join(found, ", ")
-		return core.Text{
-			EN: "There is no project at the top of this repository, but there is one in: " + names + ". Choose that folder as the app's folder.",
-			TR: "Bu deponun en üstünde bir proje yok, ama şurada var: " + names + ". Uygulamanın klasörü olarak onu seçin."}
+		return core.Tf(
+			"There is no project at the top of this repository, but there is one in: %s. Choose that folder as the app's folder.",
+			"Bu deponun en üstünde bir proje yok, ama şurada var: %s. Uygulamanın klasörü olarak onu seçin.", names)
 	}
 	return core.T(
 		"We could not tell which language this project uses. Add a Dockerfile to the repository, or choose the folder your app is in.",

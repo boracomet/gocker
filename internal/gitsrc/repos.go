@@ -77,7 +77,7 @@ func packText(t core.Text) string {
 
 func unpackText(s string) (t core.Text) {
 	if s != "" && json.Unmarshal([]byte(s), &t) != nil {
-		t = core.T(s, s)
+		t = core.Plain(s)
 	}
 	return t
 }

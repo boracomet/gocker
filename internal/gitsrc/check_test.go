@@ -140,7 +140,7 @@ func TestFailingChecksBackOff(t *testing.T) {
 		t.Errorf("the pause grew only to %v", last)
 	}
 	var problem string
-	if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem) != permissionText(needContents) {
+	if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem).EN != permissionText(needContents).EN {
 		t.Errorf("last_error %q", problem)
 	}
 	// GitHub's own waiting time counts more than ours.
@@ -355,7 +355,7 @@ func TestDeploymentThatDidNotStartIsTriedAgain(t *testing.T) {
 			b.sleep(2 * afterPushWait)
 			b.round()
 			var problem string
-			if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem) != errNotDeployed {
+			if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem).EN != errNotDeployed.EN {
 				t.Errorf("poll %s: last_error %q", poll, problem)
 			}
 			b.dep.fail = nil

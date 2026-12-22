@@ -38,9 +38,9 @@ func SourceDir(dir, rootDir string) (string, error) {
 	}
 	full, err := filepath.EvalSymlinks(filepath.Join(base, rel))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", core.Bad("rootDir", "root_dir_missing", core.Text{
-			EN: "The repository has no folder named " + filepath.ToSlash(rel) + ". Check the folder in the app's settings.",
-			TR: "Depoda " + filepath.ToSlash(rel) + " adlı bir klasör yok. Uygulamanın ayarlarındaki klasörü kontrol edin."})
+		return "", core.Bad("rootDir", "root_dir_missing", core.Tf(
+			"The repository has no folder named %s. Check the folder in the app's settings.",
+			"Depoda %s adlı bir klasör yok. Uygulamanın ayarlarındaki klasörü kontrol edin.", filepath.ToSlash(rel)))
 	}
 	if err != nil {
 		return "", bad.With(err)

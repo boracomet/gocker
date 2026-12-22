@@ -25,6 +25,9 @@ func rubyVersion(s source) string {
 		}
 	}
 	if v == "" || v < "2.7" {
+		if strings.Contains(gemfile, "jekyll") || strings.Contains(gemfile, "github-pages") {
+			return "3.3" // it uses parts of Ruby (bigdecimal and others) that 3.4 no longer brings along
+		}
 		return "3.4"
 	}
 	return v

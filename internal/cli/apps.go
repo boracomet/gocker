@@ -176,18 +176,20 @@ func candidates(apps []appView, short func(appView) string) string {
 }
 
 func (s *session) start(ctx context.Context, in input) error {
-	return s.act(ctx, in, "start", core.T("%s was started.", "%s başlatıldı."))
+	return s.act(ctx, in, "start", func(app string) core.Text { return core.Tf("%s was started.", "%s başlatıldı.", app) })
 }
 
 func (s *session) stop(ctx context.Context, in input) error {
-	return s.act(ctx, in, "stop", core.T("%s was stopped. Its data is kept.", "%s durduruldu. Verileri saklanıyor."))
+	return s.act(ctx, in, "stop", func(app string) core.Text {
+		return core.Tf("%s was stopped. Its data is kept.", "%s durduruldu. Verileri saklanıyor.", app)
+	})
 }
 
 func (s *session) restart(ctx context.Context, in input) error {
-	return s.act(ctx, in, "restart", core.T("%s was restarted.", "%s yeniden başlatıldı."))
+	return s.act(ctx, in, "restart", func(app string) core.Text { return core.Tf("%s was restarted.", "%s yeniden başlatıldı.", app) })
 }
 
-func (s *session) act(ctx context.Context, in input, action string, done core.Text) error {
+func (s *session) act(ctx context.Context, in input, action string, done func(app string) core.Text) error {
 	app, err := s.findApp(ctx, in.words[0])
 	if err != nil {
 		return err
@@ -195,7 +197,7 @@ func (s *session) act(ctx context.Context, in input, action string, done core.Te
 	if _, err := s.panel.call(ctx, http.MethodPost, appPath(app)+"/"+action, nil, nil); err != nil {
 		return err
 	}
-	s.good(core.Tf(done.EN, done.TR, word(app.Name)))
+	s.good(done(word(app.Name)))
 	return nil
 }
 

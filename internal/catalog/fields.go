@@ -77,10 +77,9 @@ func rootPassword() Field {
 // address is the public address of an app that writes links to itself. def is what the app assumes on its own.
 func address(def, variable string) Field {
 	return Field{Key: "address", Label: core.T("Web address", "Web adresi"), Default: def, rule: urlRule,
-		Help: core.Text{
-			EN: "If you already have a domain for it, for example https://app.example.com. If you add one later, type its address into the variable " + variable + ".",
-			TR: "Bunun için bir alan adınız varsa yazın, örneğin https://uygulama.example.com. Sonradan eklerseniz adresini " + variable + " değişkenine yazın.",
-		}}
+		Help: core.Tf(
+			"If you already have a domain for it, for example https://app.example.com. If you add one later, type its address into the variable %s.",
+			"Bunun için bir alan adınız varsa yazın, örneğin https://uygulama.example.com. Sonradan eklerseniz adresini %s değişkenine yazın.", variable)}
 }
 
 func line(label core.Text, value string) Connection { return Connection{Label: label, Value: value} }

@@ -27,7 +27,7 @@ func asRoot(e *env, command string) string {
 // rootLabel reminds people on systems without sudo to become administrator first.
 func rootLabel(e *env, what core.Text) core.Text {
 	if e.goos == "freebsd" || packageManager(e) == "apk" {
-		return core.T(what.EN+" (as root)", what.TR+" (root olarak)")
+		return core.Tf("%s (as root)", "%s (root olarak)", what)
 	}
 	return what
 }

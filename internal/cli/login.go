@@ -18,6 +18,7 @@ import (
 type saved struct {
 	Address string `json:"address"`
 	Token   string `json:"token"`
+	Locale  string `json:"locale,omitempty"`
 }
 
 // throughSudo reports whether somebody runs this one command as root.
@@ -156,6 +157,7 @@ func (s *session) login(ctx context.Context, in input) error {
 			Email    string `json:"email"`
 			RoleID   string `json:"roleId"`
 			RoleName string `json:"roleName"`
+			Locale   string `json:"locale"`
 		} `json:"user"`
 	}
 	if _, err := s.panel.get(ctx, "/me", &me); err != nil {
@@ -168,9 +170,10 @@ func (s *session) login(ctx context.Context, in input) error {
 	if me.User.Email == "" {
 		return errNotGocker
 	}
-	if err := save(saved{s.panel.base, token}); err != nil {
+	if err := save(saved{s.panel.base, token, me.User.Locale}); err != nil {
 		return err
 	}
+	s.locale = Locale() // from now on the terminal speaks the language of the panel account
 	s.good(core.Tf("Signed in to %s as %s (%s).", "%s adresine %s (%s) olarak giriş yapıldı.", s.panel.base, word(me.User.Name), word(s.roleName(me.User.RoleID, me.User.RoleName))))
 	if s.sudo {
 		s.say(core.T("Try: sudo gocker status\nThis sign-in belongs to the administrator of this machine: write sudo in front of the other commands too.", "Deneyin: sudo gocker status\nBu giriş bu makinenin yöneticisine aittir: diğer komutların başına da sudo yazın."))
@@ -209,9 +212,8 @@ func (s *session) askLogin(ctx context.Context, in input) (address, token string
 		}
 		var known *core.Error
 		if errors.As(err, &known) && !known.Message.IsZero() { // there is a panel here, and we know what is in the way
-			return "", "", &core.Error{Code: known.Code, Err: err, Message: core.T(
-				known.Message.EN+"\nFor a panel on another machine: gocker login <address>",
-				known.Message.TR+"\nBaşka bir makinedeki panel için: gocker login <adres>")}
+			return "", "", &core.Error{Code: known.Code, Err: err, Message: core.Join("\n", known.Message,
+				core.T("For a panel on another machine: gocker login <address>", "Başka bir makinedeki panel için: gocker login <adres>"))}
 		}
 		if !s.keyboard {
 			return "", "", errNoLocalPanel.With(err)

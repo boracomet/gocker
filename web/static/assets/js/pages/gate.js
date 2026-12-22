@@ -1,6 +1,6 @@
 // Everything before the panel: first setup, sign-in, forgotten password, invitations.
 import { get, post } from '../api.js';
-import { t, tx, lang, setLang } from '../i18n.js';
+import { t, tx, lang, setLang, LANGS } from '../i18n.js';
 import { h, fill, btn, form, field, note, themeToggle } from '../ui.js';
 
 export function show(root, kind, token, query, done) {
@@ -10,7 +10,7 @@ export function show(root, kind, token, query, done) {
   document.title = 'Gocker';
   fill(root, h('div', { class: 'gate' },
     h('div', { class: 'gate-art' }, h('img', { src: '/assets/img/gocker.svg', alt: t('The Gocker gopher standing on its whale', "Balinasının üstünde duran Gocker gopher'ı") }), h('p', null, t('Your apps, on your own machine, without the hard parts.', 'Uygulamalarınız kendi makinenizde, zor kısımları olmadan.'))),
-    h('main', { class: 'gate-form' }, h('div', null, h('div', { class: 'gate-top' }, h('strong', null, 'Gocker'), h('div', { class: 'row', style: 'gap:.2rem' }, btn(lang() === 'tr' ? 'English' : 'Türkçe', () => { setLang(lang() === 'tr' ? 'en' : 'tr'); again(); }, { kind: 'quiet s', icon: 'globe' }), themeToggle())), box))));
+    h('main', { class: 'gate-form' }, h('div', null, h('div', { class: 'gate-top' }, h('strong', null, 'Gocker'), h('div', { class: 'row', style: 'gap:.2rem' }, h('select', { class: 'lang-pick', 'aria-label': t('Language', 'Dil'), onchange: async (e) => { await setLang(e.target.value); again(); root.querySelector('.lang-pick').focus(); } }, LANGS.map(([v, l]) => h('option', { value: v, lang: v, selected: v === lang() }, l))), themeToggle())), box))));
   ({ setup, login, forgot, reset, invite })[kind](box, { token, query, swap, done }).catch((e) => fill(box, note('bad', e.message), btn(t('Go to sign-in', 'Girişe git'), () => swap('login'))));
 }
 
@@ -101,5 +101,5 @@ async function invite(box, { token, done }) {
   const i = await get('/auth/invite/' + encodeURIComponent(token), { quiet: true });
   const f = form({ label: t('Join', 'Katıl'), onsubmit: async (v) => { same(v); await post('/auth/invite/' + encodeURIComponent(token), { name: v.name, password: v.password, locale: lang() }, { quiet: true }); history.replaceState(null, '', '#/'); done(); } },
     field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }), passwordField('password', t('Password', 'Parola'), () => ({ email: i.email, name: f.elements.name.value })), againField());
-  fill(box, title(t('You are invited', 'Davet edildiniz'), t(`Create your account for ${i.email}.`, `${i.email} için hesabınızı oluşturun.`)), f);
+  fill(box, title(t('You are invited', 'Davet edildiniz'), t('Create your account for {0}.', '{0} için hesabınızı oluşturun.', i.email)), f);
 }

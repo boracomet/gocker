@@ -98,9 +98,9 @@ func detectJava(s source) (Plan, bool) {
 	}
 	if javaQuarkus.MatchString(text) {
 		build, start := cmd, "java -Dquarkus.http.port=$PORT -jar "+strings.SplitN(jars, "/", 2)[0]+"/quarkus-app/quarkus-run.jar"
-		p.Notes = append(p.Notes, core.Text{
-			EN: "Gocker cannot start Quarkus projects by itself yet. Enter " + build + " as the build command and " + start + " as the start command.",
-			TR: "Gocker, Quarkus projelerini henüz kendiliğinden başlatamıyor. Derleme komutu olarak " + build + ", başlatma komutu olarak " + start + " yazın."})
+		p.Notes = append(p.Notes, core.Tf(
+			"Gocker cannot start Quarkus projects by itself yet. Enter %s as the build command and %s as the start command.",
+			"Gocker, Quarkus projelerini henüz kendiliğinden başlatamıyor. Derleme komutu olarak %s, başlatma komutu olarak %s yazın.", build, start))
 	}
 	pick, winPick := "", ""
 	if p.RunCmd != "" {

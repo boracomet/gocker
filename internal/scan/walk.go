@@ -275,31 +275,41 @@ func (s *scanner) notes() []core.Text {
 			"We could not read the package list completely in: %s. Packages from there may be missing.",
 			"Şu dosyalardaki paket listesini tam okuyamadık: %s. Oradaki paketler eksik olabilir.", files))
 	}
-	add := func(n int, one, many core.Text) {
+	add := func(n int, one core.Text, many func(n int) core.Text) {
 		if n == 1 {
 			out = append(out, one)
 		} else if n > 1 {
-			out = append(out, core.Tf(many.EN, many.TR, n))
+			out = append(out, many(n))
 		}
 	}
 	add(s.loose, core.T(
 		"One package in a requirements file has no exact version (name==1.2.3), so it cannot be compared with known problems.",
-		"Bir requirements dosyasındaki bir paketin kesin sürümü yazılmamış (ad==1.2.3), bu yüzden bilinen sorunlarla karşılaştırılamıyor."), core.T(
-		"%d packages in requirements files have no exact version (name==1.2.3), so they cannot be compared with known problems.",
-		"requirements dosyalarındaki %d paketin kesin sürümü yazılmamış (ad==1.2.3), bu yüzden bilinen sorunlarla karşılaştırılamıyor."))
+		"Bir requirements dosyasındaki bir paketin kesin sürümü yazılmamış (ad==1.2.3), bu yüzden bilinen sorunlarla karşılaştırılamıyor."), func(n int) core.Text {
+		return core.Tf(
+			"%d packages in requirements files have no exact version (name==1.2.3), so they cannot be compared with known problems.",
+			"requirements dosyalarındaki %d paketin kesin sürümü yazılmamış (ad==1.2.3), bu yüzden bilinen sorunlarla karşılaştırılamıyor.", n)
+	})
 	add(s.bigText, core.T("One very large text file was skipped.", "Çok büyük bir metin dosyası atlandı."),
-		core.T("%d very large text files were skipped.", "Çok büyük %d metin dosyası atlandı."))
+		func(n int) core.Text {
+			return core.Tf("%d very large text files were skipped.", "Çok büyük %d metin dosyası atlandı.", n)
+		})
 	add(s.unreadable, core.T("One file or folder could not be read.", "Bir dosya ya da klasör okunamadı."),
-		core.T("%d files or folders could not be read.", "%d dosya ya da klasör okunamadı."))
+		func(n int) core.Text {
+			return core.Tf("%d files or folders could not be read.", "%d dosya ya da klasör okunamadı.", n)
+		})
 	add(s.manyRules, core.T(
 		"One .gitignore file has very many lines, so we did not follow it and looked at everything in its folder.",
-		"Bir .gitignore dosyasında çok fazla satır var; bu yüzden ona uymadık ve klasöründeki her şeye baktık."), core.T(
-		"%d .gitignore files have very many lines, so we did not follow them and looked at everything in their folders.",
-		"%d .gitignore dosyasında çok fazla satır var; bu yüzden onlara uymadık ve klasörlerindeki her şeye baktık."))
+		"Bir .gitignore dosyasında çok fazla satır var; bu yüzden ona uymadık ve klasöründeki her şeye baktık."), func(n int) core.Text {
+		return core.Tf(
+			"%d .gitignore files have very many lines, so we did not follow them and looked at everything in their folders.",
+			"%d .gitignore dosyasında çok fazla satır var; bu yüzden onlara uymadık ve klasörlerindeki her şeye baktık.", n)
+	})
 	add(s.ignored, core.T(
 		"One file or folder that .gitignore keeps out of Git was not looked at.",
-		".gitignore'un Git'e girmesini engellediği bir dosya ya da klasöre bakılmadı."), core.T(
-		"%d files or folders that .gitignore keeps out of Git were not looked at.",
-		".gitignore'un Git'e girmesini engellediği %d dosya ya da klasöre bakılmadı."))
+		".gitignore'un Git'e girmesini engellediği bir dosya ya da klasöre bakılmadı."), func(n int) core.Text {
+		return core.Tf(
+			"%d files or folders that .gitignore keeps out of Git were not looked at.",
+			".gitignore'un Git'e girmesini engellediği %d dosya ya da klasöre bakılmadı.", n)
+	})
 	return out
 }

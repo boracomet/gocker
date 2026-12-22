@@ -191,7 +191,7 @@ func (s *Service) matchFolder(ctx context.Context) error {
 	files, ids := map[string]bool{}, map[string]bool{}
 	for _, r := range all {
 		files[r.File], ids[r.ID] = true, true
-		lost := r.Status == statusFailed && r.Note == errFileMissing.Message
+		lost := r.Status == statusFailed && r.Note.EN == errFileMissing.Message.EN
 		if s.held(r.ID) || r.Status != statusDone && !lost {
 			continue
 		}

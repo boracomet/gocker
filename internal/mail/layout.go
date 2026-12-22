@@ -2,9 +2,13 @@ package mail
 
 import (
 	"bytes"
+	"cmp"
 	"html/template"
 	"net/url"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 // letter is one mail in the reader's language. It is stored sealed until it is sent.
@@ -60,12 +64,8 @@ var page = template.Must(template.New("mail").Parse(`<!doctype html>
 // render returns the plain text and the HTML of a letter. Only http and https links are used. The footer
 // names the panel and its machine, for people who have more than one.
 func render(l letter, panel, machine string) (text, html string, err error) {
-	pick := func(en, tr string) string {
-		if strings.HasPrefix(l.Locale, "tr") {
-			return tr
-		}
-		return en
-	}
+	pick := func(en, tr string) string { return core.T(en, tr).In(l.Locale) }
+	locale := cmp.Or(lang.Match(l.Locale), "en")
 	link := l.Link
 	if u, err := url.Parse(link); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		link = ""
@@ -76,7 +76,7 @@ func render(l letter, panel, machine string) (text, html string, err error) {
 	}
 	footer := pick("Sent by your Gocker panel.", "Bu ileti Gocker paneliniz tarafından gönderildi.")
 	if machine != "" {
-		footer = pick("Sent by your Gocker panel on "+machine+".", "Bu ileti, "+machine+" adlı makinedeki Gocker paneliniz tarafından gönderildi.")
+		footer = core.Tf("Sent by your Gocker panel on %s.", "Bu ileti, %s adlı makinedeki Gocker paneliniz tarafından gönderildi.", machine).In(l.Locale)
 	}
 	if panel != "" && !OnlyHere(panel) {
 		footer += " " + panel
@@ -98,7 +98,7 @@ func render(l letter, panel, machine string) (text, html string, err error) {
 
 	var h bytes.Buffer
 	err = page.Execute(&h, map[string]any{
-		"Lang": pick("en", "tr"), "Subject": l.Subject, "Heading": l.Heading, "Paragraphs": paragraphs,
+		"Lang": lang.Tag(locale), "Subject": l.Subject, "Heading": l.Heading, "Paragraphs": paragraphs,
 		"Link": link, "Button": button, "Footer": footer,
 		"Fallback": pick("If the button does not work, copy this address into your browser:", "Düğme çalışmazsa bu adresi tarayıcınıza kopyalayın:"),
 	})

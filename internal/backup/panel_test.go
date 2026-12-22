@@ -109,7 +109,7 @@ func TestPanelRoundTrip(t *testing.T) {
 	from, raw := panelBackup(t, "")
 	m, err := peek(bytes.NewReader(raw), kindPanel)
 	must(t, err)
-	if m.Key != keyFromFile || m.Note != textKeyInside || m.Version != 1 || m.Time == "" || len(m.Files) != 3 {
+	if m.Key != keyFromFile || m.Note.EN != textKeyInside.EN || m.Version != 1 || m.Time == "" || len(m.Files) != 3 {
 		t.Fatalf("manifest: %+v", m)
 	}
 	archive := writeArchive(t, raw)
@@ -180,7 +180,7 @@ func TestPanelKeyFromEnvironment(t *testing.T) {
 	_, raw := panelBackup(t, "correct horse")
 	m, err := peek(bytes.NewReader(raw), kindPanel)
 	must(t, err)
-	if m.Key != keyFromEnv || m.Note != textKeyMissing || slices.ContainsFunc(m.Files, func(f manifestFile) bool { return f.Name == keyName }) {
+	if m.Key != keyFromEnv || m.Note.EN != textKeyMissing.EN || slices.ContainsFunc(m.Files, func(f manifestFile) bool { return f.Name == keyName }) {
 		t.Fatalf("manifest: %+v", m)
 	}
 	archive, dir := writeArchive(t, raw), t.TempDir()

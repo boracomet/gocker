@@ -47,11 +47,13 @@ type usageError struct{ text core.Text }
 
 func (e *usageError) Error() string { return e.text.EN }
 
-func misused(en, tr string, args ...any) error { return &usageError{core.Tf(en, tr, args...)} }
+func misused(enFormat, trFormat string, args ...any) error {
+	return &usageError{core.Tf(enFormat, trFormat, args...)}
+}
 
 // problem is an error of the client itself with a sentence for people.
-func problem(code, en, tr string, args ...any) *core.Error {
-	return &core.Error{Code: code, Message: core.Tf(en, tr, args...)}
+func problem(code, enFormat, trFormat string, args ...any) *core.Error {
+	return &core.Error{Code: code, Message: core.Tf(enFormat, trFormat, args...)}
 }
 
 func (s *session) run(ctx context.Context) (bool, error) {
@@ -97,7 +99,7 @@ func (s *session) report(c command, err error) error {
 		return exit
 	case errors.As(err, &usage):
 		s.warn(usage.text)
-		s.note(core.T("Usage: gocker "+c.usage.EN+"\nMore:  gocker "+c.name+" --help", "Kullanım: gocker "+c.usage.TR+"\nAyrıntı:  gocker "+c.name+" --help"))
+		s.note(core.Tf("Usage: gocker %s\nMore:  gocker %s --help", "Kullanım: gocker %s\nAyrıntı:  gocker %s --help", c.usage, c.name))
 		return &ExitError{exitUsage}
 	case errors.As(err, &known) && !known.Message.IsZero():
 		s.warn(known.Message)

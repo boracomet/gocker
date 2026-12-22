@@ -141,7 +141,7 @@ async function start() {
     if (err) return fill(root, h('div', { class: 'gate-form', style: 'min-height:100dvh' }, h('div', null, h('img', { src: '/assets/img/gocker.svg', alt: '', width: 220 }), h('h1', null, t('We cannot reach the panel', 'Panele ulaşamıyoruz')), note('bad', err.message), btn(t('Try again', 'Tekrar dene'), start, { icon: 'restart' }))));
     return gate.show(root, needed ? 'setup' : 'login', '', new URLSearchParams(location.hash.split('?')[1] || ''), start);
   }
-  if (state.me.locale !== lang()) setLang(state.me.locale);
+  if (state.me.locale !== lang()) await setLang(state.me.locale);
   if (/^#\/(login|setup|invite|reset|forgot)/.test(location.hash)) history.replaceState(null, '', '#/');
   frame();
   route();

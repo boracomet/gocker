@@ -178,14 +178,12 @@ func (s *Service) resetPassword(ctx context.Context, tx *sql.Tx, userID, hash st
 	return res.RowsAffected()
 }
 
-const (
-	notYouEN = "\n\nIf this was not you, use \"Forgot password\" on the sign-in page now and tell an administrator."
-	notYouTR = "\n\nBunu siz yapmadıysanız giriş sayfasındaki \"Parolamı unuttum\" bağlantısını hemen kullanın ve bir yöneticiye haber verin."
-)
+var notYou = core.T("If this was not you, use \"Forgot password\" on the sign-in page now and tell an administrator.",
+	"Bunu siz yapmadıysanız giriş sayfasındaki \"Parolamı unuttum\" bağlantısını hemen kullanın ve bir yöneticiye haber verin.")
 
 // tellPasswordChanged also names the API tokens, because they still work.
 func (s *Service) tellPasswordChanged(ctx context.Context, userID string) {
-	en, tr := "The password of your Gocker account was changed and your other sessions were ended.", "Gocker hesabınızın parolası değiştirildi ve diğer oturumlarınız kapatıldı."
+	body := core.T("The password of your Gocker account was changed and your other sessions were ended.", "Gocker hesabınızın parolası değiştirildi ve diğer oturumlarınız kapatıldı.")
 	rows, err := s.store.DB.QueryContext(ctx, `SELECT name FROM api_tokens WHERE user_id = ? AND (expires_at = 0 OR expires_at > ?) ORDER BY created_at DESC`, userID, s.now().UnixMilli())
 	names, err := collect(rows, err, func(r *sql.Rows) (n string, err error) { return n, r.Scan(&n) })
 	if err != nil {
@@ -193,17 +191,16 @@ func (s *Service) tellPasswordChanged(ctx context.Context, userID string) {
 	}
 	if len(names) > 0 {
 		list := `"` + strings.Join(names, `", "`) + `"`
-		en += "\n\nThese API tokens still work: " + list + ". Delete the ones you do not know on your account page."
-		tr += "\n\nŞu API anahtarları hâlâ çalışıyor: " + list + ". Tanımadıklarınızı hesap sayfanızdan silin."
+		body = core.Join("\n\n", body, core.Tf("These API tokens still work: %s. Delete the ones you do not know on your account page.",
+			"Şu API anahtarları hâlâ çalışıyor: %s. Tanımadıklarınızı hesap sayfanızdan silin.", list))
 	}
-	s.tellAccount(ctx, userID, core.T("Your password was changed", "Parolanız değiştirildi"), core.T(en+notYouEN, tr+notYouTR))
+	s.tellAccount(ctx, userID, core.T("Your password was changed", "Parolanız değiştirildi"), core.Join("\n\n", body, notYou))
 }
 
 func (s *Service) tellPasswordReset(ctx context.Context, userID string, tokens int64) {
-	en, tr := "A new password was set for your Gocker account and all your sessions were ended.", "Gocker hesabınız için yeni bir parola belirlendi ve tüm oturumlarınız kapatıldı."
+	body := core.T("A new password was set for your Gocker account and all your sessions were ended.", "Gocker hesabınız için yeni bir parola belirlendi ve tüm oturumlarınız kapatıldı.")
 	if tokens > 0 {
-		en += " Your API tokens were deleted too; programs that used one need a new one."
-		tr += " API anahtarlarınız da silindi; onları kullanan programlara yeni bir anahtar gerekir."
+		body = core.Join(" ", body, core.T("Your API tokens were deleted too; programs that used one need a new one.", "API anahtarlarınız da silindi; onları kullanan programlara yeni bir anahtar gerekir."))
 	}
-	s.tellAccount(ctx, userID, core.T("Your password was reset", "Parolanız sıfırlandı"), core.T(en+notYouEN, tr+notYouTR))
+	s.tellAccount(ctx, userID, core.T("Your password was reset", "Parolanız sıfırlandı"), core.Join("\n\n", body, notYou))
 }

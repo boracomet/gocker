@@ -41,7 +41,7 @@ func TestWrongUsage(t *testing.T) {
 func TestHelp(t *testing.T) {
 	home(t)
 	for _, lang := range []string{"en_US.UTF-8", "tr_TR.UTF-8"} {
-		t.Setenv("LANG", lang)
+		t.Setenv("GOCKER_LANG", lang)
 		all := Commands()
 		for _, c := range commands() {
 			r := gocker(t, c.name, "--help")
@@ -76,16 +76,20 @@ func TestOptionsAnywhere(t *testing.T) {
 	}
 }
 
+// English unless somebody chose another language; what the system speaks does not matter.
 func TestLanguage(t *testing.T) {
 	home(t)
-	for _, c := range []struct{ all, messages, lang, want string }{
-		{"", "", "tr_TR.UTF-8", "tr"}, {"", "tr", "en_US", "tr"}, {"en_US.UTF-8", "tr_TR", "tr_TR", "en"}, {"C", "", "tr_TR", "en"}, {"", "", "TR", "tr"}, {"", "", "de_DE", "en"},
-	} {
-		t.Setenv("LC_ALL", c.all)
-		t.Setenv("LC_MESSAGES", c.messages)
-		t.Setenv("LANG", c.lang)
-		if got := Locale(); got != c.want {
-			t.Errorf("%+v: %s", c, got)
+	t.Setenv("LANG", "tr_TR.UTF-8")
+	t.Setenv("GOCKER_LANG", "")
+	if got := Locale(); got != "en" {
+		t.Errorf("at first: %s", got)
+	}
+	if err := remember("de"); err != nil || Locale() != "de" {
+		t.Errorf("chosen: %s %v", Locale(), err)
+	}
+	for in, want := range map[string]string{"tr": "tr", "pt_BR.UTF-8": "pt", "zh-CN": "zh", "xx": "en"} {
+		if t.Setenv("GOCKER_LANG", in); Locale() != want {
+			t.Errorf("%s: %s", in, Locale())
 		}
 	}
 }

@@ -1,21 +1,13 @@
 package alerts
 
-import (
-	"fmt"
-	"strconv"
-	"strings"
-
-	"github.com/boracomet/gocker/internal/core"
-)
+import "github.com/boracomet/gocker/internal/core"
 
 // amount writes a value the way each language does: "91%" and "%91"; load has no percent sign.
 func amount(metric string, v float64) core.Text {
 	if metric == metricLoad {
-		n := strconv.FormatFloat(v, 'f', 1, 64)
-		return core.T(n, strings.Replace(n, ".", ",", 1))
+		return core.Number(v, 1)
 	}
-	n := strconv.FormatFloat(v, 'f', 0, 64)
-	return core.T(n+"%", "%"+n)
+	return core.Tf("%.0f%%", "%%%.0f", v)
 }
 
 func firingText(r rule, app string, v float64) (title, body core.Text) {
@@ -47,10 +39,8 @@ func firingText(r rule, app string, v float64) (title, body core.Text) {
 		what = core.T("Tasks are waiting in line for the processor, so things feel slow.", "İşler işlemci için sırada bekliyor, bu yüzden her şey yavaşlıyor.")
 		do = core.T("Open Resources to see which app is busy, or move to a machine with more cores.", "Hangi uygulamanın yoğun olduğunu görmek için Kaynaklar sayfasını açın ya da daha çok çekirdekli bir makineye geçin.")
 	}
-	body = core.T(
-		fmt.Sprintf("It is now at %s and stayed above %s for %d minutes. %s\n\n%s", now.EN, limit.EN, min, what.EN, do.EN),
-		fmt.Sprintf("Şu anki değer %s; %d dakika boyunca %s üstünde kaldı. %s\n\n%s", now.TR, min, limit.TR, what.TR, do.TR))
-	return title, body
+	now = core.Tf("It is now at %[1]s and stayed above %[2]s for %[3]d minutes.", "Şu anki değer %[1]s; %[3]d dakika boyunca %[2]s üstünde kaldı.", now, limit, min)
+	return title, core.Join("\n\n", core.Join(" ", now, what), do)
 }
 
 // goneText closes a warning without a claim about the value: nobody knows it.
@@ -71,10 +61,10 @@ func resolvedText(r rule, app string, v float64) (title, body core.Text) {
 		metricLoad:   core.T("waiting work", "bekleyen iş"),
 	}
 	n, now := names[r.Metric], amount(r.Metric, v)
-	title = core.T("Back to normal: "+n.EN, "Normale döndü: "+n.TR)
+	title = core.Tf("Back to normal: %s", "Normale döndü: %s", n)
 	if app != "" {
-		title = core.T(app+": "+n.EN+" is back to normal", app+": "+n.TR+" normale döndü")
+		title = core.Tf("%s: %s is back to normal", "%s: %s normale döndü", app, n)
 	}
-	body = core.T(fmt.Sprintf("It is now at %s. You do not need to do anything.", now.EN), fmt.Sprintf("Şu anki değer %s. Bir şey yapmanız gerekmiyor.", now.TR))
+	body = core.Tf("It is now at %s. You do not need to do anything.", "Şu anki değer %s. Bir şey yapmanız gerekmiyor.", now)
 	return title, body
 }

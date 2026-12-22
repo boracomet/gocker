@@ -42,8 +42,8 @@ var errTooLate = errors.New("the mail waited longer than it makes sense")
 
 // failure is what outbox.last_error holds, so the panel can show it in the reader's language.
 type failure struct {
-	core.Text
-	Detail string `json:"detail,omitempty"`
+	Text   core.Text `json:"text"`
+	Detail string    `json:"detail,omitempty"`
 }
 
 func (f failure) encode() string {
@@ -57,9 +57,9 @@ func decodeFailure(raw, locale string) string {
 		return ""
 	}
 	if f.Detail == "" {
-		return f.In(locale)
+		return f.Text.In(locale)
 	}
-	return f.In(locale) + " (" + f.Detail + ")"
+	return f.Text.In(locale) + " (" + f.Detail + ")"
 }
 
 func bodyScope(id string) string { return "outbox:" + id + ":body_enc" }

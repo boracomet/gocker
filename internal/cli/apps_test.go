@@ -19,7 +19,7 @@ func TestApps(t *testing.T) {
 	if a, b := strings.Index(lines[1], "Running"), strings.Index(lines[2], "Keeps"); width(lines[1][:a]) != width(lines[2][:b]) {
 		t.Errorf("the columns do not line up:\n%s", r.out)
 	}
-	t.Setenv("LC_ALL", "tr_TR.UTF-8")
+	t.Setenv("GOCKER_LANG", "tr_TR.UTF-8")
 	gocker(t, "apps").want(t, 0, "DURUM", "Çalışıyor", "Sürekli çöküyor", "Işık Dükkânı (shop)")
 
 	var list appList
@@ -137,9 +137,9 @@ func TestStatus(t *testing.T) {
 	f.json("GET /security", `{"score":82,"checkedAt":1,"items":[{"status":"bad"},{"status":"warn"},{"status":"warn"},{"status":"ok"}]}`)
 	gocker(t, "status").want(t, 0, "web-1 · ubuntu 24.04 · 4 cores · up for 12 days", "processor 12%", "1.2 GB / 4.0 GB (30%)", "Running: 1", "Işık Dükkânı: It crashed.",
 		"2 open", "disk use is high (93%)", "Blog: processor use is high", "82 of 100 · 1 to fix · 2 better to fix")
-	t.Setenv("LANG", "tr_TR.UTF-8")
+	t.Setenv("GOCKER_LANG", "tr_TR.UTF-8")
 	gocker(t, "status").want(t, 0, "1,2 GB / 4,0 GB (%30)", "2 açık", "100 üzerinden 82")
-	t.Setenv("LANG", "en_US.UTF-8")
+	t.Setenv("GOCKER_LANG", "en_US.UTF-8")
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(gocker(t, "status", "--json").out), &all); err != nil || len(all) != 4 {
 		t.Errorf("--json: %v, %d parts", err, len(all))

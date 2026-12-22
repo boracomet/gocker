@@ -7,12 +7,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 func TestRouting(t *testing.T) {
@@ -153,10 +155,10 @@ func TestPages(t *testing.T) {
 
 func TestLanguage(t *testing.T) {
 	for in, want := range map[string]string{
-		"": "en", "tr": "tr", "TR-tr": "tr", "en-US,en;q=0.9,tr;q=0.8": "en", "tr;q=0.8,en;q=0.7": "tr", "de,tr;q=0.5": "tr", "de": "en",
-		"tr;q=0": "en", "tr;q=x": "en", "tr;q=NaN": "en", "tr;q=9": "en", "en;q=0.2, tr; q=0.3": "tr", strings.Repeat("de,", 50) + "tr": "en",
+		"": "en", "tr": "tr", "TR-tr": "tr", "en-US,en;q=0.9,tr;q=0.8": "en", "tr;q=0.8,en;q=0.7": "tr", "de,tr;q=0.5": "de", "nl": "en",
+		"tr;q=0": "en", "tr;q=x": "en", "tr;q=NaN": "en", "tr;q=9": "en", "en;q=0.2, tr; q=0.3": "tr", strings.Repeat("nl,", 50) + "tr": "en",
 	} {
-		if got := language([]string{in}); got != want {
+		if got := lang.Accept([]string{in}); got != want {
 			t.Errorf("%.40q: %s, want %s", in, got, want)
 		}
 	}
@@ -424,7 +426,7 @@ func TestBusyPortIsRetried(t *testing.T) {
 	if st.HTTP.Listening || !strings.Contains(st.HTTP.Problem.EN, "Port "+port+" is already used") || !strings.Contains(st.HTTP.Problem.TR, port+" numaralı port") || !strings.Contains(st.HTTP.Problem.TR, "GOCKER_HTTP") {
 		t.Errorf("status: %+v", st.HTTP)
 	}
-	if st.HTTPS != (Listener{Addr: "off"}) {
+	if !reflect.DeepEqual(st.HTTPS, Listener{Addr: "off"}) {
 		t.Errorf("https is off: %+v", st.HTTPS)
 	}
 	_ = l.Close()

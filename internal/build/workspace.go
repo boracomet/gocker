@@ -175,9 +175,9 @@ func workspaceNote(s source) (core.Text, bool) {
 		return core.Text{}, false
 	}
 	names := strings.Join(found, ", ")
-	return core.Text{
-		EN: "This repository holds several projects. Choose the one to run as the app's folder: " + names + ".",
-		TR: "Bu depoda birden fazla proje var. Çalıştırılacak olanı uygulamanın klasörü olarak seçin: " + names + "."}, true
+	return core.Tf(
+		"This repository holds several projects. Choose the one to run as the app's folder: %s.",
+		"Bu depoda birden fazla proje var. Çalıştırılacak olanı uygulamanın klasörü olarak seçin: %s.", names), true
 }
 
 // enterFolder is what a shell command starts with to run in a member's folder.

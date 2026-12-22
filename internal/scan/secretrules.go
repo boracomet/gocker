@@ -30,10 +30,10 @@ type hit struct {
 }
 
 func titled(en, tr string) core.Text {
-	return core.T(en+" in the code", "Kodda "+tr+" var")
+	return core.Tf("%s in the code", "Kodda %s var", core.T(en, tr))
 }
 
-func at(name string) core.Text { return core.T("at "+name, name+" üzerinden") }
+func at(name string) core.Text { return core.Tf("at %s", "%s üzerinden", name) }
 
 var secretRules = []*secretRule{
 	{
@@ -203,10 +203,9 @@ func secretTexts(r *secretRule) (detail, fix core.Text) {
 			"Some Google keys may be seen by everyone, for example the one of a Firebase web page. Others cost you money when somebody else uses them.",
 			"Bazı Google anahtarlarını herkes görebilir, örneğin bir Firebase web sayfasınınkini. Diğerleri başkası kullandığında size masraf çıkarır.")
 	}
-	fix = core.Text{
-		EN: "This key counts as public now. First create a new one " + r.where.EN + " and turn the old one off. Then save the new one under Variables in the panel and let your code read it from there. Deleting the line is not enough, because Git's history still contains it.",
-		TR: "Bu anahtar artık herkese açık sayılır. Önce " + r.where.TR + " yeni bir anahtar oluşturup eskisini kapatın. Sonra yenisini panelde Değişkenler bölümüne kaydedin ve kodunuz onu oradan okusun. Satırı silmek yetmez, çünkü Git geçmişinde kalmaya devam eder.",
-	}
+	fix = core.Tf(
+		"This key counts as public now. First create a new one %s and turn the old one off. Then save the new one under Variables in the panel and let your code read it from there. Deleting the line is not enough, because Git's history still contains it.",
+		"Bu anahtar artık herkese açık sayılır. Önce %s yeni bir anahtar oluşturup eskisini kapatın. Sonra yenisini panelde Değişkenler bölümüne kaydedin ve kodunuz onu oradan okusun. Satırı silmek yetmez, çünkü Git geçmişinde kalmaya devam eder.", r.where)
 	if r.id == "google" {
 		fix = core.T(
 			"If the key belongs to a public web page, limit it to your own address in Google Cloud and ignore this finding. Otherwise it counts as public: create a new one in Google Cloud, delete the old one, and save the new one under Variables in the panel. Deleting the line is not enough, because Git's history still contains it.",

@@ -14,6 +14,8 @@ import (
 	"path"
 	"strings"
 	"sync"
+
+	"github.com/boracomet/gocker/internal/lang"
 )
 
 //go:embed static
@@ -84,7 +86,7 @@ func (h *handler) load(name string) (*file, error) {
 	if f := h.cache[name]; f != nil && !h.dev {
 		return f, nil
 	}
-	raw, err := fs.ReadFile(h.root, name)
+	raw, err := h.read(name)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +101,16 @@ func (h *handler) load(name string) (*file, error) {
 	return f, nil
 }
 
+func (h *handler) read(name string) ([]byte, error) {
+	if code, ok := strings.CutPrefix(name, "assets/lang/"); ok {
+		if raw := lang.Raw(strings.TrimSuffix(code, ".json")); raw != nil {
+			return raw, nil
+		}
+		return nil, fs.ErrNotExist
+	}
+	return fs.ReadFile(h.root, name)
+}
+
 // contentType does not ask the operating system first: a Windows registry can claim that .js is text/plain.
 func contentType(name string) string {
 	switch path.Ext(name) {
@@ -108,6 +120,8 @@ func contentType(name string) string {
 		return "text/javascript; charset=utf-8"
 	case ".css":
 		return "text/css; charset=utf-8"
+	case ".json":
+		return "application/json"
 	case ".svg":
 		return "image/svg+xml"
 	}

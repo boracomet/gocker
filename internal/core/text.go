@@ -1,37 +1,169 @@
 // Package core holds the types and interfaces every Gocker module shares.
-// It imports only the standard library.
+// It imports only the standard library and the languages.
 package core
 
 import (
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/boracomet/gocker/internal/lang"
 )
 
-// Text is a short human sentence in every language the panel speaks.
-// It is sent to the browser as is; the page picks the user's language.
+// Text is a short human sentence in every language Gocker speaks.
+// It is sent to the browser as is; the page picks the user's language. English and Turkish are ready to read.
+// The other languages are looked up by the English sentence, or by Key when the sentence has values in it.
 type Text struct {
-	EN string `json:"en"`
-	TR string `json:"tr"`
+	EN   string `json:"en"`
+	TR   string `json:"tr"`
+	Key  string `json:"key,omitempty"`  // the English sentence with {0}, {1}… where values stand
+	Args []Arg  `json:"args,omitempty"` // those values
 }
 
-// T builds a Text.
+// UnmarshalJSON starts from nothing, so that parts an answer leaves out do not survive from an earlier one.
+func (t *Text) UnmarshalJSON(b []byte) error {
+	type plain Text
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*t = Text(p)
+	return nil
+}
+
+// Arg is a value inside a sentence: words that are the same in every language, or a Text of its own.
+type Arg struct {
+	Plain string
+	Text  *Text
+}
+
+func (a Arg) MarshalJSON() ([]byte, error) {
+	if a.Text != nil {
+		return json.Marshal(a.Text)
+	}
+	return json.Marshal(a.Plain)
+}
+
+func (a *Arg) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '{' {
+		a.Text = new(Text)
+		return json.Unmarshal(b, a.Text)
+	}
+	return json.Unmarshal(b, &a.Plain)
+}
+
+// T builds a Text. Both sentences must stand in the code as they are, so that the translations can be checked;
+// a sentence with values in it needs Tf.
 func T(en, tr string) Text { return Text{EN: en, TR: tr} }
 
-// Tf builds a Text whose two formats take the same arguments in the same order.
-func Tf(en, tr string, args ...any) Text {
-	return Text{EN: fmt.Sprintf(en, args...), TR: fmt.Sprintf(tr, args...)}
+// Plain is a Text for words that are the same in every language, such as the name of an app.
+func Plain(s string) Text { return Text{EN: s, TR: s, Key: "{0}", Args: []Arg{{Plain: s}}} }
+
+// Number is a number with the decimal sign of each language that differs from English.
+func Number(v float64, digits int) Text {
+	n := strconv.FormatFloat(v, 'f', digits, 64)
+	return Text{EN: n, TR: strings.Replace(n, ".", ",", 1)}
 }
 
-// In returns the sentence for a locale ("tr" or anything else for English).
-func (t Text) In(locale string) string {
-	if strings.HasPrefix(locale, "tr") && t.TR != "" {
-		return t.TR
+// Tf builds a Text whose two formats take the same arguments in the same order. An argument may be a Text.
+func Tf(enFormat, trFormat string, args ...any) Text {
+	key, verbs := Template(enFormat)
+	t := Text{Key: key, Args: make([]Arg, len(args))}
+	en, tr := make([]any, len(args)), make([]any, len(args))
+	for i, a := range args {
+		en[i], tr[i] = a, a
+		if in, ok := a.(Text); ok {
+			en[i], tr[i], t.Args[i].Text = in.EN, in.TR, &in
+			continue
+		}
+		verb := verbs[i]
+		if verb == "" {
+			verb = "%v"
+		}
+		t.Args[i].Plain = fmt.Sprintf(verb, a)
 	}
-	return t.EN
+	t.EN, t.TR = fmt.Sprintf(enFormat, en...), fmt.Sprintf(trFormat, tr...)
+	return t
+}
+
+// Join puts texts after each other, with sep between them. Empty ones are left out.
+func Join(sep string, texts ...Text) Text {
+	texts = slices.DeleteFunc(slices.Clone(texts), Text.IsZero)
+	switch len(texts) {
+	case 0:
+		return Text{}
+	case 1:
+		return texts[0]
+	}
+	var t Text
+	for i, one := range texts {
+		if i > 0 {
+			t.EN, t.TR, t.Key = t.EN+sep, t.TR+sep, t.Key+sep
+		}
+		t.EN, t.TR, t.Key = t.EN+one.EN, t.TR+one.TR, t.Key+"{"+strconv.Itoa(i)+"}"
+		t.Args = append(t.Args, Arg{Text: &one})
+	}
+	return t
+}
+
+// Template turns a format such as "%s has %[2]d apps" into "{0} has {1} apps" and tells the verb of every argument.
+func Template(format string) (template string, verbs map[int]string) {
+	verbs = map[int]string{}
+	next := 0
+	return verbPattern.ReplaceAllStringFunc(format, func(m string) string {
+		if m == "%%" {
+			return "%"
+		}
+		p := verbPattern.FindStringSubmatch(m)
+		if p[2] != "" {
+			next, _ = strconv.Atoi(p[2])
+			next--
+		}
+		n := next
+		next++
+		if verbs[n] == "" {
+			verbs[n] = "%" + p[1] + p[3]
+		}
+		return "{" + strconv.Itoa(n) + "}"
+	}), verbs
+}
+
+var verbPattern = regexp.MustCompile(`%%|%([-+# 0-9.]*)(?:\[(\d+)\])?([a-zA-Z])`)
+
+// In returns the sentence for a language, or in English when Gocker does not have it in that language.
+func (t Text) In(locale string) string {
+	code := lang.Match(locale)
+	switch {
+	case code == "tr" && t.TR != "":
+		return t.TR
+	case code == "" || code == "en" || code == "tr":
+		return t.EN
+	case t.Key == "":
+		if s := lang.Lookup(code, t.EN); s != "" {
+			return s
+		}
+		return t.EN
+	}
+	s := lang.Lookup(code, t.Key)
+	if s == "" {
+		s = t.Key
+	}
+	pairs := make([]string, 0, 2*len(t.Args))
+	for i, a := range t.Args {
+		value := a.Plain
+		if a.Text != nil {
+			value = a.Text.In(code)
+		}
+		pairs = append(pairs, "{"+strconv.Itoa(i)+"}", value)
+	}
+	return strings.NewReplacer(pairs...).Replace(s) // in one pass, so a value cannot bring a placeholder of its own
 }
 
 // IsZero reports whether no text was set.
