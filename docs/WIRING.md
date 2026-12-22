@@ -38,3 +38,14 @@ backup.New(backup.Options{Store, Drivers, Deployer core.Deployer, DataDir string
 ```
 
 `core.Notifier` is needed by `auth` and others, and `notify` needs `core.Mailer`; build order: store → tunnel → mail → notify → auth → drivers → gitsrc → proxy → deploy → gitsrc.SetDeployer → metrics → alerts → security → backup.
+
+## Added later
+
+```go
+scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
+scan.Dir(ctx, dir string, scan.DirOptions{Online bool}) (scan.Report, error) // also used by `gocker scan <folder>`, without a panel
+
+cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, Version string, LocalToken func(ctx context.Context) (address, token string, err error)}) (handled bool, err error)
+```
+
+`cli.Run` answers `handled == false` for words it does not know, so `cmd/gocker` can go on with its own commands. `LocalToken` makes an API token directly from the database of this machine, for `gocker login` without an address.

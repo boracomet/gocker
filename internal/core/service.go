@@ -150,6 +150,7 @@ const (
 	EventSignIn         = "security.signin" // from a browser or address not seen before
 	EventAccountChanged = "security.account"
 	EventBackupFailed   = "backup.failed"
+	EventScanFound      = "security.scan" // a new serious finding in an app's code
 )
 
 // AllEvents lists them for the notification settings.

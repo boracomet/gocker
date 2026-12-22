@@ -174,6 +174,20 @@ People and roles *(users.manage)*
 | `POST /backups/:id/restore` *(backups.manage)* *confirm* | app backups only: stops the app, puts its storage back, starts it. Panel backups are restored with `gocker restore <file>` |
 | `DELETE /backups/:id` *(backups.manage)* *confirm* | → `{}` |
 
+## Code scan — `internal/scan`
+
+Looks through an app's source code for secrets that were committed, packages with known vulnerabilities and risky Dockerfile lines. Only apps with `source: "git"`; others answer `status: "unsupported"`.
+
+| Route | |
+|---|---|
+| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, findings: [Finding]}`; while a scan runs, the older findings stay visible |
+| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running |
+| `POST /apps/:id/scan/ignore` *(manage)* | `{key, ignored: bool}` → `{}` |
+| `GET /scans` | → `{items: [{appId, appName, status, finishedAt, counts: Counts}]}` for apps the role may *use* |
+| `GET /scan/settings`, `PUT` *(settings.manage)* | `{online: bool, afterDeploy: bool}`; default `{false, true}` |
+
+`Counts`: `{critical, high, medium, low}` without ignored findings. `Finding`: `{key, kind: "secret"\|"package"\|"dockerfile", severity: "critical"\|"high"\|"medium"\|"low", title: Text, detail: Text, fix: Text, file, line, package, version, fixedIn, advisory, link, ignored: bool}`; `key` stays the same between scans. A secret's value is never stored or returned, only its kind and place. `online` asks osv.dev about package names and versions (never code); it is off until the owner turns it on.
+
 ## Health
 
 `GET /healthz` *open*, outside `/api/v1`: `ok`. Served by `cmd/gocker`.

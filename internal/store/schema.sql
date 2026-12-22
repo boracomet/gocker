@@ -135,3 +135,13 @@ CREATE TABLE backups (
   sha256 TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+
+CREATE TABLE scans (               -- the newest security scan of each app's code
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running','done','failed')), commit_sha TEXT NOT NULL DEFAULT '',
+  online INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '', report TEXT NOT NULL DEFAULT ''   -- JSON; findings never contain the secret itself
+) STRICT;
+CREATE TABLE scan_ignored (
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, finding_key TEXT NOT NULL, PRIMARY KEY (app_id, finding_key)
+) STRICT;
