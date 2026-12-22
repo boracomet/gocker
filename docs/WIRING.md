@@ -13,7 +13,7 @@ auth.New(auth.Options{Store *store.Store, Mail core.Mailer, Notify core.Notifier
     // (*Service) Run(ctx)                                                            removes expired rows
 auth.RequireConfirm() gin.HandlerFunc     // the *confirm* rule; API tokens never pass it
 
-runtime.NewDocker(runtime.DockerOptions{Host string}) *runtime.Docker    // core.Driver; connects lazily, survives a missing engine
+runtime.NewDocker(runtime.DockerOptions{Host, Dir string}) *runtime.Docker    // core.Driver; connects lazily, survives a missing engine
 runtime.NewProcess(dir string) (*runtime.Process, error)                                                // core.Driver
 runtime.NewAPI(drivers map[string]core.Driver) httpx.Module
 

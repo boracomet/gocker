@@ -188,7 +188,7 @@ func TestPanelStarts(t *testing.T) {
 	// Every page a new owner can open must have its data.
 	for _, p := range []string{"/apps", "/deployments", "/repos", "/git/accounts", "/drivers", "/catalog", "/proxy", "/system", "/metrics?range=1h", "/metrics/apps", "/alerts", "/security",
 		"/users", "/invites", "/roles", "/roles/options", "/audit", "/settings/security", "/me/sessions", "/me/tokens", "/mail/settings", "/mail/presets", "/mail/outbox", "/channels",
-		"/access", "/tunnel", "/tunnel/guide?method=ssh&os=macos", "/backups"} {
+		"/access", "/tunnel", "/tunnel/guide?method=ssh&os=macos", "/backups", "/scans", "/scan/settings"} {
 		b.call("GET", p, nil, nil, 200)
 	}
 	if err := serve(t.Context(), cfg); err == nil {
@@ -280,7 +280,7 @@ func TestDeploy(t *testing.T) {
 	env := func(v string) []m { return []m{{"key": "GOCKER_E2E_APP", "value": v, "secret": false}} }
 	create := func(name string) site {
 		var a appAnswer
-		b.call("POST", "/apps", m{"name": name, "source": "git", "driver": "process", "repoId": repo.Item.ID, "branch": repo.Item.DefaultBranch, "runCmd": `"` + self + `"`, "web": true, "env": env(name + " v1")}, &a, 200)
+		b.call("POST", "/apps", m{"name": name, "source": "git", "driver": "process", "repoId": repo.Item.ID, "branch": repo.Item.DefaultBranch, "runCmd": `"` + self + `"`, "web": true, "port": 3000, "env": env(name + " v1")}, &a, 200)
 		return site{t, b, cfg, a.Item.ID, a.Item.Slug}
 	}
 	blog, shop := create("Blog"), create("Shop")
@@ -358,11 +358,21 @@ func TestDeploy(t *testing.T) {
 	reader.call("GET", "/repos/"+repo.Item.ID, nil, nil, 404)
 	reader.call("GET", "/users", nil, nil, 403)
 
-	// Deleting asks for the password again.
-	b.call("DELETE", "/apps/"+blog.id+"?data=1", nil, nil, 403)
-	b.call("POST", "/auth/confirm", m{"password": e2ePassword}, nil, 200)
+	// An API key may publish, but deleting needs somebody who typed the password a moment ago.
+	var key struct{ Token string }
+	b.call("POST", "/me/tokens", m{"name": "ci", "readOnly": false, "days": 1}, &key, 200)
+	del, _ := http.NewRequest("DELETE", b.base+"/apps/"+blog.id+"?data=1", nil)
+	del.Header.Set("Authorization", "Bearer "+key.Token)
+	res, err := http.DefaultClient.Do(del)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if key.Token == "" || res.StatusCode != 403 {
+		t.Fatalf("an API key deletes an app: status %d", res.StatusCode)
+	}
 	b.call("DELETE", "/apps/"+blog.id+"?data=1", nil, nil, 200)
-	b.call("DELETE", "/apps/"+shop.id+"?data=1", nil, nil, 200) // the password counts for ten minutes
+	b.call("DELETE", "/apps/"+shop.id+"?data=1", nil, nil, 200)
 	eventually(t, "the app to be gone for visitors", 10*time.Second, func() bool { code, _ := blog.visit(); return code != 200 })
 }
 
