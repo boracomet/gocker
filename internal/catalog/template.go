@@ -1,0 +1,114 @@
+// Package catalog holds the ready-made apps and databases people can start with one click.
+package catalog
+
+import (
+	"fmt"
+	"regexp"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// Template describes one ready-made app.
+type Template struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Category    string    `json:"category"` // "app" or "database"
+	Description core.Text `json:"description"`
+	Icon        string    `json:"icon"`
+	Web         bool      `json:"web"`
+	MemoryMB    int       `json:"memoryMb"`
+	Fields      []Field   `json:"fields"`
+
+	Image      string        `json:"-"` // with an explicit version tag
+	Command    string        `json:"-"` // becomes App.RunCmd; "" = the image's own
+	Port       int           `json:"-"`
+	HealthPath string        `json:"-"`
+	Env        []core.EnvVar `json:"-"` // values may hold {{field}} and {{slug}}
+	Volumes    []core.Volume `json:"-"`
+	Connection []Connection  `json:"-"`
+}
+
+// Field is a value the person may set. Its key can be used as {{key}} in Env and Connection.
+type Field struct {
+	Key       string    `json:"key"`
+	Label     core.Text `json:"label"`
+	Help      core.Text `json:"help"`
+	Secret    bool      `json:"secret"`
+	Generated bool      `json:"generated"` // left empty, Gocker makes a strong random value
+	Default   string    `json:"default"`
+}
+
+// Connection is one line of "how to connect" on the app's page. {{env:KEY}} is the app's current variable.
+type Connection struct {
+	Label  core.Text `json:"label"`
+	Value  string    `json:"value"`
+	Secret bool      `json:"secret"`
+}
+
+var placeholder = regexp.MustCompile(`\{\{([a-zA-Z0-9_:]+)\}\}`)
+
+// Render returns the variables for a new app. values are the fields the person filled in, by key.
+func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, error) {
+	v := map[string]string{"slug": slug}
+	known := map[string]bool{}
+	for _, f := range t.Fields {
+		known[f.Key] = true
+		switch {
+		case values[f.Key] != "":
+			v[f.Key] = values[f.Key]
+		case f.Generated:
+			v[f.Key] = core.NewSecret(20)
+		case f.Default != "":
+			v[f.Key] = f.Default
+		default:
+			return nil, core.Bad(f.Key, "missing_field", core.Text{EN: "Please fill in: " + f.Label.EN, TR: "Lütfen doldurun: " + f.Label.TR})
+		}
+	}
+	for k := range values {
+		if !known[k] {
+			return nil, core.Bad(k, "unknown_field", core.T("This template has no such field.", "Bu şablonda böyle bir alan yok."))
+		}
+	}
+	env := make([]core.EnvVar, len(t.Env))
+	for i, e := range t.Env {
+		var err error
+		if e.Value, err = fill(e.Value, v); err != nil {
+			return nil, err
+		}
+		env[i] = e
+	}
+	return env, nil
+}
+
+// Connect returns the connection lines of a running app from its current variables.
+func (t Template) Connect(slug string, env []core.EnvVar) []Connection {
+	v := map[string]string{"slug": slug}
+	for _, e := range env {
+		v["env:"+e.Key] = e.Value
+	}
+	out := make([]Connection, 0, len(t.Connection))
+	for _, c := range t.Connection {
+		s, err := fill(c.Value, v)
+		if err != nil {
+			continue // the person removed that variable
+		}
+		c.Value = s
+		out = append(out, c)
+	}
+	return out
+}
+
+func fill(s string, v map[string]string) (string, error) {
+	var missing string
+	s = placeholder.ReplaceAllStringFunc(s, func(m string) string {
+		k := m[2 : len(m)-2]
+		if _, ok := v[k]; !ok {
+			missing = k
+		}
+		return v[k]
+	})
+	if missing != "" {
+		return "", fmt.Errorf("catalog: nothing to put into {{%s}}", missing)
+	}
+	return s, nil
+}
