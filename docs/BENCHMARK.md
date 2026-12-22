@@ -37,7 +37,15 @@ The script is [bench/measure.py](../bench/measure.py), the whole run is [.github
 
 ## macOS
 
-@@MACTEXT@@
+Measured with Gocker alone, on a Mac with an Apple M2 Pro and macOS 27.0.1, after ten minutes of rest, 20 samples within five minutes:
+
+| | Gocker |
+|---|---:|
+| Memory as Activity Monitor shows it, "footprint" (MB) | 18 |
+| Resident memory, with the program file it has read (MB) | 36 |
+| Processor, percent of one core | under 0.1 |
+
+Docker was not connected during this measurement. macOS counts differently from Linux: compare the resident memory with the PSS above, not the footprint.
 
 Dokploy and Coolify are made for Linux servers. On a Mac they would need a Linux virtual machine, so there is no fair number to put next to this one.
 

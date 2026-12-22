@@ -38,7 +38,8 @@ Measured on 22 December 2026 on identical fresh Linux machines (Ubuntu 24.04, 2 
 
 | On a Mac, idle | Gocker | Dokploy, Coolify |
 |---|---:|---|
-| Memory (footprint in Activity Monitor) | **@@MAC@@** | made for Linux servers, do not run directly on macOS |
+| Memory (the number Activity Monitor shows) | **18 MB** | made for Linux servers, do not run directly on macOS |
+| Processor, percent of one core | **under 0.1 %** | |
 
 What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Dokploy and Coolify also do things Gocker does not, such as several servers and Docker Compose. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
@@ -56,7 +57,7 @@ Add your domain under **Addresses**. Gocker tells you which DNS record to create
 
 No code at all: pick a ready-made app, give it a name, done. Passwords are made for you, and the data survives updates.
 
-![Ready-made apps and databases to choose from](docs/img/new-app.webp)
+![Ready-made apps to choose from, each with the memory it needs](docs/img/new-app.webp)
 
 ### 3. Undo a bad release
 
@@ -68,7 +69,7 @@ The new version is live and something is wrong? **Versions** lists the earlier o
 
 Make a role that may manage the company website and use its repository. Invite the agency with it. They do not even see that your other apps exist.
 
-![A role that sees one app and one repository](docs/img/roles.webp)
+![The role "Web agency": it can use one repository and change one app, and cannot see the others](docs/img/roles.webp)
 
 ### 5. Run five small projects on the smallest server
 
@@ -80,13 +81,13 @@ Gocker itself needs little, so the memory you pay for goes to your apps. **Resou
 
 The same program runs on a Mac mini, a Windows PC or a FreeBSD box. The panel stays invisible to the internet; the guide sets up a tunnel that only your phone and laptop use, and only for the panel. The rest of their traffic goes its usual way.
 
-![The guide for private access](docs/img/private-access.webp)
+![Private access: what a split tunnel is, and the devices that may use it](docs/img/private-access.webp)
 
 ### 7. Find out what is unsafe on a rented server
 
 Open ports, password sign-in over SSH, missing updates, no firewall: the security check explains each finding in plain words, with the command that fixes it. Gocker never changes your machine by itself.
 
-![The security check with a score and findings](docs/img/security.webp)
+![The security check: one finding is open and shows the two commands that fix it](docs/img/security.webp)
 
 ### 8. Publish from GitHub Actions, only after the tests
 
@@ -101,6 +102,14 @@ Turn off "Publish new code by itself" and let your pipeline decide. The command 
 ```
 
 This needs a panel your pipeline can reach. If yours is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.
+
+### 9. Work in your own language
+
+Everybody chooses their language in the panel: the menus, the error messages, the mails and the terminal follow. Visitors see waiting and error pages in the language of their browser.
+
+| Deutsch | 日本語 |
+|---|---|
+| ![The overview page in German](docs/img/overview-de.webp) | ![The overview page in Japanese](docs/img/overview-ja.webp) |
 
 ## Install
 
