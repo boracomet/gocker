@@ -1,0 +1,179 @@
+# Gocker API v1
+
+This is the contract between the panel's pages and the modules. Base path `/api/v1`. JSON in and out, camelCase, times are unix milliseconds (0 = never), IDs are opaque strings.
+
+- **Sign-in**: cookie `gocker_session` (HttpOnly, SameSite=Strict, Path=/, Secure over TLS), or `Authorization: Bearer gkr_…` for API tokens.
+- **Changes** (POST, PUT, PATCH, DELETE) from a browser need the header `X-Gocker: 1`.
+- **Text** means `{"en":"…","tr":"…"}`.
+- **Errors**: `{"error":{"code":"…","message":Text,"field":"…"}}` with status 400, 401, 403, 404, 409, 429, 500 or 503.
+- **Lists** answer `{"items":[…]}` and never `null`.
+- **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
+- *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
+- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`).
+
+## Setup and sign-in — `internal/auth`
+
+| Route | Body → answer |
+|---|---|
+| `GET /setup` *open* | → `{needed: bool}` |
+| `POST /setup` *open* | `{token, name, email, password, locale}` → `{user: Me}` and the session cookie. `token` is the one-time setup token printed in the terminal. 409 `already_set_up` |
+| `POST /auth/password-check` *open* | `{password, email, name}` → `{score: 0-4, ok: bool, problems: [Text], tips: [Text]}` |
+| `POST /auth/login` *open* | `{email, password}` → `{user: Me}` or `{twoFactor: true, ticket}` |
+| `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) → `{user: Me}` |
+| `POST /auth/logout` | → `{}` |
+| `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
+| `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person |
+| `GET /auth/invite/:token` *open* | → `{email, roleName}` |
+| `POST /auth/invite/:token` *open* | `{name, password, locale}` → `{user: Me}` |
+| `POST /auth/confirm` | `{password}` → `{}` |
+
+`Me`: `{id, email, name, locale, roleId, roleName, caps: [string], twoFactor: bool, mustEnableTwoFactor: bool, createdAt}`. `caps` is `["*"]` for owner and admin.
+
+| Route | Body → answer |
+|---|---|
+| `GET /me` | → `{user: Me, version, os, arch, canCreateFrom: {git: bool, image: bool, template: bool, process: bool}}` |
+| `PATCH /me` | `{name?, locale?}` → `{user: Me}` |
+| `POST /me/password` | `{current, password}` → `{}`; ends the other sessions |
+| `POST /me/2fa/start` *confirm* | → `{secret, uri, qr}`; `qr` is a `data:image/svg+xml` or PNG URI |
+| `POST /me/2fa/enable` *confirm* | `{code}` → `{recoveryCodes: [string]}` (10, shown once) |
+| `POST /me/2fa/disable` *confirm* | `{code}` → `{}` |
+| `POST /me/2fa/recovery` *confirm* | → `{recoveryCodes: [string]}` |
+| `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
+| `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
+| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, days}` (0 = never expires) → `{token, item}`; item `{id, name, readOnly, createdAt, lastUsedAt, expiresAt}` |
+
+People and roles *(users.manage)*
+
+| Route | Body → answer |
+|---|---|
+| `GET /users` | → `{items: [{id, email, name, roleId, roleName, twoFactor, disabled, createdAt, lastLoginAt}]}` |
+| `PATCH /users/:id` | `{name?, roleId?, disabled?}` → `{}` |
+| `DELETE /users/:id` *confirm* | → `{}` |
+| `POST /users/:id/reset-2fa` *confirm* | → `{}` |
+| `GET /invites`, `DELETE /invites/:id` | item `{id, email, roleId, roleName, createdAt, expiresAt}` |
+| `POST /invites` | `{email, roleId}` → `{link, mailed: bool}`; the link works for 7 days and is shown so it can be shared by hand |
+| `GET /roles` | → `{items: [{id, name, description, builtin, caps, grants: [{kind, targetId, level}], users: n}]}` |
+| `POST /roles`, `PUT /roles/:id`, `DELETE /roles/:id` | `{name, description, caps, grants}`; 409 `role_in_use` |
+| `GET /roles/options` | → `{caps: [{id, name: Text, help: Text, risky: bool}], apps: [{id, name}], repos: [{id, fullName}]}` |
+| `GET /audit?before=<id>&limit=50` *(audit.view)* | → `{items: [{id, at, userEmail, ip, action, targetKind, targetId, detail}]}` newest first |
+| `GET /settings/security`, `PUT` *(settings.manage)* | `{requireTwoFactor: "off"\|"admins"\|"everyone", checkBreaches: bool, sessionDays: 1-90}` |
+
+## Drivers — `internal/runtime`
+
+`GET /drivers` → `{items: [DriverStatus]}` (see `core.DriverStatus`).
+
+## Git — `internal/gitsrc`
+
+| Route | Body → answer |
+|---|---|
+| `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider, name, login, createdAt, lastOkAt, lastError}]}` |
+| `POST /git/accounts` *(repos.manage)* | `{provider: "github", token}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes |
+| `DELETE /git/accounts/:id` *(repos.manage)* | → `{}` |
+| `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}` |
+| `GET /repos` | → `{items: [Repo + {level, apps: n}]}` only what the role may see |
+| `POST /repos` *(repos.manage)* | `{accountId, fullName}` or `{cloneUrl}` for a public https address → `{item}` |
+| `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, help: Text}}` |
+| `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900 |
+| `DELETE /repos/:id` *(manage)* | 409 `repo_in_use` |
+| `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}]}` |
+| `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text]}` |
+| `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook on GitHub → `{}` |
+| `POST /repos/:id/check` *(use)* | check the branches now → `{moved: [{branch, sha}], deployed: n}` |
+
+`POST /hooks/git/:repoId` (outside `/api/v1`): GitHub's webhook, checked with HMAC-SHA256.
+
+## Apps — `internal/deploy`
+
+`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null}`.
+`state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
+
+| Route | Body → answer |
+|---|---|
+| `GET /apps` | → `{items: [AppView]}` |
+| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run* |
+| `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage*, otherwise `""` |
+| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}` |
+| `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
+| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. PUT answers `{needsDeploy: true}` |
+| `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` |
+| `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}` |
+| `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
+| `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |
+| `GET /apps/:id/deployments?limit=30` *(view)* | → `{items: [Deployment + {createdByName, canRollback}]}` |
+| `GET /deployments?limit=20` | newest over all visible apps → `{items: [Deployment + {appName, createdByName}]}` |
+| `GET /deployments/:id` *(view)* | → `{item, log: string}` (last 256 KB) |
+| `GET /deployments/:id/stream` *(view)* | live: `log` `{line}`, `status` `Deployment`, `end` `{}`; starts with the lines so far |
+| `POST /deployments/:id/cancel` *(use)* | → `{}` |
+| `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
+| `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps |
+| `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | |
+| `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS |
+| `GET /catalog` | → `{items: [{id, name, category: "app"\|"database", description: Text, icon, web: bool, memoryMb, fields: [{key, label: Text, help: Text, secret: bool, generated: bool, default}]}]}` |
+| `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; PUT `{email}` |
+
+## Monitoring — `internal/metrics`, `internal/alerts`
+
+| Route | Body → answer |
+|---|---|
+| `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}` |
+| `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}` |
+| `GET /metrics/apps` *(monitoring.view)* | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit}]}` only visible apps |
+| `GET /metrics/stream` *(monitoring.view)* | live: `sample` `Sample` every 2 seconds, sampled only while somebody watches |
+| `GET /alerts` *(monitoring.view)* | → `{rules: [{id, metric, threshold, forSeconds, appId, enabled, firing: bool, value}], history: [{ruleId, metric, appId, value, startedAt, resolvedAt}]}` |
+| `POST /alerts`, `PUT /alerts/:id`, `DELETE /alerts/:id` *(alerts.manage)* | `{metric: "cpu"\|"memory"\|"disk"\|"load", threshold, forSeconds, appId?, enabled}`; percent, `load` per core |
+
+`Sample`: `{at, cpu (0-100 of the whole machine), memUsed, diskUsed, netRx, netTx (bytes per second), load1}`; for apps `cpu` is 100 per core and `diskUsed`, `load1` are 0. `load1` is 0 on Windows.
+
+## Security check — `internal/security`
+
+| Route | Body → answer |
+|---|---|
+| `GET /security` *(security.view)* | → `{score: 0-100, checkedAt, items: [Check]}` (cached for 10 minutes) |
+| `POST /security/run` *(security.view)* | runs again → the same |
+| `POST /security/:id/ignore`, `DELETE` *(settings.manage)* | → `{}` |
+
+`Check`: `{id, group: "panel"|"machine"|"network"|"apps", status: "ok"|"warn"|"bad"|"unknown"|"ignored", title: Text, why: Text, fix: Text, commands: [{label: Text, command}], link}`. Gocker never changes the machine itself; it shows the command to copy. `link` is a panel path.
+
+## Mail and notifications — `internal/mail`, `internal/notify`
+
+| Route | Body → answer |
+|---|---|
+| `GET /mail/settings`, `PUT` *(mail.manage)* | `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`; the password is never returned: `hasPassword: bool`, and `null` keeps it |
+| `GET /mail/presets` *(mail.manage)* | → `{items: [{id, name, host, port, security, help: Text, url}]}` |
+| `POST /mail/test` *(mail.manage)* | `{to}` → `{ok, message: Text, detail}`; sends at once |
+| `GET /mail/outbox?status=&limit=50` *(mail.manage)* | → `{items: [{id, to, subject, status: "queued"\|"sent"\|"failed", attempts, nextAt, lastError, createdAt, sentAt}], counts: {queued, sent, failed}}` |
+| `POST /mail/outbox/:id/retry`, `DELETE /mail/outbox/:id` *(mail.manage)* | |
+| `GET /mail/dns?domain=` *(mail.manage)* | → `{items: [{id: "mx"\|"spf"\|"dkim"\|"dmarc", status: "ok"\|"warn"\|"bad"\|"unknown", found: [string], title: Text, explain: Text, suggestion: {type, name, value}\|null}]}` |
+| `GET /channels` *(alerts.manage)* | → `{items: [{id, kind: "mail"\|"webhook"\|"slack"\|"discord"\|"telegram", name, target, events, enabled, lastError}], events: [{id, name: Text}]}`; `target` is masked |
+| `POST /channels`, `PUT /channels/:id`, `DELETE /channels/:id` *(alerts.manage)* | `{kind, name, config: {to?, url?, botToken?, chatId?}, events, enabled}` |
+| `POST /channels/:id/test` *(alerts.manage)* | → `{ok, message: Text}` |
+
+## Private access — `internal/tunnel`
+
+| Route | Body → answer |
+|---|---|
+| `GET /access` *(network.manage)* | → `{mode: "local"\|"tunnel"\|"public", allow: [cidr], hosts: [string], panelHost, listen: string, yourIp, publicIps: [string]}` |
+| `PUT /access` *(network.manage)* *confirm* | `{mode, allow, hosts, panelHost}`. Refused with 409 `would_lock_you_out` when the caller's own address would no longer be let in; `public` needs `panelHost` and 2FA on the caller's account |
+| `GET /tunnel` *(network.manage)* | → `{enabled, serverAddress, network, endpoint, port, publicKey, status: {installed: bool, running: bool, message: Text}, peers: [{id, name, address, createdAt, lastHandshake}], steps: [Step]}` |
+| `POST /tunnel` *(network.manage)* *confirm* | `{endpoint, port?, network?}` prepares the server side → same as GET |
+| `GET /tunnel/server-config?os=` *(network.manage)* *confirm* | → `{config, path, steps: [Step]}` |
+| `POST /tunnel/peers` *(network.manage)* *confirm* | `{name, os: "macos"\|"windows"\|"linux"\|"freebsd"\|"ios"\|"android"}` → `{item, config, qr, fileName, steps: [Step]}`; the config holds the device's private key and is shown once |
+| `DELETE /tunnel/peers/:id` *(network.manage)* | → `{steps: [Step]}` |
+| `GET /tunnel/guide?method=wireguard\|ssh\|tailscale&os=` *(network.manage)* | → `{title: Text, intro: Text, steps: [Step]}` |
+
+`Step`: `{title: Text, body: Text, commands: [{label: Text, command, os}], link}`. "Split tunnel" = `AllowedIPs` holds only the panel's private network, so the rest of the device's traffic does not go through the server.
+
+## Backups — `internal/backup`
+
+| Route | Body → answer |
+|---|---|
+| `GET /backups` *(backups.manage)* | → `{items: [{id, kind: "panel"\|"app", appId, appName, size, sha256, status: "running"\|"done"\|"failed", error, createdAt}], schedule: {panel: bool, apps: [id], hour: 0-23, keep: 1-60}, folder}` |
+| `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background |
+| `PUT /backups/schedule` *(backups.manage)* | the schedule |
+| `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |
+| `POST /backups/:id/restore` *(backups.manage)* *confirm* | app backups only: stops the app, puts its storage back, starts it. Panel backups are restored with `gocker restore <file>` |
+| `DELETE /backups/:id` *(backups.manage)* *confirm* | → `{}` |
+
+## Health
+
+`GET /healthz` *open*, outside `/api/v1`: `ok`. Served by `cmd/gocker`.

@@ -1,0 +1,135 @@
+package core
+
+// App sources, drivers and states.
+const (
+	SourceGit      = "git"
+	SourceImage    = "image"
+	SourceTemplate = "template" // an image from the catalog, e.g. PostgreSQL
+
+	DriverDocker  = "docker"  // Docker or Podman
+	DriverProcess = "process" // directly on the machine, works without containers on every OS
+
+	StateRunning = "running"
+	StateStopped = "stopped"
+
+	BuildAuto       = "auto"       // detect the language and write a Dockerfile for it
+	BuildDockerfile = "dockerfile" // use the repository's Dockerfile
+	BuildCommand    = "command"    // process driver: run BuildCmd, then RunCmd
+)
+
+// App is one thing Gocker keeps running.
+type App struct {
+	ID          string `json:"id"`
+	Slug        string `json:"slug"` // unique, DNS-safe; also its host name inside the Docker network
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Driver      string `json:"driver"`
+	RepoID      string `json:"repoId"`
+	Branch      string `json:"branch"`
+	RootDir     string `json:"rootDir"` // folder inside the repository, "" for the top
+	BuildMethod string `json:"buildMethod"`
+	Dockerfile  string `json:"dockerfile"` // path inside RootDir
+	BuildCmd    string `json:"buildCmd"`
+	RunCmd      string `json:"runCmd"`
+	Image       string `json:"image"`
+	TemplateID  string `json:"templateId"`
+	Port        int    `json:"port"`       // port the app listens on; 0 = no port
+	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
+	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
+	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
+	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
+	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
+	Desired     string `json:"desired"`    // running or stopped
+	CurrentID   string `json:"currentDeploymentId"`
+	CreatedBy   string `json:"createdBy"`
+	CreatedAt   int64  `json:"createdAt"`
+	UpdatedAt   int64  `json:"updatedAt"`
+}
+
+// EnvVar is one environment variable. Value is plain text in memory and encrypted in the database.
+type EnvVar struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"` // the API never returns its value
+}
+
+// Volume is storage that survives deployments.
+type Volume struct {
+	Name string `json:"name"` // e.g. "data"; the driver prefixes it with the app
+	Path string `json:"path"` // absolute path inside the container
+}
+
+// Domain points a host name at an app.
+type Domain struct {
+	ID        string `json:"id"`
+	AppID     string `json:"appId"`
+	Host      string `json:"host"` // lower case, punycode
+	HTTPS     bool   `json:"https"`
+	Status    string `json:"status"` // pending, active, error
+	LastError string `json:"lastError"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// Deployment states.
+const (
+	DeployQueued     = "queued"
+	DeployBuilding   = "building"
+	DeployStarting   = "starting"
+	DeployLive       = "live"
+	DeployReplaced   = "replaced" // was live, a newer one took over; can be rolled back to
+	DeployFailed     = "failed"
+	DeployCanceled   = "canceled"
+	DeploySuperseded = "superseded" // a newer request arrived before it started
+
+	TriggerManual   = "manual"
+	TriggerPush     = "push" // webhook
+	TriggerPoll     = "poll" // found by checking the branch
+	TriggerRollback = "rollback"
+	TriggerCreate   = "create"
+	TriggerConfig   = "config" // settings or variables changed
+)
+
+// Deployment is one attempt to put a version of an app live.
+type Deployment struct {
+	ID            string `json:"id"`
+	AppID         string `json:"appId"`
+	Number        int    `json:"number"`
+	Status        string `json:"status"`
+	Trigger       string `json:"trigger"`
+	Branch        string `json:"branch"`
+	CommitSHA     string `json:"commitSha"`
+	CommitMessage string `json:"commitMessage"`
+	CommitAuthor  string `json:"commitAuthor"`
+	Artifact      string `json:"artifact"` // image reference or release folder
+	InstanceID    string `json:"-"`
+	InstanceAddr  string `json:"-"` // host:port the proxy sends traffic to
+	Error         Text   `json:"error"`
+	CreatedBy     string `json:"createdBy"` // user ID, or "" for automatic ones
+	CreatedAt     int64  `json:"createdAt"`
+	StartedAt     int64  `json:"startedAt"`
+	FinishedAt    int64  `json:"finishedAt"`
+}
+
+// Repo is a connected Git repository.
+type Repo struct {
+	ID            string `json:"id"`
+	AccountID     string `json:"accountId"` // "" for a public URL
+	Provider      string `json:"provider"`  // github or git
+	FullName      string `json:"fullName"`  // owner/name
+	CloneURL      string `json:"cloneUrl"`  // https, never holds credentials
+	DefaultBranch string `json:"defaultBranch"`
+	Private       bool   `json:"private"`
+	PollSeconds   int    `json:"pollSeconds"` // 0 = do not check on a timer
+	WebhookOn     bool   `json:"webhookOn"`
+	LastCheckedAt int64  `json:"lastCheckedAt"`
+	LastError     string `json:"lastError"`
+	CreatedAt     int64  `json:"createdAt"`
+}
+
+// Commit describes what was checked out.
+type Commit struct {
+	SHA     string `json:"sha"`
+	Message string `json:"message"` // first line
+	Author  string `json:"author"`
+	At      int64  `json:"at"`
+}

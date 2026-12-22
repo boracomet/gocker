@@ -1,0 +1,278 @@
+// Package httpx holds the HTTP pieces every module shares: the guarded Gin engine,
+// error answers, permission checks and live streams.
+package httpx
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/events"
+)
+
+const principalKey = "gocker.principal"
+
+// MaxBody is the largest JSON body the API reads.
+const MaxBody = 1 << 20
+
+// Module is a part of the panel that serves HTTP.
+type Module interface {
+	// Routes adds its handlers. open needs no sign-in, api does. Both live under /api/v1.
+	Routes(open, api *gin.RouterGroup)
+}
+
+// Authenticator finds the person behind a request. It returns core.ErrUnauthorized when there is none.
+type Authenticator interface {
+	Authenticate(r *http.Request, ip string) (*core.Principal, error)
+}
+
+// Options configures New.
+type Options struct {
+	Auth    Authenticator
+	Net     core.NetPolicy
+	Modules []Module
+	Static  http.Handler // pages and assets: gets everything outside /api and /hooks
+	Hooks   http.Handler // Git webhooks under /hooks/
+	Dev     bool
+}
+
+// New builds the panel's handler.
+func New(o Options) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.HandleMethodNotAllowed = true
+	_ = r.SetTrustedProxies(nil) // the address is the TCP peer, never a header
+	r.Use(recovery(), headers(), guardNetwork(o.Net), guardOrigin())
+	if o.Dev {
+		r.Use(gin.LoggerWithWriter(gin.DefaultWriter))
+	}
+	open := r.Group("/api/v1")
+	api := r.Group("/api/v1", requireUser(o.Auth))
+	for _, m := range o.Modules {
+		m.Routes(open, api)
+	}
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		switch {
+		case strings.HasPrefix(p, "/api/"):
+			Fail(c, core.ErrNotFound)
+		case strings.HasPrefix(p, "/hooks/") && o.Hooks != nil:
+			c.Status(http.StatusOK)
+			o.Hooks.ServeHTTP(c.Writer, c.Request)
+		case o.Static != nil:
+			c.Status(http.StatusOK)
+			o.Static.ServeHTTP(c.Writer, c.Request)
+		}
+	})
+	r.NoMethod(func(c *gin.Context) {
+		Fail(c, &core.Error{Status: 405, Code: "method_not_allowed", Message: core.T("That is not possible here.", "Burada bu yapılamaz.")})
+	})
+	return r
+}
+
+func recovery() gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, v any) {
+		slog.Error("panic in a request", "path", c.FullPath(), "err", v)
+		Fail(c, errors.New("panic"))
+	})
+}
+
+func headers() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		c.Next()
+	}
+}
+
+// guardNetwork lets in only the addresses and host names the owner chose.
+// Webhooks are exempt: they carry their own signature.
+func guardNetwork(p core.NetPolicy) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if p == nil || strings.HasPrefix(c.Request.URL.Path, "/hooks/") {
+			return
+		}
+		ip, err := netip.ParseAddr(c.RemoteIP())
+		if err != nil || !p.Allowed(ip.Unmap()) {
+			Fail(c, &core.Error{Status: 403, Code: "address_not_allowed", Message: core.T("This panel does not accept connections from your address.", "Bu panel sizin adresinizden gelen bağlantıları kabul etmiyor.")})
+			return
+		}
+		if !p.HostAllowed(hostOnly(c.Request.Host)) {
+			Fail(c, &core.Error{Status: 421, Code: "host_not_allowed", Message: core.T("This panel does not answer to that address. Open it by its IP address, or add the name in Settings → Access.", "Bu panel bu adrese yanıt vermiyor. IP adresiyle açın ya da adı Ayarlar → Erişim bölümüne ekleyin.")})
+		}
+	}
+}
+
+func hostOnly(h string) string {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return strings.ToLower(strings.Trim(h, "[]"))
+}
+
+// guardOrigin stops other web sites from changing anything through a signed-in browser.
+// Every change needs the X-Gocker header, which a foreign page cannot send, and a matching Origin when there is one.
+func guardOrigin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return
+		}
+		if strings.HasPrefix(c.Request.URL.Path, "/hooks/") || strings.HasPrefix(c.GetHeader("Authorization"), "Bearer ") {
+			return
+		}
+		ok := c.GetHeader("X-Gocker") != ""
+		if o := c.GetHeader("Origin"); ok && o != "" {
+			u, err := url.Parse(o)
+			ok = err == nil && strings.EqualFold(u.Host, c.Request.Host)
+		}
+		if !ok {
+			Fail(c, &core.Error{Status: 403, Code: "bad_origin", Message: core.T("This request did not come from the panel.", "Bu istek panelden gelmedi.")})
+		}
+	}
+}
+
+func requireUser(a Authenticator) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, err := a.Authenticate(c.Request, c.RemoteIP())
+		if err != nil {
+			Fail(c, err)
+			return
+		}
+		if p.ReadOnly && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			Fail(c, core.ErrForbidden)
+			return
+		}
+		c.Set(principalKey, p)
+	}
+}
+
+// User returns the signed-in person. Only valid on routes of the api group.
+func User(c *gin.Context) *core.Principal {
+	p, _ := c.Get(principalKey)
+	u, _ := p.(*core.Principal)
+	return u
+}
+
+// SetUser is for tests and for routes that sign somebody in.
+func SetUser(c *gin.Context, p *core.Principal) { c.Set(principalKey, p) }
+
+// Need refuses people whose role lacks a capability.
+func Need(want core.Cap) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !User(c).Can(want) {
+			Fail(c, core.ErrForbidden)
+		}
+	}
+}
+
+// OK answers 200 with JSON. A nil value answers {}.
+func OK(c *gin.Context, v any) {
+	if v == nil {
+		v = struct{}{}
+	}
+	c.JSON(http.StatusOK, v)
+}
+
+// Fail ends the request with an error the page can show:
+// {"error":{"code":"…","message":{"en":"…","tr":"…"},"field":"…"}}
+func Fail(c *gin.Context, err error) {
+	var e *core.Error
+	if !errors.As(err, &e) {
+		slog.Error("request failed", "method", c.Request.Method, "path", c.FullPath(), "err", err)
+		e = &core.Error{Status: 500, Code: "internal", Message: core.T("Something went wrong on our side. The details are in Gocker's log.", "Bizim tarafımızda bir sorun oldu. Ayrıntılar Gocker günlüğünde.")}
+	} else if e.Err != nil && !errors.Is(e, core.ErrNotFound) {
+		slog.Warn("request refused", "method", c.Request.Method, "path", c.FullPath(), "code", e.Code, "err", e.Err)
+	}
+	c.AbortWithStatusJSON(e.Status, gin.H{"error": gin.H{"code": e.Code, "message": e.Message, "field": e.Field}})
+}
+
+// Bind reads a JSON body into v. It answers the request itself and returns false when the body is not valid.
+func Bind(c *gin.Context, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, MaxBody))
+	d.DisallowUnknownFields()
+	err := d.Decode(v)
+	if err == nil && d.More() {
+		err = errors.New("more than one JSON value")
+	}
+	if err == nil {
+		return true
+	}
+	var e *core.Error
+	if !errors.As(err, &e) {
+		e = core.Bad("", "bad_json", core.T("The panel sent something we could not read. Reload the page and try again.", "Panel okuyamadığımız bir şey gönderdi. Sayfayı yenileyip tekrar deneyin.")).With(err)
+	}
+	Fail(c, e)
+	return false
+}
+
+// Stream sends server-sent events until the browser leaves, the channel closes or a message with Event "end" was sent.
+// A comment line every 20 seconds keeps the connection open.
+func Stream(c *gin.Context, ch <-chan events.Message) {
+	startStream(c)
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case <-tick.C:
+			if _, err := io.WriteString(c.Writer, ": ping\n\n"); err != nil {
+				return
+			}
+			c.Writer.Flush()
+		case m, ok := <-ch:
+			if !ok {
+				return
+			}
+			if Send(c, m) != nil || m.Event == "end" {
+				return
+			}
+		}
+	}
+}
+
+func startStream(c *gin.Context) {
+	h := c.Writer.Header()
+	if h.Get("Content-Type") == "text/event-stream" {
+		return
+	}
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("X-Accel-Buffering", "no")
+	// The server has a write timeout; a stream must outlive it.
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
+	c.Writer.WriteHeader(http.StatusOK)
+	c.Writer.Flush()
+}
+
+// Send writes one event: "event: <name>\ndata: <json>\n\n".
+func Send(c *gin.Context, m events.Message) error {
+	startStream(c)
+	b, err := json.Marshal(m.Data)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(c.Writer, "event: "+m.Event+"\ndata: "+string(b)+"\n\n"); err != nil {
+		return err
+	}
+	c.Writer.Flush()
+	return nil
+}

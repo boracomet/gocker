@@ -1,0 +1,247 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanApp(r scanner) (a core.App, err error) {
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt)
+	return a, err
+}
+
+func collect[T any](rows *sql.Rows, err error, scan func(scanner) (T, error)) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// Apps returns every app, oldest first. Callers filter by access.
+func (s *Store) Apps(ctx context.Context) ([]core.App, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+appCols+` FROM apps ORDER BY created_at`)
+	return collect(rows, err, scanApp)
+}
+
+// AppsByRepo returns the apps deployed from a repository.
+func (s *Store) AppsByRepo(ctx context.Context, repoID string) ([]core.App, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+appCols+` FROM apps WHERE repo_id = ? ORDER BY created_at`, repoID)
+	return collect(rows, err, scanApp)
+}
+
+// App returns one app or core.ErrNotFound.
+func (s *Store) App(ctx context.Context, id string) (core.App, error) {
+	a, err := scanApp(s.DB.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE id = ?`, id))
+	return a, NotFound(err)
+}
+
+// CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
+func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		if err := s.putEnv(ctx, tx, a.ID, env); err != nil {
+			return err
+		}
+		return putVolumes(ctx, tx, a.ID, vols)
+	})
+}
+
+// UpdateApp saves the settings a person can change. State columns (desired, current_id) are left alone.
+func (s *Store) UpdateApp(ctx context.Context, a core.App) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, updated_at=? WHERE id=?`,
+		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, core.Now(), a.ID)
+	return err
+}
+
+// SetAppDesired records whether the app should be running.
+func (s *Store) SetAppDesired(ctx context.Context, id, desired string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET desired=?, updated_at=? WHERE id=?`, desired, core.Now(), id)
+	return err
+}
+
+// SetAppCurrent records which deployment is live.
+func (s *Store) SetAppCurrent(ctx context.Context, id, deploymentID string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET current_id=?, updated_at=? WHERE id=?`, deploymentID, core.Now(), id)
+	return err
+}
+
+// DeleteApp removes the app with everything that belongs to it, including grants on it.
+func (s *Store) DeleteApp(ctx context.Context, id string) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM role_grants WHERE kind='app' AND target_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM alert_rules WHERE app_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM metrics WHERE app_id=?`, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM apps WHERE id=?`, id)
+		return err
+	})
+}
+
+func envScope(appID, key string) string { return "app_env:" + appID + ":" + key }
+
+// Env returns the variables of an app with their plain values, sorted by key.
+func (s *Store) Env(ctx context.Context, appID string) ([]core.EnvVar, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, value_enc, secret FROM app_env WHERE app_id=? ORDER BY key`, appID)
+	return collect(rows, err, func(r scanner) (v core.EnvVar, err error) {
+		var sealed string
+		if err = r.Scan(&v.Key, &sealed, &v.Secret); err != nil {
+			return v, err
+		}
+		v.Value, err = s.Box.Open(envScope(appID, v.Key), sealed)
+		return v, err
+	})
+}
+
+// SetEnv replaces all variables of an app.
+func (s *Store) SetEnv(ctx context.Context, appID string, env []core.EnvVar) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error { return s.putEnv(ctx, tx, appID, env) })
+}
+
+func (s *Store) putEnv(ctx context.Context, tx *sql.Tx, appID string, env []core.EnvVar) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_env WHERE app_id=?`, appID); err != nil {
+		return err
+	}
+	for _, v := range env {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO app_env (app_id, key, value_enc, secret) VALUES (?,?,?,?)`, appID, v.Key, s.Box.Seal(envScope(appID, v.Key), v.Value), v.Secret); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Volumes returns the storage of an app.
+func (s *Store) Volumes(ctx context.Context, appID string) ([]core.Volume, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT name, path FROM app_volumes WHERE app_id=? ORDER BY name`, appID)
+	return collect(rows, err, func(r scanner) (v core.Volume, err error) { return v, r.Scan(&v.Name, &v.Path) })
+}
+
+// SetVolumes replaces the volume list. It never deletes stored data.
+func (s *Store) SetVolumes(ctx context.Context, appID string, vols []core.Volume) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error { return putVolumes(ctx, tx, appID, vols) })
+}
+
+func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volume) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_volumes WHERE app_id=?`, appID); err != nil {
+		return err
+	}
+	for _, v := range vols {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO app_volumes (app_id, name, path) VALUES (?,?,?)`, appID, v.Name, v.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const domainCols = `id, app_id, host, https, status, last_error, created_at`
+
+func scanDomain(r scanner) (d core.Domain, err error) {
+	err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt)
+	return d, err
+}
+
+// Domains returns the domains of one app, or of every app when appID is "".
+func (s *Store) Domains(ctx context.Context, appID string) ([]core.Domain, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+domainCols+` FROM domains WHERE ?1 = '' OR app_id = ?1 ORDER BY created_at`, appID)
+	return collect(rows, err, scanDomain)
+}
+
+// AddDomain inserts a domain. A host that is already used gives an error IsUnique recognises.
+func (s *Store) AddDomain(ctx context.Context, d core.Domain) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt)
+	return err
+}
+
+// SetDomainStatus records the result of a DNS or certificate check.
+func (s *Store) SetDomainStatus(ctx context.Context, host, status, lastError string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE domains SET status=?, last_error=? WHERE host=?`, status, lastError, host)
+	return err
+}
+
+// DeleteDomain removes one domain of an app.
+func (s *Store) DeleteDomain(ctx context.Context, appID, id string) error {
+	r, err := s.DB.ExecContext(ctx, `DELETE FROM domains WHERE id=? AND app_id=?`, id, appID)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 0 {
+		return NotFound(sql.ErrNoRows)
+	}
+	return nil
+}
+
+const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at`
+
+func scanDeployment(r scanner) (d core.Deployment, err error) {
+	var errText string
+	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt); err != nil {
+		return d, err
+	}
+	return d, json.Unmarshal([]byte(errText), &d.Error)
+}
+
+// CreateDeployment inserts d and gives it the app's next number.
+func (s *Store) CreateDeployment(ctx context.Context, d *core.Deployment) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number),0)+1 FROM deployments WHERE app_id=?`, d.AppID).Scan(&d.Number); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt)
+		return err
+	})
+}
+
+// SaveDeployment updates everything that changes while a deployment runs.
+func (s *Store) SaveDeployment(ctx context.Context, d core.Deployment) error {
+	raw, err := json.Marshal(d.Error)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE deployments SET status=?, commit_sha=?, commit_message=?, commit_author=?, artifact=?, instance_id=?, instance_addr=?, error=?, started_at=?, finished_at=? WHERE id=?`,
+		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.InstanceID, d.InstanceAddr, string(raw), d.StartedAt, d.FinishedAt, d.ID)
+	return err
+}
+
+// Deployment returns one deployment or core.ErrNotFound.
+func (s *Store) Deployment(ctx context.Context, id string) (core.Deployment, error) {
+	d, err := scanDeployment(s.DB.QueryRowContext(ctx, `SELECT `+deployCols+` FROM deployments WHERE id=?`, id))
+	return d, NotFound(err)
+}
+
+// Deployments returns the newest deployments of an app, or of every app when appID is "".
+func (s *Store) Deployments(ctx context.Context, appID string, limit int) ([]core.Deployment, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+deployCols+` FROM deployments WHERE ?1 = '' OR app_id = ?1 ORDER BY created_at DESC, number DESC LIMIT ?2`, appID, limit)
+	return collect(rows, err, scanDeployment)
+}

@@ -1,0 +1,203 @@
+package core
+
+import (
+	"context"
+	"io"
+	"net/netip"
+	"time"
+)
+
+// Driver runs apps. There are two: containers (Docker or Podman) and plain processes.
+type Driver interface {
+	Name() string
+	Status(ctx context.Context) DriverStatus
+	// Build turns a source folder into an artifact Start can run later. It writes its progress to log.
+	Build(ctx context.Context, r BuildRequest, log io.Writer) (artifact string, err error)
+	// Pull makes an image available and returns a reference pinned by digest when possible.
+	Pull(ctx context.Context, image string, log io.Writer) (artifact string, err error)
+	Start(ctx context.Context, s InstanceSpec) (Instance, error)
+	// Stop asks the instance to end and kills it after grace. It keeps the instance so StartExisting can run it again.
+	Stop(ctx context.Context, id string, grace time.Duration) error
+	StartExisting(ctx context.Context, id string) (Instance, error)
+	// Remove deletes a stopped or running instance, never its volumes. A missing instance is not an error.
+	Remove(ctx context.Context, id string) error
+	// List returns the instances Gocker started, and nothing else on the machine.
+	List(ctx context.Context) ([]Instance, error)
+	// Logs streams plain text lines, oldest first. With Follow it ends when ctx does.
+	Logs(ctx context.Context, id string, o LogOptions) (io.ReadCloser, error)
+	Stats(ctx context.Context, id string) (InstanceStats, error)
+	RemoveArtifact(ctx context.Context, artifact string) error
+	// ReadVolume streams a volume as a tar archive; WriteVolume replaces its content with one.
+	ReadVolume(ctx context.Context, appID, volume string) (io.ReadCloser, error)
+	WriteVolume(ctx context.Context, appID, volume string, tar io.Reader) error
+	RemoveVolume(ctx context.Context, appID, volume string) error
+}
+
+// DriverStatus tells whether a driver can be used and, when it cannot, what to do about it.
+type DriverStatus struct {
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Engine    string `json:"engine"` // "Docker", "Podman", "This machine"
+	Version   string `json:"version"`
+	Problem   Text   `json:"problem"` // plain words, only when not available
+	Fix       Text   `json:"fix"`     // what the person can do
+	HelpURL   string `json:"helpUrl"`
+}
+
+// BuildRequest is the input of Driver.Build.
+type BuildRequest struct {
+	App          App
+	DeploymentID string
+	Number       int
+	Dir          string            // checked-out source; the driver honours App.RootDir and must not leave it
+	Env          map[string]string // variables available while building
+}
+
+// InstanceSpec is the input of Driver.Start.
+type InstanceSpec struct {
+	App          App
+	DeploymentID string
+	Artifact     string
+	Env          []EnvVar
+	Volumes      []Volume
+}
+
+// Instance is one running (or stopped) copy of an app.
+type Instance struct {
+	ID           string
+	AppID        string
+	DeploymentID string
+	Addr         string // "127.0.0.1:49153", or "" when App.Port is 0
+	Running      bool
+	ExitCode     int
+	StartedAt    int64
+	Restarts     int
+}
+
+// LogOptions narrows Driver.Logs.
+type LogOptions struct {
+	Tail   int // last lines, 0 = 200
+	Follow bool
+}
+
+// InstanceStats is a snapshot of what an instance uses.
+type InstanceStats struct {
+	CPUPercent  float64 `json:"cpuPercent"` // 100 = one core
+	MemoryBytes uint64  `json:"memoryBytes"`
+	MemoryLimit uint64  `json:"memoryLimit"` // 0 = none
+	NetRxBytes  uint64  `json:"netRxBytes"`
+	NetTxBytes  uint64  `json:"netTxBytes"`
+}
+
+// Deployer is what other modules use to move apps.
+type Deployer interface {
+	Deploy(ctx context.Context, r DeployRequest) (*Deployment, error)
+	Rollback(ctx context.Context, appID, deploymentID, userID string) (*Deployment, error)
+	Restart(ctx context.Context, appID string) error
+	Stop(ctx context.Context, appID string) error
+	Start(ctx context.Context, appID string) error
+}
+
+// DeployRequest asks for a new deployment.
+type DeployRequest struct {
+	AppID     string
+	Trigger   string
+	CommitSHA string // "" = newest on the app's branch
+	UserID    string // "" = automatic
+}
+
+// SourceFetcher gets code from a connected repository.
+type SourceFetcher interface {
+	// Checkout puts one commit into dir (created if missing) without its Git history or credentials.
+	Checkout(ctx context.Context, repoID, branch, sha, dir string, log io.Writer) (Commit, error)
+}
+
+// Router is the reverse proxy. Apply replaces the whole table at once, so traffic never sees half a change.
+type Router interface {
+	Apply(routes []Route)
+	// LocalURL is where an app answers on this machine, e.g. http://blog.localhost:8080.
+	LocalURL(slug string) string
+}
+
+// Route sends every host to one address.
+type Route struct {
+	AppID   string
+	Hosts   []RouteHost
+	Target  string // host:port; "" shows a friendly "this app is stopped" page
+	AppName string
+}
+
+// RouteHost is one host name of a Route.
+type RouteHost struct {
+	Host  string
+	HTTPS bool // get a certificate and send http:// visitors to https://
+}
+
+// Severity of an Event.
+const (
+	SeverityInfo     = "info"
+	SeverityWarning  = "warning"
+	SeverityCritical = "critical"
+)
+
+// Event kinds people can be told about.
+const (
+	EventDeployLive     = "deploy.live"
+	EventDeployFailed   = "deploy.failed"
+	EventAppCrashed     = "app.crashed"
+	EventAlertFiring    = "alert.firing"
+	EventAlertResolved  = "alert.resolved"
+	EventSignIn         = "security.signin" // from a browser or address not seen before
+	EventAccountChanged = "security.account"
+	EventBackupFailed   = "backup.failed"
+)
+
+// AllEvents lists them for the notification settings.
+var AllEvents = []string{EventDeployLive, EventDeployFailed, EventAppCrashed, EventAlertFiring, EventAlertResolved, EventSignIn, EventAccountChanged, EventBackupFailed}
+
+// Event is something worth telling people about.
+type Event struct {
+	Kind     string
+	Severity string
+	Title    Text
+	Body     Text
+	AppID    string
+	UserID   string // for account events: only this person is told, by mail
+	Link     string // panel path, e.g. /apps/app_x
+}
+
+// Notifier delivers events to the configured channels. It never blocks for long and never fails the caller.
+type Notifier interface {
+	Notify(ctx context.Context, e Event)
+}
+
+// Mailer queues a message; delivery is retried in the background.
+type Mailer interface {
+	// Configured reports whether outgoing mail is set up.
+	Configured() bool
+	// Send queues one mail. button and link may be empty.
+	Send(ctx context.Context, m Mail) error
+}
+
+// Mail is one message, rendered with Gocker's own layout.
+type Mail struct {
+	To      string
+	Locale  string
+	Subject Text
+	Heading Text
+	Body    Text // plain text, blank lines separate paragraphs
+	Button  Text
+	Link    string // absolute URL for the button
+}
+
+// Auditor records who did what.
+type Auditor interface {
+	Record(ctx context.Context, p *Principal, action, targetKind, targetID string, detail map[string]any)
+}
+
+// NetPolicy decides which addresses may open the panel. Loopback always may.
+type NetPolicy interface {
+	Allowed(ip netip.Addr) bool
+	// HostAllowed guards against DNS rebinding: is this Host header one of ours?
+	HostAllowed(host string) bool
+}

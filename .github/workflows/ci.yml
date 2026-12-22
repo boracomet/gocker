@@ -1,0 +1,112 @@
+# Every push: one Linux job that tests and cross-compiles for every system.
+# macOS, Windows and FreeBSD run the tests only for a release tag or when started by hand
+# (Actions → CI → Run workflow), because those minutes cost up to ten times as much.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all_systems:
+        description: Also test on macOS, Windows and FreeBSD
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      all_systems:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Linux tests and all builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - name: Tests, with real Docker
+        env:
+          GOCKER_DOCKER_TEST: "1"
+        run: go test -race -timeout 10m ./...
+      - name: Build for every system
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64; do
+            echo "$t"
+            GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gocker
+          done
+          for os in darwin windows freebsd; do GOOS=$os go vet ./...; done
+
+  systems:
+    name: Tests on ${{ matrix.os }}
+    if: inputs.all_systems
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -timeout 10m ./...
+
+  freebsd:
+    name: Tests on FreeBSD
+    if: inputs.all_systems
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compile the tests on Linux
+        env:
+          GOOS: freebsd
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist/tests
+          for p in $(go list ./...); do
+            go test -c -o "dist/tests/$(echo "${p#github.com/boracomet/gocker/}" | tr / _).test" "$p"
+          done
+          for p in $(go list -f '{{.Dir}}' ./...); do echo "${p#"$PWD"/}"; done > dist/tests/dirs
+      - name: Run them on FreeBSD
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          usesh: true
+          prepare: pkg install -y git
+          run: |
+            set -e
+            root=$PWD
+            while read -r d; do
+              t="$root/dist/tests/$(echo "$d" | tr / _).test"
+              [ -f "$t" ] || continue
+              echo "== $d"
+              (cd "$root/$d" && "$t" -test.timeout 10m)
+            done < "$root/dist/tests/dirs"

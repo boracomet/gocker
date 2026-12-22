@@ -1,0 +1,102 @@
+// Package config reads the few settings that must be known before the database opens.
+// Everything else lives in the panel's settings.
+package config
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// Config is read from the environment.
+type Config struct {
+	DataDir   string // GOCKER_DATA
+	PanelAddr string // GOCKER_ADDR, where the panel listens
+	HTTPAddr  string // GOCKER_HTTP, where apps answer over http
+	HTTPSAddr string // GOCKER_HTTPS, where apps answer over https; "off" disables it
+	Secret    string // GOCKER_SECRET, optional passphrase instead of the key file
+	Dev       bool   // GOCKER_DEV=1 serves web/ from disk and logs requests
+}
+
+// Load reads the environment and fills in defaults that work without administrator rights.
+func Load() (Config, error) {
+	c := Config{
+		DataDir:   os.Getenv("GOCKER_DATA"),
+		PanelAddr: envOr("GOCKER_ADDR", "127.0.0.1:7878"),
+		HTTPAddr:  os.Getenv("GOCKER_HTTP"),
+		HTTPSAddr: os.Getenv("GOCKER_HTTPS"),
+		Secret:    os.Getenv("GOCKER_SECRET"),
+		Dev:       os.Getenv("GOCKER_DEV") == "1",
+	}
+	if c.DataDir == "" {
+		d, err := defaultDataDir()
+		if err != nil {
+			return c, err
+		}
+		c.DataDir = d
+	}
+	abs, err := filepath.Abs(c.DataDir)
+	if err != nil {
+		return c, err
+	}
+	c.DataDir = abs
+	// Ports 80 and 443 only when running as a system service; otherwise ports anyone may open,
+	// on this machine only.
+	if c.HTTPAddr == "" {
+		c.HTTPAddr = "127.0.0.1:8080"
+		if privileged() {
+			c.HTTPAddr = ":80"
+		}
+	}
+	if c.HTTPSAddr == "" {
+		c.HTTPSAddr = "off"
+		if privileged() {
+			c.HTTPSAddr = ":443"
+		}
+	}
+	for name, a := range map[string]string{"GOCKER_ADDR": c.PanelAddr, "GOCKER_HTTP": c.HTTPAddr, "GOCKER_HTTPS": c.HTTPSAddr} {
+		if a == "off" && name != "GOCKER_ADDR" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(a); err != nil {
+			return c, fmt.Errorf("%s: %q is not host:port", name, a)
+		}
+	}
+	return c, nil
+}
+
+// Path joins parts under the data folder.
+func (c Config) Path(parts ...string) string {
+	return filepath.Join(append([]string{c.DataDir}, parts...)...)
+}
+
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func privileged() bool { return runtime.GOOS != "windows" && os.Geteuid() == 0 }
+
+func defaultDataDir() (string, error) {
+	if privileged() {
+		if runtime.GOOS == "freebsd" {
+			return "/var/db/gocker", nil
+		}
+		return "/var/lib/gocker", nil
+	}
+	if runtime.GOOS == "windows" {
+		if d := os.Getenv("ProgramData"); d != "" && os.Getenv("GOCKER_SERVICE") == "1" {
+			return filepath.Join(d, "Gocker"), nil
+		}
+	}
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("no home folder found, set GOCKER_DATA: %w", err)
+	}
+	return filepath.Join(d, "gocker"), nil
+}

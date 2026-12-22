@@ -1,0 +1,10 @@
+/dist/
+/data/
+/gocker
+/gocker.exe
+*.db
+*.db-*
+*.prev
+.DS_Store
+.claude/
+.env

@@ -1,0 +1,204 @@
+// Package store opens the SQLite database and holds the queries that several modules share.
+// A module that is the only user of a table keeps its own SQL.
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+
+	"modernc.org/sqlite"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/secret"
+)
+
+//go:embed schema.sql
+var schema string
+
+// migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
+// Never edit one that was released: add another.
+var migrations = []string{schema}
+
+// Store is the database plus the box that seals secrets in it.
+type Store struct {
+	DB  *sql.DB
+	Box *secret.Box
+}
+
+// Open opens (or creates) the database file and brings its schema up to date.
+func Open(path string, box *secret.Box) (*Store, error) {
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	} else if err := f.Close(); err != nil {
+		return nil, err
+	}
+	q := url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "cache_size(-4000)"}, "_txlock": {"immediate"}}
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: strings.ReplaceAll(path, "\\", "/")}).EscapedPath()+"?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+	s := &Store{DB: db, Box: box}
+	if err := s.migrate(context.Background()); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("database %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.DB.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	var v int
+	if err := s.DB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	if v > len(migrations) {
+		return fmt.Errorf("it was written by a newer Gocker (schema %d, this one knows %d)", v, len(migrations))
+	}
+	for ; v < len(migrations); v++ {
+		err := s.Tx(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
+				return err
+			}
+			if v == 0 {
+				if err := seedRoles(ctx, tx); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", v+1))
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("migration %d: %w", v+1, err)
+		}
+	}
+	return nil
+}
+
+func seedRoles(ctx context.Context, tx *sql.Tx) error {
+	type role struct {
+		id     string
+		caps   []core.Cap
+		grants []core.Grant
+	}
+	for _, r := range []role{
+		{core.RoleOwner, []core.Cap{core.CapAll}, nil},
+		{core.RoleAdmin, []core.Cap{core.CapAll}, nil},
+		{core.RoleDeveloper, []core.Cap{core.CapAppsCreate, core.CapMonitoring}, []core.Grant{{Kind: core.GrantApp, TargetID: "*", Level: core.LevelUse}, {Kind: core.GrantRepo, TargetID: "*", Level: core.LevelUse}}},
+		{core.RoleViewer, []core.Cap{core.CapMonitoring}, []core.Grant{{Kind: core.GrantApp, TargetID: "*", Level: core.LevelView}, {Kind: core.GrantRepo, TargetID: "*", Level: core.LevelView}}},
+	} {
+		caps, _ := json.Marshal(r.caps)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO roles (id, name, builtin, caps, created_at) VALUES (?, ?, 1, ?, ?)`, r.id, r.id, string(caps), core.Now()); err != nil {
+			return err
+		}
+		for _, g := range r.grants {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO role_grants (role_id, kind, target_id, level) VALUES (?, ?, ?, ?)`, r.id, g.Kind, g.TargetID, int(g.Level)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Tx runs fn in a write transaction and rolls back when it returns an error.
+func (s *Store) Tx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return errors.Join(err, ignoreDone(tx.Rollback()))
+	}
+	return tx.Commit()
+}
+
+func ignoreDone(err error) error {
+	if errors.Is(err, sql.ErrTxDone) {
+		return nil
+	}
+	return err
+}
+
+// NotFound turns sql.ErrNoRows into core.ErrNotFound and leaves other errors alone.
+func NotFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.ErrNotFound.With(err)
+	}
+	return err
+}
+
+// IsUnique reports whether err is a broken UNIQUE or PRIMARY KEY rule.
+func IsUnique(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && (e.Code() == 2067 || e.Code() == 1555)
+}
+
+// IsForeignKey reports whether err is a broken FOREIGN KEY rule.
+func IsForeignKey(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && (e.Code() == 787 || e.Code() == 1811)
+}
+
+// Setting reads a JSON setting into v and reports whether it was set.
+func (s *Store) Setting(ctx context.Context, key string, v any) (bool, error) {
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal([]byte(raw), v)
+}
+
+// SetSetting stores a JSON setting.
+func (s *Store) SetSetting(ctx context.Context, key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, string(raw))
+	return err
+}
+
+// SecretSetting reads a sealed setting; "" when it was never set.
+func (s *Store) SecretSetting(ctx context.Context, key string) (string, error) {
+	var sealed string
+	if ok, err := s.Setting(ctx, key, &sealed); err != nil || !ok {
+		return "", err
+	}
+	return s.Box.Open("setting:"+key, sealed)
+}
+
+// SetSecretSetting seals and stores a setting.
+func (s *Store) SetSecretSetting(ctx context.Context, key, plain string) error {
+	return s.SetSetting(ctx, key, s.Box.Seal("setting:"+key, plain))
+}
+
+// Record implements core.Auditor. A failed write is returned to the log, not to the person.
+func (s *Store) record(ctx context.Context, p *core.Principal, action, kind, id string, detail map[string]any) error {
+	if p == nil {
+		p = &core.Principal{Email: "gocker"}
+	}
+	raw := []byte("{}")
+	if detail != nil {
+		var err error
+		if raw, err = json.Marshal(detail); err != nil {
+			return err
+		}
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO audit_log (at, user_id, user_email, ip, action, target_kind, target_id, detail) VALUES (?,?,?,?,?,?,?,?)`,
+		core.Now(), p.UserID, p.Email, p.IP, action, kind, id, string(raw))
+	return err
+}
