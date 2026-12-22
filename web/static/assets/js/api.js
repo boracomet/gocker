@@ -10,7 +10,8 @@ let askPassword = async () => false;
 export function configure(o) { onSignedOut = o.onSignedOut; askPassword = o.askPassword; }
 
 // ensureConfirmed asks for the password before a plain link that needs it (a download cannot show the question itself).
-export const ensureConfirmed = () => askPassword();
+export const ensureConfirmed = async () => Date.now() < confirmedUntil || askPassword();
+let confirmedUntil = 0; // a little shorter than the server's 10 minutes
 
 async function request(method, path, body, opt = {}) {
   let r;
@@ -25,9 +26,10 @@ async function request(method, path, body, opt = {}) {
     throw new ApiError(0, { code: 'offline', message: { en: 'The panel is not answering. Is Gocker still running?', tr: 'Panel yanıt vermiyor. Gocker hâlâ çalışıyor mu?' } });
   }
   const data = await r.json().catch(() => ({}));
-  if (r.ok) return data;
+  if (r.ok) { if (path === '/auth/confirm') confirmedUntil = Date.now() + 9 * 60000; return data; }
   const err = new ApiError(r.status, data.error || {});
   if (err.code === 'confirm_required' && !opt.retried && await askPassword()) return request(method, path, body, { ...opt, retried: true });
+  if (r.status === 401) confirmedUntil = 0;
   if (r.status === 401 && !opt.quiet) onSignedOut();
   throw err;
 }
@@ -38,12 +40,23 @@ export const put = (path, body, opt) => request('PUT', path, body, opt);
 export const patch = (path, body, opt) => request('PATCH', path, body, opt);
 export const del = (path, opt) => request('DELETE', path, undefined, opt);
 
-// live opens a server-sent stream and closes it when signal aborts or the server sends "end".
+// live opens a server-sent stream until signal aborts or the server sends "end". "error" is called when the
+// server refused it; short interruptions are repaired by the browser itself.
 export function live(path, handlers, signal) {
-  const es = new EventSource('/api/v1' + path);
-  for (const [name, fn] of Object.entries(handlers)) if (name !== 'open') es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
-  if (handlers.open) es.addEventListener('open', handlers.open);
-  es.addEventListener('end', () => es.close());
-  signal?.addEventListener('abort', () => es.close());
-  return es;
+  let es = null, over = false;
+  const shut = () => { es?.close(); es = null; };
+  // Browsers allow 6 connections per address over all tabs, so a hidden tab gives its own back.
+  const open = () => {
+    if (es || over || document.hidden || signal?.aborted) return;
+    es = new EventSource('/api/v1' + path);
+    for (const [name, fn] of Object.entries(handlers)) if (name !== 'open' && name !== 'error') es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
+    if (handlers.open) es.addEventListener('open', handlers.open);
+    es.addEventListener('end', () => { over = true; shut(); });
+    es.addEventListener('error', () => { if (es?.readyState === EventSource.CLOSED) { shut(); handlers.error?.(); } });
+  };
+  const close = () => { over = true; shut(); };
+  document.addEventListener('visibilitychange', () => (document.hidden ? shut() : open()), { signal });
+  signal?.addEventListener('abort', close);
+  open();
+  return { close };
 }

@@ -17,7 +17,7 @@ const routes = [
   ['monitoring', 'monitoring', 'monitoring.view', 'monitoring'],
   ['security', 'security', 'security.view', 'security'],
   ['access', 'access', 'network.manage', 'access'], ['access/:tab', 'access', 'network.manage', 'access'],
-  ['people', 'people', 'users.manage', 'people'], ['people/:tab', 'people', 'users.manage', 'people'],
+  ['people', 'people', null, 'people'], ['people/:tab', 'people', null, 'people'],
   ['notifications', 'notifications', null, 'notifications'], ['notifications/:tab', 'notifications', null, 'notifications'],
   ['backups', 'backups', 'backups.manage', 'backups'],
   ['settings', 'settings', null, 'settings'], ['settings/:tab', 'settings', null, 'settings'],
@@ -28,7 +28,7 @@ const menu = () => [
   t('Machine', 'Makine'),
   ['monitoring', 'pulse', t('Resources', 'Kaynaklar'), can('monitoring.view')], ['security', 'shield', t('Security check', 'Güvenlik kontrolü'), can('security.view')], ['backups', 'archive', t('Backups', 'Yedekler'), can('backups.manage')],
   t('Panel', 'Panel'),
-  ['access', 'tunnel', t('Private access', 'Özel erişim'), can('network.manage')], ['people', 'people', t('People and roles', 'Kişiler ve roller'), can('users.manage')], ['notifications', 'mail', t('Mail and alerts', 'E-posta ve bildirimler'), can('mail.manage') || can('alerts.manage')], ['settings', 'gear', t('Settings', 'Ayarlar'), true],
+  ['access', 'tunnel', t('Private access', 'Özel erişim'), can('network.manage')], ['people', 'people', t('People and roles', 'Kişiler ve roller'), can('users.manage') || can('audit.view')], ['notifications', 'mail', t('Mail and alerts', 'E-posta ve bildirimler'), can('mail.manage') || can('alerts.manage')], ['settings', 'gear', t('Settings', 'Ayarlar'), true],
 ];
 
 const root = document.getElementById('app');
@@ -65,7 +65,7 @@ function match(path) {
 }
 
 async function route() {
-  const my = ++seq;
+  const my = ++seq, here = location.hash;
   page?.abort(); // ends live streams and timers of the page we leave
   page = new AbortController();
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
@@ -87,13 +87,15 @@ async function route() {
   try {
     if (!m) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
     if (m.cap && !can(m.cap)) throw Object.assign(new Error(t('Your role does not include this page. Ask an administrator if you need it.', 'Rolünüz bu sayfayı içermiyor. Gerekiyorsa bir yöneticiye sorun.')), { status: 403 });
-    const mod = await import(`./pages/${m.mod}.js`);
-    const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => my === seq && route() });
+    const mod = await import(`./pages/${m.mod}.js`).catch(() => { throw Object.assign(new Error(t('The panel is not answering. Is Gocker still running?', 'Panel yanıt vermiyor. Gocker hâlâ çalışıyor mu?')), { reload: true }); });
+    const content = await mod.default({ params: m.params, query: new URLSearchParams(query), signal: page.signal, refresh: () => location.hash === here && route() });
     if (my !== seq) return;
     fill(view, content);
     if (same) fill(main, view);
     shown = location.hash;
-    view.querySelector('.tabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    // Brings the current tab into view by moving only the strip, never the page.
+    const strip = view.querySelector('.tabs'), cur = strip?.querySelector('[aria-current]');
+    if (cur) { const a = strip.getBoundingClientRect(), b = cur.getBoundingClientRect(); strip.scrollLeft += b.left - a.left - (a.width - b.width) / 2; }
     const h1 = view.querySelector('h1');
     document.title = (h1?.textContent || 'Gocker') + ' · Gocker';
     if (my > 1 && !same) h1?.focus({ preventScroll: true });
@@ -101,7 +103,7 @@ async function route() {
     if (my !== seq || e.name === 'AbortError' || e.status === 401) return;
     shown = null;
     fill(main, view);
-    fill(view, head(e.status === 404 ? t('Not found', 'Bulunamadı') : t('This page could not be opened', 'Bu sayfa açılamadı')), note('bad', e.message), h('div', { class: 'row' }, btn(t('Try again', 'Tekrar dene'), route, { icon: 'restart' }), btn(t('Go to overview', 'Genel bakışa git'), null, { href: '#/', kind: 'quiet' })));
+    fill(view, head(e.status === 404 ? t('Not found', 'Bulunamadı') : t('This page could not be opened', 'Bu sayfa açılamadı')), note('bad', e.message), h('div', { class: 'row' }, btn(t('Try again', 'Tekrar dene'), () => (e.reload ? location.reload() : route()), { icon: 'restart' }), btn(t('Go to overview', 'Genel bakışa git'), null, { href: '#/', kind: 'quiet' })));
   }
 }
 
@@ -114,8 +116,9 @@ async function start() {
   main = shown = null;
   try { await reloadMe(); } catch (e) {
     state.me = null;
-    if (e.status !== 401) return fill(root, h('div', { class: 'gate-form', style: 'min-height:100dvh' }, h('div', null, h('img', { src: '/assets/img/gocker.svg', alt: '', width: 220 }), h('h1', null, t('We cannot reach the panel', 'Panele ulaşamıyoruz')), note('bad', e.message), btn(t('Try again', 'Tekrar dene'), start, { icon: 'restart' }))));
-    const { needed } = await get('/setup');
+    let err = e, needed;
+    if (e.status === 401) { try { ({ needed } = await get('/setup', { quiet: true })); err = null; } catch (x) { err = x; } }
+    if (err) return fill(root, h('div', { class: 'gate-form', style: 'min-height:100dvh' }, h('div', null, h('img', { src: '/assets/img/gocker.svg', alt: '', width: 220 }), h('h1', null, t('We cannot reach the panel', 'Panele ulaşamıyoruz')), note('bad', err.message), btn(t('Try again', 'Tekrar dene'), start, { icon: 'restart' }))));
     return gate.show(root, needed ? 'setup' : 'login', '', new URLSearchParams(location.hash.split('?')[1] || ''), start);
   }
   if (state.me.locale !== lang()) setLang(state.me.locale);
@@ -134,5 +137,6 @@ configure({
   },
 });
 
-window.addEventListener('hashchange', route);
-start();
+window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]:not([data-sticky])').forEach((d) => d.close()); route(); });
+// Links from mails must reach their own page; everything else first asks who is signed in.
+if (/^#\/(invite|reset)\//.test(location.hash)) route(); else start();

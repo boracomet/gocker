@@ -5,7 +5,8 @@ import { h, fill, btn, card, head, note, form, field, check, confirm, tabs, toas
 import { icon } from '../icons.js';
 import { can, go } from '../main.js';
 import { appState, deployState, deployTitle, deployMeta, isBusy, envEditor, publishError } from '../parts.js';
-import { debounce } from './home.js';
+import { watchApps } from './home.js';
+import { codeScan } from './codescan.js';
 
 const CHANGE = () => t('Saved. Publish again so the app uses it.', 'Kaydedildi. Uygulamanın kullanması için yeniden yayınlayın.');
 
@@ -16,19 +17,19 @@ export default async function app({ params, signal, refresh }) {
   const act = (what, ok) => async () => { await post(`/apps/${id}/${what}`); toast(ok); refresh(); };
   const publish = async () => { const r = await post(`/apps/${id}/deploy`); go(`/apps/${id}/versions/${r.deployment.id}`); };
   const running = a.desired === 'running';
-  if (!sub) live('/events', { status: debounce(() => { if (!document.querySelector('dialog[open]') && !['variables', 'settings', 'logs'].includes(tab)) refresh(); }, 1000) }, signal);
+  if (!sub && ['overview', 'versions'].includes(tab)) watchApps(signal, refresh, 1000, id);
 
   const top = [
     head(a.name, null, [
       a.url && running && btn(t('Open', 'Aç'), null, { href: a.url, target: '_blank', icon: 'open' }),
       use && btn(a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: 'primary', icon: 'rocket' }),
     ].filter(Boolean), ['#/apps', t('Apps', 'Uygulamalar')]),
-    tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name),
+    tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name),
   ];
-  const needsPublish = (m) => fill(m, note('info', CHANGE(), h('div', { style: 'margin-top:.5rem' }, btn(t('Publish now', 'Şimdi yayınla'), publish, { kind: 's primary' }))));
+  const needsPublish = (m) => { fill(m, note('info', CHANGE(), h('div', { style: 'margin-top:.5rem' }, btn(t('Publish now', 'Şimdi yayınla'), publish, { kind: 's primary' })))); m.scrollIntoView({ block: 'center' }); };
 
   if (tab === 'versions' && sub) return [...top, await version(sub)];
-  const page = { overview, versions, logs, variables, addresses, settings }[tab];
+  const page = { overview, versions, logs, variables, addresses, settings, scan: () => codeScan(a, signal) }[tab];
   if (!page) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
   return [...top, await page()];
 
@@ -81,15 +82,16 @@ export default async function app({ params, signal, refresh }) {
       d.status === 'failed' && note('bad', h('strong', null, publishError(d) || t('This version could not go live.', 'Bu sürüm yayına alınamadı.')), a.currentDeploymentId && h('p', null, t('The version before it keeps running.', 'Bir önceki sürüm çalışmaya devam ediyor.'))));
     draw();
     // Reconnects start over with the lines so far, so the view is emptied each time the stream opens.
-    live(`/deployments/${depId}/stream`, { open: log.clear, log: (m) => log.add(m.line), status: async (s) => { d = { ...d, ...s }; draw(); if (!isBusy(d)) { a.url = (await get('/apps/' + id, { signal })).item.url; draw(); } } }, signal);
+    live(`/deployments/${depId}/stream`, { open: log.clear, log: (m) => log.add(m.line), status: async (s) => { d = { ...d, ...s }; draw(); if (!isBusy(d)) { Object.assign(a, (await get('/apps/' + id, { signal })).item); draw(); } } }, signal);
     return h('section', { class: 'card stack' }, info, log.el);
   }
 
   async function logs() {
     const log = logView(t('What the app prints', 'Uygulamanın yazdıkları'));
     if (!a.currentDeploymentId) return h('div', { class: 'card' }, empty(t('Nothing to show yet', 'Henüz gösterecek bir şey yok'), t('Publish the app first.', 'Önce uygulamayı yayınlayın.')));
-    live(`/apps/${id}/logs?tail=300`, { open: log.clear, log: (m) => log.add(m.line) }, signal);
-    return h('section', { class: 'stack-s' }, h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.')), log.el);
+    const msg = h('div');
+    live(`/apps/${id}/logs?tail=300`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
+    return h('section', { class: 'stack-s' }, h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.')), msg, log.el);
   }
 
   async function variables() {

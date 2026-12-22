@@ -27,10 +27,13 @@ export function envEditor(items = [], stored = false) {
   const row = (v = { key: '', value: '', secret: false }, old = false) => {
     const key = h('input', { class: 'input mono', placeholder: 'DATABASE_URL', value: v.key, 'aria-label': t('Name', 'Ad'), spellcheck: 'false', autocapitalize: 'off' });
     const hiddenValue = old && v.secret;
+    // A one-line field drops line breaks, so a longer value (a private key) is kept aside until it is changed.
+    const long = /[\r\n]/.test(v.value || '') ? v.value : null;
     const value = h('input', { class: 'input mono', value: v.value || '', type: v.secret ? 'password' : 'text', autocomplete: 'off', placeholder: hiddenValue ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', 'aria-label': t('Value', 'Değer'), spellcheck: 'false' });
     const secret = h('input', { type: 'checkbox', checked: v.secret, disabled: hiddenValue, onchange: () => { value.type = secret.checked ? 'password' : 'text'; } });
     const e = h('div', { class: 'env-row' }, h('div', null, key), h('div', null, value), h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, secret, t('Secret', 'Gizli')), btn('', () => e.remove(), { icon: 'trash', kind: 'quiet icon s', aria: t('Remove', 'Kaldır') }));
-    e.read = () => ({ key: key.value.trim(), value: hiddenValue && !value.value ? null : value.value, secret: secret.checked });
+    const start = value.value;
+    e.read = () => ({ key: key.value.trim(), value: hiddenValue && !value.value ? null : long !== null && value.value === start ? long : value.value, secret: secret.checked });
     rows.append(e);
     return key;
   };
@@ -48,12 +51,9 @@ export function envEditor(items = [], stored = false) {
   } };
 }
 export function parseEnv(text) {
-  const out = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!m) continue;
-    const q = m[2].match(/^(["'])(.*)\1$/);
-    out.push([m[1], q ? (q[1] === '"' ? q[2].replaceAll('\\n', '\n') : q[2]) : m[2].replace(/\s+#.*$/, '')]);
+  const out = [], line = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\[^])*)"|'([^']*)'|([^\r\n]*))/gm;
+  for (const [, key, double, single, plain] of text.matchAll(line)) {
+    out.push([key, double !== undefined ? double.replace(/\\([nr"\\])/g, (_, c) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c)) : single !== undefined ? single : plain.replace(/(^|\s+)#.*$/, '').trim()]);
   }
   return out;
 }

@@ -46,7 +46,8 @@ export default async function access({ params, signal, refresh }) {
   async function guide() {
     const out = h('div', { class: 'card' });
     let method = 'ssh', os = navigator.platform.startsWith('Win') ? 'windows' : navigator.platform.startsWith('Mac') ? 'macos' : 'linux';
-    const load = async () => { fill(out, skeleton()); try { const g = await get(`/tunnel/guide?method=${method}&os=${os}`, { signal }); fill(out, h('div', { class: 'stack' }, h('div', null, h('h2', null, tx(g.title)), h('p', { class: 'muted' }, tx(g.intro))), steps(g.steps))); } catch (e) { if (e.name !== 'AbortError') fill(out, note('bad', e.message)); } };
+    let turn = 0; // only the newest choice may draw
+    const load = async () => { const my = ++turn; fill(out, skeleton()); try { const g = await get(`/tunnel/guide?method=${method}&os=${os}`, { signal }); if (my === turn) fill(out, h('div', { class: 'stack' }, h('div', null, h('h2', null, tx(g.title)), h('p', { class: 'muted' }, tx(g.intro))), steps(g.steps))); } catch (e) { if (my === turn && e.name !== 'AbortError') fill(out, note('bad', e.message)); } };
     load();
     return h('div', { class: 'stack' }, choices('method', t('Method', 'Yöntem'), [{ value: 'ssh', icon: 'code', title: 'SSH', text: t('Nothing to install, one command.', 'Kurulum yok, tek komut.') }, { value: 'tailscale', icon: 'cloud', title: 'Tailscale', text: t('Easiest for several people; needs an account there.', 'Birkaç kişi için en kolayı; orada hesap ister.') }, { value: 'wireguard', icon: 'tunnel', title: 'WireGuard', text: t('What "My devices" uses, step by step.', '"Cihazlarım" bölümünün kullandığı, adım adım.') }], method, (v) => { method = v; load(); }), h('div', { style: 'max-width:260px' }, field('os', t('Your device', 'Cihazınız'), { value: os, options: OSES, onchange: (e) => { os = e.target.value; load(); } })), out);
   }

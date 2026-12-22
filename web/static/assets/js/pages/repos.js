@@ -13,16 +13,17 @@ export default async function repos({ params, signal, refresh }) {
   const connect = () => dialog(t('Connect GitHub', "GitHub'ı bağlayın"), (close) => [
     h('ol', { class: 'steps' },
       h('li', null, h('h3', null, t('Open GitHub’s key page', "GitHub'ın anahtar sayfasını açın")), h('p', { class: 'muted' }, t('Choose the repositories Gocker may read. Give "Contents: read" and "Metadata: read". Add "Webhooks: read and write" only if this panel is reachable from the internet.', 'Gocker’ın okuyabileceği depoları seçin. "Contents: read" ve "Metadata: read" izinlerini verin. "Webhooks: read and write" iznini yalnızca bu panele internetten ulaşılabiliyorsa ekleyin.')), h('div', { style: 'margin-top:.6rem' }, btn(t('Open GitHub', "GitHub'ı aç"), null, { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', icon: 'open', kind: 's' }))),
-      h('li', null, h('h3', null, t('Paste the key here', 'Anahtarı buraya yapıştırın')), form({ label: t('Connect', 'Bağla'), onsubmit: async (v) => { const r = await post('/git/accounts', { provider: 'github', token: v.token.trim() }); close(); for (const w of r.warnings || []) toast(tx(w)); toast(t(`Connected as ${r.item.login}`, `${r.item.login} olarak bağlandı`)); refresh(); setTimeout(() => browse(r.item), 50); } }, field('token', t('Key (token)', 'Anahtar (token)'), { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', help: t('Stored encrypted on this machine.', 'Bu makinede şifreli saklanır.') })))),
+      h('li', null, h('h3', null, t('Paste the key here', 'Anahtarı buraya yapıştırın')), form({ label: t('Connect', 'Bağla'), onsubmit: async (v) => { const r = await post('/git/accounts', { provider: 'github', token: v.token.trim() }); close(); for (const w of r.warnings || []) toast(tx(w)); toast(t(`Connected as ${r.item.login}`, `${r.item.login} olarak bağlandı`)); setTimeout(() => browse(r.item), 50); } }, field('token', t('Key (token)', 'Anahtar (token)'), { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', help: t('Stored encrypted on this machine.', 'Bu makinede şifreli saklanır.') })))),
   ]);
 
   const browse = (acc) => dialog(t('Choose repositories', 'Depo seçin'), () => {
     const out = h('div', { class: 'list card flush', style: 'max-height:50vh;overflow:auto' }, h('div', null, skeleton()));
-    let timer, page = 1, q = '';
+    let timer, page = 1, q = '', turn = 0; // only the newest search may draw
     const load = async (more) => {
+      const my = ++turn;
       if (!more) page = 1;
-      const r = await get(`/git/accounts/${acc.id}/repos?q=${encodeURIComponent(q)}&page=${page}`).catch((e) => { fill(out, h('div', null, note('bad', e.message))); });
-      if (!r) return;
+      const r = await get(`/git/accounts/${acc.id}/repos?q=${encodeURIComponent(q)}&page=${page}`).catch((e) => { if (my === turn) fill(out, h('div', null, note('bad', e.message))); });
+      if (!r || my !== turn) return;
       const rows = r.items.map((x) => { const act = h('span'); const done = () => fill(act, status('ok', t('Added', 'Eklendi'))); if (x.connectedId) done(); else fill(act, btn(t('Add', 'Ekle'), async () => { await post('/repos', { accountId: acc.id, fullName: x.fullName }); done(); }, { kind: 's' })); return h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.fullName), ' ', x.private && h('span', { class: 'tag' }, t('private', 'özel')), x.description && h('div', { class: 'small muted break' }, x.description)), act); });
       if (!more) fill(out); else out.lastChild.remove();
       out.append(...rows);

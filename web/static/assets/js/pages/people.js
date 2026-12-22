@@ -9,9 +9,10 @@ const LEVELS = () => [['none', t('Cannot see', 'Göremez')], ['view', t('Can see
 const about = (r) => ({ owner: t('Everything, including other owners.', 'Diğer sahipler dahil her şey.'), admin: t('Everything except changing owners.', 'Sahipleri değiştirmek dışında her şey.'), developer: t('Creates apps and publishes every app.', 'Uygulama oluşturur, tüm uygulamaları yayınlar.'), viewer: t('Looks at everything, changes nothing.', 'Her şeyi görür, hiçbir şeyi değiştirmez.') })[r.id] || r.description;
 
 export default async function people({ params, signal, refresh }) {
-  const tab = params.tab || 'list';
+  const manage = can('users.manage'), audit = can('audit.view'), tab = params.tab || (manage ? 'list' : 'activity');
+  if (!manage && !audit) throw new Error(t('Your role does not include this page.', 'Rolünüz bu sayfayı içermiyor.'));
   return [head(t('People and roles', 'Kişiler ve roller'), t('Invite people and decide what each of them sees.', 'Kişileri davet edin, kimin neyi göreceğine karar verin.')),
-    tabs([['list', t('People', 'Kişiler'), '#/people'], ['roles', t('Roles', 'Roller'), '#/people/roles'], can('audit.view') && ['activity', t('Activity', 'Hareketler'), '#/people/activity']], tab, t('People and roles', 'Kişiler ve roller')),
+    tabs([manage && ['list', t('People', 'Kişiler'), '#/people'], manage && ['roles', t('Roles', 'Roller'), '#/people/roles'], audit && ['activity', t('Activity', 'Hareketler'), '#/people/activity']], tab, t('People and roles', 'Kişiler ve roller')),
     await ({ list, roles, activity }[tab] || list)()];
 
   async function list() {

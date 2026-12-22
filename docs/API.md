@@ -180,7 +180,7 @@ Looks through an app's source code for secrets that were committed, packages wit
 
 | Route | |
 |---|---|
-| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, findings: [Finding]}`; while a scan runs, the older findings stay visible |
+| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, notes: [Text], findings: [Finding]}`; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
 | `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running |
 | `POST /apps/:id/scan/ignore` *(manage)* | `{key, ignored: bool}` → `{}` |
 | `GET /scans` | → `{items: [{appId, appName, status, finishedAt, counts: Counts}]}` for apps the role may *use* |

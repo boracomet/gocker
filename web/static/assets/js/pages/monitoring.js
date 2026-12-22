@@ -25,11 +25,13 @@ export default async function monitoring({ signal, refresh }) {
   const picker = h('div', { class: 'row', role: 'group', 'aria-label': t('Period', 'Dönem') });
   const buttons = ranges.map(([r, l]) => h('button', { type: 'button', onclick: () => load(r) }, l));
   fill(picker, buttons);
+  let turn = 0; // only the newest choice may draw
   async function load(range) {
+    const my = ++turn;
     buttons.forEach((b, i) => { const on = ranges[i][0] === range; b.className = 'btn s ' + (on ? 'primary' : 'quiet'); b.setAttribute('aria-pressed', String(on)); });
     if (!charts.children.length) fill(charts, skeleton(), skeleton());
-    const m = await get('/metrics?range=' + range, { signal }).catch((e) => { if (e.name !== 'AbortError') toast(e.message, 'bad'); });
-    if (!m) return;
+    const m = await get('/metrics?range=' + range, { signal }).catch((e) => { if (my === turn && e.name !== 'AbortError') toast(e.message, 'bad'); });
+    if (!m || my !== turn) return;
     const o = { stepSeconds: m.stepSeconds, time: range === '1h' || range === '24h' ? clock : dateTime };
     fill(charts,
       card(t('Processor', 'İşlemci'), chart(m.points, [{ label: 'CPU', get: (p) => p.cpu }], { ...o, max: 100, format: percent, label: t('Processor use over time', 'Zamana göre işlemci kullanımı') })),
@@ -44,9 +46,10 @@ export default async function monitoring({ signal, refresh }) {
     const what = metricName(r.metric) + (r.appId ? ' · ' + appName(r.appId) : ''), limit = r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold), min = num(r.forSeconds / 60);
     return t(`${what}: above ${limit} for ${min} min`, `${what}: ${min} dakika boyunca ${limit} üstünde`);
   };
+  const wholeOnly = (metric) => ['disk', 'load'].includes(metric); // not measured per app
   const limitLabel = (metric) => metric === 'load' ? t('Warn above (waiting jobs per core)', 'Şunun üstünde uyar (çekirdek başına bekleyen iş)') : t('Warn above (%)', 'Şunun üstünde uyar (%)');
   const edit = (r) => dialog(r ? t('Change warning', 'Uyarıyı değiştir') : t('New warning', 'Yeni uyarı'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const b = { metric: v.metric, threshold: v.threshold, forSeconds: v.minutes * 60, appId: v.appId, enabled: v.enabled }; await (r ? put('/alerts/' + r.id, b) : post('/alerts', b)); close(); refresh(); } },
-    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = e.target.value === 'load' ? 2 : 90; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
+    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = e.target.value === 'load' ? 2 : 90; const of = e.target.form.elements.appId; of.disabled = wholeOnly(e.target.value); if (of.disabled) of.value = ''; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', disabled: wholeOnly(r?.metric), options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
     h('div', { class: 'cols' }, field('threshold', limitLabel(r?.metric), { type: 'number', min: 0.1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
 
   return [

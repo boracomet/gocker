@@ -14,7 +14,7 @@ export default async function home({ signal, refresh }) {
   ]);
   const items = apps.items, bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
   const urgent = (security?.items || []).filter((c) => c.status === 'bad');
-  live('/events', { status: debounce(refresh, 1200) }, signal);
+  watchApps(signal, refresh, 1200);
 
   const name = state.me.name.split(' ')[0];
   const [title, text] = !items.length ? [t(`Hello ${name}, what shall we put online?`, `Merhaba ${name}, neyi yayına alalım?`), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
@@ -35,6 +35,14 @@ export default async function home({ signal, refresh }) {
       security && card(t('Security check', 'Güvenlik kontrolü'), h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, security.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), tx(c.title))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))))),
     deployments.items.length ? h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Latest versions', 'Son sürümler'))), h('div', { class: 'list' }, deployments.items.map((d) => h('a', { href: `#/apps/${d.appId}/versions/${d.id}` }, h('div', { class: 'grow' }, h('div', { class: 'break' }, h('strong', null, d.appName), ' · ', deployTitle(d)), h('div', { class: 'small muted' }, deployMeta(d))), deployState(d))))) : null,
   ];
+}
+
+// watchApps calls refresh soon after an app changed, and after the connection was gone for a while.
+// While a question is open it waits, so nothing disappears under the person's hands.
+export function watchApps(signal, refresh, ms, appId) {
+  const soon = debounce(() => { if (signal.aborted) return; if (document.querySelector('dialog[open]')) soon(); else refresh(); }, ms);
+  let first = true;
+  live('/events', { open: () => { if (!first) soon(); first = false; }, status: (e) => { if (!appId || e.appId === appId) soon(); } }, signal);
 }
 
 const gauge = (label, value, text) => h('div', { class: 'stack-s' }, h('div', { class: 'between small' }, h('span', null, label), h('span', { class: 'num muted' }, text)), meter(value, label));

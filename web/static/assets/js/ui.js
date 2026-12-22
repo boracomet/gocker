@@ -24,10 +24,12 @@ export function fill(e, ...children) { e.replaceChildren(); add(e, children); re
 export const btn = (label, onclick, o = {}) => h(o.href ? 'a' : 'button', { class: 'btn ' + (o.kind || ''), type: o.href ? undefined : o.submit ? 'submit' : 'button', href: o.href, target: o.target, rel: o.target ? 'noopener' : undefined, 'aria-label': o.aria, title: o.aria, 'aria-expanded': o.expanded, disabled: o.disabled, onclick: onclick && ((e) => run(e.currentTarget, onclick)) }, o.icon && icon(o.icon), label);
 
 // run shows a button as busy while its work is going on, and says so when it fails.
+const working = new WeakSet(); // a double click must not do things twice
 export async function run(el, fn) {
-  if (el?.getAttribute('aria-busy') === 'true') return;
+  if (el && working.has(el)) return;
+  if (el) working.add(el);
   const slow = setTimeout(() => el?.setAttribute('aria-busy', 'true'), 120);
-  try { return await fn(); } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'bad'); } finally { clearTimeout(slow); el?.removeAttribute('aria-busy'); }
+  try { return await fn(); } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'bad'); } finally { clearTimeout(slow); if (el) { working.delete(el); el.removeAttribute('aria-busy'); } }
 }
 
 export const note = (kind, ...c) => h('div', { class: 'note ' + kind, role: kind === 'bad' ? 'alert' : undefined }, icon({ ok: 'check', warn: 'alert', bad: 'alert' }[kind] || 'info'), h('div', { class: 'grow' }, c));
@@ -100,7 +102,7 @@ export function values(f) {
 export function dialog(title, build, o = {}) {
   return new Promise((resolve) => {
     let result;
-    const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title });
+    const d = h('dialog', { class: o.wide ? 'wide' : '', 'aria-label': title, closedby: o.sticky ? 'none' : undefined, 'data-sticky': o.sticky });
     const close = (v) => { result = v; d.close(); };
     d.addEventListener('close', () => { d.remove(); resolve(result); });
     if (o.sticky) d.addEventListener('cancel', (e) => e.preventDefault());
@@ -153,8 +155,9 @@ export const meter = (value, label) => h('div', { class: 'meter ' + (value >= 90
 export function logView(label) {
   const pre = h('pre', { class: 'log', tabindex: '0', 'aria-label': label });
   let pending = [], queued = false;
-  return { el: pre, clear: () => fill(pre), add(line) {
+  return { el: pre, clear() { pending = []; fill(pre); }, add(line) {
     pending.push(line + '\n');
+    if (pending.length > 4000) pending = pending.slice(-2000); // nothing is drawn while the tab is hidden
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
@@ -179,8 +182,8 @@ export function chart(points, series, o) {
   for (const f of [0, 0.5, 1]) { s.append(svg('line', { class: 'grid-line', x1: L, x2: W, y1: y(max * f), y2: y(max * f), 'vector-effect': 'non-scaling-stroke' })); }
   for (const [i, line] of series.entries()) {
     let d = '', prev = 0;
-    for (const p of points) { const v = line.get(p); if (v === null || v === undefined) { prev = 0; continue; } d += (prev && p.at - prev <= gap ? 'L' : 'M') + x(p.at).toFixed(1) + ' ' + y(v).toFixed(1); prev = p.at; }
-    s.append(svg('path', { d, fill: 'none', stroke: `var(--chart-${line.color || i + 1})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    for (const p of points) { const v = line.get(p); if (v === null || v === undefined) { prev = 0; continue; } const at = x(p.at).toFixed(1) + ' ' + y(v).toFixed(1); d += prev && p.at - prev <= gap ? 'L' + at : 'M' + at + 'h0'; prev = p.at; }
+    s.append(svg('path', { d, fill: 'none', stroke: `var(--chart-${line.color || i + 1})`, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
   }
   const tip = h('div', { class: 'tip', hidden: true });
   const cursor = svg('line', { y1: 8, y2: H - B, stroke: 'var(--ink-3)', 'vector-effect': 'non-scaling-stroke', visibility: 'hidden' });
