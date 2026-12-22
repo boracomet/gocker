@@ -245,7 +245,8 @@ func TestProcessKillsAfterGrace(t *testing.T) {
 	if took := time.Since(began); took < 100*time.Millisecond || took > 5*time.Second {
 		t.Errorf("took %s", took)
 	}
-	if s := p.state(t, in.ID); s.Running || s.ExitCode != 137 {
+	// Some shells replace themselves with the app (137, killed). Others stay in front of it and do leave when asked (143).
+	if s := p.state(t, in.ID); s.Running || s.ExitCode != 137 && s.ExitCode != 143 {
 		t.Errorf("%+v", s)
 	}
 }

@@ -112,6 +112,12 @@ func TestUndeliveredMessagesSurviveARestart(t *testing.T) {
 	in.mu.Unlock()
 	stop = run(again)
 	until(t, "not sent after the restart", func() bool { return len(in.got()) == 2 })
+	// The inbox counts a message before its answer is back. Stopping in between would rightly keep the message.
+	until(t, "still in line", func() bool {
+		again.mu.Lock()
+		defer again.mu.Unlock()
+		return len(again.lines) == 0
+	})
 	stop()
 	id := func(body string) string { _, rest, _ := strings.Cut(body, `"id":"`); return rest[:20] }
 	if id(in.got()[0].body) != id(first.body) || !strings.Contains(in.got()[1].body, "memory") {
