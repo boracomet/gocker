@@ -170,7 +170,8 @@ func resetPassword(ctx context.Context, cfg config.Config, email string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf(say("New password for %s: %s\nSign in with it and change it in Settings.\n", "%s için yeni parola: %s\nBununla giriş yapıp Ayarlar'dan değiştirin.\n"), email, p)
+	fmt.Printf(say("New password for %s: %s\nSign in with it and change it in Settings.\nAll sessions of this person were ended and their API keys were deleted. Programs that used one need a new one.\n",
+		"%s için yeni parola: %s\nBununla giriş yapıp Ayarlar'dan değiştirin.\nBu kişinin tüm oturumları kapatıldı ve API anahtarları silindi. Onları kullanan programlara yeni bir anahtar gerekir.\n"), email, p)
 	return nil
 }
 

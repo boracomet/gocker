@@ -2,14 +2,14 @@
 
 This is the contract between the panel's pages and the modules. Base path `/api/v1`. JSON in and out, camelCase, times are unix milliseconds (0 = never), IDs are opaque strings.
 
-- **Sign-in**: cookie `gocker_session` (HttpOnly, SameSite=Strict, Path=/, Secure over TLS), or `Authorization: Bearer gkr_…` for API tokens.
+- **Sign-in**: cookie `gocker_session`, over TLS `__Host-gocker_session` (HttpOnly, SameSite=Strict, Path=/, Secure over TLS), or `Authorization: Bearer gkr_…` for API tokens. A second cookie, `gocker_known` (`__Host-gocker_known`), only tells that this browser was signed in to the account before, so that strangers' wrong passwords do not keep its person out.
 - **Changes** (POST, PUT, PATCH, DELETE) from a browser need the header `X-Gocker: 1`.
 - **Text** means `{"en":"…","tr":"…"}`.
-- **Errors**: `{"error":{"code":"…","message":Text,"field":"…"}}` with status 400, 401, 403, 404, 409, 429, 500 or 503.
+- **Errors**: `{"error":{"code":"…","message":Text,"field":"…"}}` with status 400, 401, 403, 404, 409, 429, 500 or 503. Codes that any route may answer: `two_factor_required` (403, the person must first turn on two-step sign-in), `rights_changed` (403, the person's role changed while the request was on its way), `confirm_required` (403).
 - **Lists** answer `{"items":[…]}` and never `null`.
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
 - *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
-- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`).
+- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). API tokens never pass.
 
 ## Setup and sign-in — `internal/auth`
 
@@ -22,7 +22,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) → `{user: Me}` |
 | `POST /auth/logout` | → `{}` |
 | `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
-| `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person |
+| `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person and deletes their API tokens |
 | `GET /auth/invite/:token` *open* | → `{email, roleName}` |
 | `POST /auth/invite/:token` *open* | `{name, password, locale}` → `{user: Me}` |
 | `POST /auth/confirm` | `{password}` → `{}` |
@@ -33,7 +33,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 |---|---|
 | `GET /me` | → `{user: Me, version, os, arch, canCreateFrom: {git: bool, image: bool, template: bool, process: bool}}` |
 | `PATCH /me` | `{name?, locale?}` → `{user: Me}` |
-| `POST /me/password` | `{current, password}` → `{}`; ends the other sessions |
+| `POST /me/password` | `{current, password}` → `{}`; ends the other sessions. API tokens keep working and are named in the message to the person |
 | `POST /me/2fa/start` *confirm* | → `{secret, uri, qr}`; `qr` is a `data:image/svg+xml` or PNG URI |
 | `POST /me/2fa/enable` *confirm* | `{code}` → `{recoveryCodes: [string]}` (10, shown once) |
 | `POST /me/2fa/disable` *confirm* | `{code}` → `{}` |
@@ -47,15 +47,15 @@ People and roles *(users.manage)*
 | Route | Body → answer |
 |---|---|
 | `GET /users` | → `{items: [{id, email, name, roleId, roleName, twoFactor, disabled, createdAt, lastLoginAt}]}` |
-| `PATCH /users/:id` | `{name?, roleId?, disabled?}` → `{}` |
+| `PATCH /users/:id` *confirm* | `{name?, roleId?, disabled?}` → `{}` |
 | `DELETE /users/:id` *confirm* | → `{}` |
 | `POST /users/:id/reset-2fa` *confirm* | → `{}` |
 | `GET /invites`, `DELETE /invites/:id` | item `{id, email, roleId, roleName, createdAt, expiresAt}` |
-| `POST /invites` | `{email, roleId}` → `{link, mailed: bool}`; the link works for 7 days and is shown so it can be shared by hand |
+| `POST /invites` *confirm* | `{email, roleId}` → `{link, mailed: bool}`; the link works for 7 days and is shown so it can be shared by hand |
 | `GET /roles` | → `{items: [{id, name, description, builtin, caps, grants: [{kind, targetId, level}], users: n}]}` |
-| `POST /roles`, `PUT /roles/:id`, `DELETE /roles/:id` | `{name, description, caps, grants}`; 409 `role_in_use` |
+| `POST /roles` *confirm*, `PUT /roles/:id` *confirm*, `DELETE /roles/:id` | `{name, description, caps, grants}`; 409 `role_in_use` |
 | `GET /roles/options` | → `{caps: [{id, name: Text, help: Text, risky: bool}], apps: [{id, name}], repos: [{id, fullName}]}` |
-| `GET /audit?before=<id>&limit=50` *(audit.view)* | → `{items: [{id, at, userEmail, ip, action, targetKind, targetId, detail}]}` newest first |
+| `GET /audit?before=<id>&limit=50` *(audit.view)* | → `{items: [{id, at, userEmail, ip, action, targetKind, targetId, detail}]}` newest first; kept for a year, at most the newest 20,000 per person. `detail.name` is the target's name at that time |
 | `GET /settings/security`, `PUT` *(settings.manage)* | `{requireTwoFactor: "off"\|"admins"\|"everyone", checkBreaches: bool, sessionDays: 1-90}` |
 
 ## Drivers — `internal/runtime`

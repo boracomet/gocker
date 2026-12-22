@@ -5,10 +5,10 @@
 The constructor each package must offer, so `cmd/gocker` can join them. `Run(ctx)` blocks until ctx ends and is called in its own goroutine.
 
 ```go
-auth.New(auth.Options{Store *store.Store, Mail core.Mailer, Notify core.Notifier, DataDir string, PanelURL func() string}) (*auth.Service, error)
+auth.New(auth.Options{Store *store.Store, Mail core.Mailer, Notify core.Notifier, DataDir string, PanelURL func() string, Version string, Public func() bool}) (*auth.Service, error)
     // httpx.Module, httpx.Authenticator
     // (*Service) SetupToken(ctx) (token string, needed bool, err error)   creates <data>/setup-token (0600) while no owner exists
-    // (*Service) ResetPassword(ctx, email string) (newPassword string, err error)   for the command line; also ends sessions
+    // (*Service) ResetPassword(ctx, email string) (newPassword string, err error)   for the command line; also ends sessions and deletes the person's API tokens
     // (*Service) DisableTwoFactor(ctx, email string) error                           for the command line
     // (*Service) Run(ctx)                                                            removes expired rows
 auth.RequireConfirm() gin.HandlerFunc     // the *confirm* rule; API tokens never pass it
@@ -60,7 +60,7 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 - `tunnel.Service.PanelNames() []string` returns every name under which the panel is opened (`hosts` and `panelHost`). `deploy.Options.PanelNames func() []string` takes the place of `PanelHost`; no app may take one of these names.
 - `mail.Options`, `tunnel.Options` and `backup.Options` have `Confirm gin.HandlerFunc` (from `auth.RequireConfirm()`). When it is nil, the routes marked *confirm* refuse.
 - `auth.Options.Public func() bool` tells whether the panel is open to the internet. Then everybody with `*` needs the two-step sign-in, whatever the setting says.
-- The proxy never passes the panel's own cookies (`gocker_session`, `__Host-gocker_session`) on to an app.
+- The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.
 - `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.
 - Built images are called `gocker/<slug>:<number>-<random>`, so nobody can guess another app's image.
 - `(*auth.Service) LocalToken(ctx, name string) (token string, err error)` makes a token with write access for the first active owner and records it; for `gocker login` on the machine itself.
