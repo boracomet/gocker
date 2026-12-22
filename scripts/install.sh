@@ -167,6 +167,7 @@ main() {
   fi
   "$dir/gocker" service install || fail "Gocker is in $dir, but it does not run in the background yet; the line above says why. To run it in this terminal: $dir/gocker" "Gocker $dir klasöründe ama henüz arka planda çalışmıyor; nedeni üstteki satırda. Bu terminalde çalıştırmak için: $dir/gocker"
 }
+[ $# -eq 0 ] || fail "this script has no options, nothing was installed. Its settings are environment variables; its first lines explain them" "bu betiğin seçeneği yok, hiçbir şey kurulmadı. Ayarları ortam değişkenleridir; ilk satırlarında açıklanır"
 main
 exit 0
 #>
