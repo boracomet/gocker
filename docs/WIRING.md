@@ -1,6 +1,6 @@
 # Wiring
 
-> **Who writes what right now.** `internal/tunnel` and `internal/backup` are each being written by an engineer of their own (labels `tunnel` and `backup`). If your assignment is the older combined one ("Own: internal/tunnel/ and internal/backup/", label `access`), it has been handed over: create and change no file, and finish at once with a report whose summary is "handed over to tunnel and backup".
+> **Who writes what right now.** `internal/tunnel` belongs to the engineer labelled `tunnel`, `internal/backup` to the one labelled `backup`. The older combined assignment (`access`) was stopped at 21:37 and writes nothing any more. The seven files it left in `internal/tunnel` now belong to `tunnel`: build on them, keep what is good, change or delete the rest.
 
 The constructor each package must offer, so `cmd/gocker` can join them. `Run(ctx)` blocks until ctx ends and is called in its own goroutine.
 
