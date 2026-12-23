@@ -19,14 +19,17 @@ type Tool struct {
 }
 
 // StartTool runs a program that uses home as its home folder. What it prints goes to out line by line.
-// note is the file that remembers it while it runs.
-func StartTool(exe string, args []string, home, note string, out io.Writer) (*Tool, error) {
+// extra are variables only it gets. note is the file that remembers it while it runs.
+func StartTool(exe string, args []string, extra map[string]string, home, note string, out io.Writer) (*Tool, error) {
 	cmd := exec.Command(exe, args...)
 	env := hostEnv()
 	env["HOME"] = home // the settings of the person who installed it are not ours to use
 	if goruntime.GOOS == "windows" {
 		delete(env, "HOME")
 		env["USERPROFILE"] = home
+	}
+	for k, v := range extra {
+		env[k] = v
 	}
 	cmd.Dir, cmd.Env = home, envList(env)
 	c, err := startChild(cmd, out, nil)

@@ -380,6 +380,7 @@ func (r *rollout) leave(ctx context.Context) {
 		r.say(join(core.T("The old data is still on:", "Eski veriler hâlâ şurada:"), r.s.whereText(from)))
 	}
 	r.app.ServerID = r.d.ServerID
+	r.s.leadAgain(r.app)
 	r.s.spawn(func() { // the old version still finishes its last requests
 		t := time.NewTimer(r.s.tm.drain + r.s.tm.grace + r.s.tm.settle)
 		defer t.Stop()

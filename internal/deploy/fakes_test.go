@@ -35,6 +35,8 @@ type fakeDriver struct {
 	build     func(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error)
 	artifacts map[string]bool
 	logs      string
+	asked     core.LogOptions                                // for the last log
+	whole     map[string]bool                                // instances whose log was read from the beginning
 	graces    map[string]time.Duration                       // how long each stopped instance was given
 	trouble   func(ctx context.Context, op, id string) error // what goes wrong before a request is carried out
 }
@@ -178,6 +180,13 @@ func (f *fakeDriver) List(ctx context.Context) ([]core.Instance, error) {
 func (f *fakeDriver) Logs(ctx context.Context, id string, o core.LogOptions) (io.ReadCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.asked = o
+	if o.Tail == fromStart {
+		if f.whole == nil {
+			f.whole = map[string]bool{}
+		}
+		f.whole[id] = true
+	}
 	return io.NopCloser(strings.NewReader(f.logs)), nil
 }
 func (f *fakeDriver) Stats(context.Context, string) (core.InstanceStats, error) {

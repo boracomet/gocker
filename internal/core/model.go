@@ -91,10 +91,17 @@ type Domain struct {
 	HTTPS     bool   `json:"https"`
 	Service   string `json:"service"` // of a compose app, "" for the one that answers the visitors
 	Port      int    `json:"port"`    // of Service
+	Via       string `json:"via"`     // how the name leads here: "" somebody else sees to it, or one of the Via constants
 	Status    string `json:"status"`  // pending, active, error
 	LastError string `json:"lastError"`
 	CreatedAt int64  `json:"createdAt"`
 }
+
+// Ways in which Gocker itself makes a name lead here.
+const (
+	ViaRecord = "record" // a DNS record it made
+	ViaTunnel = "tunnel" // the permanent tunnel
+)
 
 // Deployment states.
 const (

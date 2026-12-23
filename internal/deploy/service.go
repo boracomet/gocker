@@ -32,6 +32,8 @@ type Options struct {
 	DataDir   string
 	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
 	Share     Sharer                         // temporary addresses; nil when there are none
+	Names     Namer                          // makes names lead here; nil when there is none
+	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
 
 	Template   func(id string) (catalog.Template, bool) // catalog.Get
 	PanelNames func() []string                          // every name the panel is opened under; no app may take one

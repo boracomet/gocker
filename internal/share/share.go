@@ -39,6 +39,7 @@ type State struct {
 type Options struct {
 	Dir     string                          // the folder of this package
 	Handler func(appID string) http.Handler // answers the visitors of one app
+	Names   http.Handler                    // answers the visitors of permanent tunnels, by the name they used
 	Changed func(appID string)              // called after every change; may be nil
 }
 

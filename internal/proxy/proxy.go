@@ -4,6 +4,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log"
 	"log/slog"
@@ -46,7 +47,17 @@ type Options struct {
 
 	Seen func(Visit) // called after every request that went to an app; must be quick
 
+	// PrivateHost is the panel's name in a private network, "" when it has none. It can only be proven with a DNS record.
+	PrivateHost func() string
+	DNS         Prover // makes such records; may be nil
+
 	ACME *acme.Client // directory address and HTTP client to use; nil = Let's Encrypt
+}
+
+// Prover shows the certificate authority that a name is ours with a DNS record. cloudflare.Service is the real one.
+type Prover interface {
+	Covers(host string) bool
+	Prove(ctx context.Context, host, text string) (undo func(), err error)
 }
 
 // Proxy implements core.Router.
@@ -85,7 +96,7 @@ func New(o Options) *Proxy {
 		log: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
 	}
 	p.conns = connections{crowd: newCrowd(2 * requestLimit()), home: p.home, open: map[net.Conn]netip.Addr{}}
-	p.certs = newCerts(o, certNeeds{wanted: p.wantsCert, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, known: p.known})
+	p.certs = newCerts(o, certNeeds{wanted: p.wantsCert, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, byDNS: p.byDNS, known: p.known})
 	return p
 }
 
@@ -100,6 +111,12 @@ func (p *Proxy) Apply(routes []core.Route) {
 // wait is cut short, as far as the limits of the authority allow. Apply does not do that, because it is also
 // called whenever an app crashes.
 func (p *Proxy) Retry(host string) { p.certs.retry(cleanHost(host)) }
+
+// Secure tells whether visitors reach a host over https right now.
+func (p *Proxy) Secure(host string) bool {
+	host = cleanHost(host)
+	return p.https.up.Load() && p.wantsCert(host) && p.certs.usable(host)
+}
 
 // LocalURL is where an app answers on this machine. It is "" when plain http is switched off.
 func (p *Proxy) LocalURL(slug string) string {
@@ -177,7 +194,10 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	if to != nil && to.local && !v.local {
 		to = nil // *.localhost is for this machine; a stranger can write any name into a request
 	}
-	panel := host != "" && host == p.panelHost()
+	if to != nil && to.tunnel {
+		to = nil // Cloudflare may ask its visitors who they are; nobody gets around that by coming here directly
+	}
+	panel := host != "" && (host == p.panelHost() || host == p.privateHost())
 	switch {
 	case p.o.Hooks != nil && host != "" && host == p.hookHost() && strings.HasPrefix(r.URL.Path, hooksPath):
 		p.o.Hooks.ServeHTTP(w, r)
@@ -269,8 +289,9 @@ func (p *Proxy) toHTTPS(w http.ResponseWriter, r *http.Request, host string) {
 	http.Redirect(w, r, u, http.StatusPermanentRedirect)
 }
 
-func (p *Proxy) panelHost() string { return hostFrom(p.o.PanelHost) }
-func (p *Proxy) hookHost() string  { return hostFrom(p.o.HookHost) }
+func (p *Proxy) panelHost() string   { return hostFrom(p.o.PanelHost) }
+func (p *Proxy) hookHost() string    { return hostFrom(p.o.HookHost) }
+func (p *Proxy) privateHost() string { return hostFrom(p.o.PrivateHost) }
 
 func hostFrom(f func() string) string {
 	if f == nil {

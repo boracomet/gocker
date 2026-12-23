@@ -21,10 +21,12 @@ import (
 	"github.com/boracomet/gocker/internal/backup"
 	"github.com/boracomet/gocker/internal/build"
 	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/cloudflare"
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/config"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/deploy"
+	"github.com/boracomet/gocker/internal/drain"
 	"github.com/boracomet/gocker/internal/events"
 	"github.com/boracomet/gocker/internal/gitsrc"
 	"github.com/boracomet/gocker/internal/httpx"
@@ -125,7 +127,17 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		return nil, err
 	}
 
-	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm()})
+	var front *proxy.Proxy
+	httpsPort := ""
+	if cfg.HTTPSPort != "" && cfg.HTTPSPort != "443" {
+		httpsPort = ":" + cfg.HTTPSPort
+	}
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), SecureURL: func(host string) string {
+		if front == nil || !front.Secure(host) {
+			return ""
+		}
+		return "https://" + host + httpsPort
+	}})
 	if err != nil {
 		return nil, err
 	}
@@ -178,19 +190,29 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		return ""
 	}
 	visits := traffic.New(st)
-	front := proxy.New(proxy.Options{
+	var shares *share.Service
+	private := func() string { name, _ := tun.PrivateName(); return name }
+	names := cloudflare.New(cloudflare.Options{
+		Store: st, Audit: st, Confirm: auth.RequireConfirm(), Changed: func() { apps.TunnelsChanged() }, API: os.Getenv("GOCKER_CLOUDFLARE_API"),
+		Keep: func(ctx context.Context, name, token string, connected func(bool)) error {
+			return shares.Keep(ctx, name, token, connected)
+		},
+		PanelName: private, PanelAddress: func() string { _, at := tun.PrivateName(); return at }, PanelSecure: func() bool { return front.Secure(private()) },
+		OnPanel: func() { front.Retry(private()) },
+	})
+	front = proxy.New(proxy.Options{
 		Seen:     visits.Seen,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
-		PanelHost: hookHost, HookHost: hookHost,
+		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: names,
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },
 	})
-	shares := share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Changed: func(appID string) { apps.ShareChanged(appID) }})
+	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Share: shares, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
 	machines.Changed = apps.Reroute
@@ -200,6 +222,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
+	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
 
@@ -227,7 +250,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, fresh},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, fresh},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -267,7 +290,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, fresh.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, fresh.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

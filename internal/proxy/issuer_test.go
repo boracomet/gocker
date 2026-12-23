@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -11,7 +12,7 @@ import (
 )
 
 func newTestIssuer(t *testing.T, ca *authority, email string) *issuer {
-	return newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), Email: func() string { return email }}, func() []string { return []string{checkTLS, checkHTTP} })
+	return newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), Email: func() string { return email }}, func(string) []string { return []string{checkTLS, checkHTTP} })
 }
 
 func TestTheReasonOfTheAuthorityIsKept(t *testing.T) {
@@ -60,5 +61,53 @@ func TestABadMailAddressDoesNotStopCertificates(t *testing.T) {
 	}
 	if !slices.Equal(ca.contacts, []string{"mailto:admin@localhost"}) || i.client.KID == acme.KeyID("") {
 		t.Errorf("contacts %v, account %q", ca.contacts, i.client.KID)
+	}
+}
+
+// fakeDNS makes records nobody can see.
+type fakeDNS struct {
+	zone  string
+	fail  error
+	made  []string
+	gone  int
+	asked int
+}
+
+func (f *fakeDNS) Covers(host string) bool { return strings.HasSuffix(host, f.zone) }
+func (f *fakeDNS) Prove(_ context.Context, host, text string) (func(), error) {
+	if f.asked++; f.fail != nil {
+		return nil, f.fail
+	}
+	f.made = append(f.made, host+"="+text)
+	return func() { f.gone++ }, nil
+}
+
+func TestProvenByRecord(t *testing.T) {
+	private := ""
+	ca, dns := newAuthority(t, checkHTTP, checkTLS, checkDNS), &fakeDNS{zone: ".example.com"}
+	p := New(Options{HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0", CertDir: t.TempDir(), ACME: ca.client(), DNS: dns, PrivateHost: func() string { return private }})
+	p.http.up.Store(true)
+	i := p.certs.issuer
+	if _, err := i.issue(t.Context(), "a.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ca.checks, []string{checkDNS}) || len(dns.made) != 1 || !strings.HasPrefix(dns.made[0], "a.example.com=") || dns.gone != 1 {
+		t.Error(ca.checks, dns)
+	}
+	// Cloudflare is away: the open ports still work.
+	dns.fail, ca.checks = errors.New("away"), nil
+	if _, err := i.issue(t.Context(), "b.example.com"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) {
+		t.Error(err, ca.checks)
+	}
+	// Nobody can reach a private name from outside, so nothing else is tried for it.
+	private, ca.checks = "panel.example.com", nil
+	if _, err := i.issue(t.Context(), private); err == nil || len(ca.checks) != 0 {
+		t.Error(err, ca.checks)
+	}
+	if _, err := i.issue(t.Context(), "c.example.org"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) || dns.asked != 3 {
+		t.Error("a name of somebody else:", err, ca.checks, dns.asked)
+	}
+	if !p.wantsCert(private) || !slices.Contains(p.certHosts(), private) {
+		t.Error("no certificate for the private name")
 	}
 }

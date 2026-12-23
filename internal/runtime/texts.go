@@ -93,6 +93,9 @@ const (
 )
 
 func tailOf(o core.LogOptions) int {
+	if o.New {
+		return 0
+	}
 	if o.Tail <= 0 {
 		return defaultTail
 	}

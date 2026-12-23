@@ -92,10 +92,11 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	}
 	serverOf := map[string]string{}
 	for _, d := range domains {
+		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel}
 		if a, ok := parts[d.AppID]; ok && d.Service != "" {
 			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
-			r := core.Route{AppID: a.ID, AppName: a.Name, Hosts: []core.RouteHost{{Host: d.Host, HTTPS: d.HTTPS}}}
-			if !s.direct(a) {
+			r := core.Route{AppID: a.ID, AppName: a.Name, Hosts: []core.RouteHost{name}}
+			if !s.direct(a) || name.Tunnel { // the tunnel ends here, wherever the app runs
 				r.Target = to.ports[key]
 				routes = append(routes, r)
 				continue
@@ -107,14 +108,14 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			far[a.ServerID] = append(far[a.ServerID], r)
 			continue
 		}
-		if server := owner[d.AppID]; server != "" {
+		if server := owner[d.AppID]; server != "" && !name.Tunnel {
 			serverOf[d.Host] = server
 			r := &far[server][farAt[d.AppID]]
-			r.Hosts = append(r.Hosts, core.RouteHost{Host: d.Host, HTTPS: d.HTTPS})
+			r.Hosts = append(r.Hosts, name)
 			continue
 		}
 		if i, ok := at[d.AppID]; ok {
-			routes[i].Hosts = append(routes[i].Hosts, core.RouteHost{Host: d.Host, HTTPS: d.HTTPS})
+			routes[i].Hosts = append(routes[i].Hosts, name)
 		}
 	}
 	redirects, err := s.redirects(ctx)

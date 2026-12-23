@@ -79,6 +79,7 @@ type Instance struct {
 type LogOptions struct {
 	Tail   int // last lines, 0 = 200
 	Follow bool
+	New    bool // no old lines, only those that come from now on
 }
 
 // InstanceStats is a snapshot of what an instance uses.
@@ -155,6 +156,8 @@ type Redirect struct {
 type RouteHost struct {
 	Host  string
 	HTTPS bool // get a certificate and send http:// visitors to https://
+
+	Tunnel bool // visitors only come through the permanent tunnel, which takes care of https
 }
 
 // Severity of an Event.

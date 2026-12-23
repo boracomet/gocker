@@ -379,6 +379,10 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	if err != nil {
 		return err
 	}
+	names, err := s.st.Domains(ctx, app.ID)
+	if err != nil {
+		return err
+	}
 	if err := s.st.DeleteApp(ctx, app.ID); err != nil {
 		return err
 	}
@@ -392,6 +396,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	delete(s.lanes, app.ID)
 	s.mu.Unlock()
 	s.applyRoutes(ctx)
+	s.leadNoLonger(names)
 	s.tell(app, stateDeleted, nil) // open lists drop it
 	return nil
 }

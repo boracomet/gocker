@@ -84,7 +84,11 @@ func (s *Service) listDomains(c *gin.Context) {
 	for i := range ds {
 		ds[i] = domainFor(p, ds[i])
 	}
-	httpx.OK(c, gin.H{"items": ds})
+	out := gin.H{"items": ds, "zones": s.zones(p), "recordIps": []string{}}
+	if len(s.zones(p)) > 0 {
+		out["recordIps"] = append([]string{}, s.recordIPs(c.Request.Context(), app)...)
+	}
+	httpx.OK(c, out)
 }
 
 func (s *Service) addDomain(c *gin.Context) {
@@ -97,25 +101,40 @@ func (s *Service) addDomain(c *gin.Context) {
 		HTTPS   bool   `json:"https"`
 		Service string `json:"service"` // of a compose app; empty for the one that answers the visitors
 		Port    int    `json:"port"`
+		Via     string `json:"via"`     // "record" or "tunnel" to have Gocker make the name lead here
+		Replace bool   `json:"replace"` // what the name leads to now
 	}{HTTPS: true}
 	if !httpx.Bind(c, &b) {
 		return
 	}
 	ctx := c.Request.Context()
-	d, err := s.newDomain(ctx, app, core.Domain{Host: b.Host, HTTPS: b.HTTPS, Service: b.Service, Port: b.Port})
+	d, err := core.Domain{}, s.mayLead(p, b.Via)
+	if err == nil {
+		d, err = s.newDomain(ctx, app, core.Domain{Host: b.Host, HTTPS: b.HTTPS || b.Via == core.ViaTunnel, Service: b.Service, Port: b.Port, Via: b.Via})
+	}
+	if err == nil && d.Via != "" {
+		if err = s.lead(ctx, app, d, b.Replace); err != nil {
+			err = errors.Join(err, s.st.DeleteDomain(context.WithoutCancel(ctx), app.ID, d.ID))
+		}
+	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, p, "domain.add", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host, "https": d.HTTPS})
+	s.o.Audit.Record(ctx, p, "domain.add", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host, "https": d.HTTPS, "via": d.Via})
 	s.applyRoutes(ctx)
 	if d.Service != "" {
 		s.spawn(func() { s.openPart(s.base, app.ID, d) })
 	}
+	if d.Via == core.ViaTunnel {
+		s.TunnelsChanged() // it may be open already
+		httpx.OK(c, gin.H{"item": domainFor(p, d)})
+		return
+	}
 	s.spawn(func() { // so the page can already say whether the name points here
 		ctx, cancel := context.WithTimeout(s.base, 20*time.Second)
 		defer cancel()
-		s.noteDNS(ctx, app, d.ID, s.checkDNSOf(ctx, app, d.Host))
+		s.noteDNS(ctx, app, d.ID, s.checkDNSOf(ctx, app, d))
 		s.awaitLock(app, d)
 	})
 	httpx.OK(c, gin.H{"item": domainFor(p, d)})
@@ -161,7 +180,7 @@ func (s *Service) newDomain(ctx context.Context, app core.App, want core.Domain)
 	if len(have) >= maxDomains {
 		return d, core.Conflict("too_many_domains", core.Tf("An app can have at most %d names.", "Bir uygulamanın en fazla %d adı olabilir.", maxDomains))
 	}
-	d = core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, HTTPS: want.HTTPS, Status: domainPending, CreatedAt: core.Now(), Service: want.Service, Port: want.Port}
+	d = core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, HTTPS: want.HTTPS, Status: domainPending, CreatedAt: core.Now(), Service: want.Service, Port: want.Port, Via: want.Via}
 	if err := s.st.AddDomain(ctx, d); store.IsUnique(err) {
 		return d, taken
 	} else if store.IsForeignKey(err) {
@@ -203,6 +222,7 @@ func (s *Service) deleteDomain(c *gin.Context) {
 	}
 	s.o.Audit.Record(ctx, p, "domain.delete", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host})
 	s.applyRoutes(ctx)
+	s.leadNoLonger([]core.Domain{d})
 	httpx.OK(c, nil)
 }
 
@@ -217,7 +237,17 @@ func (s *Service) checkDomain(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	r := s.checkDNSOf(ctx, app, d.Host)
+	if d.Via != "" { // somebody may have deleted the record or the tunnel at Cloudflare
+		if err := s.lead(ctx, app, d, false); err != nil {
+			httpx.OK(c, dnsResult{Message: httpx.Message(err), Found: []string{}, Expected: []string{}})
+			return
+		}
+	}
+	if d.Via == core.ViaTunnel {
+		httpx.OK(c, s.tunnelResult(d))
+		return
+	}
+	r := s.checkDNSOf(ctx, app, d)
 	s.noteDNS(ctx, app, d.ID, r)
 	if s.direct(app) {
 		if len(r.Found) > 0 {
@@ -235,14 +265,21 @@ type dnsResult struct {
 	Message  core.Text `json:"message"`
 	Found    []string  `json:"found"`
 	Expected []string  `json:"expected"`
+	unknown  bool      // the DNS did not answer
 }
 
 // checkDNSOf looks up a name that should lead to an app, wherever its visitors arrive.
-func (s *Service) checkDNSOf(ctx context.Context, app core.App, host string) dnsResult {
+func (s *Service) checkDNSOf(ctx context.Context, app core.App, d core.Domain) dnsResult {
+	own := s.o.PublicIPs
 	if s.direct(app) {
-		return s.lookUp(ctx, host, func(context.Context) []string { return s.o.Fronts.Addresses(app.ServerID) })
+		own = func(context.Context) []string { return s.o.Fronts.Addresses(app.ServerID) }
 	}
-	return s.checkDNS(ctx, host)
+	r := s.lookUp(ctx, d.Host, own)
+	if d.Via == core.ViaRecord && !r.OK && !r.unknown { // the record is right, so nobody has to go to the domain provider
+		r.Message = core.T("Gocker has created the record at Cloudflare. It can take a few minutes until the name leads here everywhere.",
+			"Gocker kaydı Cloudflare’de oluşturdu. Adın her yerde buraya götürmesi birkaç dakika sürebilir.")
+	}
+	return r
 }
 
 // awaitLock watches for the certificate of a name whose visitors arrive on a server of their own: only opening the
@@ -286,6 +323,7 @@ func (s *Service) lookUp(ctx context.Context, host string, own func(context.Cont
 	switch {
 	case err != nil && !(errors.As(err, &dns) && dns.IsNotFound):
 		slog.Warn("name not looked up", "host", host, "err", err)
+		r.unknown = true
 		r.Message = core.T("We could not ask the internet's phone book (DNS) right now. Please try again in a few minutes.",
 			"İnternetin telefon rehberine (DNS) şu anda ulaşılamadı. Lütfen birkaç dakika sonra tekrar deneyin.")
 		return r

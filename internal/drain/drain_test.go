@@ -1,0 +1,341 @@
+package drain
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
+)
+
+var at = time.Date(2026, 12, 24, 10, 0, 0, 5000, time.UTC)
+
+func TestAddresses(t *testing.T) {
+	for in, want := range map[string]string{
+		"http https://logs.example.com/in?key=1": "https://logs.example.com/in?key=1",
+		"loki http://10.0.0.5:3100":              "http://10.0.0.5:3100/loki/api/v1/push",
+		"loki https://x.example.com/own/push":    "https://x.example.com/own/push",
+		"syslog tls://logs.example.com:6514":     "tls://logs.example.com:6514",
+		"syslog UDP://logs.example.com:514/":     "udp://logs.example.com:514",
+		"http tcp://a:1":                         "", "http logs.example.com": "", "http https://user:pass@a.example.com": "",
+		"syslog tcp://logs.example.com": "", "syslog https://a:1": "", "other https://a.example.com": "", "http ": "",
+	} {
+		kind, address, _ := strings.Cut(in, " ")
+		if got, err := cleanAddress(kind, address); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: %q %v", in, got, err)
+		}
+	}
+}
+
+func TestHTTP(t *testing.T) {
+	var body, auth string
+	status := 204
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body, auth = string(raw), r.Header.Get("Authorization")
+		if status == 302 {
+			w.Header().Set("Location", "http://127.0.0.1:1/steal")
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, "said\nthis")
+	}))
+	defer srv.Close()
+	s := newSender()
+	s.host = "box"
+	lines := []line{{at: at, app: "blog", text: `a "b"`}, {at: at.Add(1), app: "shop", service: "web", text: "x"}, {at: at.Add(2), app: "blog", text: "c"}}
+	send := func(kind, secret string) error {
+		return s.send(t.Context(), target{Kind: kind, Address: srv.URL, secret: secret}, lines)
+	}
+	if err := send(kindHTTP, "key"); err != nil || auth != "Bearer key" {
+		t.Error(err, auth)
+	}
+	if want := `[{"dt":"2026-12-24T10:00:00.000005Z","host":"box","app":"blog","message":"a \"b\""},{"dt":"2026-12-24T10:00:00.000005001Z","host":"box","app":"shop","service":"web","message":"x"},`; !strings.HasPrefix(body, want) {
+		t.Error(body)
+	}
+	if err := send(kindLoki, "me:pass"); err != nil || auth != "Basic bWU6cGFzcw==" {
+		t.Error(err, auth)
+	}
+	ns := strconv.FormatInt(at.UnixNano(), 10)
+	if want := `{"streams":[{"stream":{"app":"blog","host":"box","source":"gocker"},"values":[["` + ns + `","a \"b\""],["`; !strings.HasPrefix(body, want) || strings.Count(body, `"stream":`) != 2 {
+		t.Error(body)
+	}
+	if _ = send(kindHTTP, "Splunk abc"); auth != "Splunk abc" {
+		t.Error(auth)
+	}
+	for code, final := range map[int]bool{400: true, 413: true, 401: false, 429: false, 503: false, 302: false} {
+		status = code
+		var r refused
+		if err := send(kindHTTP, "topsecret"); err == nil || errors.As(err, &r) != final || !strings.Contains(err.Error(), "said this") || strings.Contains(err.Error(), "topsecret") {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	srv.Close()
+	if err := s.send(t.Context(), target{Kind: kindHTTP, Address: srv.URL + "/?key=topsecret"}, lines); err == nil || strings.Contains(err.Error(), "topsecret") {
+		t.Error(err)
+	}
+	if err := s.send(t.Context(), target{Kind: kindHTTP, Address: "http://169.254.169.254/latest"}, lines); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Error("the address with the passwords of the machine:", err)
+	}
+}
+
+func TestSyslog(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	got := make(chan string, 10)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for r := bufio.NewReader(c); ; {
+			head, err := r.ReadString(' ')
+			if err != nil {
+				close(got)
+				return
+			}
+			n, _ := strconv.Atoi(strings.TrimSpace(head))
+			b := make([]byte, n)
+			_, _ = io.ReadFull(r, b)
+			got <- string(b)
+		}
+	}()
+	s := newSender()
+	s.host = "my box"
+	lines := []line{{at: at, app: "shop", service: "web", text: "schön\ttab"}, {at: at, app: "blog", text: "two"}}
+	if err := s.send(t.Context(), target{Kind: kindSyslog, Address: "tcp://" + l.Addr().String()}, lines); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<14>1 2026-12-24T10:00:00.000005Z my_box shop web - - schön\ttab", "<14>1 2026-12-24T10:00:00.000005Z my_box blog - - - two"} {
+		if m := <-got; m != want {
+			t.Errorf("%q", m)
+		}
+	}
+	u, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	lines[0].text = strings.Repeat("ü", 3000)
+	if err := s.send(t.Context(), target{Kind: kindSyslog, Address: "udp://" + u.LocalAddr().String()}, lines); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 9000)
+	_ = u.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, _, err := u.ReadFrom(buf); err != nil || n > datagramMax || n < datagramMax-2 {
+		t.Error(n, err)
+	}
+}
+
+type bench struct {
+	*Service
+	st   *store.Store
+	do   func(method, url, body string) (int, string)
+	emit map[string]func(service, line string) // of the apps that are followed
+	mu   sync.Mutex
+	got  []string // lines that arrived, as target:app/text
+	fail error
+}
+
+func (b *bench) with(fn func()) { b.mu.Lock(); defer b.mu.Unlock(); fn() }
+func (b *bench) arrived() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Join(b.got, " ")
+}
+
+func newBench(t *testing.T) *bench {
+	box, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	b := &bench{st: st, emit: map[string]func(string, string){}}
+	b.Service = New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) {}, Follow: func(ctx context.Context, id string, emit func(string, string)) {
+		b.with(func() { b.emit[id] = emit })
+		<-ctx.Done()
+		b.with(func() { delete(b.emit, id) })
+	}})
+	b.tm = timing{collect: time.Millisecond, first: time.Millisecond, max: 4 * time.Millisecond, look: 10 * time.Millisecond}
+	b.send = func(_ context.Context, tg target, lines []line) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.fail != nil {
+			return b.fail
+		}
+		for _, l := range lines {
+			b.got = append(b.got, tg.Name+":"+l.app+"/"+l.text)
+		}
+		return nil
+	}
+	for _, id := range []string{"app_1", "app_2"} {
+		if err := st.CreateApp(t.Context(), core.App{ID: id, Slug: "slug" + id[3:], Name: id, Source: core.SourceImage, Driver: core.DriverDocker, Port: 80, Desired: core.StateRunning, CreatedAt: 1}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	b.Routes(nil, r.Group("", func(c *gin.Context) {
+		httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapSettings}})
+	}))
+	b.do = func(method, url, body string) (int, string) {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(method, url, strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	return b
+}
+
+func until(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still waiting for ", what)
+		}
+	}
+}
+
+func TestForwarding(t *testing.T) {
+	b := newBench(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); b.Run(ctx) }()
+	add := func(body string) string {
+		t.Helper()
+		code, out := b.do("POST", "/log-targets", body)
+		var v struct{ ID string }
+		if code != 200 || json.Unmarshal([]byte(out), &v) != nil {
+			t.Fatal(code, out)
+		}
+		return v.ID
+	}
+	followed := func(n int) func() bool {
+		return func() bool { b.mu.Lock(); defer b.mu.Unlock(); return len(b.emit) == n }
+	}
+	write := func(app, text string) {
+		b.mu.Lock()
+		emit := b.emit[app]
+		b.mu.Unlock()
+		emit("", text)
+	}
+	all := add(`{"name":"all","kind":"http","address":"https://a.example.com","secret":"key","enabled":true}`)
+	one := add(`{"name":"one","kind":"loki","address":"https://b.example.com","apps":["app_2","gone"],"enabled":true}`)
+	until(t, "both apps", followed(2))
+	until(t, "both places", func() bool { b.Service.mu.Lock(); defer b.Service.mu.Unlock(); return len(b.queues) == 2 })
+	write("app_1", "x")
+	write("app_1", "  ")
+	until(t, "the first line", func() bool { return b.arrived() == "all:slug_1/x" })
+	write("app_2", "y")
+	until(t, "the second", func() bool { return len(b.arrived()) == len("all:slug_1/x all:slug_2/y one:slug_2/y") })
+
+	// While nobody takes them, lines wait.
+	b.with(func() { b.fail, b.got = errors.New("503 busy"), nil })
+	write("app_1", "1")
+	write("app_1", "2")
+	until(t, "the problem", func() bool {
+		_, out := b.do("GET", "/log-targets", "")
+		return strings.Contains(out, `"failing":true,"error":"503 busy"`) && !strings.Contains(out, `"key"`)
+	})
+	b.with(func() { b.fail = nil })
+	until(t, "the lines that waited", func() bool { return b.arrived() == "all:slug_1/1 all:slug_1/2" })
+	until(t, "a good state", func() bool {
+		_, out := b.do("GET", "/log-targets", "")
+		return !strings.Contains(out, `"failing":true`) && strings.Contains(out, `"hasSecret":true`)
+	})
+
+	// Off: only the app that the other place wants is still followed.
+	if code, out := b.do("PUT", "/log-targets/"+all, `{"name":"all","kind":"http","address":"https://a.example.com","enabled":false}`); code != 200 {
+		t.Fatal(code, out)
+	}
+	until(t, "one app less", followed(1))
+	if code, out := b.do("PUT", "/log-targets/"+all, `{"name":"all","kind":"http","address":"https://evil.example.com","enabled":true}`); code != 400 || !strings.Contains(out, "secret_again") {
+		t.Error("the key can be sent somewhere else:", code, out)
+	}
+	b.with(func() { b.got = nil })
+	write("app_2", "last")
+	cancel() // what was written before the end still arrives
+	<-ended
+	if got := b.arrived(); got != "one:slug_2/last" {
+		t.Error(got)
+	}
+	if code, _ := b.do("DELETE", "/log-targets/"+one, ""); code != 200 {
+		t.Error(code)
+	}
+	if code, _ := b.do("DELETE", "/log-targets/"+one, ""); code != 404 {
+		t.Error(code)
+	}
+	b.with(func() { b.fail = errors.New("401 no") })
+	if code, out := b.do("POST", "/log-targets/"+all+"/test", ""); code != 502 || !strings.Contains(out, "401 no") {
+		t.Error(code, out)
+	}
+	b.with(func() { b.fail = nil })
+	if code, out := b.do("POST", "/log-targets/"+all+"/test", ""); code != 200 {
+		t.Error(code, out)
+	}
+}
+
+func TestDrafts(t *testing.T) {
+	b := newBench(t)
+	for body, want := range map[string]string{
+		`{"name":"","kind":"http","address":"https://a.example.com"}`:                     "missing_name",
+		`{"name":"a","kind":"http","address":"a.example.com"}`:                            "bad_address",
+		`{"name":"a","kind":"x","address":"https://a.example.com"}`:                       "bad_choice",
+		`{"name":"a","kind":"http","address":"https://a.example.com","secret":"a\nb: c"}`: "bad_secret",
+		`{"name":"a","kind":"http","address":"https://a.example.com","apps":["gone"]}`:    "no_apps",
+	} {
+		if code, out := b.do("POST", "/log-targets", body); code != 400 || !strings.Contains(out, want) {
+			t.Errorf("%s: %d %s", body, code, out)
+		}
+	}
+	for i := range maxTargets + 1 {
+		if code, _ := b.do("POST", "/log-targets", `{"name":"a","kind":"http","address":"https://a.example.com"}`); (code == 200) != (i < maxTargets) {
+			t.Error(i, code)
+		}
+	}
+}
+
+func TestQueueIsBounded(t *testing.T) {
+	q := &queue{more: make(chan struct{}, 1)}
+	for i := range maxWaiting + 10 {
+		q.add(line{text: fmt.Sprint(i)})
+	}
+	if len(q.lines) != maxWaiting || q.lines[0].text != "10" || q.state.Lost != 10 {
+		t.Fatal(len(q.lines), q.lines[0], q.state)
+	}
+	first := q.take()
+	if len(first) != maxBatch {
+		t.Fatal(len(first))
+	}
+	for i := range 100 {
+		q.add(line{text: fmt.Sprint("new", i)})
+	}
+	q.giveBack(first)
+	if len(q.lines) != maxWaiting || q.lines[0].text != "110" || q.state.Lost != 110 {
+		t.Error(len(q.lines), q.lines[0], q.state)
+	}
+}

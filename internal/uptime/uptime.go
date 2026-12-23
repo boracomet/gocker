@@ -10,13 +10,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -83,7 +83,7 @@ func New(o Options) *Service {
 
 // client opens a new connection for every look: a kept one would hide that nobody can connect any more.
 func client(roots *x509.CertPool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second, Control: notHidden}
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: httpx.NotHidden}
 	return &http.Client{
 		Transport: &http.Transport{DialContext: d.DialContext, DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}, TLSHandshakeTimeout: 10 * time.Second, MaxResponseHeaderBytes: 64 << 10},
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
@@ -99,18 +99,6 @@ func client(roots *x509.CertPool) *http.Client {
 }
 
 type exact struct{} // a certain status is expected, so a redirect is an answer like any other
-
-// notHidden keeps checks away from the addresses at which cloud machines hand out their own passwords.
-func notHidden(_, address string, _ syscall.RawConn) error {
-	a, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	if ip := a.Addr().Unmap(); ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip == netip.MustParseAddr("fd00:ec2::254") {
-		return errors.New("this address is not allowed")
-	}
-	return nil
-}
 
 const cols = `id, name, url, method, every, timeout, expect, keyword, fails, enabled, status, since, failed, error, last_at, last_ms, cert_until, cert_told, created_at`
 

@@ -195,6 +195,9 @@ func localeFor(p *core.Principal) string {
 
 // domainURL is the address visitors use. The port shows only when the proxy does not use the usual one.
 func (s *Service) domainURL(app core.App, d core.Domain) string {
+	if d.Via == core.ViaTunnel {
+		return "https://" + d.Host
+	}
 	if s.direct(app) {
 		if d.HTTPS {
 			return "https://" + d.Host

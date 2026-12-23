@@ -1,10 +1,12 @@
 package tunnel
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 var (
@@ -22,6 +24,11 @@ var (
 // PanelURL is the address people should open. Links in mails start with it.
 func (s *Service) PanelURL() string {
 	p := s.policy.Load()
+	if name, _ := s.PrivateName(); name != "" && s.o.SecureURL != nil {
+		if u := s.o.SecureURL(name); u != "" {
+			return u
+		}
+	}
 	switch {
 	case p.mode == modePublic && p.panelHost != "":
 		return "https://" + p.panelHost
@@ -40,6 +47,46 @@ func (s *Service) PanelURL() string {
 		return s.urlAt(p.panelHost)
 	}
 	return s.localURL()
+}
+
+// PrivateName is the name the owner gave the panel for private access, and the private address it should lead to.
+// Both are "" when the panel has none, or when it is open to the internet.
+func (s *Service) PrivateName() (name, address string) {
+	p := s.policy.Load()
+	if p.mode != modeTunnel {
+		return "", ""
+	}
+	if name = cmp.Or(p.ownHost, p.panelHost); !strings.Contains(name, ".") {
+		return "", ""
+	}
+	if p.tunnelOpen() {
+		return name, serverAddr(p.network).String()
+	}
+	if own := s.ownListed(p); len(own) > 0 {
+		return name, own[0].String()
+	}
+	return name, ""
+}
+
+// RecordIPs lists the addresses a DNS record may name: one of each kind, and only when they last. A machine at home
+// often has a public IPv6 address, but that one changes every few days and the router blocks it.
+func (s *Service) RecordIPs(ctx context.Context) (out []string) {
+	ips := s.PublicIPs(ctx) // IPv4 first
+	// A private address alone says nothing: Docker gives every server one.
+	if len(ips) > 0 && strings.Contains(ips[0], ":") && s.behindRouter() {
+		return nil
+	}
+	var four, six bool
+	for _, ip := range ips {
+		seen := &four
+		if strings.Contains(ip, ":") {
+			seen = &six
+		}
+		if !*seen {
+			*seen, out = true, append(out, ip)
+		}
+	}
+	return out
 }
 
 func (s *Service) urlAt(host string) string { return "http://" + net.JoinHostPort(host, s.listenPort) }

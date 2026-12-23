@@ -52,6 +52,7 @@ CREATE TABLE app_compose ( -- compose files that no repository holds; they can h
 ) STRICT;
 ALTER TABLE domains ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of such an app, '' = the one that answers the visitors
 ALTER TABLE domains ADD COLUMN port INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE domains ADD COLUMN via TEXT NOT NULL DEFAULT ''; -- 'record' = a DNS record we made, 'tunnel' = the permanent tunnel
 CREATE TABLE left_behind ( -- data of an app that stayed on a machine when the app moved away
   app_id TEXT NOT NULL, server_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (app_id, server_id)
 ) STRICT;
@@ -89,6 +90,10 @@ CREATE TABLE check_history (
 CREATE TABLE check_incidents (
   id TEXT PRIMARY KEY, check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE TABLE log_targets ( -- where the logs of apps are sent to
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL, secret_enc TEXT NOT NULL DEFAULT '',
+  apps TEXT NOT NULL DEFAULT '[]', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL -- no apps = all of them
 ) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.

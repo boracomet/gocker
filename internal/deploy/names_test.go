@@ -1,0 +1,248 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// fakeNamer remembers where names lead.
+type fakeNamer struct {
+	mu       sync.Mutex
+	everyone bool
+	fail     error
+	at       map[string]string
+	open     bool
+	problem  core.Text
+	woken    int
+}
+
+func (f *fakeNamer) Zones() []string { return []string{"example.com"} }
+func (f *fakeNamer) Everyone() bool  { return f.everyone }
+func (f *fakeNamer) set(host, to string, replace bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil && !replace {
+		return f.fail
+	}
+	f.at[host] = to
+	return nil
+}
+func (f *fakeNamer) Lead(_ context.Context, host string, ips []string, replace bool) error {
+	return f.set(host, strings.Join(ips, " "), replace)
+}
+func (f *fakeNamer) Through(_ context.Context, host string, replace bool) error {
+	return f.set(host, "tunnel", replace)
+}
+func (f *fakeNamer) Forget(_ context.Context, host string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.at, host)
+	return nil
+}
+func (f *fakeNamer) Tunnel(string) (bool, core.Text) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.open, f.problem
+}
+func (f *fakeNamer) Wake() { f.mu.Lock(); f.woken++; f.mu.Unlock() }
+func (f *fakeNamer) all() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fmt.Sprint(f.at)
+}
+
+func TestNamesMadeHere(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{}}
+	app := w.addApp(nil, nil, nil)
+	w.live(app.ID)
+	a := "/apps/" + app.ID + "/domains"
+	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"tunnel"}`); status != 403 || code != "no_cloudflare" {
+		t.Errorf("without an account: %d %s", status, code)
+	}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"magic"}`); status != 400 || code != "bad_choice" {
+		t.Errorf("a strange way: %d %s", status, code)
+	}
+	n.fail = core.Conflict("record_exists", core.T("taken", "dolu"))
+	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"record"}`); status != 409 || code != "record_exists" {
+		t.Errorf("a name that leads elsewhere: %d %s", status, code)
+	}
+	if ds, _ := w.st.Domains(bg, app.ID); len(ds) != 0 {
+		t.Fatal("the name was kept although it leads elsewhere", ds)
+	}
+	w.ok("owner", "POST", a, `{"host":"a.example.com","via":"record","replace":true}`)
+	n.fail = nil
+	w.ok("owner", "POST", a, `{"host":"t.example.com","via":"tunnel","https":false}`)
+	if got := n.all(); got != "map[a.example.com:203.0.113.7 t.example.com:tunnel]" {
+		t.Error(got)
+	}
+	through := func() (out []string) {
+		for _, r := range w.router.all() {
+			for _, h := range r.Hosts {
+				if h.Tunnel {
+					out = append(out, h.Host)
+				}
+			}
+		}
+		return out
+	}
+	if got := through(); !slices.Equal(got, []string{"t.example.com"}) {
+		t.Error("through the tunnel:", got)
+	}
+	status := func(host string) string {
+		ds, _ := w.st.Domains(bg, app.ID)
+		for _, d := range ds {
+			if d.Host == host {
+				why, _ := core.ReadText(d.LastError)
+				return d.Status + " " + why.EN
+			}
+		}
+		return "gone"
+	}
+	if got := status("t.example.com"); got != "pending " {
+		t.Error(got)
+	}
+	n.open = true
+	w.TunnelsChanged()
+	if got := status("t.example.com"); got != "active " {
+		t.Error(got)
+	}
+	n.open, n.problem = false, core.T("broken", "bozuk")
+	w.TunnelsChanged()
+	if got := status("t.example.com"); got != "error broken" {
+		t.Error(got)
+	}
+	var id string
+	ds, _ := w.st.Domains(bg, app.ID)
+	for _, d := range ds {
+		if d.Host == "t.example.com" {
+			id = d.ID
+		}
+		if d.Via == core.ViaTunnel && w.domainURL(app, d) != "https://t.example.com" {
+			t.Error(w.domainURL(app, d))
+		}
+	}
+	delete(n.at, "t.example.com") // somebody removed it at Cloudflare
+	if out := w.ok("owner", "POST", a+"/"+id+"/check", ""); out["ok"] != false || !strings.Contains(fmt.Sprint(out["message"]), "broken") || n.at["t.example.com"] != "tunnel" {
+		t.Error(out, n.all())
+	}
+	w.ok("owner", "DELETE", a+"/"+id, "")
+	w.until("the record is gone", func() bool { return n.all() == "map[a.example.com:203.0.113.7]" })
+	w.ok("owner", "DELETE", "/apps/"+app.ID, "")
+	w.until("the other one too", func() bool { return n.all() == "map[]" })
+}
+
+func TestWhoMayMakeNames(t *testing.T) {
+	b := newBench(t)
+	b.o.Names = &fakeNamer{at: map[string]string{}}
+	admin, dev := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}, &core.Principal{UserID: "d"}
+	if len(b.zones(admin)) != 1 || len(b.zones(dev)) != 0 || b.mayLead(dev, core.ViaRecord) == nil || b.mayLead(dev, "") != nil {
+		t.Error("only administrators at first")
+	}
+	b.o.Names.(*fakeNamer).everyone = true
+	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel) != nil {
+		t.Error("the switch does nothing")
+	}
+}
+
+// TestNamesFollowAMove: the record shows the new machine, a name of the tunnel stays with the panel.
+func TestNamesFollowAMove(t *testing.T) {
+	b, _, there, fronts := twoMachines(t)
+	n := &fakeNamer{at: map[string]string{"a.example.com": "203.0.113.7", "t.example.com": "tunnel"}}
+	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	there.with(func() {
+		there.behave = func(_ core.InstanceSpec, i *core.Instance) error {
+			i.ID, i.Addr = "0123456789abcdef", b.good
+			return nil
+		}
+	})
+	app := b.addApp(nil, nil, nil)
+	for host, via := range map[string]string{"a.example.com": core.ViaRecord, "t.example.com": core.ViaTunnel} {
+		b.must(b.st.AddDomain(bg, core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, Via: via, Status: domainPending}))
+	}
+	b.live(app.ID)
+	if d := b.move(app.ID, "srv_far"); d.Status != core.DeployLive {
+		t.Fatalf("%+v", d)
+	}
+	b.until("the record follows", func() bool { return n.all() == "map[a.example.com:203.0.113.99 t.example.com:tunnel]" })
+	far, here := fronts.of("srv_far"), b.router.hosts(app.ID)
+	if len(far) != 1 || len(far[0].Hosts) != 1 || far[0].Hosts[0].Host != "a.example.com" || !slices.Contains(here, "t.example.com:false") || slices.Contains(here, "a.example.com:false") {
+		t.Errorf("there %+v, here %v", far, here)
+	}
+}
+
+func TestFollow(t *testing.T) {
+	b := newBench(t)
+	b.tm.logLook = 5 * time.Millisecond
+	app := b.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2-hunter2", Secret: true}}, nil)
+	b.drv.with(func() { b.drv.logs = "one\ntoken hunter2-hunter2\n" })
+	first := b.live(app.ID)
+	ctx, cancel := context.WithCancel(t.Context())
+	lines, ended := make(chan string, 10000), make(chan struct{})
+	go func() {
+		defer close(ended)
+		b.Follow(ctx, app.ID, func(service, line string) {
+			select {
+			case lines <- service + "|" + line:
+			default:
+			}
+		})
+	}()
+	for _, want := range []string{"|one", "|token " + maskText} {
+		if got := <-lines; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	asked := func() core.LogOptions {
+		b.drv.mu.Lock()
+		defer b.drv.mu.Unlock()
+		return b.drv.asked
+	}
+	if o := asked(); !o.New || !o.Follow {
+		t.Errorf("an app that ran before: %+v", o)
+	}
+	// A new version is read from its beginning.
+	second := b.live(app.ID)
+	if first.InstanceID == second.InstanceID {
+		t.Fatal("the same instance")
+	}
+	b.until("the new version is read", func() bool {
+		b.drv.mu.Lock()
+		defer b.drv.mu.Unlock()
+		return b.drv.whole[second.InstanceID]
+	})
+	cancel()
+	<-ended
+}
+
+// TestOwnRecordNeedsNobody: who let Gocker make the record is not sent to the domain provider.
+func TestOwnRecordNeedsNobody(t *testing.T) {
+	b := newBench(t)
+	b.o.PublicIPs = func(context.Context) []string { return []string{"203.0.113.7"} }
+	var found []string
+	var fail error
+	b.o.LookupHost = func(context.Context, string) ([]string, error) { return found, fail }
+	look := func(via string) string {
+		return b.checkDNSOf(bg, core.App{}, core.Domain{Host: "a.example.com", Via: via}).Message.EN
+	}
+	for _, found = range [][]string{nil, {"198.51.100.1"}, {"203.0.113.7", "198.51.100.1"}} {
+		if own, other := look(core.ViaRecord), look(""); !strings.Contains(own, "has created the record") || !strings.Contains(other, "domain provider") {
+			t.Errorf("%v: %q, by hand %q", found, own, other)
+		}
+	}
+	if found = []string{"203.0.113.7"}; look(core.ViaRecord) != look("") {
+		t.Error("a name that leads here:", look(core.ViaRecord))
+	}
+	if fail = errors.New("no network"); look(core.ViaRecord) != look("") {
+		t.Error("the DNS is silent:", look(core.ViaRecord))
+	}
+}

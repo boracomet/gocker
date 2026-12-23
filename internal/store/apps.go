@@ -199,10 +199,10 @@ func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volum
 	return nil
 }
 
-const domainCols = `id, app_id, host, https, status, last_error, created_at, service, port`
+const domainCols = `id, app_id, host, https, status, last_error, created_at, service, port, via`
 
 func scanDomain(r scanner) (d core.Domain, err error) {
-	err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt, &d.Service, &d.Port)
+	err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt, &d.Service, &d.Port, &d.Via)
 	return d, err
 }
 
@@ -214,7 +214,7 @@ func (s *Store) Domains(ctx context.Context, appID string) ([]core.Domain, error
 
 // AddDomain inserts a domain. A host that is already used gives an error IsUnique recognises.
 func (s *Store) AddDomain(ctx context.Context, d core.Domain) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt, d.Service, d.Port)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt, d.Service, d.Port, d.Via)
 	return err
 }
 

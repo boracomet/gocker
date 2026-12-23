@@ -149,18 +149,11 @@ func (s *Service) appLogs(c *gin.Context) {
 		}
 		defer logs.Close()
 	}
-	env, err := s.st.Env(ctx, app.ID)
+	mask, err := s.maskOf(ctx, app.ID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	// A secret that was changed is still in use, and in the log, until the next version is live.
-	used, err := s.liveSecrets(ctx, app.ID)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	mask := newMask(append(env, used...))
 	s.live(c, func(ctx context.Context, send func(events.Message) bool) {
 		if logs != nil {
 			defer context.AfterFunc(ctx, func() { _ = logs.Close() })()

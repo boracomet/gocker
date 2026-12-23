@@ -336,7 +336,7 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 	tail := tailOf(o)
 	lines, ends, errs := make([][]stampedLine, len(all)), make([]time.Time, len(all)), make([]error, len(all))
 	each(len(all), func(i int) {
-		r, err := c.d.openLogs(ctx, e, all[i].container, false, true, url.Values{"tail": {strconv.Itoa(tail)}})
+		r, err := c.d.openLogs(ctx, e, all[i].container, false, true, url.Values{"tail": {strconv.Itoa(max(1, tail))}}) // the last line tells where to go on
 		if err != nil {
 			errs[i] = err
 			return

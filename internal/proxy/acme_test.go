@@ -129,7 +129,7 @@ func (a *authority) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(200, order("ready"))
 	case "/authz":
 		answer(200, map[string]any{"status": a.state, "identifier": map[string]string{"type": "dns", "value": name}, "challenges": challenges})
-	case "/challenge/" + checkHTTP, "/challenge/" + checkTLS:
+	case "/challenge/" + checkHTTP, "/challenge/" + checkTLS, "/challenge/" + checkDNS:
 		kind := strings.TrimPrefix(r.URL.Path, "/challenge/")
 		a.checks = append(a.checks, kind)
 		if a.state = "invalid"; a.deny == "" {
@@ -164,6 +164,9 @@ func (a *authority) issue() []byte {
 }
 
 func (a *authority) visit(name, kind string) error {
+	if kind == checkDNS || a.https == nil { // it has nowhere to look
+		return nil
+	}
 	if kind == checkTLS {
 		c, err := tls.Dial("tcp", a.https(), &tls.Config{ServerName: name, NextProtos: []string{acme.ALPNProto}, InsecureSkipVerify: true})
 		if err != nil {
