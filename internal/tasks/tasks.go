@@ -269,15 +269,32 @@ var (
 	errNoContainer = core.Conflict("no_container", core.T(
 		"This app runs directly on the machine. Scheduled tasks are only there for apps in a container; on the machine itself, cron does the same.",
 		"Bu uygulama doğrudan makinede çalışıyor. Zamanlanmış görevler yalnızca konteynerdeki uygulamalar içindir; makinenin kendisinde aynı işi cron yapar."))
+	errNoPart = core.Conflict("no_part", core.T(
+		"Tasks run in the part of the project that answers visitors. Choose one in the settings of the app first.",
+		"Görevler, projenin ziyaretçilere yanıt veren parçasında çalışır. Önce uygulamanın ayarlarından bir parça seçin."))
 )
 
+type execer interface {
+	core.Driver
+	core.Execer
+}
+
+// execer is what runs the commands. In a project of several containers they run in the one that answers the visitors.
+func (s *Service) execer(app core.App) (execer, error) {
+	drv, ok := s.o.Drivers.Get(app.Place()).(execer)
+	switch {
+	case !ok:
+		return nil, errNoContainer
+	case app.Driver == core.DriverCompose && app.Compose.Service == "":
+		return nil, errNoPart
+	}
+	return drv, nil
+}
+
 func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (int, error) {
-	drv, ok := s.o.Drivers.Get(app.Place()).(interface {
-		core.Driver
-		core.Execer
-	})
-	if !ok {
-		return 0, errNoContainer
+	drv, err := s.execer(app)
+	if err != nil {
+		return 0, err
 	}
 	id, err := core.LiveInstance(ctx, drv, app)
 	if err != nil {

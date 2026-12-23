@@ -33,7 +33,7 @@ func startTestTool(t *testing.T) (*Tool, string) {
 	t.Helper()
 	dir, out := t.TempDir(), &lockedBuffer{}
 	note := filepath.Join(dir, "run_1.json")
-	tool, err := StartTool(os.Args[0], []string{"helper", "serve"}, dir, note, out)
+	tool, err := StartTool(os.Args[0], []string{"helper", "serve"}, nil, dir, note, out)
 	if err != nil {
 		t.Fatal(err)
 	}

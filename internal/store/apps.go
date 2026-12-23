@@ -11,13 +11,22 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at, server_id`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at, server_id, compose`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID)
-	return a, err
+	var compose string
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose)
+	if err != nil || a.Driver != core.DriverCompose {
+		return a, err
+	}
+	return a, json.Unmarshal([]byte(compose), &a.Compose)
+}
+
+func composeJSON(a core.App) string {
+	raw, _ := json.Marshal(a.Compose)
+	return string(raw)
 }
 
 func collect[T any](rows *sql.Rows, err error, scan func(scanner) (T, error)) ([]T, error) {
@@ -64,10 +73,15 @@ func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 // CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
 func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at, server_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at, server_id, compose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID, composeJSON(a))
 		if err != nil {
 			return err
+		}
+		if a.Compose.Text != "" {
+			if err := s.putCompose(ctx, tx, a.ID, a.Compose.Text); err != nil {
+				return err
+			}
 		}
 		if err := s.putEnv(ctx, tx, a.ID, env); err != nil {
 			return err
@@ -78,8 +92,29 @@ func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vo
 
 // UpdateApp saves the settings a person can change. State columns (desired, current_id) are left alone.
 func (s *Store) UpdateApp(ctx context.Context, a core.App) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, updated_at=? WHERE id=?`,
-		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, core.Now(), a.ID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, updated_at=?, compose=? WHERE id=?`,
+		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, core.Now(), composeJSON(a), a.ID)
+	return err
+}
+
+func composeScope(appID string) string { return "app_compose:" + appID }
+
+// ComposeText returns the compose file of an app whose code lies in no repository.
+func (s *Store) ComposeText(ctx context.Context, appID string) (string, error) {
+	var sealed string
+	if err := s.DB.QueryRowContext(ctx, `SELECT text_enc FROM app_compose WHERE app_id=?`, appID).Scan(&sealed); err != nil {
+		return "", NotFound(err)
+	}
+	return s.Box.Open(composeScope(appID), sealed)
+}
+
+// SetComposeText saves it.
+func (s *Store) SetComposeText(ctx context.Context, appID, text string) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error { return s.putCompose(ctx, tx, appID, text) })
+}
+
+func (s *Store) putCompose(ctx context.Context, tx *sql.Tx, appID, text string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO app_compose (app_id, text_enc) VALUES (?,?) ON CONFLICT (app_id) DO UPDATE SET text_enc=excluded.text_enc`, appID, s.Box.Seal(composeScope(appID), text))
 	return err
 }
 
@@ -248,10 +283,10 @@ func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volum
 	return nil
 }
 
-const domainCols = `id, app_id, host, https, status, last_error, created_at`
+const domainCols = `id, app_id, host, https, status, last_error, created_at, service, port, via`
 
 func scanDomain(r scanner) (d core.Domain, err error) {
-	err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt)
+	err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt, &d.Service, &d.Port, &d.Via)
 	return d, err
 }
 
@@ -263,7 +298,7 @@ func (s *Store) Domains(ctx context.Context, appID string) ([]core.Domain, error
 
 // AddDomain inserts a domain. A host that is already used gives an error IsUnique recognises.
 func (s *Store) AddDomain(ctx context.Context, d core.Domain) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt, d.Service, d.Port, d.Via)
 	return err
 }
 

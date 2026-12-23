@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -187,7 +188,7 @@ func (s *Service) compare(app core.App, at place, found []core.Instance, gen int
 	}
 
 	l.seen = true
-	target := ""
+	target, ports := "", map[string]string(nil)
 	switch {
 	case app.CurrentID == "":
 	case app.Desired == core.StateStopped:
@@ -211,9 +212,12 @@ func (s *Service) compare(app core.App, at place, found []core.Instance, gen int
 		} else {
 			r.start = !now.Before(l.w.next)
 		}
+		if app.Driver == core.DriverCompose { // the page stays open while a part behind it is repaired
+			target, ports = inst.Addr, inst.Ports
+		}
 	}
-	moved = l.target != target
-	l.target = target
+	moved = l.target != target || !maps.Equal(l.ports, ports)
+	l.target, l.ports = target, ports
 	if !r.needed() && r.news == (news{}) {
 		return nil, moved
 	}
@@ -290,7 +294,7 @@ func (s *Service) takeOver(l *lane, gen int) bool {
 }
 
 func (s *Service) mend(ctx context.Context, r *repair) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, s.allowance(r.app))
 	defer cancel()
 	// Leftovers go first. If one stays, bringUp decides whether the live version may still be started.
 	for _, id := range r.leftovers {
@@ -318,7 +322,7 @@ func (s *Service) mend(ctx context.Context, r *repair) {
 	}
 	inst, err := s.bringUp(ctx, r.drv, r.app, &cur)
 	if err == nil {
-		s.point(ctx, r.app.ID, inst.Addr)
+		s.point(ctx, r.app.ID, inst)
 		return
 	}
 	slog.Warn("app not started again", "app", r.app.ID, "err", err)
@@ -332,13 +336,19 @@ func (s *Service) mend(ctx context.Context, r *repair) {
 	r.news.died, r.news.crashed = true, r.news.crashed || n.crashed
 }
 
-// snapshotTargets copies where traffic goes, and which apps were looked at since Gocker started.
-func (s *Service) snapshotTargets() (targets map[string]string, seen map[string]bool) {
+// target is where the traffic of an app goes.
+type target struct {
+	addr  string
+	ports map[string]string // of a compose app, by "service:port"
+	seen  bool              // looked at since Gocker started
+}
+
+func (s *Service) snapshotTargets() map[string]target {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	targets, seen = make(map[string]string, len(s.lanes)), make(map[string]bool, len(s.lanes))
+	out := make(map[string]target, len(s.lanes))
 	for id, l := range s.lanes {
-		targets[id], seen[id] = l.target, l.seen
+		out[id] = target{l.target, l.ports, l.seen} // ports is never changed, only replaced
 	}
-	return targets, seen
+	return out
 }

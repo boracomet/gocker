@@ -140,7 +140,7 @@ func (s *Service) dailyApp(ctx context.Context, id string, keep int) {
 	if err != nil {
 		return // deleted since; the page no longer shows it either
 	}
-	vols, err := s.st.Volumes(ctx, id)
+	vols, err := s.volumes(ctx, app)
 	if err != nil {
 		logIf("storage not read", err, "app", id)
 		return

@@ -145,7 +145,10 @@ func (l *logFile) remove() {
 func (l *logFile) reader(ctx context.Context, lines int, follow bool) (io.ReadCloser, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	pos, err := l.tail(lines)
+	pos, err := l.end(), error(nil)
+	if lines > 0 {
+		pos, err = l.tail(lines)
+	}
 	if err != nil {
 		return nil, err
 	}

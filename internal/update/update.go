@@ -58,6 +58,8 @@ type Service struct {
 
 	installing chan struct{} // held by whoever installs
 
+	telling sync.Mutex
+
 	mu        sync.Mutex
 	latest    *release
 	checkedAt time.Time
@@ -243,6 +245,8 @@ func (s *Service) check(ctx context.Context) error {
 		return err
 	}
 	if newer(r.Tag, s.o.Version) && (!s.auto(ctx) || s.possible() != nil) {
+		s.telling.Lock() // somebody may press "Check now" while the timer does the same
+		defer s.telling.Unlock()
 		var told string
 		if _, err := s.o.Store.Setting(ctx, "update.told", &told); err == nil && told != r.Tag {
 			if err := s.o.Store.SetSetting(ctx, "update.told", r.Tag); err != nil {

@@ -24,13 +24,14 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 }
 
 // app answers with an error unless the person may change the app: who may, could run the same commands with a new version.
+// From the containers of a trusted project the way to the machine is short, so those ask for more.
 func (s *Service) app(c *gin.Context) (core.App, bool) {
 	a, err := s.st.App(c.Request.Context(), c.Param("id"))
 	if err == nil {
 		switch l := httpx.User(c).LevelOn(a); {
 		case l < core.LevelView:
 			err = core.ErrNotFound
-		case l < core.LevelManage:
+		case l < core.LevelManage, a.OnMachine() && !httpx.User(c).Can(core.CapHostRun):
 			err = core.ErrForbidden
 		}
 	}
@@ -96,8 +97,8 @@ func (s *Service) index(c *gin.Context) {
 		}
 		items = append(items, v)
 	}
-	_, possible := s.o.Drivers.Get(a.Place()).(core.Execer)
-	httpx.OK(c, gin.H{"items": items, "possible": possible, "time": s.now().Format("15:04 MST")}) // the times are those of the machine
+	_, err = s.execer(a)
+	httpx.OK(c, gin.H{"items": items, "possible": err == nil, "time": s.now().Format("15:04 MST")}) // the times are those of the machine
 }
 
 type input struct {
@@ -153,8 +154,8 @@ func (s *Service) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
-		httpx.Fail(c, errNoContainer)
+	if _, err := s.execer(a); err != nil {
+		httpx.Fail(c, err)
 		return
 	}
 	t, ok := s.read(c)

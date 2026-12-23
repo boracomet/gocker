@@ -1,10 +1,10 @@
 // The "new app" wizard: what → which one → a few details, everything else has a sensible answer.
 import { get, post } from '../api.js';
 import { t, tx, bytes } from '../i18n.js';
-import { h, fill, btn, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
-import { envEditor, noPort, publicOnly } from '../parts.js';
+import { envEditor, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
 
 export default async function newapp({ query, signal }) {
   const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
@@ -21,7 +21,8 @@ export default async function newapp({ query, signal }) {
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
         { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you already have one, like nginx:1.29.', 'Elinizde hazır varsa, örneğin nginx:1.29.'), disabled: !docker?.available },
-      ], null, (v) => ({ git, image, app: () => shelf('app'), database: () => shelf('database') })[v]()));
+        { value: 'compose', icon: 'stack', title: t('A compose file', 'Bir compose dosyası'), text: from.process ? t('Several containers that belong together, new or already running.', 'Birbirine ait birkaç konteyner; yeni ya da zaten çalışan.') : t('Several containers that belong together.', 'Birbirine ait birkaç konteyner.'), disabled: !docker?.available },
+      ], null, (v) => ({ git, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()));
   }
 
   // Where it runs is only a question when there is more than one machine.
@@ -46,6 +47,38 @@ export default async function newapp({ query, signal }) {
     const env = envEditor(), [port, web] = portAndWeb(80);
     fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await post('/apps', { name: v.name, source: 'image', image: v.image.trim(), serverId: at(v), port: v.port, web: v.web, env: env.get() })) },
       field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { maxlength: 60 }), machine(), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
+  }
+
+  // A project of several containers: from a pasted file, or one that runs already.
+  function compose(kept = {}) {
+    const found = h('div');
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A compose file', 'Bir compose dosyası')), form({ class: 'narrow', label: t('Next', 'İleri'), onsubmit: async (v) => describe(v.composeText, await post('/compose/read', { text: v.composeText }), v) },
+      h('p', { class: 'muted' }, t('Paste the content of your compose.yaml or docker-compose.yml. If it lies in a repository, choose “My own code” instead; then new code goes online by itself.', 'compose.yaml ya da docker-compose.yml dosyanızın içeriğini yapıştırın. Dosya bir depodaysa bunun yerine “Kendi kodum”u seçin; o zaman yeni kod kendiliğinden yayına çıkar.')),
+      field('composeText', 'compose.yaml', { rows: 14, mono: true, value: kept.composeText, placeholder: 'services:\n  web:\n    image: nginx:1.29\n    ports: ["80:80"]' }), machine(kept.serverId))), found);
+    const place = body.querySelector('[name=serverId]');
+    if (!from.process) return;
+    const look = async () => {
+      fill(found);
+      const server = place?.value || '';
+      const { items } = await get('/compose/found?serverId=' + encodeURIComponent(server), { signal }).catch(() => ({ items: [] }));
+      if (!items.length || server !== (place?.value || '')) return;
+      fill(found, card(t('Already running on this machine', 'Bu makinede zaten çalışanlar'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, t('Projects somebody started with docker compose. Gocker can take care of them from now on; their files and data stay where they are.', 'Birinin docker compose ile başlattığı projeler. Bundan sonra onlarla Gocker ilgilenebilir; dosyaları ve verileri yerinde kalır.')),
+        h('div', { class: 'list' }, items.map((p) => h('div', null, icon('stack'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, p.project), h('div', { class: 'small muted break' }, p.services.map((s) => s.name).join(', ') + ' · ' + p.folder)), btn(t('Take over', 'Devral'), () => describe('', p, { serverId: server }, p), { kind: 's' }))))));
+    };
+    place?.addEventListener('change', look);
+    look();
+  }
+  function describe(text, outline, kept, project) {
+    const env = envEditor((outline.variables || []).map((key) => ({ key, value: '', secret: /PASS|SECRET|TOKEN|KEY/i.test(key) })));
+    fill(body, back(t('Back', 'Geri'), () => compose(kept)), h('section', { class: 'card' }, h('h2', null, project ? t('Take over {0}', '{0} devralınsın', project.project) : t('A few details', 'Birkaç ayrıntı')), form({ class: 'narrow', label: project ? t('Take over', 'Devral') : t('Publish', 'Yayınla'), onsubmit: async (v) => {
+      const service = v.composeService;
+      created(await post('/apps', { name: v.name, source: 'compose', serverId: kept.serverId || '', port: service ? v.port : 0, web: !!service, env: env.get(), compose: project ? { project: project.project, service } : { text, service, trusted: !!v.trusted } }));
+    } },
+      project ? note('info', h('strong', null, t('Its containers are started anew once, which takes some seconds.', 'Konteynerleri bir kez yeniden başlatılır, bu birkaç saniye sürer.')), h('p', null, t('Gocker keeps its own copy of the compose file; change it here from now on. Deleting the app later only makes Gocker forget it: the containers go on.', 'Gocker compose dosyasının kendi kopyasını saklar; bundan sonra onu burada değiştirin. Uygulamayı ileride silerseniz Gocker onu yalnızca unutur, konteynerler çalışmaya devam eder.')))
+        : h('p', { class: 'muted' }, t('Found: {0}', 'Bulunanlar: {0}', outline.services.map((s) => s.name).join(', '))),
+      field('name', t('Name', 'Ad'), { value: project?.project, maxlength: 60 }), serviceFields(outline.services, outline.service, outline.port),
+      h('details', { open: outline.variables?.length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), h('p', { class: 'small muted' }, t('The compose file reads them as ${NAME}.', 'Compose dosyası bunları ${AD} biçiminde okur.')), env.el),
+      !project && from.process && h('details', null, h('summary', null, t('Advanced', 'Gelişmiş')), trustBox(false)))));
   }
 
   function git() {
@@ -75,25 +108,33 @@ export default async function newapp({ query, signal }) {
       let found, problem;
       try { found = await get(`/repos/${repo.id}/inspect?branch=${encodeURIComponent(branch)}&dir=${encodeURIComponent(dir)}`, { signal }); } catch (e) { if (e.name === 'AbortError') return; problem = e.message; found = { notes: [] }; }
       if (my !== turn) return;
-      const process = !docker?.available, env = kept.env || envEditor([], false, !process), old = kept.values || {};
+      const process = !docker?.available, several = found.compose, env = kept.env || envEditor([], false, !process && !several), old = kept.values || {};
       const again = (o) => inspect(repo, o.branch ?? branch, names, o.dir ?? dir, { env, values: values(details.querySelector('form')) });
-      const driver = old.driver ?? (process ? 'process' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
+      const driver = old.driver ?? (process ? 'process' : several && (several.services.length > 1 || (!found.detected && !found.dockerfile)) ? 'compose' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
       // The first note about a Dockerfile only repeats that it is used.
       const notes = found.notes.slice(found.dockerfile ? 1 : 0).map((n) => h('p', { class: 'small' }, tx(n)));
       const how = h('div', { class: 'form' }, // only for containers
         field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
         field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }));
+      const commands = h('div', { class: 'form' }, field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' }));
+      const file = h('div', { class: 'form' }, field('composeFile', t('Compose file', 'Compose dosyası'), { mono: true, value: old.composeFile, placeholder: several?.file || 'compose.yaml', help: t('Only when it has another name, such as docker-compose.prod.yml.', 'Yalnızca adı farklıysa, örneğin docker-compose.prod.yml.') }), from.process && trustBox(old.trusted, true));
+      // One set of questions about ports for a single program, another for several; a hidden one is switched off, so it is not sent.
+      const single = h('fieldset', { class: 'form bare' }, port, web), many = h('fieldset', { class: 'form bare' }, serviceFields(several?.services, old.composeService ?? several?.service, old.port || several?.port));
       const more = h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
         field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'), onchange: (e) => again({ dir: e.target.value.trim() }) }),
-        from.process ? field('driver', t('Where it runs', 'Nerede çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', t('In a container (safer)', 'Konteynerde (daha güvenli)')]] : []), ['process', t('Directly on this machine', 'Doğrudan bu makinede')]], onchange: (e) => tell(e.target.value) }) : h('input', { type: 'hidden', name: 'driver', value: 'docker' }),
-        how, field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' })));
+        field('driver', t('How it runs', 'Nasıl çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', from.process ? t('In a container (safer)', 'Konteynerde (daha güvenli)') : t('In a container', 'Konteynerde')], ['compose', t('In several containers, as its compose file says', 'Birkaç konteynerde, compose dosyasında yazdığı gibi')]] : []), ...(from.process ? [['process', t('Directly on this machine', 'Doğrudan bu makinede')]] : [])], onchange: (e) => tell(e.target.value) }),
+        how, commands, file));
       const place = machine(old.serverId, process);
       const tell = (where) => {
-        how.hidden = where === 'process';
+        const multi = where === 'compose';
+        how.hidden = where !== 'docker';
+        commands.hidden = single.hidden = single.disabled = multi;
+        file.hidden = many.hidden = many.disabled = !multi;
         if (place) place.hidden = where === 'process'; // without a container it runs where the panel is
         const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
         if (unused) more.open = true;
         fill(told, problem ? note('warn', problem)
+          : multi ? (several ? note('ok', h('strong', null, t('Found a compose file, we will use it.', 'Bir compose dosyası bulundu, onu kullanacağız.')), h('p', { class: 'small' }, several.services.map((s) => s.name).join(', ')), several.variables.length > 0 && h('p', { class: 'small' }, t('It asks for these variables: {0}', 'Şu değişkenleri istiyor: {0}', several.variables.join(', ')))) : note('warn', t('There is no compose file with a usual name in this folder. Type its name below, under Advanced.', 'Bu klasörde alışılmış adla bir compose dosyası yok. Adını aşağıda, Gelişmiş bölümüne yazın.')))
           : unused ? note('warn', h('strong', null, t('This project has a Dockerfile, and that needs Docker.', 'Bu projenin bir Dockerfile dosyası var ve bunun için Docker gerekir.')), h('p', null, t('To run it directly on this machine, type its start command below, under Advanced.', 'Doğrudan bu makinede çalıştırmak için başlatma komutunu aşağıda, Gelişmiş bölümüne yazın.')), notes)
             : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t('This looks like {0}. We know how to run it.', 'Bu bir {0} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.', found.label)), notes)
               : note('warn', t('We could not recognise this code. Add a Dockerfile, or fill in the commands below.', 'Bu kodu tanıyamadık. Bir Dockerfile ekleyin ya da aşağıdaki komutları doldurun.')));
@@ -102,12 +143,12 @@ export default async function newapp({ query, signal }) {
       fill(details, told,
         form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
           const method = v.driver === 'process' ? 'command' : v.buildMethod;
+          if (v.driver === 'compose') return created(await post('/apps', { name: v.name, source: 'git', driver: 'compose', serverId: at(v), repoId: repo.id, branch, rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
           created(await post('/apps', { name: v.name, source: 'git', driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), repoId: repo.id, branch, rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
         } },
         field('name', t('Name', 'Ad'), { value: old.name ?? repo.fullName.split('/').pop(), maxlength: 60 }), place,
-        h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) }), port),
+        h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })), single, many,
         check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t('Whenever {0} changes on GitHub.', "GitHub'da {0} her değiştiğinde.", branch)),
-        web,
         h('details', null, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     }
     if (wanted) branches(wanted.id);

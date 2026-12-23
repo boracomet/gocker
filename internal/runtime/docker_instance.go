@@ -23,8 +23,10 @@ const (
 	labelApp        = "dev.gocker.app"
 	labelDeployment = "dev.gocker.deployment"
 	labelVolume     = "dev.gocker.volume"
-	labelHelper     = "dev.gocker.helper" // short-lived containers that read or write a volume
-	labelFront      = "dev.gocker.front"  // receives the visitors of a server
+	labelHelper     = "dev.gocker.helper"  // short-lived containers that read or write a volume
+	labelFront      = "dev.gocker.front"   // receives the visitors of a server
+	labelService    = "dev.gocker.service" // of a compose app: which part of it this is
+	labelFiles      = "dev.gocker.files"   // and what the files looked like that it sees
 
 	stopTimeout = 30 * time.Second // on top of the grace time, for the engine's own work
 )
@@ -61,13 +63,23 @@ type container struct {
 		StartedAt           time.Time
 	}
 	Config struct {
-		Labels labels
-		Tty    bool
-		User   string
+		Labels      labels
+		Image       string
+		Tty         bool
+		User        string
+		StopTimeout *int // seconds
 	}
-	HostConfig      struct{ Memory uint64 }
+	HostConfig struct {
+		Memory      uint64
+		NetworkMode string
+	}
 	NetworkSettings struct {
-		Ports map[string][]struct{ HostIp, HostPort string }
+		Ports    map[string][]struct{ HostIp, HostPort string }
+		Networks map[string]struct{ Aliases []string }
+	}
+	Mounts []struct {
+		Type, Name, Source, Destination string
+		RW                              bool
 	}
 }
 
@@ -220,11 +232,13 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 		return nil, d.engineError(err)
 	}
 	out := make([]core.Instance, 0, len(found))
+	there := make(map[string]bool, len(found))
 	for _, f := range found {
+		there[f.Id] = true
 		if !f.Labels.ours(panel) || !containerID.MatchString(f.Id) {
 			continue
 		}
-		if f.Labels[labelFront] != "" {
+		if f.Labels[labelFront] != "" || f.Labels[labelService] != "" {
 			continue
 		}
 		if f.Labels[labelHelper] != "" {
@@ -246,7 +260,7 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 		}
 		out = append(out, d.here(c.instance()))
 	}
-	d.keepStats(out)
+	d.keepStats(there)
 	slices.SortFunc(out, func(a, b core.Instance) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
 }

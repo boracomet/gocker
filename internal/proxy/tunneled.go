@@ -13,6 +13,25 @@ type tunneled struct{} // marks a request that came through a tunnel
 // so nobody can reach another app or the panel that way. Whoever runs the other end of the tunnel is believed when it
 // tells who the visitor is.
 func (p *Proxy) Tunneled(appID string) http.Handler {
+	return p.behindTunnel(func(t *table, _ *http.Request) *place {
+		if a := t.apps[appID]; a != nil {
+			return &place{app: a}
+		}
+		return nil
+	})
+}
+
+// TunneledNames answers for every name that leads through the permanent tunnel, and for no other.
+func (p *Proxy) TunneledNames() http.Handler {
+	return p.behindTunnel(func(t *table, r *http.Request) *place {
+		if to := t.hosts[cleanHost(r.Host)]; to != nil && to.tunnel {
+			return to
+		}
+		return nil
+	})
+}
+
+func (p *Proxy) behindTunnel(find func(*table, *http.Request) *place) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w := newAnswer(rw, p.stall)
 		defer w.finish(r.ContentLength != 0)
@@ -32,13 +51,13 @@ func (p *Proxy) Tunneled(appID string) http.Handler {
 			showPage(w, r, pageStarting())
 			return
 		}
-		switch to := t.apps[appID]; {
+		switch to := find(t, r); {
 		case to == nil:
 			showPage(w, r, pageUnknown())
-		case to.target == "":
-			showPage(w, r, pageStopped(to.name))
+		case to.app.target == "":
+			showPage(w, r, pageStopped(to.app.name))
 		default:
-			p.pass(w, r, to)
+			p.pass(w, r, to.app)
 		}
 	})
 }

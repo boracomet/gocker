@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 )
 
@@ -40,6 +41,12 @@ func checkApp(a *core.App) error {
 	a.Name = strings.TrimSpace(a.Name)
 	if n := utf8.RuneCountInString(a.Name); n == 0 || n > maxName || hasControl(a.Name) {
 		return core.Bad("name", "bad_name", core.Tf("Please give the app a name of 1 to %d characters.", "Lütfen uygulamaya 1 ile %d karakter arasında bir ad verin.", maxName))
+	}
+	if a.Driver == core.DriverCompose {
+		if err := checkCompose(a); err != nil {
+			return err
+		}
+		return checkPort(a)
 	}
 	if a.Source == core.SourceGit {
 		if err := checkGit(a); err != nil {
@@ -101,7 +108,33 @@ func checkPort(a *core.App) error {
 	return nil
 }
 
-func checkGit(a *core.App) error {
+// checkCompose checks an app of several containers. What its file may ask for is looked at when it is built.
+func checkCompose(a *core.App) error {
+	a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.MemoryMB, a.CPUMilli = "", "", "", "", "", 0, 0
+	c := &a.Compose
+	if a.Source == core.SourceGit {
+		if err := checkPlaceInRepo(a); err != nil {
+			return err
+		}
+		var ok bool
+		if c.File, ok = insideRepo(c.File); !ok {
+			return core.Bad("composeFile", "bad_compose_file", core.T(
+				"The compose file must be inside the repository, for example deploy/compose.yaml.",
+				"Compose dosyası deponun içinde olmalı, örneğin deploy/compose.yaml."))
+		}
+	} else {
+		a.RepoID, a.Branch, a.RootDir, a.AutoDeploy, c.File = "", "", "", false, ""
+	}
+	switch c.Service = strings.TrimSpace(c.Service); {
+	case c.Service == "":
+		a.Port, a.Web = 0, false
+	case !compose.ServiceName.MatchString(c.Service):
+		return core.Bad("composeService", "bad_service", core.Tf("“%s” cannot be the name of a service.", "“%s” bir servis adı olamaz.", cut(c.Service, 40)))
+	}
+	return nil
+}
+
+func checkPlaceInRepo(a *core.App) error {
 	if !validBranch(a.Branch) {
 		return core.Bad("branch", "bad_branch", core.T(
 			"This is not a valid branch name. Often it is main.",
@@ -113,6 +146,14 @@ func checkGit(a *core.App) error {
 			"The folder must be inside the repository, for example apps/web.",
 			"Klasör deponun içinde olmalı, örneğin apps/web."))
 	}
+	return nil
+}
+
+func checkGit(a *core.App) error {
+	if err := checkPlaceInRepo(a); err != nil {
+		return err
+	}
+	var ok bool
 	if a.Dockerfile, ok = insideRepo(a.Dockerfile); !ok {
 		return core.Bad("dockerfile", "bad_dockerfile", core.T(
 			"The Dockerfile must be inside the repository, for example docker/Dockerfile.",

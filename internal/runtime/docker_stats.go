@@ -144,15 +144,11 @@ func (d *Docker) dropStats(id string) {
 }
 
 // keepStats forgets containers that no longer exist.
-func (d *Docker) keepStats(in []core.Instance) {
+func (d *Docker) keepStats(there map[string]bool) {
 	d.statsMu.Lock()
 	defer d.statsMu.Unlock()
-	alive := make(map[string]bool, len(in))
-	for _, i := range in {
-		alive[i.ID] = true
-	}
 	for id := range d.stats {
-		if !alive[id] {
+		if !there[id] {
 			delete(d.stats, id)
 		}
 	}

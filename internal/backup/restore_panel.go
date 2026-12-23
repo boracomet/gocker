@@ -184,7 +184,7 @@ func hasDockerApps(ctx context.Context, name string) (has bool, err error) {
 	}
 	var tables int
 	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name='apps'`).Scan(&tables); err == nil && tables > 0 {
-		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE driver='docker')`).Scan(&has)
+		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE driver IN ('docker','compose'))`).Scan(&has)
 	}
 	return has, errors.Join(err, db.Close())
 }

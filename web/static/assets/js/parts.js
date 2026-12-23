@@ -1,6 +1,6 @@
 // Pieces that several pages about apps share.
 import { t, tx, ago, duration, around, bytes } from './i18n.js';
-import { h, fill, btn, status, dialog, toast, note, form, field, card, chart } from './ui.js';
+import { h, fill, btn, status, dialog, toast, note, form, field, check, card, chart } from './ui.js';
 import { icon } from './icons.js';
 
 export const appState = (a) => a.unchecked && a.state === 'running' ? status('warn', t('Cannot be checked', 'Kontrol edilemiyor')) : status(...({
@@ -22,7 +22,7 @@ export const noPort = () => t('Leave it empty if the program does not listen on 
 
 export const publicOnly = () => t('For a private image, an administrator adds its registry under Settings → Private images first.', 'Özel bir imaj için bir yönetici önce deposunu Ayarlar → Özel imajlar bölümünden ekler.');
 
-export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
+export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.driver === 'compose' ? 'stack' : a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
 
 // readOnly shows form fields that this person may look at but not change.
 export const readOnly = (...c) => h('fieldset', { class: 'form', disabled: true, style: 'border:0;padding:0;margin:0;min-width:0' }, c);
@@ -80,6 +80,29 @@ export function parseEnv(text) {
   }
   return out;
 }
+
+// serviceFields ask which service of a compose file answers the visitors, and on which port.
+// parts: the services as far as they are known, else the name is typed.
+export function serviceFields(parts, service, port) {
+  const known = parts?.length > 0, help = t('Visitors are sent to this one. The others only talk to each other.', 'Ziyaretçiler buna yönlendirilir. Diğerleri yalnızca kendi aralarında konuşur.');
+  const number = field('port', t('Its port', 'Portu'), { type: 'number', min: 0, max: 65535, value: port || '', help: t('The port inside the container, in “8080:80” the second one.', 'Konteynerin içindeki port; “8080:80” yazımında ikincisi.') }), input = number.querySelector('input');
+  const names = parts?.map((p) => p.name || p.service) || [];
+  if (known && service && !names.includes(service)) names.push(service);
+  const which = field('composeService', t('Main service', 'Ana servis'), { value: service || '', help, ...(known ? { options: [['', t('None, nobody visits it', 'Hiçbiri, ziyaretçisi yok')], ...names.map((n) => [n, n])] } : { mono: true, placeholder: 'web' }), onchange: (e) => {
+    const p = parts?.find((x) => (x.name || x.service) === e.target.value);
+    number.hidden = known && !e.target.value;
+    if (p) input.value = p.ports[0] || '';
+  } });
+  number.hidden = known && !service;
+  return h('div', { class: 'cols' }, which, number);
+}
+
+// trustBox lets a compose app use the machine itself, which only some people may allow.
+export const trustBox = (on, git) => check('trusted', t('May use the machine itself', 'Makinenin kendisini kullanabilir'), on, [t('Needed for folders of the machine, open ports, devices or the Docker socket. ', 'Makinenin klasörleri, açık portlar, aygıtlar ya da Docker soketi için gerekir. '), git
+  ? t('Whoever can change its repository then controls this machine.', 'Açarsanız deposunu değiştirebilen herkes bu makineyi de yönetebilir.')
+  : t('Whoever can change its compose file then controls this machine.', 'Açarsanız compose dosyasını değiştirebilen herkes bu makineyi de yönetebilir.')]);
+
+export const partState = (p) => status(...({ running: ['ok', t('Running', 'Çalışıyor')], restarting: ['bad', t('Keeps crashing', 'Sürekli çöküyor')], done: ['', t('Finished', 'Tamamlandı')] }[p.state] || (p.exitCode ? ['bad', t('Ended with code {0}', '{0} koduyla bitti', p.exitCode)] : ['', t('Stopped', 'Durduruldu')])));
 
 export const publishError = (d) => d?.error && tx(d.error);
 export const say = (en, tr) => toast(t(en, tr));

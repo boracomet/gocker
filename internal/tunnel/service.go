@@ -26,6 +26,8 @@ type Options struct {
 	PanelAddr string          // where the panel listens, host:port
 	DataDir   string          // not used: everything lives in the database, nothing secret is written to a file
 	Confirm   gin.HandlerFunc // the *confirm* rule; without it nothing that needs it can be done
+
+	SecureURL func(host string) string // the https address of a private name once it works, else ""; may be nil
 }
 
 // Service is the panel's network policy and the private access wizard.

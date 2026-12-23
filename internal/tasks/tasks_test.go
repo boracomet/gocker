@@ -351,3 +351,33 @@ func TestTaskOnServer(t *testing.T) {
 		t.Error("busy without a task")
 	}
 }
+
+// Commands of a project run in the part that answers visitors. A trusted project can reach the machine from there.
+func TestTasksOfAProject(t *testing.T) {
+	w := setup(t)
+	w.s.o.Drivers.Set(core.DriverCompose, &box{list: []core.Instance{{ID: "c1", AppID: "c1", Running: true}, {ID: "c2", AppID: "c2", Running: true}}})
+	for id, c := range map[string]core.Compose{"c1": {Service: "web"}, "c2": {Service: "web", Trusted: true}, "c3": {}} {
+		if err := w.s.st.CreateApp(t.Context(), core.App{ID: id, Slug: id, Name: id, Source: core.SourceCompose, Driver: core.DriverCompose, Compose: c, CreatedBy: "u2", Desired: core.StateRunning}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const body = `{"command":"ok","schedule":"@daily"}`
+	if code := w.do("POST", "/apps/c2/tasks", body, nil); code != 200 {
+		t.Errorf("a trusted project, by an administrator: %d", code)
+	}
+	if code := w.do("POST", "/apps/c3/tasks", body, nil); code != 409 {
+		t.Errorf("a project without such a part: %d", code)
+	}
+	for _, p := range []*core.Principal{
+		{UserID: "u2", Caps: []core.Cap{core.CapAppsCreate}}, // made it, before it was trusted
+		{UserID: "u3", Grants: []core.Grant{{Kind: core.GrantApp, TargetID: "c1", Level: core.LevelManage}, {Kind: core.GrantApp, TargetID: "c2", Level: core.LevelManage}}},
+	} {
+		w.who = p
+		if code := w.do("POST", "/apps/c1/tasks", body, nil); code != 200 {
+			t.Errorf("%s, a project in its own containers: %d", p.UserID, code)
+		}
+		if code := w.do("POST", "/apps/c2/tasks", body, nil); code != 403 && code != 404 {
+			t.Errorf("%s got into a trusted project: %d", p.UserID, code)
+		}
+	}
+}

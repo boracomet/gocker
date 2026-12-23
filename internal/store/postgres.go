@@ -47,9 +47,10 @@ var (
 )
 
 const (
-	bootWait = 40 * time.Second // after a power cut both start at the same time
-	pgLock   = `SELECT pg_advisory_xact_lock(hashtext('gocker change ' || current_schema()))`
-	pgAlone  = `SELECT pg_try_advisory_lock(hashtext('gocker panel ' || current_schema()))`
+	bootWait   = 40 * time.Second // after a power cut both start at the same time
+	pgLock     = `SELECT pg_advisory_xact_lock(hashtext('gocker change ' || current_schema()))`
+	pgAlone    = `SELECT pg_try_advisory_lock(hashtext('gocker panel ' || current_schema()))`
+	pgNotAlone = `SELECT pg_advisory_unlock(hashtext('gocker panel ' || current_schema()))`
 )
 
 func openPostgres(source string, box *secret.Box) (*Store, error) {
@@ -115,7 +116,10 @@ func (s *Store) Alone(ctx context.Context) (release func(), err error) {
 		return nil, errors.Join(err, c.Close())
 	}
 	return func() {
-		_ = c.Raw(func(any) error { return driver.ErrBadConn }) // closes the connection, and the lock ends with it
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = c.ExecContext(ctx, pgNotAlone)                   // at once: the server may take a moment to notice that we hung up
+		_ = c.Raw(func(any) error { return driver.ErrBadConn }) // closes the connection, and the lock ends with it in any case
 		_ = c.Close()
 	}, nil
 }

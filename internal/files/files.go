@@ -42,6 +42,9 @@ var (
 	errNoContainer = core.Conflict("no_container", core.T(
 		"This app runs directly on the machine, so there is no container to look into.",
 		"Bu uygulama doğrudan makinede çalışıyor; içine bakılacak bir konteyner yok."))
+	errSeveral = core.Conflict("several_containers", core.T(
+		"The files of a project with several containers cannot be shown here yet. The terminal reaches each of them.",
+		"Birden çok konteyneri olan projelerin dosyaları burada henüz gösterilemiyor. Terminal her birine ulaşır."))
 	errNotRunning = core.Conflict("not_running", core.T("The app is not running. Start it and try again.", "Uygulama çalışmıyor. Başlatıp yeniden deneyin."))
 	errPath       = core.Bad("path", "bad_path", core.T("Type a whole path that begins with /.", "/ ile başlayan tam bir yol yazın."))
 )
@@ -71,7 +74,9 @@ func (s *Service) target(c *gin.Context) (t target, ok bool) {
 		}
 		t.path = path.Clean(p)
 		drv := s.o.Drivers.Get(t.app.Place())
-		if t.drv, ok = drv.(core.Filer); !ok {
+		if t.drv, ok = drv.(core.Filer); !ok && t.app.Driver == core.DriverCompose {
+			return errSeveral
+		} else if !ok {
 			return errNoContainer
 		}
 		if t.id, err = core.LiveInstance(ctx, drv, t.app); err == nil && t.id == "" {

@@ -84,7 +84,7 @@ export function form(o, ...children) {
   } }, top, children, h('div', { class: o.footClass || 'row' }, o.cancel && btn(t('Cancel', 'Vazgeç'), o.cancel), submit, o.extra));
   function clear() { top.hidden = true; f.querySelectorAll('.error').forEach((x) => x.remove()); f.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid')); }
   function show(err) {
-    const input = err.field && f.querySelector(`[name="${CSS.escape(o.names?.[err.field] || err.field)}"]:not([type=hidden])`);
+    const input = err.field && f.querySelector(`[name="${CSS.escape(o.names?.[err.field] || err.field)}"]:not([type=hidden]):not(:disabled)`);
     if (!input) { top.hidden = false; fill(top, note('bad', err.message)); top.scrollIntoView({ block: 'nearest' }); return; }
     for (let d = input.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
     input.setAttribute('aria-invalid', 'true');
@@ -97,14 +97,14 @@ export function form(o, ...children) {
 // the browser gives that out as "", which would pass as 0, "no limit".
 function checkNumbers(f) {
   for (const e of f.elements) {
-    if (e.type !== 'number' || e.disabled) continue;
+    if (e.type !== 'number' || e.matches(':disabled')) continue;
     const any = e.step === 'any';
     if (e.validity.badInput || (!any && !Number.isSafeInteger(Number(e.value)))) throw Object.assign(new Error(any ? t('Please type a number.', 'Lütfen bir sayı yazın.') : t('Please type a whole number, without a unit.', 'Lütfen birim yazmadan bir tam sayı girin.')), { field: e.name });
   }
 }
 export function values(f) {
   const out = {};
-  for (const e of f.elements) if (e.name && !e.disabled) out[e.name] = e.type === 'checkbox' ? e.checked : e.type === 'number' ? Number(e.value || 0) : e.value;
+  for (const e of f.elements) if (e.name && !e.matches(':disabled')) out[e.name] = e.type === 'checkbox' ? e.checked : e.type === 'number' ? Number(e.value || 0) : e.value;
   return out;
 }
 

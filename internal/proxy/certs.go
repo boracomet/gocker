@@ -37,9 +37,10 @@ var errNotOurs = errors.New("not one of our host names")
 type certNeeds struct {
 	wanted func(host string) bool
 	hosts  func() []string
-	open   func() bool     // whether the https port is open; without it a try can only fail
-	kinds  func() []string // of checks that can work
-	known  <-chan struct{} // closed when the first table is here
+	open   func() bool                // whether the https port is open; without it a try can only fail
+	kinds  func(host string) []string // of checks that can work
+	byDNS  func(host string) bool     // whether we make its records ourselves; may be nil
+	known  <-chan struct{}            // closed when the first table is here
 }
 
 // certs gets certificates before the first visitor needs them and renews them in time, keeps failing hosts
@@ -246,14 +247,16 @@ func later(a, b time.Time) time.Time {
 // ask gets a certificate. A name that does not exist is not taken to the authority: that would only
 // use up the few failures it allows.
 func (c *certs) ask(host string) ([]byte, *tls.Certificate, error) {
-	ctx, cancel := context.WithTimeout(c.life, 10*time.Second)
-	_, err := c.lookup(ctx, host)
-	cancel()
-	var dns *net.DNSError
-	if errors.As(err, &dns) && dns.IsNotFound {
-		return nil, nil, errNoName.With(err)
+	if c.byDNS == nil || !c.byDNS(host) {
+		ctx, cancel := context.WithTimeout(c.life, 10*time.Second)
+		_, err := c.lookup(ctx, host)
+		cancel()
+		var dns *net.DNSError
+		if errors.As(err, &dns) && dns.IsNotFound {
+			return nil, nil, errNoName.With(err)
+		}
 	}
-	ctx, cancel = context.WithTimeout(c.life, tryTime)
+	ctx, cancel := context.WithTimeout(c.life, tryTime)
 	defer cancel()
 	data, err := c.issue(ctx, host)
 	if err != nil {

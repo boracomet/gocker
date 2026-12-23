@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
 	"github.com/boracomet/gocker/internal/httpx"
@@ -127,12 +128,20 @@ func (s *Service) appLogs(c *gin.Context) {
 			httpx.Fail(c, err)
 			return
 		}
-		drv, err := s.driver(ctx, app.Driver)
+		drv, err := s.driver(ctx, app.Place())
 		if err != nil {
 			httpx.Fail(c, err)
 			return
 		}
-		if logs, err = drv.Logs(ctx, cur.InstanceID, core.LogOptions{Tail: tail, Follow: true}); err != nil {
+		id := cur.InstanceID
+		if part := c.Query("service"); part != "" && app.Driver == core.DriverCompose {
+			if !compose.ServiceName.MatchString(part) {
+				httpx.Fail(c, core.ErrNotFound)
+				return
+			}
+			id += "/" + part
+		}
+		if logs, err = drv.Logs(ctx, id, core.LogOptions{Tail: tail, Follow: true}); err != nil {
 			httpx.Fail(c, plain(err, "logs_unavailable", core.T(
 				"We cannot read this app's log right now. Please try again in a moment.",
 				"Bu uygulamanın günlüğü şu anda okunamıyor. Lütfen birazdan tekrar deneyin.")))
@@ -140,18 +149,11 @@ func (s *Service) appLogs(c *gin.Context) {
 		}
 		defer logs.Close()
 	}
-	env, err := s.st.Env(ctx, app.ID)
+	mask, err := s.maskOf(ctx, app.ID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	// A secret that was changed is still in use, and in the log, until the next version is live.
-	used, err := s.liveSecrets(ctx, app.ID)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	mask := newMask(append(env, used...))
 	s.live(c, func(ctx context.Context, send func(events.Message) bool) {
 		if logs != nil {
 			defer context.AfterFunc(ctx, func() { _ = logs.Close() })()

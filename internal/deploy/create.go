@@ -33,6 +33,13 @@ type createBody struct {
 	CPUMilli    int           `json:"cpuMilli"`
 	Env         []core.EnvVar `json:"env"` // for a template: its fields by key, plus extra variables
 	Volumes     []core.Volume `json:"volumes"`
+	Compose     struct {
+		File    string `json:"file"`
+		Service string `json:"service"`
+		Trusted bool   `json:"trusted"`
+		Text    string `json:"text"`    // with the source "compose"
+		Project string `json:"project"` // or the name of a project that runs already
+	} `json:"compose"`
 }
 
 // draft is a new app before it has a slug.
@@ -42,6 +49,7 @@ type draft struct {
 	vols     []core.Volume
 	template *catalog.Template
 	fields   map[string]string
+	guess    bool // nobody said whether the app has a web page
 }
 
 func (s *Service) createApp(c *gin.Context) {
@@ -80,7 +88,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return draft{}, err
 	}
 	now := core.Now()
-	d := draft{env: b.Env, vols: b.Volumes, app: core.App{
+	d := draft{env: b.Env, vols: b.Volumes, guess: b.Web == nil, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
 		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd,
 		Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
@@ -89,10 +97,19 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	if a.Driver == "" {
 		a.Driver = core.DriverDocker
 	}
-	if a.Driver != core.DriverDocker && a.Driver != core.DriverProcess {
+	if a.Source == core.SourceCompose {
+		a.Driver = core.DriverCompose
+	}
+	if a.Driver != core.DriverDocker && a.Driver != core.DriverProcess && a.Driver != core.DriverCompose {
 		return d, core.Bad("driver", "bad_driver", core.T("Choose how the app runs: in a container or directly on the machine.", "Uygulamanın nasıl çalışacağını seçin: konteynerde ya da doğrudan makinede."))
 	}
-	if a.Driver == core.DriverProcess && !p.Can(core.CapHostRun) {
+	if a.Driver == core.DriverCompose {
+		a.Compose = core.Compose{File: b.Compose.File, Service: b.Compose.Service, Trusted: b.Compose.Trusted}
+		if len(d.vols) > 0 || (a.Source != core.SourceGit && a.Source != core.SourceCompose) {
+			return d, core.Bad("source", "bad_source", core.T("A compose project comes from a repository or from its own file.", "Bir compose projesi bir depodan ya da kendi dosyasından gelir."))
+		}
+	}
+	if (a.OnMachine() || b.Compose.Project != "") && !p.Can(core.CapHostRun) {
 		return d, core.ErrForbidden
 	}
 	if err := s.checkPlace(a.Driver, a.ServerID); err != nil {
@@ -117,6 +134,10 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 			a.Branch = def
 		}
 		a.AutoDeploy = b.AutoDeploy == nil || *b.AutoDeploy
+	case core.SourceCompose:
+		if err := s.fromCompose(ctx, &d, b.Compose.Text, b.Compose.Project); err != nil {
+			return d, err
+		}
 	case core.SourceImage:
 		a.Image = b.Image
 	case core.SourceTemplate:

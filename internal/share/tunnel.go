@@ -69,7 +69,7 @@ func (s *Service) serve(ctx context.Context, appID string, a *address) error {
 	}
 	said := &tail{}
 	tool, err := runtime.StartTool(exe, []string{"tunnel", "--config", config, "--no-autoupdate", "--grace-period", "2s",
-		"--metrics", info, "--url", "http://" + l.Addr().String()}, home, filepath.Join(s.o.Dir, core.NewID("run")+".json"), said)
+		"--metrics", info, "--url", "http://" + l.Addr().String()}, nil, home, filepath.Join(s.o.Dir, core.NewID("run")+".json"), said)
 	if err != nil {
 		return err
 	}

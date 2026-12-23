@@ -46,6 +46,13 @@ CREATE TABLE servers ( -- other machines this panel runs apps on, reached over S
 ) STRICT;
 ALTER TABLE apps ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- '' = this machine
 ALTER TABLE deployments ADD COLUMN server_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN compose TEXT NOT NULL DEFAULT '{}'; -- of an app of several containers, core.Compose as JSON
+CREATE TABLE app_compose ( -- compose files that no repository holds; they can hold passwords
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, text_enc TEXT NOT NULL
+) STRICT;
+ALTER TABLE domains ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of such an app, '' = the one that answers the visitors
+ALTER TABLE domains ADD COLUMN port INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE domains ADD COLUMN via TEXT NOT NULL DEFAULT ''; -- 'record' = a DNS record we made, 'tunnel' = the permanent tunnel
 CREATE TABLE left_behind ( -- data of an app that stayed on a machine when the app moved away
   app_id TEXT NOT NULL, server_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (app_id, server_id)
 ) STRICT;
@@ -83,6 +90,10 @@ CREATE TABLE check_history (
 CREATE TABLE check_incidents (
   id TEXT PRIMARY KEY, check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE TABLE log_targets ( -- where the logs of apps are sent to
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL, secret_enc TEXT NOT NULL DEFAULT '',
+  apps TEXT NOT NULL DEFAULT '[]', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL -- no apps = all of them
 ) STRICT;` + version03More
 
 // version03More came with 0.3 too. It has its own block because it was written beside the one above.

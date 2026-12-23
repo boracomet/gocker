@@ -32,6 +32,8 @@ type Options struct {
 	DataDir   string
 	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
 	Share     Sharer                         // temporary addresses; nil when there are none
+	Names     Namer                          // makes names lead here; nil when there is none
+	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
 
 	Template   func(id string) (catalog.Template, bool) // catalog.Get
 	PanelNames func() []string                          // every name the panel is opened under; no app may take one
@@ -60,6 +62,7 @@ type timing struct {
 	prune  time.Duration // it removes all old versions of an app
 
 	logLook time.Duration // how often an open log whose instance ended looks for a new one
+	sortOut time.Duration // the parts of a compose app may take to find each other
 }
 
 const (
@@ -112,7 +115,7 @@ func New(o Options) *Service {
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
 			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
-			logLook: 10 * time.Second,
+			logLook: 10 * time.Second, sortOut: 45 * time.Second,
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),
@@ -202,6 +205,11 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/restart", s.act("app.restart", s.Restart))
 	api.POST("/apps/:id/stop", s.act("app.stop", s.Stop))
 	api.POST("/apps/:id/start", s.act("app.start", s.Start))
+	api.POST("/compose/read", httpx.Need(core.CapAppsCreate), s.readCompose)
+	api.GET("/compose/found", httpx.Need(core.CapHostRun), s.foundProjects)
+	api.GET("/apps/:id/compose", s.getCompose)
+	api.PUT("/apps/:id/compose", s.putCompose)
+	api.GET("/apps/:id/services", s.appServices)
 	api.POST("/apps/:id/move", httpx.Need(core.CapAppsCreate), s.moveApp)
 	api.GET("/apps/:id/left", s.getLeft)
 	api.DELETE("/apps/:id/left", s.o.Confirm, s.deleteLeft)

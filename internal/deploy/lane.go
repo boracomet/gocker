@@ -25,9 +25,10 @@ type lane struct {
 	working bool // work is running for this lane
 	fixing  bool // a repair is on its way
 	deleted bool
-	holds   int    // backup jobs that work with the app's data: nothing may start it
-	target  string // where the proxy sends traffic, "" = nowhere
-	seen    bool   // the driver told us about this app at least once
+	holds   int               // backup jobs that work with the app's data: nothing may start it
+	target  string            // where the proxy sends traffic, "" = nowhere
+	ports   map[string]string // the same for the services of a compose app, by "service:port"
+	seen    bool              // the driver told us about this app at least once
 	w       watch
 }
 
@@ -171,7 +172,7 @@ func (s *Service) enqueue(ctx context.Context, app core.App, d core.Deployment) 
 }
 
 func (s *Service) newJob(app core.App, d core.Deployment) *job {
-	j := &job{id: d.ID, d: d, builds: app.Source == core.SourceGit && d.Artifact == "", done: make(chan struct{})}
+	j := &job{id: d.ID, d: d, builds: (app.Source == core.SourceGit || app.Source == core.SourceCompose) && d.Artifact == "", done: make(chan struct{})}
 	j.ctx, j.cancel = context.WithCancelCause(s.base)
 	return j
 }

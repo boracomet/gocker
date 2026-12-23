@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,13 +24,15 @@ import (
 const (
 	checkTLS  = "tls-alpn-01"
 	checkHTTP = "http-01"
+	checkDNS  = "dns-01"
 )
 
 // issuer gets certificates from Let's Encrypt, or from another authority that speaks RFC 8555.
 type issuer struct {
 	files certFiles
 	email func() string
-	kinds func() []string
+	kinds func(host string) []string
+	dns   Prover
 
 	account sync.Mutex // held while the account is made
 	known   bool       // the authority knows our key
@@ -40,9 +43,9 @@ type issuer struct {
 	proofs map[string]*tls.Certificate // and over TLS, by host
 }
 
-func newIssuer(o Options, kinds func() []string) *issuer {
+func newIssuer(o Options, kinds func(host string) []string) *issuer {
 	i := &issuer{
-		files: certFiles(o.CertDir), email: o.Email, kinds: kinds,
+		files: certFiles(o.CertDir), email: o.Email, kinds: kinds, dns: o.DNS,
 		client: &acme.Client{DirectoryURL: acme.LetsEncryptURL, UserAgent: "gocker", RetryBackoff: again},
 		tokens: map[string]string{}, proofs: map[string]*tls.Certificate{},
 	}
@@ -81,7 +84,7 @@ func (i *issuer) issue(ctx context.Context, host string) ([]byte, error) {
 		return nil, err
 	}
 	failed := &checksFailed{}
-	for kinds := i.kinds(); len(kinds) > 0; { // a failed check ends the order, so the next kind gets a new one
+	for kinds := i.kinds(host); len(kinds) > 0; { // a failed check ends the order, so the next kind gets a new one
 		order, err := i.client.AuthorizeOrder(ctx, acme.DomainIDs(host))
 		if err == nil {
 			order, kinds, err = i.prove(ctx, order, host, kinds)
@@ -164,7 +167,11 @@ func (i *issuer) prove(ctx context.Context, order *acme.Order, host string, kind
 			}
 			kinds = kinds[1:]
 		}
-		forget, err := i.prepare(check, host)
+		forget, err := i.prepare(ctx, check, host)
+		if err != nil && check.Type == checkDNS && len(kinds) > 0 {
+			slog.Warn("no DNS record for a certificate, proving the name in another way", "host", host, "err", err)
+			return i.prove(ctx, order, host, kinds)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -181,7 +188,14 @@ func (i *issuer) prove(ctx context.Context, order *acme.Order, host string, kind
 }
 
 // prepare puts the answer to a check where the authority will look for it.
-func (i *issuer) prepare(c *acme.Challenge, host string) (forget func(), err error) {
+func (i *issuer) prepare(ctx context.Context, c *acme.Challenge, host string) (forget func(), err error) {
+	if c.Type == checkDNS {
+		text, err := i.client.DNS01ChallengeRecord(c.Token)
+		if err != nil {
+			return nil, err
+		}
+		return i.dns.Prove(ctx, host, text)
+	}
 	if c.Type == checkTLS {
 		proof, err := i.client.TLSALPN01ChallengeCert(c.Token, host)
 		if err != nil {

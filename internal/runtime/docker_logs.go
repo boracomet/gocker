@@ -23,9 +23,14 @@ func (d *Docker) Logs(ctx context.Context, id string, o core.LogOptions) (io.Rea
 	if err != nil {
 		return nil, err
 	}
+	return d.openLogs(ctx, e, c, o.Follow, false, url.Values{"tail": {strconv.Itoa(tailOf(o))}})
+}
+
+// openLogs reads from where q says. With stamps, every line starts with its time.
+func (d *Docker) openLogs(ctx context.Context, e *engine, c container, follow, stamps bool, q url.Values) (io.ReadCloser, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	l := &dockerLogs{ctx: ctx, cancel: cancel, e: e, id: id, follow: o.Follow, started: c.State.StartedAt, retry: time.Second}
-	if err := l.open(c.Config.Tty, url.Values{"tail": {strconv.Itoa(tailOf(o))}}); err != nil {
+	l := &dockerLogs{ctx: ctx, cancel: cancel, e: e, id: c.ID, follow: follow, stamps: stamps, started: c.State.StartedAt, retry: time.Second}
+	if err := l.open(c.Config.Tty, q); err != nil {
 		cancel()
 		return nil, d.engineError(err)
 	}
@@ -39,6 +44,7 @@ type dockerLogs struct {
 	e       *engine
 	id      string
 	follow  bool
+	stamps  bool
 	started time.Time // of the run we are reading
 	retry   time.Duration
 
@@ -56,6 +62,9 @@ func (l *dockerLogs) open(tty bool, q url.Values) error {
 	q.Set("stderr", "1")
 	if l.follow {
 		q.Set("follow", "1")
+	}
+	if l.stamps {
+		q.Set("timestamps", "1")
 	}
 	res, err := l.e.do(l.ctx, http.MethodGet, "/containers/"+l.id+"/logs", q, nil, "")
 	if err != nil {

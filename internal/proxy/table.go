@@ -20,6 +20,8 @@ type place struct {
 	https bool
 	local bool // a name that only means something on this machine
 
+	tunnel bool // only for visitors who come through the permanent tunnel
+
 	redirect *core.Redirect // instead of app
 }
 
@@ -44,7 +46,9 @@ func (p *Proxy) build(routes []core.Route) *table {
 			a.version, second.version, a.trial = t.Live, t.Version, newTrial(second, t)
 		}
 		if r.Redirect == nil {
-			t.apps[r.AppID] = a
+			if t.apps[r.AppID] == nil { // the first one is where the app itself answers
+				t.apps[r.AppID] = a
+			}
 		}
 		for _, h := range r.Hosts {
 			host := cleanHost(h.Host)
@@ -52,7 +56,7 @@ func (p *Proxy) build(routes []core.Route) *table {
 				continue // the first app keeps the name
 			}
 			local := host == "localhost" || strings.HasSuffix(host, ".localhost")
-			t.hosts[host] = &place{app: a, https: h.HTTPS && !local, local: local, redirect: r.Redirect}
+			t.hosts[host] = &place{app: a, https: h.HTTPS && !local && !h.Tunnel, local: local, tunnel: h.Tunnel, redirect: r.Redirect}
 		}
 	}
 	return t
@@ -86,7 +90,7 @@ func (p *Proxy) wantsCert(host string) bool {
 	if to := p.place(host); to != nil && to.https {
 		return true
 	}
-	return host == p.panelHost() || host == p.hookHost()
+	return host == p.panelHost() || host == p.hookHost() || host == p.privateHost()
 }
 
 // certHosts lists those hosts in alphabetical order.
@@ -99,7 +103,7 @@ func (p *Proxy) certHosts() []string {
 			}
 		}
 	}
-	for _, h := range []string{p.panelHost(), p.hookHost()} {
+	for _, h := range []string{p.panelHost(), p.hookHost(), p.privateHost()} {
 		if h != "" {
 			out = append(out, h)
 		}
@@ -108,11 +112,20 @@ func (p *Proxy) certHosts() []string {
 	return slices.Compact(out)
 }
 
+// byDNS tells whether we can prove a name with a DNS record.
+func (p *Proxy) byDNS(host string) bool { return p.o.DNS != nil && p.o.DNS.Covers(host) }
+
 // checkKinds lists how the authority can convince itself that a name leads here. Only open ports count,
 // because every failed check uses up one of the few it allows.
-func (p *Proxy) checkKinds() []string {
-	kinds := []string{checkTLS}
-	if p.http.up.Load() {
+func (p *Proxy) checkKinds(host string) []string {
+	var kinds []string
+	if p.byDNS(host) { // works for every name, also when nobody can reach this machine
+		kinds = append(kinds, checkDNS)
+	}
+	if host != p.privateHost() {
+		kinds = append(kinds, checkTLS)
+	}
+	if p.http.up.Load() && host != p.privateHost() {
 		kinds = append(kinds, checkHTTP)
 	}
 	return kinds

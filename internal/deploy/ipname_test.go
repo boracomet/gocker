@@ -136,3 +136,16 @@ func TestOwnDomainFirst(t *testing.T) {
 		t.Fatalf("next to a domain: %v", u)
 	}
 }
+
+func TestWhichNameIsShown(t *testing.T) {
+	name := func(host, service, status string) core.Domain {
+		return core.Domain{Host: host, Service: service, Status: status}
+	}
+	own, made, part := name("shop.example.com", "", domainActive), name("shop.203-0-113-7.sslip.io", "", domainActive), name("api.example.com", "api", domainActive)
+	if a, b := standing(own, true), standing(made, true); a <= b || b <= 0 || standing(own, false) <= standing(part, false) {
+		t.Errorf("a name of its own %d, one made from the address %d", a, b)
+	}
+	if standing(part, true) != 0 || standing(part, false) != 1 || standing(name("new.example.com", "", domainPending), true) != 0 {
+		t.Error("shows a name that is not that of the app")
+	}
+}

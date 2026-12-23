@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
@@ -62,6 +63,7 @@ type Service struct {
 type ticket struct {
 	user, session string
 	app           *core.App // nil is a machine
+	service       string    // of that app
 	server        string    // which one, "" is this one
 	until         time.Time
 }
@@ -131,14 +133,15 @@ var (
 
 func (s *Service) ticket(c *gin.Context) {
 	var in struct {
-		AppID  string `json:"appId"`  // "" is a machine
-		Server string `json:"server"` // which one, "" is this one
+		AppID   string `json:"appId"`   // "" is a machine
+		Server  string `json:"server"`  // which one, "" is this one
+		Service string `json:"service"` // of an app of several containers, "" is the one that answers the visitors
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
 	ctx, p := c.Request.Context(), httpx.User(c)
-	t := ticket{server: in.Server, user: p.UserID, session: p.SessionID, until: time.Now().Add(ticketLife)}
+	t := ticket{server: in.Server, service: in.Service, user: p.UserID, session: p.SessionID, until: time.Now().Add(ticketLife)}
 	err := func() error {
 		if in.AppID == "" {
 			if !p.Can(core.CapAll) {
@@ -166,8 +169,14 @@ func (s *Service) ticket(c *gin.Context) {
 		case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
 			return core.ErrForbidden
 		}
+		if a.OnMachine() && !p.Can(core.CapHostRun) { // from such a container the way to the machine is short
+			return core.ErrForbidden
+		}
 		if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
 			return errNoContainer
+		}
+		if in.Service != "" && (a.Driver != core.DriverCompose || !compose.ServiceName.MatchString(in.Service)) {
+			return core.ErrNotFound
 		}
 		_, err = s.instance(ctx, a)
 		t.app = &a
@@ -205,7 +214,7 @@ func (s *Service) instance(ctx context.Context, a core.App) (string, error) {
 	}
 	id := ""
 	for _, in := range list {
-		if in.AppID == a.ID && in.Running && (id == "" || in.DeploymentID == a.CurrentID) {
+		if in.AppID == a.ID && (in.Running || a.Driver == core.DriverCompose) && (id == "" || in.DeploymentID == a.CurrentID) {
 			id = in.ID
 		}
 	}
@@ -404,6 +413,9 @@ func (s *Service) shell(ctx context.Context, t ticket, spec core.ExecSpec) (int,
 	id, err := s.instance(ctx, *t.app)
 	if err != nil {
 		return -1, err
+	}
+	if t.service != "" {
+		id += "/" + t.service
 	}
 	spec.Cmd = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"}
 	spec.Env = []string{"TERM=xterm-256color"}

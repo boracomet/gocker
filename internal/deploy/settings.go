@@ -28,6 +28,11 @@ type patchBody struct {
 	MemoryMB    *int    `json:"memoryMb"`
 	CPUMilli    *int    `json:"cpuMilli"`
 	NoIndex     *bool   `json:"noIndex"`
+	Compose     struct {
+		File    *string `json:"file"`
+		Service *string `json:"service"`
+		Trusted *bool   `json:"trusted"`
+	} `json:"compose"`
 
 	Tags *[]string `json:"tags"`
 }
@@ -57,6 +62,13 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.MemoryMB, b.MemoryMB)
 	set(&a.CPUMilli, b.CPUMilli)
 	set(&a.NoIndex, b.NoIndex)
+	if a.Driver == core.DriverCompose {
+		set(&a.Compose.File, b.Compose.File)
+		set(&a.Compose.Service, b.Compose.Service)
+		if a.Compose.Project == "" { // one that existed before uses the machine anyway
+			set(&a.Compose.Trusted, b.Compose.Trusted)
+		}
+	}
 }
 
 // changes names the fields that differ and tells whether the running version has to be replaced to use them.
@@ -82,6 +94,9 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},
 		{"tags", old.Tags != now.Tags, false},
+		{"composeFile", old.Compose.File != now.Compose.File, true},
+		{"composeService", old.Compose.Service != now.Compose.Service, true},
+		{"trusted", old.Compose.Trusted != now.Compose.Trusted, true},
 	} {
 		if f.differs {
 			fields = append(fields, f.name)
@@ -91,9 +106,9 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 	return fields, needsDeploy
 }
 
-// otherProgram tells whether a change makes an app that runs directly on the machine start something else.
+// otherProgram tells whether a change makes an app that may use the machine start something else.
 func otherProgram(old, now core.App) bool {
-	return old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd
+	return old.Compose.File != now.Compose.File || (now.Compose.Trusted && !old.Compose.Trusted) || old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd
 }
 
 func (s *Service) patchApp(c *gin.Context) {
@@ -292,6 +307,12 @@ func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, 
 func (s *Service) putVolumes(c *gin.Context) {
 	app, p, ok := s.app(c, core.LevelManage)
 	if !ok {
+		return
+	}
+	if app.Driver == core.DriverCompose {
+		httpx.Fail(c, core.Conflict("in_compose_file", core.T(
+			"The storage of this app is described in its compose file. Change it there.",
+			"Bu uygulamanın depolama alanları compose dosyasında yazılı. Orada değiştirin.")))
 		return
 	}
 	if err := onHost(p, app); err != nil {

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Driver runs apps. There are two: containers (Docker or Podman) and plain processes.
+// Driver runs apps. There are three: containers (Docker or Podman), projects of several containers, and plain processes.
 type Driver interface {
 	Name() string
 	Status(ctx context.Context) DriverStatus
@@ -77,12 +77,14 @@ type Instance struct {
 	ExitCode     int
 	StartedAt    int64
 	Restarts     int
+	Ports        map[string]string // of a compose app: addresses by "service:port", as far as somebody needs them
 }
 
 // LogOptions narrows Driver.Logs.
 type LogOptions struct {
 	Tail   int // last lines, 0 = 200
 	Follow bool
+	New    bool // no old lines, only those that come from now on
 }
 
 // InstanceStats is a snapshot of what an instance uses.
@@ -173,6 +175,8 @@ type Redirect struct {
 type RouteHost struct {
 	Host  string
 	HTTPS bool // get a certificate and send http:// visitors to https://
+
+	Tunnel bool // visitors only come through the permanent tunnel, which takes care of https
 }
 
 // Severity of an Event.

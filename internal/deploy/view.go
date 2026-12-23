@@ -82,20 +82,31 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 		if a.Web && a.Port > 0 {
 			v.LocalURL = s.o.Router.LocalURL(a.Slug)
 			v.URL = v.LocalURL
-			for _, d := range v.Domains {
-				_, fromIP := ipInName(d.Host)
-				if d.Status != domainActive || fromIP && v.URL != v.LocalURL {
-					continue
-				}
-				v.URL = s.domainURL(a, d)
-				if !fromIP { // a domain of its own goes first
-					break
-				}
+		}
+		best := 0
+		for _, d := range v.Domains {
+			if n := standing(d, v.LocalURL != ""); n > best {
+				best, v.URL = n, s.domainURL(a, d)
 			}
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// standing orders the names of an app; the highest one is shown as its address and 0 never is. A domain of its own goes
+// before a name made from an IP address. The name of another part only counts when the app has no address at all.
+func standing(d core.Domain, web bool) int {
+	_, fromIP := ipInName(d.Host)
+	switch {
+	case d.Status != domainActive, d.Service != "" && web:
+		return 0
+	case d.Service != "":
+		return 1
+	case fromIP:
+		return 2
+	}
+	return 3
 }
 
 func (s *Service) view(ctx context.Context, p *core.Principal, app core.App) (AppView, error) {
@@ -198,6 +209,9 @@ func localeFor(p *core.Principal) string {
 
 // domainURL is the address visitors use. The port shows only when the proxy does not use the usual one.
 func (s *Service) domainURL(app core.App, d core.Domain) string {
+	if d.Via == core.ViaTunnel {
+		return "https://" + d.Host
+	}
 	if s.direct(app) {
 		if d.HTTPS {
 			return "https://" + d.Host

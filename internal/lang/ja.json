@@ -2200,7 +2200,6 @@
 "When you cannot use your fingerprint or your phone, each of these lets you in once. They are shown only now.": "指紋やスマートフォンが使えないとき、それぞれのコードで1回だけ入れます。表示されるのは今だけです。",
 "Whenever {0} changes on GitHub.": "GitHubで{0}が変わるたびに。",
 "Where apps can run": "アプリを実行できる場所",
-"Where it runs": "実行場所",
 "Where should alerts go?": "通知の送り先は？",
 "Where the command gocker is signed in, for example with Claude Code:": "gockerコマンドでログイン済みのパソコンで。Claude Codeの場合：",
 "Where you are signed in": "ログイン中の場所",

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,7 +36,19 @@ const fakeHost = "quiet-whale-carries-boxes.trycloudflare.com"
 func pretend(args []string) {
 	value := func(name string) string { return args[slices.Index(args, name)+1] }
 	mode := func() string { b, _ := os.ReadFile("mode"); return string(b) }
-	if raw, err := os.ReadFile(value("--config")); err != nil || strings.TrimSpace(string(raw)) != "{}" {
+	raw, err := os.ReadFile(value("--config"))
+	if args[len(args)-1] == "run" { // a permanent tunnel
+		var rules struct{ Ingress []map[string]string }
+		if token := os.Getenv("TUNNEL_TOKEN"); err != nil || json.Unmarshal(raw, &rules) != nil || len(rules.Ingress) != 1 || token != "the-token" || slices.Contains(args, token) {
+			fmt.Println("wrong config")
+			os.Exit(3)
+		}
+		if mode() == "deleted" {
+			fmt.Fprintln(os.Stderr, `ERR Register tunnel error from server side error="Unauthorized: Tunnel not found"`)
+			os.Exit(1)
+		}
+		args = append(args, "--url", rules.Ingress[0]["service"])
+	} else if err != nil || strings.TrimSpace(string(raw)) != "{}" {
 		fmt.Println("wrong config")
 		os.Exit(3)
 	}
@@ -48,7 +61,7 @@ func pretend(args []string) {
 		fmt.Fprintln(os.Stderr, "exec format error")
 		os.Exit(1)
 	}
-	err := http.ListenAndServe(value("--metrics"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	err = http.ListenAndServe(value("--metrics"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch now := mode(); {
 		case now == "die":
 			os.Exit(0)
@@ -85,6 +98,7 @@ func newBench(t *testing.T) *bench {
 		Handler: func(id string) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "app "+id) })
 		},
+		Names:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "name "+r.Host) }),
 		Changed: func(string) { b.mu.Lock(); b.changes++; b.mu.Unlock() },
 	})
 	b.tm = timing{tick: 10 * time.Millisecond, connect: 10 * time.Second, reach: 10 * time.Second, try: 10 * time.Millisecond, watch: 20 * time.Millisecond, lost: 10 * time.Second, grace: 5 * time.Second}

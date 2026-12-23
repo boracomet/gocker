@@ -1,0 +1,149 @@
+package deploy
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// Namer makes names lead to this machine. cloudflare.Service is the real one.
+type Namer interface {
+	Zones() []string // the domains it can do that for
+	Everyone() bool  // whether people who are not administrators may use it for their apps
+	Lead(ctx context.Context, host string, ips []string, replace bool) error
+	Through(ctx context.Context, host string, replace bool) error // the permanent tunnel
+	Forget(ctx context.Context, host string) error
+	Tunnel(host string) (open bool, problem core.Text)
+	Wake()
+}
+
+var errNoNames = &core.Error{Status: http.StatusForbidden, Code: "no_cloudflare", Message: core.T(
+	"No Cloudflare account is connected that you may use for your apps. An administrator does that under Settings → Cloudflare.",
+	"Uygulamalarınız için kullanabileceğiniz bağlı bir Cloudflare hesabı yok. Bunu bir yönetici Ayarlar → Cloudflare bölümünden yapar.")}
+
+// zones are the domains a person may use without going to the domain provider. It is empty for everybody else.
+func (s *Service) zones(p *core.Principal) []string {
+	if s.o.Names == nil || !p.Can(core.CapSettings) && !s.o.Names.Everyone() {
+		return []string{}
+	}
+	return s.o.Names.Zones()
+}
+
+func (s *Service) mayLead(p *core.Principal, via string) error {
+	switch via {
+	case "":
+		return nil
+	case core.ViaRecord, core.ViaTunnel:
+		if len(s.zones(p)) == 0 {
+			return errNoNames
+		}
+		return nil
+	}
+	return core.Bad("via", "bad_choice", core.T("Please choose one of the options.", "Lütfen seçeneklerden birini seçin."))
+}
+
+// lead makes a name lead to its app. Doing it again changes nothing.
+func (s *Service) lead(ctx context.Context, app core.App, d core.Domain, replace bool) error {
+	if s.o.Names == nil {
+		return errNoNames
+	}
+	if d.Via == core.ViaTunnel {
+		return s.o.Names.Through(ctx, d.Host, replace)
+	}
+	return s.o.Names.Lead(ctx, d.Host, s.recordIPs(ctx, app), replace)
+}
+
+// recordIPs is what a DNS record for an app should say, nothing when its machine has no lasting address.
+func (s *Service) recordIPs(ctx context.Context, app core.App) []string {
+	switch {
+	case s.direct(app):
+		return s.o.Fronts.Addresses(app.ServerID)
+	case s.o.RecordIPs != nil:
+		return s.o.RecordIPs(ctx)
+	}
+	return nil
+}
+
+// leadAgain follows an app that moved to a machine with another address.
+func (s *Service) leadAgain(app core.App) {
+	s.spawn(func() {
+		ctx, cancel := context.WithTimeout(s.base, 2*time.Minute)
+		defer cancel()
+		names, err := s.st.Domains(ctx, app.ID)
+		if err != nil {
+			return
+		}
+		for _, d := range names {
+			if d.Via != core.ViaRecord {
+				continue
+			}
+			if err := s.lead(ctx, app, d, false); err != nil {
+				slog.Warn("a name still leads to the old machine", "host", d.Host, "err", err)
+				continue
+			}
+			s.awaitLock(app, d)
+		}
+	})
+}
+
+// leadNoLonger removes what we made for names that are gone. That may fail: a record without an app harms nobody.
+func (s *Service) leadNoLonger(gone []core.Domain) {
+	if s.o.Names == nil {
+		return
+	}
+	s.spawn(func() {
+		ctx, cancel := context.WithTimeout(s.base, time.Minute)
+		defer cancel()
+		for _, d := range gone {
+			if d.Via == "" {
+				continue
+			}
+			if err := s.o.Names.Forget(ctx, d.Host); err != nil {
+				slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
+			}
+		}
+		s.o.Names.Wake()
+	})
+}
+
+func (s *Service) tunnelResult(d core.Domain) dnsResult {
+	open, problem := s.o.Names.Tunnel(d.Host)
+	r := dnsResult{OK: open, Message: problem, Found: []string{}, Expected: []string{}}
+	switch {
+	case open:
+		r.Message = core.T("The permanent tunnel is open and this name leads through it.", "Kalıcı tünel açık ve bu ad onun üzerinden geliyor.")
+	case problem.IsZero():
+		r.Message = core.T("The permanent tunnel is being opened. This takes up to a minute.", "Kalıcı tünel açılıyor. Bu bir dakikayı bulabilir.")
+	}
+	return r
+}
+
+// TunnelsChanged is called when a permanent tunnel came up or went down.
+func (s *Service) TunnelsChanged() {
+	if s.o.Names == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.base), 10*time.Second)
+	defer cancel()
+	names, err := s.st.Domains(ctx, "")
+	if err != nil {
+		slog.Warn("the state of tunnels was not saved", "err", err)
+		return
+	}
+	for _, d := range names {
+		if d.Via != core.ViaTunnel {
+			continue
+		}
+		switch open, problem := s.o.Names.Tunnel(d.Host); {
+		case open:
+			s.setDomain(ctx, d.Host, domainActive, core.Text{})
+		case problem.IsZero():
+			s.setDomain(ctx, d.Host, domainPending, core.Text{})
+		default:
+			s.setDomain(ctx, d.Host, domainError, problem)
+		}
+	}
+}

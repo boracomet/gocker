@@ -133,7 +133,7 @@ func (p *Principal) AppLevel(appID, repoID string) Level {
 // LevelOn is what this person may do with app a. Whoever created an app manages it, but only as long as their
 // role still lets them create such apps: otherwise a smaller role would take nothing away.
 func (p *Principal) LevelOn(a App) Level {
-	if p != nil && p.UserID != "" && a.CreatedBy == p.UserID && p.Can(CapAppsCreate) && (a.Driver != DriverProcess || p.Can(CapHostRun)) {
+	if p != nil && p.UserID != "" && a.CreatedBy == p.UserID && p.Can(CapAppsCreate) && (!a.OnMachine() || p.Can(CapHostRun)) {
 		return LevelManage
 	}
 	return p.AppLevel(a.ID, a.RepoID)

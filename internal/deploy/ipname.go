@@ -49,8 +49,8 @@ func ipInName(host string) (netip.Addr, bool) {
 }
 
 // ownAddress checks the address a person typed. Without one it takes the public IPv4 address of the machine that
-// receives the visitors of the app: an
-// IPv6 address at home changes every few days and the router usually blocks it, so that one has to be typed.
+// receives the visitors of the app: an IPv6 address at home changes every few days and the router usually blocks it,
+// so that one has to be typed.
 func (s *Service) ownAddress(ctx context.Context, app core.App, typed string) (netip.Addr, error) {
 	if typed = strings.Trim(strings.TrimSpace(typed), "[]"); typed != "" {
 		ip, err := netip.ParseAddr(typed)
@@ -98,7 +98,7 @@ func (s *Service) addIPName(c *gin.Context) {
 	// The certificate authority has to reach the machine, which it cannot inside a home or company network.
 	st, direct := s.proxyStatus(), s.direct(app)
 	https := (direct || st.secure()) && !ip.IsPrivate() && !sharedByProviders.Contains(ip)
-	d, err := s.attach(c.Request.Context(), p, app, ipName(app.Slug, ip), https)
+	d, err := s.attach(c.Request.Context(), p, app, core.Domain{Host: ipName(app.Slug, ip), HTTPS: https}, false)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

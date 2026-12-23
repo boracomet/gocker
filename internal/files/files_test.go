@@ -58,7 +58,7 @@ func TestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}, {ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}} {
+	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}, {ID: "c", Driver: core.DriverCompose}, {ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}} {
 		a.Slug, a.Name, a.Source = a.ID+"-app", a.ID, core.SourceImage
 		if err := st.CreateApp(t.Context(), a, nil, []core.Volume{{Name: "data", Path: "/data/"}}); err != nil {
 			t.Fatal(err)
@@ -67,7 +67,7 @@ func TestFiles(t *testing.T) {
 	b := &box{list: []core.Instance{{ID: "other", AppID: "x", Running: true}, {ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}}}
 	far := &box{list: []core.Instance{{ID: "there", AppID: "f", Running: true}}}
 	confirmed := 0
-	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}})})
+	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}, core.DriverCompose: struct{ core.Driver }{}})})
 	s.o.Drivers.Set(core.Place(core.DriverDocker, "srv_far"), far)
 	who := &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}
 	gin.SetMode(gin.TestMode)
@@ -101,10 +101,13 @@ func TestFiles(t *testing.T) {
 	if confirmed < 4 { // Go asks again when an answer broke off
 		t.Errorf("confirmed %d times", confirmed)
 	}
-	for p, want := range map[string]int{"/apps/a/files?path=etc": 400, "/apps/a/files?path=%2Fa%00": 400, "/apps/p/files": 409, "/apps/none/files": 404} {
+	for p, want := range map[string]int{"/apps/a/files?path=etc": 400, "/apps/a/files?path=%2Fa%00": 400, "/apps/p/files": 409, "/apps/none/files": 404, "/apps/c/files": 409} {
 		if res, _, _ := ask(p); res.StatusCode != want {
 			t.Errorf("%s: %d, want %d", p, res.StatusCode, want)
 		}
+	}
+	if _, body, _ := ask("/apps/c/files"); !strings.Contains(body, "several_containers") {
+		t.Errorf("a project: %s", body)
 	}
 	if res, body, _ := ask("/apps/f/files?path=/far"); res.StatusCode != 200 || far.asked != "there:/far" {
 		t.Errorf("on another server: %d %s %s", res.StatusCode, far.asked, body)

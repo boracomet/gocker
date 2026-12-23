@@ -6,14 +6,16 @@ import { icon } from '../icons.js';
 import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { portProblems } from '../parts.js';
 import { passwordField } from './gate.js';
+import cloudflare from './cloudflare.js';
+import logTargets from './logtargets.js';
 import { possible, elsewhere, create, use } from '../passkey.js';
 
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
 
 export default async function settings({ params, signal, refresh }) {
   const tab = params.tab || 'profile', panel = can('settings.manage');
-  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['variables', t('Shared variables', 'Ortak değişkenler'), '#/settings/variables'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries']], tab, t('Settings', 'Ayarlar')),
-    await ({ profile, sessions, panel: panelTab, variables, registries }[tab] || profile)()];
+  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['variables', t('Shared variables', 'Ortak değişkenler'), '#/settings/variables'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries'], panel && ['cloudflare', 'Cloudflare', '#/settings/cloudflare'], panel && ['logs', t('Send logs', 'Günlük gönderme'), '#/settings/logs']], tab, t('Settings', 'Ayarlar')),
+    await ({ profile, sessions, panel: panelTab, variables, registries, cloudflare: () => cloudflare({ signal, refresh }), logs: () => logTargets({ signal, refresh }) }[tab] || profile)()];
 
   // Variables that several apps use, such as the address of a mail server.
   async function variables() {
