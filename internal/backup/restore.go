@@ -31,6 +31,9 @@ func (s *Service) restoreApp(ctx context.Context, r record, app core.App, userID
 	if err != nil {
 		return nil, err
 	}
+	if m.Version == dumpVersion {
+		return nil, s.restoreDump(ctx, f, m, app, userID)
+	}
 	// The current data and the new data both lie on the disk for a while, next to the safety copy.
 	if err := s.need(s.folder, 2*m.size()+uint64(r.Size)); err != nil {
 		return nil, explain(err, textUnchanged)
@@ -57,12 +60,19 @@ func (s *Service) verify(ctx context.Context, f io.ReadSeeker, r record, app cor
 	if sum != r.SHA256 {
 		return nil, errDamaged.With(errors.New("the file does not match its checksum"))
 	}
+	dump := false
 	return unpackAgain(ctx, f, kindApp, func(m *manifest) error {
 		if m.App == nil {
 			return errDamaged.With(errors.New("the backup names no app"))
 		}
+		dump = m.Version == dumpVersion
 		return s.volumesExist(ctx, app, m)
-	}, func(_ manifestFile, in io.Reader) error { return checkVolume(in) })
+	}, func(_ manifestFile, in io.Reader) error {
+		if dump {
+			return nil // unpack compares the checksum
+		}
+		return checkVolume(in)
+	})
 }
 
 func sumOf(ctx context.Context, f io.ReadSeeker) (sum string, n int64, err error) {
@@ -84,6 +94,9 @@ func unpackAgain(ctx context.Context, f io.ReadSeeker, kind string, accept func(
 // volumesExist refuses to fill storage that the app would never see. When the backup comes from another app, it
 // also refuses to leave storage as it is that the backup says nothing about: the two would not fit together.
 func (s *Service) volumesExist(ctx context.Context, app core.App, m *manifest) error {
+	if m.Version == dumpVersion {
+		return fits(m, app)
+	}
 	vols, err := s.st.Volumes(ctx, app.ID)
 	if err != nil {
 		return err

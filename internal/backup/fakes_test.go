@@ -325,6 +325,19 @@ type fakeDriver struct {
 	onRead   func(ctx context.Context, volume string) (io.ReadCloser, error) // replaces the normal answer
 	onWrite  func(ctx context.Context, volume string) error                  // called before anything is written
 	writeErr []error                                                         // one answer per call; nil works
+	exec     func(s core.ExecSpec) int                                       // a database that can be asked
+}
+
+func (d *fakeDriver) List(ctx context.Context) ([]core.Instance, error) {
+	return []core.Instance{{ID: "c1", AppID: "app_a", DeploymentID: "dep_app_a", Running: true}}, nil
+}
+
+func (d *fakeDriver) Exec(_ context.Context, id string, s core.ExecSpec) (int, error) {
+	d.dep.log("exec")
+	if id != "c1" || d.exec == nil {
+		return 127, nil
+	}
+	return d.exec(s), nil
 }
 
 func (d *fakeDriver) content(app, volume string) map[string]string {

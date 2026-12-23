@@ -72,6 +72,16 @@ jobs:
         env:
           GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5418/postgres
         run: go test -p 2 -timeout 10m ./internal/... ./cmd/...
+      - name: The storage client with MinIO
+        env:
+          GOCKER_TEST_S3: http://127.0.0.1:9000
+          GOCKER_TEST_S3_KEY: gockertest
+          GOCKER_TEST_S3_SECRET: gockertest-secret
+        run: |
+          docker run -d --name minio -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER=gockertest -e MINIO_ROOT_PASSWORD=gockertest-secret minio/minio server /data
+          for i in $(seq 30); do curl -fs http://127.0.0.1:9000/minio/health/live && break; sleep 1; done
+          docker exec minio sh -c 'mc alias set own http://127.0.0.1:9000 gockertest gockertest-secret && mc mb own/gocker'
+          go test -count=1 -run TestReal -v ./internal/s3/
       - name: The database layer with version 14
         env:
           GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5414/postgres

@@ -45,6 +45,8 @@ type fakeEngine struct {
 	inUse           string // an image that cannot be deleted
 	hang            string // requests that begin like this are never answered
 	warnings        []string
+	exec            func(id string, r execRequest, in io.Reader, out io.Writer) int // runs a command
+	execs           map[string]*fakeExec
 }
 
 // ownImage is an image that this panel built for an app.
@@ -256,6 +258,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(200, out)
+	case parts[0] == "exec":
+		f.serveExec(w, r, parts, body, reply)
 	case parts[0] == "containers":
 		f.container(w, r, parts, body, reply, missing)
 	default:
@@ -278,6 +282,47 @@ func (f *fakeEngine) untag(ref string, i *image) {
 				delete(f.images, name)
 			}
 		}
+	}
+}
+
+type fakeExec struct {
+	container string
+	req       execRequest
+	code      int
+	sizes     []string
+}
+
+// serveExec answers /exec/{id}/start, json and resize.
+func (f *fakeEngine) serveExec(w http.ResponseWriter, r *http.Request, parts []string, body []byte, reply func(int, any)) {
+	x := f.execs[parts[1]]
+	switch parts[2] {
+	case "resize":
+		x.sizes = append(x.sizes, r.URL.Query().Get("h")+"x"+r.URL.Query().Get("w"))
+		reply(200, nil)
+	case "json":
+		reply(200, map[string]any{"Running": x.code < 0, "ExitCode": max(x.code, 0)})
+	case "start":
+		if strings.Contains(string(body), `"Detach":true`) { // nobody waits for it
+			x.code = 0
+			reply(200, nil)
+			return
+		}
+		if !strings.Contains(string(body), `"Detach":false`) || r.Header.Get("Upgrade") != "tcp" {
+			f.t.Errorf("start with %s", body)
+		}
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			f.t.Error(err)
+			return
+		}
+		f.mu.Unlock()
+		defer f.mu.Lock()
+		_, _ = io.WriteString(conn, "HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+		code := f.exec(x.container, x.req, buf, conn)
+		f.mu.Lock()
+		x.code = code
+		f.mu.Unlock()
+		_ = conn.Close()
 	}
 }
 
@@ -329,6 +374,18 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 		f.mu.Unlock() // it may stay open while the test goes on
 		defer f.mu.Lock()
 		f.logs(w, r)
+	case action == "exec":
+		var r execRequest
+		if err := json.Unmarshal(body, &r); err != nil {
+			f.t.Error(err)
+		}
+		f.next++
+		eid := fmt.Sprintf("%064x", f.next)
+		if f.execs == nil {
+			f.execs = map[string]*fakeExec{}
+		}
+		f.execs[eid] = &fakeExec{container: id, req: r, code: -1}
+		reply(201, map[string]string{"Id": eid})
 	case action == "stats":
 		s := f.stats[0]
 		f.stats = f.stats[1:]

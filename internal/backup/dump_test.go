@@ -1,0 +1,124 @@
+package backup
+
+import (
+	"encoding/json"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// database makes app_a a PostgreSQL whose databases live in this map.
+func (w *world) database(engine string, holds map[string]string) core.App {
+	a := w.app("app_a", core.StateRunning, map[string]map[string]string{"data": {"base/1": "raw"}})
+	_, err := w.st.DB.Exec(`UPDATE apps SET template_id = ? WHERE id = ?`, engine, a.ID)
+	must(w.t, err)
+	a.TemplateID = engine
+	w.drv.exec = func(s core.ExecSpec) int {
+		env := map[string]string{}
+		for _, v := range s.Env {
+			k, val, _ := strings.Cut(v, "=")
+			env[k] = val
+		}
+		script := s.Cmd[2]
+		switch db := env["GOCKER_DB"]; {
+		case strings.Contains(script, "SELECT datname FROM"):
+			names := make([]string, 0, len(holds))
+			for name := range holds {
+				if name != "roles" {
+					names = append(names, name)
+				}
+			}
+			slices.Sort(names)
+			_, _ = io.WriteString(s.Stdout, strings.Join(names, "\n")+"\n")
+		case strings.Contains(script, "pg_dump"):
+			_, _ = io.WriteString(s.Stdout, holds[db])
+		case strings.Contains(script, "head -c"):
+			raw, err := io.ReadAll(s.Stdin)
+			if err != nil {
+				return 1
+			}
+			if strings.Contains(string(raw), "poison") {
+				_, _ = io.WriteString(s.Stderr, "ERROR: secret row 42")
+				return 1
+			}
+			holds[db] = string(raw)
+		default:
+			w.t.Errorf("unknown script %s", script)
+		}
+		return 0
+	}
+	return a
+}
+
+func TestDatabaseIsNotStopped(t *testing.T) {
+	w := newWorld(t)
+	holds := map[string]string{"roles": "CREATE ROLE x", "app": "v1", "a b=c": "odd"}
+	w.database("postgresql", holds)
+	made := w.make(`{"kind":"app","appId":"app_a"}`)
+	if did := w.dep.did(); strings.Contains(did, "stop") || strings.Contains(did, "read") || !strings.Contains(did, "exec") {
+		t.Fatalf("it did %q", did)
+	}
+	if made.Status != statusDone {
+		t.Fatalf("%+v", made)
+	}
+	raw := w.download(made.ID)
+	m, err := peek(strings.NewReader(raw), kindApp)
+	must(t, err)
+	if m.Version != dumpVersion || m.App.Engine != "postgresql" || len(m.Files) != 3 || m.Files[0].Dump != pgRoles || m.Files[1].Dump != "a b=c" {
+		show, _ := json.Marshal(m)
+		t.Fatalf("%s", show)
+	}
+
+	// It goes back in without a stop, and what was there before is a backup of its own.
+	holds["app"], holds["new"] = "v2", "came later"
+	w.ok("POST", "/backups/"+made.ID+"/restore", `{}`, nil)
+	l := w.idle()
+	if holds["app"] != "v1" || holds["new"] != "came later" || len(l.Items) != 2 || strings.Contains(w.dep.did(), "stop") {
+		t.Fatalf("%v %d", holds, len(l.Items))
+	}
+
+	// A database that refuses gets its earlier data again, and its words stay in the log.
+	holds["app"] = "poison"
+	bad := w.make(`{"kind":"app","appId":"app_a"}`)
+	holds["app"], holds["a b=c"] = "v3", "changed"
+	w.ok("POST", "/backups/"+bad.ID+"/restore", `{}`, nil)
+	after := w.item(bad.ID)
+	if holds["app"] != "v3" || holds["a b=c"] != "changed" || !strings.Contains(after.Error, "geri kondu") || strings.Contains(after.Error, "secret row") {
+		t.Fatalf("%v %s", holds, after.Error)
+	}
+}
+
+func TestDatabaseThatCannotDump(t *testing.T) {
+	w := newWorld(t)
+	w.database("mysql", nil)
+	w.drv.exec = func(s core.ExecSpec) int { return 1 }
+	made := w.make(`{"kind":"app","appId":"app_a"}`)
+	m, err := peek(strings.NewReader(w.download(made.ID)), kindApp)
+	must(t, err)
+	if did := w.dep.did(); m.Version != formatVersion || m.Files[0].Volume != "data" || !strings.Contains(did, "stop") {
+		t.Fatalf("%+v, did %q", m, did)
+	}
+}
+
+func TestDumpNeedsItsDatabase(t *testing.T) {
+	w := newWorld(t)
+	w.database("postgresql", map[string]string{"roles": "", "app": "v1"})
+	made := w.make(`{"kind":"app","appId":"app_a"}`)
+	set := func(q string) {
+		_, err := w.st.DB.Exec(q)
+		must(t, err)
+		w.ok("POST", "/backups/"+made.ID+"/restore", `{}`, nil)
+	}
+	_, err := w.st.DB.Exec(`UPDATE apps SET template_id = 'mysql'`)
+	must(t, err)
+	if _, code, _, _ := w.call("owner", "POST", "/backups/"+made.ID+"/restore", `{}`, true); code != "other_database" {
+		t.Errorf("another kind of database: %s", code)
+	}
+	set(`UPDATE apps SET template_id = 'postgresql', desired = 'stopped'`)
+	if v := w.item(made.ID); !strings.Contains(v.Error, "Önce bu uygulamayı başlatın") {
+		t.Errorf("%s", v.Error)
+	}
+}

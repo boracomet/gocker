@@ -99,23 +99,27 @@ func (l *dockerLogs) next() error {
 		_, _ = l.stdout.Write(buf[:n])
 		return err
 	}
+	return nextFrame(l.src, l.stdout, l.stderr)
+}
+
+func nextFrame(src io.Reader, stdout, stderr io.Writer) error {
 	var head [8]byte
-	if _, err := io.ReadFull(l.src, head[:]); err != nil {
+	if _, err := io.ReadFull(src, head[:]); err != nil {
 		return err // io.EOF between two frames is the normal end
 	}
-	w := l.stdout
+	w := stdout
 	switch head[0] {
 	case 0, 1:
 	case 2:
-		w = l.stderr
+		w = stderr
 	case 3: // the engine itself failed, for example because the log file is damaged
-		why, _ := io.ReadAll(io.LimitReader(l.src, min(int64(binary.BigEndian.Uint32(head[4:])), maxErrorBody)))
-		_, _ = l.stdout.Write([]byte("[engine] " + strings.TrimSpace(string(why)) + "\n"))
+		why, _ := io.ReadAll(io.LimitReader(src, min(int64(binary.BigEndian.Uint32(head[4:])), maxErrorBody)))
+		_, _ = stderr.Write([]byte("[engine] " + strings.TrimSpace(string(why)) + "\n"))
 		return errors.New("the engine could not read the log")
 	default:
-		return fmt.Errorf("unknown log stream %d", head[0])
+		return fmt.Errorf("unknown output stream %d", head[0])
 	}
-	_, err := io.CopyN(w, l.src, int64(binary.BigEndian.Uint32(head[4:])))
+	_, err := io.CopyN(w, src, int64(binary.BigEndian.Uint32(head[4:])))
 	if errors.Is(err, io.EOF) {
 		err = io.ErrUnexpectedEOF
 	}

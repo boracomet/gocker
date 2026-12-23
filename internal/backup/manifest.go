@@ -15,6 +15,7 @@ const (
 	kindApp   = "app"
 
 	formatVersion = 1
+	dumpVersion   = 2 // an app backup with dumps: older programs must not take their files for volumes
 	manifestName  = "manifest.json"
 	dbName        = "gocker.db"
 	keyName       = "secret.key"
@@ -50,6 +51,7 @@ type manifestApp struct {
 	Driver string `json:"driver"`
 
 	Unused []string `json:"unused,omitempty"` // volumes that held nothing yet and are not among the files
+	Engine string   `json:"engine,omitempty"` // the database that wrote the files; "" when they are volumes
 }
 
 type manifestFile struct {
@@ -58,6 +60,7 @@ type manifestFile struct {
 	SHA256 string `json:"sha256"`
 	Volume string `json:"volume,omitempty"`
 	Path   string `json:"path,omitempty"` // where the app sees the volume
+	Dump   string `json:"dump,omitempty"` // the database in this file, or dumpAll
 }
 
 func newManifest(kind string, at time.Time) manifest {
@@ -75,10 +78,11 @@ func volumeFile(volume string) string { return "volumes/" + volume + ".tar" }
 // check decides whether a manifest describes a backup of this kind. The names of all files come from
 // here on: nothing an archive says is ever used as a path.
 func (m *manifest) check(kind string) error {
-	if m.Version > formatVersion {
+	if m.Version > dumpVersion || m.Kind != kindApp && m.Version > formatVersion {
 		return errNewerFormat
 	}
-	if m.Version != formatVersion || m.Kind == "" || len(m.Files) == 0 {
+	dumps := m.Version == dumpVersion && m.Kind == kindApp && m.App != nil && engines[m.App.Engine].dump != nil
+	if m.Version != formatVersion && !dumps || m.Kind == "" || len(m.Files) == 0 {
 		return errDamaged
 	}
 	if m.Kind != kind {
@@ -101,6 +105,9 @@ func (m *manifest) check(kind string) error {
 }
 
 func (m *manifest) expects(f manifestFile) bool {
+	if m.Version == dumpVersion {
+		return f.Dump != "" && f.Volume == "" && len(f.Dump) <= 256 && dumpFile.MatchString(f.Name)
+	}
 	if m.Kind == kindApp {
 		return volumePattern.MatchString(f.Volume) && f.Name == volumeFile(f.Volume)
 	}

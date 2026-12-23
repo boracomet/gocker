@@ -33,6 +33,7 @@ type engine struct {
 	api     string // chosen API version, e.g. "1.47"
 	podman  bool
 	version string // of the engine, for people
+	dial    func(ctx context.Context) (net.Conn, error)
 	down    func() // called when the engine cannot be reached any more
 
 	quick, slow time.Duration
@@ -92,7 +93,7 @@ func newEngine(host string) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	dial := func(ctx context.Context, _, _ string) (c net.Conn, err error) {
+	dial := func(ctx context.Context) (c net.Conn, err error) {
 		if network == "npipe" {
 			c, err = dialPipe(ctx, addr)
 		} else {
@@ -103,8 +104,8 @@ func newEngine(host string) (*engine, error) {
 		}
 		return c, nil
 	}
-	return &engine{host: host, quick: quickTime, slow: slowTime, http: &http.Client{
-		Transport: &http.Transport{DialContext: dial, DisableCompression: true, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
+	return &engine{host: host, quick: quickTime, slow: slowTime, dial: dial, http: &http.Client{
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableCompression: true, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
 		// The engine never redirects; following one could send data elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil

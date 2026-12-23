@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,6 +35,12 @@ func (s *Service) backupApp(ctx context.Context, r *record, app core.App, patien
 	}
 	if err := s.need(s.folder, s.guess(ctx, app.ID)); err != nil {
 		return nil, err
+	}
+	switch err := s.backupByDump(ctx, r, app); {
+	case err == nil || ctx.Err() != nil || hasCode(err, "no_space"):
+		return nil, err
+	case !errors.Is(err, errNoDump): // the files are still a good copy, only the app has to stop for them
+		slog.Warn("backup: the database did not write its data out, copying its files instead", "app", app.ID, "err", err)
 	}
 	p, err := s.pause(ctx, app.ID, "", patience)
 	if err != nil {
