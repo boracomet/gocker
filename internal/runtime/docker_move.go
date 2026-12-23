@@ -197,8 +197,7 @@ func (d *Docker) startFront(ctx context.Context, e *engine, panel, name string) 
 		},
 	}
 	for folder, volume := range map[string]string{"/data": name + "-data", "/config": name + "-config"} {
-		m := mount{Type: "volume", Source: volume, Target: folder}
-		m.VolumeOptions.Labels = panelLabels(panel, labels{labelFront: "true"})
+		m := mount{Type: "volume", Source: volume, Target: folder, VolumeOptions: &volumeOptions{panelLabels(panel, labels{labelFront: "true"})}}
 		r.HostConfig.Mounts = append(r.HostConfig.Mounts, m)
 	}
 	id, err := e.create(ctx, name, r)

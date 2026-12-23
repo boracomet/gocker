@@ -23,9 +23,10 @@ type (
 		Source        string
 		Target        string
 		ReadOnly      bool
-		VolumeOptions struct{ Labels labels }
+		VolumeOptions *volumeOptions `json:",omitempty"` // engines refuse it next to a folder
 	}
-	logConfig struct {
+	volumeOptions struct{ Labels labels }
+	logConfig     struct {
 		Type   string
 		Config map[string]string
 	}
@@ -110,8 +111,7 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cor
 		volumes = append(volumes, core.Volume{Name: autoVolume(f), Path: f})
 	}
 	for _, v := range volumes {
-		m := mount{Type: "volume", Source: volumeName(s.App.ID, v.Name), Target: v.Path}
-		m.VolumeOptions.Labels = volumeLabels(panel, s.App.ID, v.Name)
+		m := mount{Type: "volume", Source: volumeName(s.App.ID, v.Name), Target: v.Path, VolumeOptions: &volumeOptions{volumeLabels(panel, s.App.ID, v.Name)}}
 		r.HostConfig.Mounts = append(r.HostConfig.Mounts, m)
 	}
 	return r
