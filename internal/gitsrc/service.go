@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
@@ -38,6 +39,8 @@ type Detected struct {
 	BuildCmd   string      `json:"buildCmd"`
 	RunCmd     string      `json:"runCmd"`
 	Notes      []core.Text `json:"notes"`
+
+	Compose *compose.Outline `json:"compose"` // nil when there is no compose file
 }
 
 // Service is the Git module.

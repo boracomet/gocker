@@ -43,6 +43,7 @@ type (
 		RestartPolicy *struct{ Name string } `json:",omitempty"`
 		LogConfig     *logConfig             `json:",omitempty"`
 		Init          *bool                  `json:",omitempty"`
+		UsernsMode    string                 `json:",omitempty"`
 	}
 	endpoint      struct{ Aliases []string }
 	createRequest struct {

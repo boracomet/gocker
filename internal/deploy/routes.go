@@ -5,17 +5,18 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// point sends an app's traffic to addr; "" shows visitors a friendly page instead.
-func (s *Service) point(ctx context.Context, appID, addr string) {
+// point sends an app's traffic to an instance; an empty one shows visitors a friendly page instead.
+func (s *Service) point(ctx context.Context, appID string, to core.Instance) {
 	s.mu.Lock()
 	l := s.laneLocked(appID)
-	l.target = addr
+	l.target, l.ports = to.Addr, to.Ports
 	s.mu.Unlock()
 	s.applyRoutes(ctx)
 }
@@ -54,27 +55,36 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	if err != nil {
 		return nil, nil, err
 	}
-	targets, seen := s.snapshotTargets()
+	targets := s.snapshotTargets()
 	far := map[string][]core.Route{}
 	farAt := map[string]int{} // place of an app in the table of its server
 	owner := map[string]string{}
+	parts := map[string]core.App{}
 	at := make(map[string]int, len(apps))
 	routes := make([]core.Route, 0, len(apps))
 	for _, a := range apps {
+		to := targets[a.ID]
+		if a.Driver == core.DriverCompose {
+			parts[a.ID] = a
+		}
 		if !a.Web || a.Port == 0 {
 			continue
 		}
 		at[a.ID] = len(routes)
 		routes = append(routes, core.Route{
-			AppID: a.ID, AppName: a.Name, Target: targets[a.ID],
+			AppID: a.ID, AppName: a.Name, Target: to.addr,
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
 		if s.direct(a) {
 			owner[a.ID] = a.ServerID
 			r := core.Route{AppID: a.ID, AppName: a.Name}
 			// Until the app was looked at, the database knows best: the server must not show it as stopped meanwhile.
-			if id := places[a.CurrentID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (targets[a.ID] != "" || !seen[a.ID]) {
-				r.Inside = net.JoinHostPort(id[:12], strconv.Itoa(a.Port)) // a container answers to the start of its ID
+			if id := places[a.CurrentID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
+				name := id[:12] // a container answers to the start of its ID
+				if a.Driver == core.DriverCompose {
+					name = core.InsideName(a.ID, a.Compose.Service)
+				}
+				r.Inside = net.JoinHostPort(name, strconv.Itoa(a.Port))
 			}
 			farAt[a.ID] = len(far[a.ServerID])
 			far[a.ServerID] = append(far[a.ServerID], r)
@@ -82,6 +92,21 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	}
 	serverOf := map[string]string{}
 	for _, d := range domains {
+		if a, ok := parts[d.AppID]; ok && d.Service != "" {
+			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
+			r := core.Route{AppID: a.ID, AppName: a.Name, Hosts: []core.RouteHost{{Host: d.Host, HTTPS: d.HTTPS}}}
+			if !s.direct(a) {
+				r.Target = to.ports[key]
+				routes = append(routes, r)
+				continue
+			}
+			if a.CurrentID != "" && a.Desired == core.StateRunning && (to.ports[key] != "" || !to.seen) {
+				r.Inside = net.JoinHostPort(core.InsideName(a.ID, d.Service), strconv.Itoa(d.Port))
+			}
+			serverOf[d.Host] = a.ServerID
+			far[a.ServerID] = append(far[a.ServerID], r)
+			continue
+		}
 		if server := owner[d.AppID]; server != "" {
 			serverOf[d.Host] = server
 			r := &far[server][farAt[d.AppID]]
@@ -111,8 +136,10 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 
 // hostOf is the name a new version is asked for: some frameworks refuse names they do not know.
 func (s *Service) hostOf(ctx context.Context, app core.App) string {
-	if ds, err := s.st.Domains(ctx, app.ID); err == nil && len(ds) > 0 {
-		return ds[0].Host
+	if ds, err := s.st.Domains(ctx, app.ID); err == nil {
+		if i := slices.IndexFunc(ds, func(d core.Domain) bool { return d.Service == "" }); i >= 0 {
+			return ds[i].Host
+		}
 	}
 	return app.Slug + ".localhost"
 }

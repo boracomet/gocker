@@ -34,24 +34,33 @@ func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App
 	tick := time.NewTicker(s.tm.healthTick)
 	defer tick.Stop()
 	begin := time.Now()
+	settled := begin
 	restarts := inst.Restarts
+	patient := app.Driver == core.DriverCompose // its parts may fail a few times until the ones they need are there
 	for {
+		var last error
 		// A driver that does not answer for a moment is no reason to give up: only a clear answer counts.
 		if now, err := s.find(ctx, drv, inst.ID); err == nil {
-			switch {
-			case now == nil:
+			if now == nil {
 				return inst, diedError(-1)
-			case !now.Running || now.Restarts > restarts:
-				return inst, diedError(now.ExitCode)
-			case now.Addr != "":
+			}
+			if !now.Running || now.Restarts > restarts {
+				last = diedError(now.ExitCode)
+				if !patient || time.Since(begin) > s.tm.sortOut {
+					return inst, last
+				}
+				restarts, settled = now.Restarts, time.Now()
+			}
+			if now.Addr != "" {
 				inst.Addr = now.Addr
 			}
+			inst.Ports = now.Ports
 		}
-		var last error
 		switch {
+		case last != nil:
 		case app.Port > 0:
 			last = probe(ctx, app, host, inst.Addr)
-		case time.Since(begin) < s.tm.settle:
+		case time.Since(settled) < s.tm.settle:
 			last = errSettling
 		}
 		if last == nil {

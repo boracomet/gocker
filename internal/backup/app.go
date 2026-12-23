@@ -134,12 +134,38 @@ func (s *Service) saveApp(ctx context.Context, r *record, app core.App, copied f
 	})
 }
 
+// volumes lists the storage of an app. That of a project of several containers is only known where it runs.
+func (s *Service) volumes(ctx context.Context, app core.App) ([]core.Volume, error) {
+	if app.Driver != core.DriverCompose {
+		return s.st.Volumes(ctx, app.ID)
+	}
+	d, err := s.driver(app)
+	if err != nil {
+		return nil, err
+	}
+	k, ok := d.(interface {
+		StoredVolumes(ctx context.Context, appID string) ([]string, error)
+	})
+	if !ok {
+		return nil, errNoDriver
+	}
+	names, err := k.StoredVolumes(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.Volume, len(names))
+	for i, n := range names {
+		out[i].Name = n
+	}
+	return out, nil
+}
+
 func copyName(work string, i int) string { return filepath.Join(work, strconv.Itoa(i)+".tar") }
 
 // copyVolumes reads every volume into a file of its own: a tar has to say how long an entry is before its
 // content, and plain copying keeps the app stopped for the shortest time. unused are volumes without any data yet.
 func (s *Service) copyVolumes(ctx context.Context, drv core.Driver, app core.App, work string) (files []manifestFile, unused []string, err error) {
-	vols, err := s.st.Volumes(ctx, app.ID)
+	vols, err := s.volumes(ctx, app)
 	if err != nil {
 		return nil, nil, err
 	}

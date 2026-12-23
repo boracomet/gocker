@@ -46,6 +46,12 @@ CREATE TABLE servers ( -- other machines this panel runs apps on, reached over S
 ) STRICT;
 ALTER TABLE apps ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- '' = this machine
 ALTER TABLE deployments ADD COLUMN server_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN compose TEXT NOT NULL DEFAULT '{}'; -- of an app of several containers, core.Compose as JSON
+CREATE TABLE app_compose ( -- compose files that no repository holds; they can hold passwords
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, text_enc TEXT NOT NULL
+) STRICT;
+ALTER TABLE domains ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of such an app, '' = the one that answers the visitors
+ALTER TABLE domains ADD COLUMN port INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE left_behind ( -- data of an app that stayed on a machine when the app moved away
   app_id TEXT NOT NULL, server_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (app_id, server_id)
 ) STRICT;

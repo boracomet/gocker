@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"time"
 
@@ -31,7 +32,7 @@ func (s *Service) change(ctx context.Context, appID string, fn func(ctx context.
 		return err
 	}
 	// The change is finished even when the browser goes away in the middle of it.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.allowance(app))
 	defer cancel()
 	drv, err := s.driver(ctx, app.Place())
 	if err != nil {
@@ -75,7 +76,7 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 		if s.held(app.ID) {
 			return errHeld
 		}
-		s.point(ctx, app.ID, "")
+		s.point(ctx, app.ID, core.Instance{})
 		if err := s.halt(ctx, drv, cur.InstanceID, s.patience(ctx, app.ID)); err != nil {
 			return plain(err, "stop_failed", textNotStopped)
 		}
@@ -109,7 +110,7 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 	s.mu.Lock() // somebody took care of it: earlier crashes no longer count
 	s.laneLocked(app.ID).w = watching(inst, s.now())
 	s.mu.Unlock()
-	s.point(ctx, app.ID, inst.Addr)
+	s.point(ctx, app.ID, inst)
 	return nil
 }
 
@@ -124,7 +125,7 @@ func (s *Service) Stop(ctx context.Context, appID string) error {
 		if err := s.st.SetAppDesired(ctx, app.ID, core.StateStopped); err != nil {
 			return err
 		}
-		s.point(ctx, app.ID, "")
+		s.point(ctx, app.ID, core.Instance{})
 		if err := s.halt(ctx, drv, cur.InstanceID, s.tm.dataGrace); err != nil {
 			if back := s.st.SetAppDesired(context.WithoutCancel(ctx), app.ID, app.Desired); back != nil {
 				slog.Error("app is still marked as stopped", "app", app.ID, "err", back)
@@ -156,9 +157,33 @@ func (s *Service) find(ctx context.Context, drv core.Driver, id string) (*core.I
 	return nil, nil
 }
 
+// allowance is how long a change of a running app may take. Several containers wait for each other.
+func (s *Service) allowance(app core.App) time.Duration {
+	if app.Driver == core.DriverCompose {
+		return 2*time.Minute + 4*s.tm.launch
+	}
+	return 2 * time.Minute
+}
+
 func (s *Service) launch(ctx context.Context, drv core.Driver, spec core.InstanceSpec) (core.Instance, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.tm.launch)
+	return s.launchTo(ctx, drv, spec, nil)
+}
+
+// teller is a driver that has something to say while it starts an app.
+type teller interface {
+	StartLogged(ctx context.Context, spec core.InstanceSpec, log io.Writer) (core.Instance, error)
+}
+
+func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.InstanceSpec, log io.Writer) (core.Instance, error) {
+	limit := s.tm.launch
+	if spec.App.Driver == core.DriverCompose { // its parts wait for each other
+		limit *= 3
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	if t, ok := drv.(teller); ok && log != nil {
+		return t.StartLogged(ctx, spec, log)
+	}
 	return drv.Start(ctx, spec)
 }
 
@@ -189,6 +214,10 @@ func (s *Service) halt(ctx context.Context, drv core.Driver, id string, grace ti
 // patience is how long an app may take to end before it is killed. One that keeps data, above all a database,
 // has to write everything down first.
 func (s *Service) patience(ctx context.Context, appID string) time.Duration {
+	app, err := s.st.App(ctx, appID)
+	if err != nil || app.Driver == core.DriverCompose { // its storage is described in its own file
+		return s.tm.dataGrace
+	}
 	if vols, err := s.st.Volumes(ctx, appID); err == nil && len(vols) == 0 {
 		return s.tm.grace
 	}
@@ -237,7 +266,9 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 	}
 	inst, err := drv.StartExisting(ctx, cur.InstanceID)
 	if err != nil {
-		if there, lerr := s.find(ctx, drv, cur.InstanceID); lerr != nil || there != nil || cur.Artifact == "" {
+		// Of several containers some may be missing; then the stored version brings them back.
+		there, lerr := s.find(ctx, drv, cur.InstanceID)
+		if lerr != nil || cur.Artifact == "" || (there != nil && app.Driver != core.DriverCompose) {
 			return inst, err
 		}
 		env, eerr := s.st.Env(ctx, app.ID)
@@ -391,7 +422,7 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 	if err := s.st.SetAppDesired(ctx, app.ID, core.StateStopped); err != nil {
 		return err
 	}
-	s.point(ctx, app.ID, "")
+	s.point(ctx, app.ID, core.Instance{})
 	failed := core.T("Not everything could be removed, so the app is still listed. Please try again in a moment.",
 		"Her şey kaldırılamadı, bu yüzden uygulama hâlâ listede. Lütfen birazdan tekrar deneyin.")
 	all, err := s.list(ctx, drv)
@@ -400,7 +431,7 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 	}
 	grace := s.patience(ctx, app.ID)
 	for _, i := range all {
-		if i.AppID != app.ID {
+		if i.AppID != app.ID || app.Compose.Project != "" { // a project that existed before us goes on without us
 			continue
 		}
 		_ = s.halt(ctx, drv, i.ID, grace) // Remove ends it if this did not
@@ -415,6 +446,11 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 		}
 		for _, name := range names {
 			if err := drv.RemoveVolume(ctx, app.ID, name); err != nil {
+				return plain(err, "delete_failed", failed)
+			}
+		}
+		if app.Driver == core.DriverCompose && app.Compose.Project == "" { // only the driver knows its storage
+			if err := s.dropData(ctx, drv, app.ID, app.ServerID); err != nil {
 				return plain(err, "delete_failed", failed)
 			}
 		}

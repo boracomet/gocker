@@ -97,7 +97,7 @@ func (s *Service) volumesExist(ctx context.Context, app core.App, m *manifest) e
 	if m.Version == dumpVersion {
 		return fits(m, app)
 	}
-	vols, err := s.st.Volumes(ctx, app.ID)
+	vols, err := s.volumes(ctx, app)
 	if err != nil {
 		return err
 	}

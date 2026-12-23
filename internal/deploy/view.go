@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -82,11 +83,11 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 		if a.Web && a.Port > 0 {
 			v.LocalURL = s.o.Router.LocalURL(a.Slug)
 			v.URL = v.LocalURL
-			for _, d := range v.Domains {
-				if d.Status == domainActive {
-					v.URL = s.domainURL(a, d)
-					break
-				}
+		}
+		for _, main := range []bool{true, false} { // the name of another part is better than none
+			i := slices.IndexFunc(v.Domains, func(d core.Domain) bool { return d.Status == domainActive && (d.Service == "") == main })
+			if i >= 0 && (v.URL == v.LocalURL) && (main || v.LocalURL == "") {
+				v.URL = s.domainURL(a, v.Domains[i])
 			}
 		}
 		out = append(out, v)

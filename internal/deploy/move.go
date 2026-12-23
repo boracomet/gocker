@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"path"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -41,6 +42,9 @@ var (
 	errOnlyContainers = core.Conflict("not_movable", core.T(
 		"Only apps in containers can move to another machine. This one runs directly on this machine.",
 		"Başka bir makineye yalnızca konteynerdeki uygulamalar taşınabilir. Bu uygulama doğrudan bu makinede çalışıyor."))
+	errOldProject = core.Conflict("not_movable", core.T(
+		"This project existed before Gocker, and its files lie in a folder of this machine. Create it anew as an app to be able to move it.",
+		"Bu proje Gocker'dan önce de vardı ve dosyaları bu makinenin bir klasöründe duruyor. Taşıyabilmek için onu yeni bir uygulama olarak oluşturun."))
 	errAlreadyThere = core.Conflict("already_there", core.T("The app already runs there.", "Uygulama zaten orada çalışıyor."))
 	errSameEngine   = core.Conflict("same_machine", core.T(
 		"Both addresses lead to the same Docker, so there is nothing to move.",
@@ -75,7 +79,7 @@ func (s *Service) checkPlace(driver, server string) error {
 	switch {
 	case server == "":
 		return nil
-	case driver != core.DriverDocker:
+	case driver == core.DriverProcess:
 		return errOnlyContainers
 	case s.o.Drivers.Get(core.Place(driver, server)) == nil:
 		return errNoServer
@@ -90,8 +94,10 @@ func (s *Service) Move(ctx context.Context, appID, server, userID string) (*core
 		return nil, err
 	}
 	switch {
-	case app.Driver != core.DriverDocker:
+	case app.Driver == core.DriverProcess:
 		return nil, errOnlyContainers
+	case app.Compose.Project != "":
+		return nil, errOldProject
 	case app.ServerID == server:
 		return nil, errAlreadyThere
 	}
@@ -132,6 +138,9 @@ func (r *rollout) bring(ctx context.Context) error {
 		return err
 	}
 	r.say(join(core.T("Moving to:", "Taşınıyor:"), r.s.whereText(r.d.ServerID)))
+	if r.app.Driver == core.DriverCompose {
+		return r.bringParts(ctx, cur.Artifact, here.Platform == there.Platform)
+	}
 	copied := func() error {
 		if here.Platform != there.Platform || cur.Artifact == "" {
 			return errors.ErrUnsupported
@@ -169,6 +178,34 @@ func (r *rollout) bring(ctx context.Context) error {
 			"%s yeni makinede indirilemedi. O makinenin internete çıkabildiğini kontrol edin.", ref))
 	}
 	return err
+}
+
+// bringParts does it for a project of several containers. Its files are the same on every machine; its images are
+// built anew when the other machine has another kind of processor.
+func (r *rollout) bringParts(ctx context.Context, artifact string, same bool) (err error) {
+	src, ok := r.from.(*runtime.Compose)
+	dst, ok2 := r.drv.(*runtime.Compose)
+	if !ok || !ok2 {
+		return errOnlyContainers
+	}
+	if same {
+		r.say(core.T("Copying the program.", "Program kopyalanıyor."))
+		if r.d.Artifact, err = dst.Bring(ctx, src, r.app, artifact, r.d.ID, r.log); err == nil || ctx.Err() != nil {
+			return err
+		}
+		slog.Warn("images not copied, building them again", "app", r.app.ID, "err", err)
+	}
+	r.say(core.T("Building the same version on the new machine.", "Aynı sürüm yeni makinede hazırlanıyor."))
+	dir := filepath.Join(r.s.o.DataDir, "work", r.d.ID)
+	defer func() {
+		if err := removeTree(dir); err != nil {
+			slog.Warn("work folder not removed", "dir", dir, "err", err)
+		}
+	}()
+	if err := src.Unpack(ctx, artifact, dir); err != nil {
+		return err
+	}
+	return r.make(ctx, dir)
 }
 
 func copyImage(ctx context.Context, src, dst mover, artifact string) error {
@@ -358,13 +395,17 @@ func (r *rollout) leave(ctx context.Context) {
 func (s *Service) pruneAway(appID, server string) {
 	ctx, cancel := context.WithTimeout(s.base, s.tm.prune)
 	defer cancel()
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return // deleted meanwhile
+	}
 	others, err := s.ids(ctx, `SELECT DISTINCT server_id FROM deployments WHERE app_id=? AND server_id<>? AND artifact<>''`, appID, server)
 	if err != nil {
 		slog.Warn("old versions on other machines not looked up", "app", appID, "err", err)
 		return
 	}
 	for _, other := range others {
-		drv := s.o.Drivers.Get(core.Place(core.DriverDocker, other))
+		drv := s.o.Drivers.Get(core.Place(app.Driver, other))
 		if drv == nil {
 			continue
 		}
@@ -412,8 +453,12 @@ func (s *Service) dropLeft(ctx context.Context, appID string) {
 	if err != nil {
 		slog.Warn("data on other machines not looked up", "app", appID, "err", err)
 	}
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return
+	}
 	for _, l := range items {
-		drv, err := s.driver(ctx, core.Place(core.DriverDocker, l.ServerID))
+		drv, err := s.driver(ctx, core.Place(app.Driver, l.ServerID))
 		if err == nil {
 			err = s.dropData(ctx, drv, appID, l.ServerID)
 		}

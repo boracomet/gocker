@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/boracomet/gocker/internal/backup"
 	"github.com/boracomet/gocker/internal/build"
 	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/config"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/deploy"
@@ -147,6 +149,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	drivers := core.NewDrivers(map[string]core.Driver{
 		core.DriverDocker:  docker,
 		core.DriverProcess: process,
+		core.DriverCompose: gruntime.NewCompose(gruntime.ComposeOptions{Docker: docker, Dir: cfg.Path("compose"), Store: st}),
 	})
 
 	machines, err := servers.New(servers.Options{
@@ -355,9 +358,36 @@ func setting(st *store.Store, key string) string {
 }
 
 func detect(dir, sub string) (gitsrc.Detected, error) {
+	several := composeIn(dir, sub)
 	_, p, err := build.Find(dir, core.App{RootDir: sub})
 	if err != nil {
+		if several != nil { // that is all it needs
+			return gitsrc.Detected{Compose: several}, nil
+		}
 		return gitsrc.Detected{}, err
 	}
-	return gitsrc.Detected{Language: p.Lang, Label: p.Label, Dockerfile: p.HasDockerfile, Port: p.Port, BuildCmd: p.BuildCmd, RunCmd: p.RunCmd, Notes: p.Notes}, nil
+	return gitsrc.Detected{Compose: several, Language: p.Lang, Label: p.Label, Dockerfile: p.HasDockerfile, Port: p.Port, BuildCmd: p.BuildCmd, RunCmd: p.RunCmd, Notes: p.Notes}, nil
+}
+
+// composeIn looks for a compose file in the folder sub of the code in dir. One that cannot be read counts as none.
+func composeIn(dir, sub string) *compose.Outline {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	for _, name := range compose.Names {
+		f, err := root.Open(filepath.Join(filepath.FromSlash(sub), name))
+		if err != nil {
+			continue
+		}
+		text, err := io.ReadAll(io.LimitReader(f, compose.MaxText+1))
+		_ = f.Close()
+		if o, perr := compose.Peek(text); err == nil && perr == nil {
+			o.File = name
+			return &o
+		}
+		return nil
+	}
+	return nil
 }

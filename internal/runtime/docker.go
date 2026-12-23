@@ -32,6 +32,7 @@ type DockerOptions struct {
 	Dial    func(ctx context.Context) (net.Conn, error)
 	Panel   func() (string, error)
 	Forward func(addr string) string
+	Socket  func() string // of that engine, on its own machine
 }
 
 // Docker runs apps in containers, with Docker or anything that speaks its API.

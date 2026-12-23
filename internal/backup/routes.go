@@ -124,7 +124,7 @@ type appName struct {
 
 // choice returns the apps with storage that somebody may manage. For the others there is nothing to copy.
 func (s *Service) choice(ctx context.Context, p *core.Principal, apps map[string]core.App) ([]appName, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT DISTINCT app_id FROM app_volumes`)
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id FROM app_volumes UNION SELECT id FROM apps WHERE driver='compose'`)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (s *Service) managed(ctx context.Context, p *core.Principal, appID string) 
 }
 
 func (s *Service) hasStorage(ctx context.Context, app core.App) error {
-	vols, err := s.st.Volumes(ctx, app.ID)
+	vols, err := s.volumes(ctx, app)
 	if err == nil && len(vols) == 0 {
 		return errNoStorage
 	}

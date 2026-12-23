@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
 )
@@ -18,21 +19,22 @@ import (
 // rollout is one deployment while it runs. The lane is held only once the new version is built, so what is live
 // stays looked after while a build takes long.
 type rollout struct {
-	s     *Service
-	lane  *lane
-	held  bool // the lane is ours
-	job   *job
-	d     core.Deployment
-	app   core.App
-	env   []core.EnvVar
-	vols  []core.Volume
-	data  bool // two copies must not run at the same time
-	drv   core.Driver
-	wrote bool        // a move has begun to write data on the new machine
-	from  core.Driver // runs the old version: another one than drv when the app moves to another machine
-	log   *deployLog
-	old   *core.Deployment // what is live now, nil the first time
-	free  func()           // gives the build slot back
+	s      *Service
+	lane   *lane
+	held   bool // the lane is ours
+	job    *job
+	d      core.Deployment
+	app    core.App
+	env    []core.EnvVar
+	vols   []core.Volume
+	data   bool // two copies must not run at the same time
+	shared bool // the new version uses the containers of the old one
+	drv    core.Driver
+	wrote  bool        // a move has begun to write data on the new machine
+	from   core.Driver // runs the old version: another one than drv when the app moves to another machine
+	log    *deployLog
+	old    *core.Deployment // what is live now, nil the first time
+	free   func()           // gives the build slot back
 }
 
 // run carries out one deployment and returns it with its final status, and the driver when one was used.
@@ -108,6 +110,9 @@ func (r *rollout) do(ctx context.Context) error {
 	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if err := r.step(ctx, core.DeployStarting); err != nil {
 		return err
+	}
+	if r.app.Driver == core.DriverCompose && r.old != nil && !r.moving() {
+		return r.update(ctx)
 	}
 	if r.data && r.old != nil {
 		return r.replace(ctx)
@@ -222,7 +227,7 @@ func (r *rollout) artifact(ctx context.Context) error {
 	case r.d.Artifact != "":
 		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
 		return nil
-	case r.app.Source == core.SourceGit:
+	case r.app.Source == core.SourceGit || r.app.Source == core.SourceCompose:
 		err = r.build(ctx)
 	default:
 		r.say(core.Tf("Downloading %s", "%s indiriliyor", r.app.Image))
@@ -252,6 +257,19 @@ func (r *rollout) build(ctx context.Context) error {
 			slog.Warn("work folder not removed", "dir", dir, "err", err)
 		}
 	}()
+	if r.app.Source == core.SourceCompose {
+		text, err := r.s.st.ComposeText(ctx, r.app.ID)
+		if err != nil {
+			return err
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, compose.Names[0]), []byte(text), 0o600); err != nil {
+			return err
+		}
+		return r.make(ctx, dir)
+	}
 	commit, err := r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
 	if err != nil {
 		return plain(err, "checkout_failed", core.T(
@@ -259,6 +277,11 @@ func (r *rollout) build(ctx context.Context) error {
 			"Kod alınamadı. Deponun hâlâ bağlı olduğunu ve dalın var olduğunu kontrol edin."))
 	}
 	r.d.CommitSHA, r.d.CommitMessage, r.d.CommitAuthor = commit.SHA, cut(commit.Message, 200), cut(commit.Author, 100)
+	return r.make(ctx, dir)
+}
+
+// make turns the code in dir into an artifact.
+func (r *rollout) make(ctx context.Context, dir string) (err error) {
 	if err := r.step(ctx, core.DeployBuilding); err != nil {
 		return err
 	}
@@ -329,7 +352,7 @@ func (r *rollout) replace(ctx context.Context) error {
 	}
 	r.say(core.T("This app stores data, so the running version is stopped first.",
 		"Bu uygulama veri sakladığı için önce çalışan sürüm durduruluyor."))
-	r.s.point(ctx, r.app.ID, "")
+	r.s.point(ctx, r.app.ID, core.Instance{})
 	err := r.s.halt(ctx, r.from, r.old.InstanceID, r.s.tm.dataGrace)
 	if err != nil {
 		err = plain(err, "stop_failed", core.T(
@@ -350,7 +373,7 @@ func (r *rollout) replace(ctx context.Context) error {
 		r.clear(ctx)
 		return r.comeBack(ctx, err)
 	}
-	if r.old.InstanceID != "" && r.old.InstanceID != inst.ID {
+	if r.old.InstanceID != "" && (r.old.InstanceID != inst.ID || r.moving()) {
 		if err := r.s.take(context.WithoutCancel(ctx), r.from, r.old.InstanceID); err != nil {
 			slog.Warn("old version not removed, trying again later", "instance", r.old.InstanceID, "err", err)
 		}
@@ -358,6 +381,10 @@ func (r *rollout) replace(ctx context.Context) error {
 	r.leave(ctx)
 	return nil
 }
+
+var textNoReturn = core.T(
+	"The previous version could not be started again either; we keep trying.",
+	"Önceki sürüm de yeniden başlatılamadı; denemeye devam ediyoruz.")
 
 // comeBack starts the old version again after the new one failed. It returns the error to show.
 func (r *rollout) comeBack(ctx context.Context, cause error) error {
@@ -370,20 +397,18 @@ func (r *rollout) comeBack(ctx context.Context, cause error) error {
 	inst, err := r.s.bringUp(ctx, r.from, r.app, r.old)
 	if err != nil {
 		slog.Error("previous version not started again", "app", r.app.ID, "err", r.hide(err.Error()))
-		return &core.Error{Status: 500, Code: "return_failed", Err: cause, Message: join(messageOf(cause), core.T(
-			"The previous version could not be started again either; we keep trying.",
-			"Önceki sürüm de yeniden başlatılamadı; denemeye devam ediyoruz."))}
+		return &core.Error{Status: 500, Code: "return_failed", Err: cause, Message: join(messageOf(cause), textNoReturn)}
 	}
-	r.s.point(ctx, r.app.ID, inst.Addr)
+	r.s.point(ctx, r.app.ID, inst)
 	return cause
 }
 
 // start runs the new version and waits until it works. When it does not, nothing of it is left.
 func (r *rollout) start(ctx context.Context) (core.Instance, error) {
 	r.say(core.T("Starting the new version", "Yeni sürüm başlatılıyor"))
-	inst, err := r.s.launch(ctx, r.drv, core.InstanceSpec{
+	inst, err := r.s.launchTo(ctx, r.drv, core.InstanceSpec{
 		App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols,
-	})
+	}, r.log)
 	err = plain(err, "start_failed", core.T(
 		"The new version could not be started. Please try again; if it happens again, check the start command and the limits in its settings.",
 		"Yeni sürüm başlatılamadı. Lütfen tekrar deneyin; yine olursa ayarlarındaki başlatma komutunu ve sınırları kontrol edin."))
@@ -406,6 +431,36 @@ func (r *rollout) start(ctx context.Context) (core.Instance, error) {
 	return inst, nil
 }
 
+// update replaces only those containers of a compose app that changed. When the new version does not work, the old one
+// is laid over it in the same way.
+func (r *rollout) update(ctx context.Context) error {
+	r.shared = true
+	inst, err := r.start(ctx)
+	if err == nil {
+		err = r.goLive(ctx, inst)
+	}
+	if err == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*r.s.tm.launch)
+	defer cancel()
+	r.say(core.T("Going back to the previous version.", "Önceki sürüme geri dönülüyor."))
+	back, berr := r.s.launchTo(ctx, r.drv, core.InstanceSpec{App: r.app, DeploymentID: r.old.ID, Artifact: r.old.Artifact, Env: r.env, Volumes: r.vols}, r.log)
+	if berr != nil {
+		slog.Error("previous version not brought back", "app", r.app.ID, "err", r.hide(berr.Error()))
+		if inst, ferr := r.s.find(ctx, r.drv, r.old.InstanceID); ferr != nil || inst == nil || !inst.Running {
+			return &core.Error{Status: 500, Code: "return_failed", Err: err, Message: join(messageOf(err), textNoReturn)}
+		}
+		return err // it was never touched
+	}
+	r.s.remember(ctx, r.old, back)
+	if r.app.Desired != core.StateRunning {
+		return errors.Join(err, r.s.halt(ctx, r.drv, back.ID, r.s.tm.dataGrace))
+	}
+	r.s.point(ctx, r.app.ID, back)
+	return err
+}
+
 // lastWords copies the end of the instance's own log into the deployment log.
 func (r *rollout) lastWords(ctx context.Context, id string) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -426,6 +481,9 @@ func (r *rollout) discard(ctx context.Context, id string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.s.tm.dataGrace+2*r.s.tm.remove)
 	defer cancel()
 	r.d.InstanceID, r.d.InstanceAddr = "", ""
+	if r.shared || r.app.Compose.Project != "" { // the same containers hold the version that was there before
+		return
+	}
 	ids := []string{id}
 	if id == "" {
 		all, err := r.s.list(ctx, r.drv)
@@ -489,7 +547,7 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 	r.lane.w = watching(inst, r.s.now())
 	r.lane.seen = true
 	r.s.mu.Unlock()
-	r.s.point(ctx, r.app.ID, inst.Addr)
+	r.s.point(ctx, r.app.ID, inst)
 	return nil
 }
 

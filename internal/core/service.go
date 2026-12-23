@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Driver runs apps. There are two: containers (Docker or Podman) and plain processes.
+// Driver runs apps. There are three: containers (Docker or Podman), projects of several containers, and plain processes.
 type Driver interface {
 	Name() string
 	Status(ctx context.Context) DriverStatus
@@ -72,6 +72,7 @@ type Instance struct {
 	ExitCode     int
 	StartedAt    int64
 	Restarts     int
+	Ports        map[string]string // of a compose app: addresses by "service:port", as far as somebody needs them
 }
 
 // LogOptions narrows Driver.Logs.

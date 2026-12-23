@@ -14,7 +14,7 @@ const load = () => library ??= new Promise((resolve, reject) => {
 const colors = { background: '#0b111d', foreground: '#d7e0ee', cursor: '#7fb2ff', selectionBackground: '#33507d' }; // dark in both themes, as people know it
 
 // screen draws one terminal. appId is empty for a machine: this one, or the server with that id.
-export function screen(appId, signal, server = '') {
+export function screen(appId, signal, server = '', service = '') {
   const box = h('div', { class: 'term' }), line = h('div', { class: 'between small' }), wrap = h('div', { class: 'stack' }, line, box);
   let term, fit, ws, seen;
   const state = (kind, text, again) => fill(line, status(kind, text), again && btn(t('Open again', 'Yeniden aç'), open, { kind: 's', icon: 'restart' }));
@@ -27,7 +27,7 @@ export function screen(appId, signal, server = '') {
     let ticket;
     try {
       await load();
-      ({ ticket } = await post('/terminal/tickets', { appId, server }));
+      ({ ticket } = await post('/terminal/tickets', { appId, server, service }));
     } catch (e) { state('bad', e.message, true); return; }
     if (signal.aborted) return;
     if (!term) {

@@ -93,20 +93,25 @@ func (s *Service) addDomain(c *gin.Context) {
 		return
 	}
 	b := struct {
-		Host  string `json:"host"`
-		HTTPS bool   `json:"https"`
+		Host    string `json:"host"`
+		HTTPS   bool   `json:"https"`
+		Service string `json:"service"` // of a compose app; empty for the one that answers the visitors
+		Port    int    `json:"port"`
 	}{HTTPS: true}
 	if !httpx.Bind(c, &b) {
 		return
 	}
 	ctx := c.Request.Context()
-	d, err := s.newDomain(ctx, app, b.Host, b.HTTPS)
+	d, err := s.newDomain(ctx, app, core.Domain{Host: b.Host, HTTPS: b.HTTPS, Service: b.Service, Port: b.Port})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	s.o.Audit.Record(ctx, p, "domain.add", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host, "https": d.HTTPS})
 	s.applyRoutes(ctx)
+	if d.Service != "" {
+		s.spawn(func() { s.openPart(s.base, app.ID, d) })
+	}
 	s.spawn(func() { // so the page can already say whether the name points here
 		ctx, cancel := context.WithTimeout(s.base, 20*time.Second)
 		defer cancel()
@@ -128,12 +133,15 @@ func (s *Service) panelName(host string) bool {
 	})
 }
 
-func (s *Service) newDomain(ctx context.Context, app core.App, host string, https bool) (core.Domain, error) {
+func (s *Service) newDomain(ctx context.Context, app core.App, want core.Domain) (core.Domain, error) {
 	var d core.Domain
-	if !app.Web || app.Port == 0 {
+	if err := checkPart(app, &want); err != nil {
+		return d, err
+	}
+	if want.Service == "" && (!app.Web || app.Port == 0) {
 		return d, errNotWeb
 	}
-	host, err := cleanHost(host)
+	host, err := cleanHost(want.Host)
 	if err != nil {
 		return d, err
 	}
@@ -153,7 +161,7 @@ func (s *Service) newDomain(ctx context.Context, app core.App, host string, http
 	if len(have) >= maxDomains {
 		return d, core.Conflict("too_many_domains", core.Tf("An app can have at most %d names.", "Bir uygulamanın en fazla %d adı olabilir.", maxDomains))
 	}
-	d = core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, HTTPS: https, Status: domainPending, CreatedAt: core.Now()}
+	d = core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, HTTPS: want.HTTPS, Status: domainPending, CreatedAt: core.Now(), Service: want.Service, Port: want.Port}
 	if err := s.st.AddDomain(ctx, d); store.IsUnique(err) {
 		return d, taken
 	} else if store.IsForeignKey(err) {

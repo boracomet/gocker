@@ -38,7 +38,9 @@ func (p *Proxy) build(routes []core.Route) *table {
 			a.forward = p.forwarder(a.name, a.target)
 		}
 		if r.Redirect == nil {
-			t.apps[r.AppID] = a
+			if t.apps[r.AppID] == nil { // the first one is where the app itself answers
+				t.apps[r.AppID] = a
+			}
 		}
 		for _, h := range r.Hosts {
 			host := cleanHost(h.Host)

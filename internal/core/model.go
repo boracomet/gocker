@@ -1,13 +1,17 @@
 package core
 
+import "strings"
+
 // App sources, drivers and states.
 const (
 	SourceGit      = "git"
 	SourceImage    = "image"
 	SourceTemplate = "template" // an image from the catalog, e.g. PostgreSQL
+	SourceCompose  = "compose"  // a compose file somebody typed, or a project that existed before
 
 	DriverDocker  = "docker"  // Docker or Podman
 	DriverProcess = "process" // directly on the machine, works without containers on every OS
+	DriverCompose = "compose" // several containers that a compose file describes
 
 	StateRunning = "running"
 	StateStopped = "stopped"
@@ -45,7 +49,26 @@ type App struct {
 	CreatedBy   string `json:"createdBy"`
 	CreatedAt   int64  `json:"createdAt"`
 	UpdatedAt   int64  `json:"updatedAt"`
+
+	Compose Compose `json:"compose"` // only with DriverCompose
 }
+
+// Compose is what an app of several containers has on top. Its Port is one of Service.
+type Compose struct {
+	File    string `json:"file"`    // the compose file in RootDir, "" for the usual names
+	Service string `json:"service"` // answers the visitors, "" when nobody visits the app
+	Trusted bool   `json:"trusted"` // may use the machine itself: its files, devices and open ports
+	Project string `json:"project"` // a project that existed before: the name it keeps
+	Folder  string `json:"folder"`  // and the folder on the machine in which its files lie
+
+	Text string `json:"-"` // the file itself when no repository holds it; stored apart because it can hold passwords
+}
+
+// OnMachine tells that the app can do more on the machine than run in containers of its own.
+func (a App) OnMachine() bool { return a.Driver == DriverProcess || a.Compose.Trusted }
+
+// InsideName is what a service of a compose app is called in the network that all apps of a panel share.
+func InsideName(appID, service string) string { return strings.ToLower(appID + "-" + service) }
 
 // EnvVar is one environment variable. Value is plain text in memory and encrypted in the database.
 type EnvVar struct {
@@ -66,7 +89,9 @@ type Domain struct {
 	AppID     string `json:"appId"`
 	Host      string `json:"host"` // lower case, punycode
 	HTTPS     bool   `json:"https"`
-	Status    string `json:"status"` // pending, active, error
+	Service   string `json:"service"` // of a compose app, "" for the one that answers the visitors
+	Port      int    `json:"port"`    // of Service
+	Status    string `json:"status"`  // pending, active, error
 	LastError string `json:"lastError"`
 	CreatedAt int64  `json:"createdAt"`
 }

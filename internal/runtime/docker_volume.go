@@ -222,6 +222,10 @@ func (d *Docker) ReadVolume(ctx context.Context, appID, name string) (io.ReadClo
 	if !exists {
 		return nil, core.ErrNotFound
 	}
+	return d.readFrom(ctx, e, panel, full)
+}
+
+func (d *Docker) readFrom(ctx context.Context, e *engine, panel, full string) (io.ReadCloser, error) {
 	id, err := d.helper(ctx, e, panel, full, true, "true")
 	if err != nil {
 		return nil, d.engineError(err)
@@ -346,6 +350,10 @@ func (d *Docker) WriteVolume(ctx context.Context, appID, name string, r io.Reade
 	if _, err := e.ensureVolume(ctx, panel, appID, name); err != nil {
 		return d.engineError(err)
 	}
+	return d.writeTo(ctx, e, panel, full, source)
+}
+
+func (d *Docker) writeTo(ctx context.Context, e *engine, panel, full string, source io.Reader) error {
 	stage := ".gocker-restore-" + core.NewSecret(8)
 	id, err := d.helper(ctx, e, panel, full, false, "sh", "-c", restoreScript, "sh", stage)
 	if err != nil {

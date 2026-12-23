@@ -156,9 +156,10 @@ func (s *Service) add(r Row) *server {
 	v.link = newLink(r.target(), v.name, s.key)
 	v.drv = runtime.NewDocker(runtime.DockerOptions{
 		Dir: filepath.Join(s.o.DataDir, "servers", r.ID), Logins: s.o.Logins,
-		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward,
+		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket,
 	})
 	s.o.Drivers.Set(core.Place(core.DriverDocker, r.ID), v.drv)
+	s.o.Drivers.Set(core.Place(core.DriverCompose, r.ID), runtime.NewCompose(runtime.ComposeOptions{Docker: v.drv, Dir: filepath.Join(s.o.DataDir, "compose"), Store: s.st}))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.all[r.ID] = v
@@ -430,6 +431,7 @@ func (s *Service) forget(v *server) {
 	stop := v.stop
 	s.mu.Unlock()
 	s.o.Drivers.Drop(core.Place(core.DriverDocker, id))
+	s.o.Drivers.Drop(core.Place(core.DriverCompose, id))
 	if stop != nil {
 		stop()
 	}

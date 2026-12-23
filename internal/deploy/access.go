@@ -18,9 +18,9 @@ func allow(p *core.Principal, app core.App, need core.Level) error {
 	return nil
 }
 
-// onHost guards everything that decides which program runs directly on the machine: managing the app is not enough.
+// onHost guards everything that decides what runs on the machine itself: managing the app is not enough.
 func onHost(p *core.Principal, app core.App) error {
-	if app.Driver == core.DriverProcess && !p.Can(core.CapHostRun) {
+	if app.OnMachine() && !p.Can(core.CapHostRun) {
 		return core.ErrForbidden
 	}
 	return nil

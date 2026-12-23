@@ -236,6 +236,13 @@ func (l *link) learned(socket string) {
 	l.mu.Unlock()
 }
 
+// engineSocket is where Docker listens on the server, "" as long as nobody asked it anything.
+func (l *link) engineSocket() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.socket
+}
+
 // dialEngine opens a connection to Docker on the server.
 func (l *link) dialEngine(ctx context.Context) (net.Conn, error) {
 	c, err := l.connect(ctx)
