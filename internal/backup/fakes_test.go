@@ -185,7 +185,7 @@ func (w *world) item(id string) view {
 // notes returns the keys of what jobs still remember.
 func (w *world) notes() []string {
 	w.t.Helper()
-	rows, err := w.st.DB.Query(`SELECT key FROM settings WHERE key GLOB 'backup.*.*' ORDER BY key`)
+	rows, err := w.st.DB.Query(`SELECT key FROM settings WHERE key LIKE 'backup.%.%' ORDER BY key`)
 	must(w.t, err)
 	defer rows.Close()
 	var out []string

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 type tunnelView struct {
@@ -194,7 +196,7 @@ func TestDevice(t *testing.T) {
 			t.Errorf("the %s is shown where it does not belong", name)
 		}
 	}
-	if !bytes.Contains(disk, []byte(publicOf(t, private))) {
+	if !storetest.Postgres() && !bytes.Contains(disk, []byte(publicOf(t, private))) {
 		t.Error("the check above looked at the wrong files")
 	}
 
@@ -218,7 +220,7 @@ func TestDevice(t *testing.T) {
 
 	// A changed database must not add lines to a file that root reads.
 	p.ok("POST", "/tunnel/peers", obj{"name": "laptop", "os": "macos"}, nil)
-	if _, err := p.s.o.Store.DB.Exec(`UPDATE tunnel_peers SET name = 'x' || char(10) || 'PostUp = reboot'`); err != nil {
+	if _, err := p.s.o.Store.DB.Exec(`UPDATE tunnel_peers SET name = ?`, "x\nPostUp = reboot"); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := p.call("GET", "/tunnel/server-config?os=linux", nil); code != 500 || bytes.Contains(body, []byte("PostUp")) {

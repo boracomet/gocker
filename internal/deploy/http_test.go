@@ -18,6 +18,7 @@ import (
 	"github.com/boracomet/gocker/internal/catalog"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 func grants(kind, id string, l core.Level) []core.Grant {
@@ -290,7 +291,11 @@ func TestSettingsTellWhetherToDeploy(t *testing.T) {
 		t.Fatalf("variables: %+v", env)
 	}
 	var audit string
-	w.must(w.st.DB.QueryRow(`SELECT group_concat(action || detail) FROM audit_log`).Scan(&audit))
+	all := `group_concat(action || detail)`
+	if storetest.Postgres() {
+		all = `string_agg(action || detail, ',')`
+	}
+	w.must(w.st.DB.QueryRow(`SELECT ` + all + ` FROM audit_log`).Scan(&audit))
 	if !strings.Contains(audit, "app.env") || strings.Contains(audit, "hunter2") {
 		t.Fatalf("audit: %s", audit)
 	}

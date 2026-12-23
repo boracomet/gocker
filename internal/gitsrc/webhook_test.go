@@ -199,7 +199,7 @@ func TestWebhookOnAndOff(t *testing.T) {
 		t.Errorf("%+v", msg)
 	}
 	var on int
-	if b.scan(&on, `SELECT webhook_on + (webhook_secret_enc<>'') FROM repos`); on != 0 {
+	if b.scan(&on, `SELECT webhook_on + LENGTH(webhook_secret_enc) FROM repos`); on != 0 {
 		t.Error("a webhook that was not created is marked as on")
 	}
 	b.gh.set(func() { b.gh.override = nil })

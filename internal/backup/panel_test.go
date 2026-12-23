@@ -168,7 +168,7 @@ func TestPanelRoundTrip(t *testing.T) {
 	if kept, _ := filepath.Glob(filepath.Join(dir, dbName+"*"+keptSuffix)); len(kept) != 4 {
 		t.Errorf("kept databases: %v", kept)
 	}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && !storetest.Postgres() {
 		for _, name := range []string{dbName, keyName} {
 			if st, err := os.Stat(filepath.Join(dir, name)); err != nil || st.Mode().Perm() != 0o600 {
 				t.Errorf("%s: %v, %v", name, st.Mode(), err)
