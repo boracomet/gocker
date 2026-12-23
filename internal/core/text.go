@@ -237,3 +237,20 @@ func NewSecret(n int) string {
 
 // Now is the current time in the form the database and the API use: unix milliseconds.
 func Now() int64 { return time.Now().UnixMilli() }
+
+// JSON is how a column keeps a sentence; "" for none.
+func (t Text) JSON() string {
+	if t.IsZero() {
+		return ""
+	}
+	raw, _ := json.Marshal(t) // strings only
+	return string(raw)
+}
+
+// ReadText is the way back.
+func ReadText(s string) (t Text, err error) {
+	if s != "" {
+		err = json.Unmarshal([]byte(s), &t)
+	}
+	return t, err
+}

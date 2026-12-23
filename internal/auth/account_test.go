@@ -329,9 +329,9 @@ func TestAuditListStaysBounded(t *testing.T) {
 	owner.want(200, "", "PATCH", "/me", obj{"name": "Real entry"})
 	rows := func(where string) int64 { return e.scan(`SELECT count(*) FROM audit_log WHERE ` + where) }
 
-	before := rows("1")
+	before := rows("1 = 1")
 	c.want(200, "", "PATCH", "/me", obj{"name": "Person can", "locale": "en"}) // the values it has already
-	if n := rows("1"); n != before {
+	if n := rows("1 = 1"); n != before {
 		t.Errorf("%d entries for a change that changed nothing", n-before)
 	}
 	for i := range 200 {
@@ -362,7 +362,7 @@ func TestAuditListStaysBounded(t *testing.T) {
 	}
 	e.clock.add(auditLife)
 	clean()
-	if n := rows("1"); n != 0 {
+	if n := rows("1 = 1"); n != 0 {
 		t.Errorf("%d old entries kept", n)
 	}
 }

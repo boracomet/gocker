@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 var stored = []core.Volume{{Name: "data", Path: "/data"}}
@@ -199,6 +200,7 @@ func TestEngineThatNeverAnswers(t *testing.T) {
 }
 
 func TestFinalStatusIsSavedWhenTheDatabaseIsBack(t *testing.T) {
+	storetest.FileOnly(t)
 	b := newBench(t)
 	app := b.addApp(nil, nil, nil)
 	b.drv.with(func() { b.drv.behave = func(core.InstanceSpec, *core.Instance) error { return errDown } })

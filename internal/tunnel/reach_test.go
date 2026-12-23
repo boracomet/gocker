@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // A password sent over plain http can be read on its way, so the public mode opens nothing for such requests.
@@ -57,6 +58,7 @@ func TestPanelOnOwnNetworkAddress(t *testing.T) {
 
 // An app takes the name in the moment between the check and the write.
 func TestNameTakenInBetween(t *testing.T) {
+	storetest.FileOnly(t)
 	p := newPanel(t, "127.0.0.1:7878")
 	p.ok("PUT", "/access", accessSettings{Mode: modeTunnel, Hosts: []string{"old.example.com"}}, nil)
 	before := p.audit()

@@ -31,7 +31,7 @@ func TestNumbered(t *testing.T) {
 func TestPostgresSchemaHasNothingOfSQLite(t *testing.T) {
 	for i, m := range migrations {
 		for _, word := range []string{"STRICT", "ROWID", "INTEGER", "BLOB", "REAL", "--", "AUTOINCREMENT"} {
-			if regexp.MustCompile(`(^|\W)`+word+`(\W|$)`).MatchString(pgSchema(m)) {
+			if regexp.MustCompile(`(^|\W)` + word + `(\W|$)`).MatchString(pgSchema(m)) {
 				t.Errorf("migration %d still says %s", i+1, word)
 			}
 		}

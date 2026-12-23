@@ -20,6 +20,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.POST("", s.create)
 	g.PUT("/schedule", s.putSchedule)
 	g.POST("/upload", s.o.Confirm, s.receive)
+	s.remoteRoutes(g)
 	g.GET("/:id/download", s.o.Confirm, s.download)
 	g.POST("/:id/restore", s.o.Confirm, s.restore)
 	g.DELETE("/:id", s.o.Confirm, s.remove)
@@ -35,6 +36,7 @@ type view struct {
 	Status    string `json:"status"`
 	Error     string `json:"error"` // in the language of the person who asks; also a note on a finished one
 	CreatedAt int64  `json:"createdAt"`
+	Remote    string `json:"remote"` // "waiting", "done" or "failed" when there is a copy in a storage
 }
 
 func (s *Service) view(r record, app core.App, p *core.Principal) view {
@@ -85,6 +87,11 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	copies, err := s.remoteStates(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	items := []view{}
 	for _, r := range all {
 		app, there := apps[r.AppID]
@@ -92,7 +99,9 @@ func (s *Service) list(c *gin.Context) {
 			app = deletedApp(r)
 		}
 		if may(p, app) {
-			items = append(items, s.view(r, app, p))
+			v := s.view(r, app, p)
+			v.Remote = copies[r.ID]
+			items = append(items, v)
 		}
 	}
 	plan, err := s.schedule(ctx)
@@ -105,7 +114,7 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"items": items, "apps": choice, "schedule": plan.seenBy(p, apps), "folder": s.folder})
+	httpx.OK(c, gin.H{"items": items, "apps": choice, "schedule": plan.seenBy(p, apps), "folder": s.folder, "remote": s.connected(ctx)})
 }
 
 type appName struct {

@@ -44,7 +44,7 @@ type world struct {
 	stop   context.CancelFunc
 }
 
-var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second}
+var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond}
 
 func openStore(t *testing.T, dir, passphrase string) *store.Store {
 	t.Helper()

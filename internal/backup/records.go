@@ -236,3 +236,15 @@ func nameParts(file string) (slug, mark, id string) {
 	}
 	return "", "", ""
 }
+
+var timePattern = regexp.MustCompile(`-(\d{8}-\d{6})(?:-|$)`)
+
+// fileTime reads from a file name when the backup was made.
+func fileTime(file string) (time.Time, bool) {
+	all := timePattern.FindAllStringSubmatch(file, -1)
+	if len(all) == 0 {
+		return time.Time{}, false
+	}
+	at, err := time.ParseInLocation("20060102-150405", all[len(all)-1][1], time.Local)
+	return at, err == nil
+}

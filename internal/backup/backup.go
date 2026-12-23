@@ -56,7 +56,10 @@ type Service struct {
 	inUse     map[string]bool // backups whose files a job is working with
 	restoring string          // the backup that is being put back
 
-	planning sync.Mutex // held while the schedule is changed
+	planning sync.Mutex // held while the schedule or the storage is changed
+
+	wake    chan struct{} // something new waits for the storage
+	masters masters
 }
 
 // timings are the waits of a job; tests make them short.
@@ -68,6 +71,7 @@ type timings struct {
 	bootLimit  time.Duration // how long to wait after a restart, when Docker may still be starting
 	stall      time.Duration // a copy that brings nothing for this long is given up, so the app can start again
 	silence    time.Duration // the same for a file that somebody sends
+	retry      time.Duration // the shortest wait before the storage is asked again
 }
 
 // New prepares the module and changes nothing: the command line uses it beside a running panel.
@@ -80,9 +84,9 @@ func New(o Options) *Service {
 		now: time.Now, free: freeSpace,
 		tm: timings{
 			again: 5 * time.Second, stopLimit: 30 * time.Minute, startLimit: 2 * time.Hour,
-			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute,
+			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute, retry: 2 * time.Second,
 		},
-		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), inUse: map[string]bool{},
+		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), inUse: map[string]bool{},
 	}
 	s.base, s.cancel = context.WithCancel(context.Background())
 	return s
@@ -107,6 +111,7 @@ func (s *Service) Run(ctx context.Context) {
 	}()
 	logIf("folder not created", os.MkdirAll(s.folder, 0o700)) // the free space can only be asked for a folder that exists
 	s.recoverJobs(s.base)
+	s.launch(s.send)
 	for ctx.Err() == nil {
 		s.tick(s.base)
 		wait := time.NewTimer(untilNextHour(s.now()))

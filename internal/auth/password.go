@@ -150,8 +150,8 @@ func (s *Service) postPassword(c *gin.Context) {
 // other sessions, unused reset links and (through password_changed_at) sign-ins that wait for a 2FA code.
 func (s *Service) changePassword(ctx context.Context, tx *sql.Tx, userID, hash, keepSession string) error {
 	now := s.now().UnixMilli()
-	// max(…+1) makes the value change even twice in the same millisecond.
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_changed_at = max(?, password_changed_at + 1) WHERE id = ?`, hash, now, userID)
+	// The value changes even twice in the same millisecond.
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?1, password_changed_at = CASE WHEN ?2 > password_changed_at THEN ?2 ELSE password_changed_at + 1 END WHERE id = ?3`, hash, now, userID)
 	if err := affected(res, err, core.ErrNotFound); err != nil {
 		return err
 	}

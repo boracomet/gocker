@@ -38,12 +38,22 @@ ALTER TABLE git_accounts ADD COLUMN app_slug TEXT NOT NULL DEFAULT '';
 ALTER TABLE git_accounts ADD COLUMN installation_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE git_accounts ADD COLUMN manage_url TEXT NOT NULL DEFAULT '';`
 
+// remoteCopies came with 0.3: backups in a storage somewhere else. A row outlives the file on this machine.
+const remoteCopies = `
+CREATE TABLE remote_copies (
+  id TEXT PRIMARY KEY, -- of the backup
+  kind TEXT NOT NULL, app_id TEXT NOT NULL DEFAULT '', app_name TEXT NOT NULL DEFAULT '', file TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+  auto INTEGER NOT NULL DEFAULT 0 -- made by the schedule
+) STRICT;`
+
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps}
+var migrations = []string{schema, passkeys, githubApps, remoteCopies}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

@@ -24,6 +24,14 @@ var (
 // Postgres reports whether this run uses PostgreSQL.
 func Postgres() bool { return os.Getenv("GOCKER_TEST_DB") != "" }
 
+// FileOnly skips a test that looks into the file, or that breaks SQLite on purpose with a trigger.
+func FileOnly(t testing.TB) {
+	t.Helper()
+	if Postgres() {
+		t.Skip("only for the file")
+	}
+}
+
 // Source is what a test gives to store.Open instead of a file name. The same file means the same database until the
 // end of the test that asked first.
 func Source(t testing.TB, file string) string {

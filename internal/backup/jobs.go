@@ -52,6 +52,7 @@ func (s *Service) finish(ctx context.Context, r *record, err error) error {
 	if err == nil {
 		r.Status = statusDone
 		if err = s.settle(ctx, r); err == nil {
+			s.queue(ctx, *r, s.appOf(ctx, *r))
 			return nil
 		}
 	}

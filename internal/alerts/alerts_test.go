@@ -217,6 +217,7 @@ func kinds(e events) string {
 
 // A full disk cannot store the alert. It must be told all the same, and the other rules must go on.
 func TestTellsWhenTheDatabaseIsFull(t *testing.T) {
+	storetest.FileOnly(t)
 	w := setup(t)
 	if err := w.s.seed(context.Background()); err != nil {
 		t.Fatal(err)

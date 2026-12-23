@@ -235,7 +235,12 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}
-	note, err := backup.PutPanelBack(file, cfg.DataDir, cfg.Source())
+	plain, done, err := backup.Unlock(context.Background(), file, os.Getenv("GOCKER_BACKUP_PASSPHRASE"), cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer done()
+	note, err := backup.PutPanelBack(plain, cfg.DataDir, cfg.Source())
 	if err != nil {
 		return err
 	}
