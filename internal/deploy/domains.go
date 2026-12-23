@@ -285,20 +285,26 @@ func addresses(in []string) []string {
 
 // noteDNS keeps what a check found. A name that already works stays active: something like Cloudflare may be in front.
 func (s *Service) noteDNS(ctx context.Context, app core.App, id string, r dnsResult) {
-	d, err := s.domain(ctx, app, id) // again: a certificate may have arrived during the check
-	switch {
-	case err != nil || (d.Status == domainActive && !r.OK):
-	case !r.OK:
-		s.setDomain(ctx, d.Host, d.Status, r.Message)
-	case d.HTTPS && !s.proxyStatus().secure():
-		s.setDomain(ctx, d.Host, domainActive, core.T(
-			"Visitors reach the app, but without the lock symbol: Gocker cannot use the port for encrypted connections (443) on this machine.",
-			"Ziyaretçiler uygulamaya ulaşıyor ama kilit simgesi olmadan: Gocker bu makinede şifreli bağlantıların portunu (443) kullanamıyor."))
-	case d.HTTPS && d.Status != domainActive:
-		s.setDomain(ctx, d.Host, domainPending, core.Text{}) // the certificate decides
-	default:
-		s.setDomain(ctx, d.Host, domainActive, core.Text{})
+	d, err := s.domain(ctx, app, id) // again: it may be gone by now
+	if err != nil {
+		return
 	}
+	secure := s.proxyStatus().secure()
+	s.changeDomain(ctx, d.Host, func(now string) (string, core.Text) {
+		switch {
+		case !r.OK && now == domainActive:
+			return "", core.Text{}
+		case !r.OK:
+			return now, r.Message
+		case d.HTTPS && !secure:
+			return domainActive, core.T(
+				"Visitors reach the app, but without the lock symbol: Gocker cannot use the port for encrypted connections (443) on this machine.",
+				"Ziyaretçiler uygulamaya ulaşıyor ama kilit simgesi olmadan: Gocker bu makinede şifreli bağlantıların portunu (443) kullanamıyor.")
+		case d.HTTPS && now != domainActive:
+			return domainPending, core.Text{} // the certificate decides
+		}
+		return domainActive, core.Text{}
+	})
 }
 
 // OnCert is called by the proxy when it got a certificate for a host, or could not get one.
@@ -328,26 +334,45 @@ func (s *Service) OnCert(host string, err error) {
 	}
 }
 
-// setDomain saves a status when it changed and tells open pages. The problem is stored in both languages.
 func (s *Service) setDomain(ctx context.Context, host, status string, problem core.Text) {
+	s.changeDomain(ctx, host, func(string) (string, core.Text) { return status, problem })
+}
+
+// changeDomain saves the status that decide chooses, when it is a new one, and tells open pages. decide gets the
+// status of this moment, or a check that ends together with a certificate would undo what the certificate brought.
+// It returns "" to leave everything as it is. The problem is stored in both languages.
+func (s *Service) changeDomain(ctx context.Context, host string, decide func(now string) (status string, problem core.Text)) {
+	if appID := s.saveDomain(ctx, host, decide); appID != "" {
+		if app, err := s.st.App(ctx, appID); err == nil {
+			s.tellNow(ctx, app, nil)
+		}
+	}
+}
+
+// saveDomain returns the app whose domain changed, or "".
+func (s *Service) saveDomain(ctx context.Context, host string, decide func(string) (string, core.Text)) string {
+	s.domainMu.Lock()
+	defer s.domainMu.Unlock()
+	var appID, oldStatus, oldText string
+	err := s.st.DB.QueryRowContext(ctx, `SELECT app_id, status, last_error FROM domains WHERE host=?`, host).Scan(&appID, &oldStatus, &oldText)
+	if err != nil {
+		return "" // not one of ours, e.g. the panel's own name
+	}
+	status, problem := decide(oldStatus)
 	text := ""
 	if !problem.IsZero() {
 		b, err := json.Marshal(problem)
 		if err != nil {
-			return
+			return ""
 		}
 		text = string(b)
 	}
-	var appID, oldStatus, oldText string
-	err := s.st.DB.QueryRowContext(ctx, `SELECT app_id, status, last_error FROM domains WHERE host=?`, host).Scan(&appID, &oldStatus, &oldText)
-	if err != nil || (oldStatus == status && oldText == text) {
-		return // not one of ours (e.g. the panel's own name), or nothing new
+	if status == "" || (status == oldStatus && text == oldText) {
+		return ""
 	}
 	if err := s.st.SetDomainStatus(ctx, host, status, text); err != nil {
 		slog.Error("domain status not saved", "host", host, "err", err)
-		return
+		return ""
 	}
-	if app, err := s.st.App(ctx, appID); err == nil {
-		s.tellNow(ctx, app, nil)
-	}
+	return appID
 }

@@ -83,7 +83,8 @@ type Service struct {
 	hands chan struct{} // one per repair that may run at the same time
 	wg    sync.WaitGroup
 
-	saving sync.Mutex // one change of settings at a time, so that none undoes another
+	saving   sync.Mutex // one change of settings at a time, so that none undoes another
+	domainMu sync.Mutex // the same for the status of domains
 
 	mu       sync.Mutex
 	closed   bool

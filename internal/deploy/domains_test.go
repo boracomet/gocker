@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -140,6 +141,27 @@ func TestCertificateNews(t *testing.T) {
 	w.ok("dev", "POST", path+"/"+id+"/check", "") // the addresses differ, as behind a router
 	if !slices.Equal(proxy.hosts, []string{"a.example.com"}) {
 		t.Errorf("the proxy was asked for %v", proxy.hosts)
+	}
+}
+
+// A check that ends together with a certificate must not put the name back to "waiting".
+func TestCertificateDuringCheck(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	d := core.Domain{ID: "dom_1", AppID: app.ID, Host: "a.example.com", HTTPS: true, Status: domainPending, CreatedAt: core.Now()}
+	if err := b.st.AddDomain(bg, d); err != nil {
+		t.Fatal(err)
+	}
+	wrong := dnsResult{Message: core.T("Another address.", "Başka bir adres.")}
+	for i := range 300 {
+		b.setDomain(bg, d.Host, domainPending, core.Text{})
+		var wg sync.WaitGroup
+		wg.Go(func() { b.noteDNS(bg, app, d.ID, wrong) })
+		wg.Go(func() { b.OnCert(d.Host, nil) })
+		wg.Wait()
+		if got, err := b.domain(bg, app, d.ID); err != nil || got.Status != domainActive || got.LastError != "" {
+			t.Fatalf("round %d: %+v %v", i, got, err)
+		}
 	}
 }
 
