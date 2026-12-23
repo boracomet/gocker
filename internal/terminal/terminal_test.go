@@ -88,7 +88,7 @@ func setup(t *testing.T) *world {
 		}
 	}
 	w := &world{t: t, b: &box{ids: make(chan string, 9), list: []core.Instance{{ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}}}}
-	w.s = New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) {}, Drivers: map[string]core.Driver{core.DriverDocker: w.b, core.DriverProcess: struct{ core.Driver }{}}})
+	w.s = New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) {}, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: w.b, core.DriverProcess: struct{ core.Driver }{}})})
 	w.who = &core.Principal{UserID: "u", SessionID: "s", Caps: []core.Cap{core.CapAll}}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

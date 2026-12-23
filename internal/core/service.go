@@ -135,6 +135,20 @@ type Route struct {
 	NoIndex bool // ask search engines to leave the pages out
 
 	Redirect *Redirect // instead of an app
+
+	Inside string // on a server: name and port of the app inside the container network there, "" while it is stopped
+}
+
+// Fronts publish the apps of servers on the servers themselves, so that visitors do not depend on this machine.
+type Fronts interface {
+	// Direct reports whether a server receives its visitors itself. If not, they come through this machine.
+	Direct(server string) bool
+	// Apply hands over the routes of every such server. It does not wait for them.
+	Apply(byServer map[string][]Route)
+	// Addresses are the public addresses of a server, as far as they are known.
+	Addresses(server string) []string
+	// Name is what people call a server.
+	Name(server string) string
 }
 
 // Redirect sends the visitors of a host to another address.
@@ -172,7 +186,9 @@ const (
 	EventSiteDown       = "site.down"          // a checked address does not answer any more
 	EventSiteUp         = "site.up"
 	EventTaskFailed     = "task.failed" // a scheduled command; told once until it works again
-	EventUpdate         = "panel.update"
+	EventServerDown     = "server.down" // a server of this panel cannot be reached
+	EventServerUp       = "server.up"
+	EventUpdate         = "panel.update" // a new version of Gocker is out, was installed, or did not come up
 )
 
 // Event is something worth telling people about.

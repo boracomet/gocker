@@ -14,7 +14,6 @@ import (
 	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
 	gservice "github.com/boracomet/gocker/internal/service"
-	"github.com/boracomet/gocker/internal/update"
 )
 
 // program lets the system's service manager start and stop Gocker.
@@ -52,13 +51,10 @@ func (p *program) Stop(service.Service) error {
 // ownService: a normal user on macOS or Linux gets a service of their own; administrators get a system one.
 func ownService() bool { return runtime.GOOS != "windows" && os.Geteuid() != 0 }
 
-// serviceEnv is what a service keeps of the settings around it.
-var serviceEnv = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"}
-
 func newService(cfg config.Config) (service.Service, error) {
 	own := ownService()
 	env := map[string]string{}
-	for _, k := range serviceEnv {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"} {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v
 		}
@@ -150,50 +146,6 @@ func definition() string {
 }
 
 func exists(name string) bool { _, err := os.Stat(name); return err == nil }
-
-// canReplaceItself is nil when this program is the one the installer put here, runs as its service, and can therefore
-// be replaced by the installer without anybody at the machine.
-func canReplaceItself(cfg config.Config) error {
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	if err != nil {
-		return update.ErrByHand.With(err)
-	}
-	home, _ := os.UserHomeDir()
-	want := "/usr/local/bin/gocker"
-	switch {
-	case runtime.GOOS == "windows":
-		want = filepath.Join(os.Getenv("ProgramFiles"), "Gocker", "gocker.exe")
-	case ownService():
-		want = filepath.Join(home, ".local/bin/gocker")
-	}
-	if real, err := filepath.EvalSymlinks(want); err != nil || real != exe {
-		return update.ErrByHand
-	}
-	if f := definition(); f != "" && !exists(f) {
-		return update.ErrByHand
-	}
-	s, err := newService(cfg)
-	if err != nil {
-		return update.ErrByHand.With(err)
-	}
-	if st, err := s.Status(); err != nil || st != service.StatusRunning {
-		return update.ErrByHand.With(err)
-	}
-	return nil
-}
-
-// launchInstaller starts the installer so that it goes on when this service stops.
-func launchInstaller(ctx context.Context, cfg config.Config, script []byte, env []string, log string) error {
-	for _, k := range serviceEnv {
-		if v := os.Getenv(k); v != "" {
-			env = append(env, k+"="+v)
-		}
-	}
-	return update.Launch(ctx, update.Way{Systemd: service.Platform() == "linux-systemd", Own: ownService()}, cfg.DataDir, script, env, log)
-}
 
 func controlService(cfg config.Config, action string) error {
 	if runtime.GOOS == "windows" {

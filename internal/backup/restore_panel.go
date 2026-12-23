@@ -30,6 +30,11 @@ func PutPanelBack(archivePath, dataDir, source string) (note core.Text, err erro
 		return note, err
 	}
 	defer release()
+	return PutPanelBackLocked(archivePath, dataDir, source)
+}
+
+// PutPanelBackLocked is PutPanelBack for somebody who holds the lock of the folder.
+func PutPanelBackLocked(archivePath, dataDir, source string) (note core.Text, err error) {
 	if st, err := os.Stat(archivePath); err != nil {
 		return note, err
 	} else if !st.Mode().IsRegular() {
@@ -297,4 +302,13 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 func exists(name string) bool {
 	_, err := os.Lstat(name)
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// Readable reads a backup of the panel to its end and reports what is wrong with it.
+func Readable(r io.Reader) error {
+	_, err := unpack(context.Background(), r, kindPanel, nil, func(_ manifestFile, in io.Reader) error {
+		_, err := io.Copy(io.Discard, in)
+		return err
+	})
+	return err
 }

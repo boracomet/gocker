@@ -1,7 +1,7 @@
 // The person's own account, and panel-wide settings.
 import { get, post, put, patch, del } from '../api.js';
 import { t, tx, ago, around, dateTime, setLang, lang, LANGS } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
+import { h, fill, btn, card, meter, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { portProblems } from '../parts.js';
@@ -146,45 +146,53 @@ export default async function settings({ params, signal, refresh }) {
           command(`claude mcp add --transport http gocker ${location.origin}/api/v1/mcp --header "Authorization: Bearer ${t('YOUR-KEY', 'ANAHTARINIZ')}"`, t('Or directly, without installing anything:', 'Ya da hiçbir şey kurmadan, doğrudan:')))))));
   }
 
-  // Gocker does not look for new versions by itself, so this says how to get one. Same commands as in the README.
-  // The panel only asks GitHub when somebody wants it to: with the button, or once a day.
-  function versions(u) {
-    const box = h('div', { class: 'stack' }), windows = state.info.os === 'windows';
-    const byHand = () => h('div', { class: 'stack-s' },
-      h('p', { class: 'small muted' }, windows ? t('Open PowerShell as administrator on this machine and run the installer again. Your apps and settings stay.', 'Bu makinede PowerShell’i yönetici olarak açın ve kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır.')
-        : t('Run the installer again on this machine. Your apps and settings stay. If you installed Gocker without sudo, leave it out.', 'Bu makinede kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır. Gocker’ı sudo olmadan kurduysanız o sözcüğü yazmayın.')),
-      command(windows ? `irm ${RELEASES}/latest/download/install.sh | iex` : `curl -fsSL ${RELEASES}/latest/download/install.sh | sudo sh`));
-    const start = async () => {
-      const to = u.latest.version;
-      if (!await confirm(t('Update to {0}?', '{0} sürümüne güncellensin mi?', to), t('The panel and all sites pause for up to a minute; apps in containers keep running. A copy of your data is made first, and if the new version does not start, the old one comes back.', 'Panel ve tüm siteler bir dakikaya kadar durur; konteynerdeki uygulamalar çalışmaya devam eder. Önce verilerinizin bir kopyası alınır; yeni sürüm açılmazsa eskisi geri gelir.'), t('Update', 'Güncelle'))) return;
-      await post('/update', { version: to });
-      draw({ ...u, last: { state: 'running', to, log: '' } });
+  // versionCard shows whether a newer Gocker exists and installs it. While that goes on the panel is away for a moment;
+  // the page keeps asking and loads itself again under the new version.
+  function versionCard(first) {
+    const box = card(t('Version of Gocker', "Gocker'ın sürümü")), body = h('div', { class: 'stack' }), mine = state.info.version;
+    let timer;
+    signal.addEventListener('abort', () => clearTimeout(timer));
+    const again = (ms) => { timer = setTimeout(async () => { try { draw(await get('/update', { signal, quiet: true })); } catch (e) { if (e.name !== 'AbortError') away(); } }, ms); };
+    const away = () => { fill(body, h('p', { class: 'row', role: 'status' }, status('busy', t('Gocker starts again…', 'Gocker yeniden açılıyor…')))); again(700); };
+    const busy = { download: (u) => t('Downloading… {0}%', 'İndiriliyor… %{0}', Math.round(u.part * 100)), save: () => t('Copying the panel’s data, just in case…', 'Panelin verileri, ne olur ne olmaz diye kopyalanıyor…'), restart: () => t('Gocker starts again…', 'Gocker yeniden açılıyor…') };
+    const install = async (u) => {
+      const text = [t('The panel is away for a few seconds. Apps in containers keep running, apps that run directly on this machine pause for a moment.', 'Panel birkaç saniye kapanır. Konteynerdeki uygulamalar çalışmaya devam eder, doğrudan bu makinede çalışanlar kısa bir an durur.'), u.busy && tx(u.busy)].filter(Boolean).join(' ');
+      if (!await confirm(t('Install {0}?', '{0} kurulsun mu?', u.latest.version), text, t('Install', 'Kur'))) return;
+      await post('/update/install');
+      again(0);
     };
-    // While the panel restarts nobody answers. That is expected, so it just asks again.
-    const wait = async (to) => {
-      while (!signal.aborted) {
-        await new Promise((r) => setTimeout(r, 2000));
-        const now = await get('/update', { quiet: true, signal }).catch(() => null);
-        if (!now || now.last.state === 'running') continue;
-        if (now.last.state === 'done') { location.reload(); return; }
-        return draw(now);
-      }
-    };
-    function draw(next) {
-      u = next;
-      const { last, latest } = u, running = last.state === 'running';
-      fill(box, h('div', { class: 'between' }, h('div', null, h('strong', null, 'Gocker ' + u.version), h('div', { class: 'small muted' }, `${state.info.os}/${state.info.arch}`)), !running && btn(t('Look for a new version', 'Yeni sürüm ara'), async () => { const found = await post('/update/look'); draw(found); if (!found.newer) toast(t('You have the newest version.', 'En yeni sürümü kullanıyorsunuz.')); }, { kind: 's', icon: 'restart' })),
-        running && note('info', t('Updating to {0}. The panel restarts on its own; please leave this page open.', '{0} sürümüne güncelleniyor. Panel kendi kendine yeniden başlar; lütfen bu sayfayı açık bırakın.', last.to)),
-        last.state === 'failed' && note('bad', t('The update to {0} did not work, so {1} still runs.', '{0} güncellemesi olmadı, bu yüzden {1} çalışmaya devam ediyor.', last.to, u.version)),
-        last.state === 'failed' && last.log && h('pre', { class: 'log', style: 'min-height:0' }, last.log),
-        !running && u.newer && h('div', { class: 'stack-s' }, status('ok', t('{0} is out', '{0} çıktı', latest.version)), latest.notes && h('details', null, h('summary', null, t('What is new', 'Yenilikler')), h('pre', { class: 'log', style: 'min-height:0;white-space:pre-wrap' }, latest.notes)), latest.url && h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, t('Read it on GitHub', 'GitHub’da oku')),
-          u.problem ? [h('p', { class: 'small' }, tx(u.problem)), byHand()] : can('*') ? h('div', null, btn(t('Update to {0}', '{0} sürümüne güncelle', latest.version), start, { kind: 'primary' })) : h('p', { class: 'small muted' }, t('An owner or administrator can install it.', 'Bir sahip ya da yönetici kurabilir.'))),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: u.daily, onchange: async (e) => { const box = e.target; try { u.daily = (await put('/update', { daily: box.checked })).daily; } catch (err) { box.checked = u.daily; toast(err.message, 'bad'); } } }), h('span', null, t('Look once a day and tell me', 'Günde bir kez bak ve haber ver'), h('span', { class: 'help' }, t('Asks GitHub for the newest version. Choose under Notifications where the message goes.', 'En yeni sürümü GitHub’a sorar. Haberin nereye gideceğini Bildirimler bölümünde seçin.')))),
-        !u.newer && h('details', null, h('summary', null, t('Update by hand', 'Elle güncelle')), byHand()));
-      if (running) wait(last.to);
+    function draw(u) {
+      clearTimeout(timer);
+      if (u.version !== mine) return location.reload();
+      if (u.step) { fill(body, h('p', { role: 'status' }, status('busy', busy[u.step](u))), u.step === 'download' && meter(u.part * 100, t('Downloaded', 'İndirilen'))); return again(500); }
+      const auto = check('auto', t('Install new versions by itself', 'Yeni sürümleri kendiliğinden kur'), u.auto, t('Gocker looks every 10 minutes. It waits while an app is being published, a backup or a scheduled task runs, somebody uses a terminal or a temporary address is open. When a new version does not come up, the one from before returns with its data.', 'Gocker 10 dakikada bir bakar. Bir uygulama yayınlanırken, yedek alınırken, zamanlanmış bir görev çalışırken, biri terminaldeyken ya da geçici bir adres açıkken bekler. Yeni sürüm açılmazsa önceki sürüm verileriyle birlikte geri gelir.'));
+      auto.querySelector('input').addEventListener('change', async (e) => { try { draw(await put('/update', { auto: e.target.checked })); toast(t('Saved', 'Kaydedildi')); } catch (err) { e.target.checked = u.auto; toast(err.message, 'bad'); } });
+      fill(body,
+        !tx(u.failed) ? null : note('bad', tx(u.failed)),
+        u.last && !u.last.ok && note('warn', t('{0} did not come up on this machine, so {1} runs again. It is not tried again by itself.', '{0} bu makinede açılmadı, bu yüzden {1} yeniden çalışıyor. Kendiliğinden bir daha denenmez.', u.last.to, u.last.from)),
+        h('div', { class: 'between' }, h('div', null, h('strong', null, u.version), h('div', { class: 'small muted' }, `${state.info.os}/${state.info.arch}`, u.checkedAt > 0 && ' · ' + t('looked {0}', 'son bakış: {0}', ago(u.checkedAt)))), h('div', { class: 'row' }, u.newer ? status('warn', t('{0} is out', '{0} çıktı', u.latest.version)) : u.latest && status('ok', t('Up to date', 'Güncel')), btn(t('Look now', 'Şimdi bak'), async () => draw(await post('/update/check')), { icon: 'restart', kind: 's' }))),
+        tx(u.problem) && h('p', { class: 'small muted' }, tx(u.problem)),
+        u.newer && u.latest.notes && h('details', null, h('summary', null, t('What is new', 'Yenilikler')), h('p', { class: 'small', style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, u.latest.notes.replace(/^#+ /gm, ''))),
+        u.newer && u.possible && h('div', { class: 'row' }, btn(t('Install {0}', '{0} sürümünü kur', u.latest.version), () => install(u), { kind: 'primary' }), u.auto && tx(u.busy) && h('span', { class: 'small muted' }, tx(u.busy))),
+        u.possible ? auto : h('p', { class: 'muted' }, tx(u.why)),
+        update());
+      idle(u);
     }
-    draw(u);
+    // While nothing happens here, a new version may still come by itself.
+    const idle = (u) => { timer = setTimeout(async () => { try { const now = await get('/update', { signal, quiet: true }); if (now.version !== u.version || now.step) draw(now); else idle(u); } catch (e) { if (e.name !== 'AbortError') away(); } }, 15000); };
+    draw(first);
+    box.append(body);
     return box;
+  }
+
+  // The way without the panel. Same commands as in the README.
+  function update() {
+    const windows = state.info.os === 'windows';
+    return h('details', null, h('summary', null, t('How to update by hand', 'Elle nasıl güncellenir')), h('div', { class: 'stack-s' },
+      h('p', { class: 'muted' }, windows ? t('Open PowerShell as administrator on this machine and run the installer again. Your apps and settings stay.', 'Bu makinede PowerShell’i yönetici olarak açın ve kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır.')
+        : t('Run the installer again on this machine. Your apps and settings stay. If you installed Gocker without sudo, leave it out.', 'Bu makinede kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır. Gocker’ı sudo olmadan kurduysanız o sözcüğü yazmayın.')),
+      command(windows ? `irm ${RELEASES}/latest/download/install.sh | iex` : `curl -fsSL ${RELEASES}/latest/download/install.sh | sudo sh`),
+      h('p', null, h('a', { href: RELEASES, target: '_blank', rel: 'noopener' }, t('See what is new', 'Yeniliklere bakın')))));
   }
 
   function provider(p) {
@@ -203,12 +211,13 @@ export default async function settings({ params, signal, refresh }) {
   }
 
   async function panelTab() {
-    const [sec, proxy, drivers, oidc, version] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), get('/update', { signal })]);
+    const [sec, proxy, drivers, oidc, fresh] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal })]);
     return h('div', { class: 'stack-l' },
+      fresh && versionCard(fresh),
       card(t('Sign-in rules', 'Giriş kuralları'), form({ class: 'narrow', onsubmit: async (v) => { await put('/settings/security', { requireTwoFactor: v.requireTwoFactor, checkBreaches: v.checkBreaches, sessionDays: v.sessionDays }); toast(t('Saved', 'Kaydedildi')); await reloadMe(); refresh(); } }, field('requireTwoFactor', t('Who must use two-step sign-in', 'Kimler iki adımlı giriş kullanmak zorunda'), { value: sec.requireTwoFactor, options: [['off', t('nobody', 'kimse')], ['admins', t('owners and administrators', 'sahipler ve yöneticiler')], ['everyone', t('everybody', 'herkes')]] }), check('checkBreaches', t('Refuse passwords that leaked elsewhere', 'Başka yerlerde sızmış parolaları reddet'), sec.checkBreaches, t('Asks haveibeenpwned.com with only the first 5 characters of a scrambled form. The password itself never leaves this machine.', 'haveibeenpwned.com’a parolanın karıştırılmış halinin yalnızca ilk 5 karakteriyle sorulur. Parolanın kendisi bu makineden çıkmaz.')), field('sessionDays', t('Stay signed in for (days)', 'Oturum kaç gün açık kalsın'), { type: 'number', min: 1, max: 90, value: sec.sessionDays }))),
       card(t('Sign in with another account', 'Başka bir hesapla giriş'), provider(oidc)),
       card(t('Certificates for https', 'https sertifikaları'), h('div', { class: 'stack' }, portProblems(proxy.httpProblem, proxy.httpsProblem), h('dl', { class: 'kv' }, h('dt', null, 'http'), h('dd', { class: 'mono break' }, proxy.http), h('dt', null, 'https'), h('dd', { class: 'mono break' }, proxy.https)), form({ class: 'narrow', onsubmit: async (v) => { await put('/proxy', v); toast(t('Saved', 'Kaydedildi')); } }, field('email', t("E-mail for Let's Encrypt", "Let's Encrypt için e-posta"), { type: 'email', value: proxy.email, help: t("Optional. Let's Encrypt no longer writes when a certificate is about to end. Gocker tells you when it cannot renew one: choose that event under Notifications.", "İsteğe bağlı. Let's Encrypt artık süresi dolmak üzere olan sertifikalar için yazmıyor. Gocker birini yenileyemezse size bildirir: bu olayı Bildirimler bölümünde seçin.") })), proxy.certificates?.length > 0 && h('div', { class: 'list' }, proxy.certificates.map((c) => h('div', { style: 'padding-inline:0' }, icon('lock'), h('div', { class: 'grow break' }, c.host, c.error && h('div', { class: 'small muted' }, c.error)), c.error ? status('bad', t('Problem', 'Sorun var')) : h('span', { class: 'small muted' }, t('until {0}', 'bitiş: {0}', dateTime(c.expiresAt)))))))),
       card(t('Where apps can run', 'Uygulamalar nerede çalışabilir'), h('div', { class: 'stack' }, drivers.items.map((d) => h('div', null, h('div', { class: 'between' }, h('strong', null, d.name === 'docker' ? t('In containers', 'Konteynerlerde') : t('Directly on this machine', 'Doğrudan bu makinede')), d.available ? status('ok', [d.engine, d.version].filter(Boolean).join(' ')) : status('warn', t('Not available', 'Kullanılamıyor'))), !d.available && h('p', { class: 'small muted' }, tx(d.problem), ' ', tx(d.fix), ' ', d.helpUrl && h('a', { href: d.helpUrl, target: '_blank', rel: 'noopener' }, t('Help', 'Yardım'))))))),
-      card(t('Version', 'Sürüm'), versions(version)));
+      !fresh && h('p', { class: 'small muted' }, `Gocker ${state.info.version} · ${state.info.os}/${state.info.arch}`));
   }
 }

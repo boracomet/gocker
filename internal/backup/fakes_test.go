@@ -77,7 +77,7 @@ func newWorld(t *testing.T) *world {
 func (w *world) boot() {
 	w.shutdown()
 	w.s = New(Options{
-		Store: w.st, Drivers: map[string]core.Driver{core.DriverDocker: w.drv}, Deployer: w.dep, DataDir: w.dir, Notify: w.note, Audit: w.st,
+		Store: w.st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: w.drv}), Deployer: w.dep, DataDir: w.dir, Notify: w.note, Audit: w.st,
 		Confirm: func(c *gin.Context) {
 			if c.GetHeader("X-Confirmed") == "" {
 				httpx.Fail(c, errConfirm)

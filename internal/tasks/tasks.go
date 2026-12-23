@@ -58,7 +58,7 @@ type record struct {
 // Options is what New needs.
 type Options struct {
 	Store   *store.Store
-	Drivers map[string]core.Driver
+	Drivers *core.Drivers
 	Notify  core.Notifier
 	Audit   core.Auditor
 	// Lines returns a writer that gives out clean lines without the secrets of an app; Close gives out the last one.
@@ -156,6 +156,13 @@ func (s *Service) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+// Busy reports whether a task runs.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.busy) > 0
 }
 
 func (s *Service) poke() {
@@ -265,7 +272,7 @@ var (
 )
 
 func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (int, error) {
-	drv, ok := s.o.Drivers[app.Driver].(interface {
+	drv, ok := s.o.Drivers.Get(app.Place()).(interface {
 		core.Driver
 		core.Execer
 	})

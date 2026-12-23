@@ -58,6 +58,8 @@ type Service struct {
 	inspectDir string // holds temporary checkouts and nothing else, "" = the system's temporary folder
 	sweep      sync.Once
 
+	following sync.Mutex // for changes of settingFollow
+
 	mu       sync.Mutex
 	deployer core.Deployer
 	states   map[string]*repoState
@@ -123,6 +125,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	acc.POST("", s.addAccount)
 	acc.DELETE("/:id", s.deleteAccount)
 	acc.GET("/:id/repos", s.accountRepos)
+	acc.PUT("/:id/follow", s.putFollow)
 	app := api.Group("/git/github", httpx.Need(core.CapReposManage))
 	app.POST("/start", s.startApp)
 	app.POST("/finish", s.finishApp)
@@ -130,6 +133,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 
 	api.GET("/repos", s.listRepos)
 	api.POST("/repos", httpx.Need(core.CapReposManage), s.addRepo)
+	api.POST("/repos/many", httpx.Need(core.CapReposManage), s.addMany)
 	api.GET("/repos/:id", s.withRepo(core.LevelView, s.getRepo))
 	api.PATCH("/repos/:id", s.withRepo(core.LevelManage, s.patchRepo))
 	api.DELETE("/repos/:id", s.withRepo(core.LevelManage, s.deleteRepo))

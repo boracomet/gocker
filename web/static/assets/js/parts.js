@@ -3,7 +3,7 @@ import { t, tx, ago, duration, around, bytes } from './i18n.js';
 import { h, fill, btn, status, dialog, toast, note, form, field, card, chart } from './ui.js';
 import { icon } from './icons.js';
 
-export const appState = (a) => status(...({
+export const appState = (a) => a.unchecked && a.state === 'running' ? status('warn', t('Cannot be checked', 'Kontrol edilemiyor')) : status(...({
   running: ['ok', t('Running', 'Çalışıyor')], stopped: ['', t('Stopped', 'Durduruldu')], deploying: ['busy', t('Publishing', 'Yayınlanıyor')],
   crashed: ['bad', t('Keeps crashing', 'Sürekli çöküyor')], failed: ['bad', t('Could not start', 'Başlatılamadı')], new: ['', t('Not published yet', 'Henüz yayınlanmadı')],
 }[a.state] || ['', a.state]));
@@ -14,8 +14,8 @@ export const deployState = (d) => status(...({
 }[d.status] || ['', d.status]));
 export const isBusy = (d) => ['queued', 'building', 'starting'].includes(d?.status);
 
-export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği') })[d.trigger] || d.trigger;
-export const deployTitle = (d) => d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
+export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği'), move: t('moved', 'taşındı') })[d.trigger] || d.trigger;
+export const deployTitle = (d) => d.trigger === 'move' ? t('Moved to another machine', 'Başka makineye taşındı') : d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
 export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');

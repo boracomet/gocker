@@ -35,6 +35,9 @@ type AppView struct {
 	Share    *share.State     `json:"share"` // the temporary address, if somebody asked for one
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
+
+	ServerName string `json:"serverName"` // "" = this machine
+	Unchecked  bool   `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
 }
 
 // views builds the cards of apps the person was already allowed to see.
@@ -57,7 +60,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	}
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID)}
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}
@@ -84,7 +87,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 				if d.Status != domainActive || fromIP && v.URL != v.LocalURL {
 					continue
 				}
-				v.URL = s.domainURL(d)
+				v.URL = s.domainURL(a, d)
 				if !fromIP { // a domain of its own goes first
 					break
 				}
@@ -137,13 +140,20 @@ func (s *Service) latest(ctx context.Context, appID string) (*core.Deployment, e
 }
 
 // condition puts the state of an app into one word and one sentence. It never claims more than was checked.
+// isDown tells whether a machine did not answer when we last asked what runs there.
+func (s *Service) isDown(place string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.down[place].IsZero()
+}
+
 func (s *Service) condition(app core.App, latest *core.Deployment) (string, core.Text) {
 	s.mu.Lock()
 	var l lane
 	if at := s.lanes[app.ID]; at != nil {
 		l.running, l.waiting, l.seen, l.w, l.deleted = at.running, at.waiting, at.seen, at.w, at.deleted
 	}
-	down := s.down[app.Driver]
+	down := s.down[app.Place()]
 	s.mu.Unlock()
 
 	switch {
@@ -187,7 +197,13 @@ func localeFor(p *core.Principal) string {
 }
 
 // domainURL is the address visitors use. The port shows only when the proxy does not use the usual one.
-func (s *Service) domainURL(d core.Domain) string {
+func (s *Service) domainURL(app core.App, d core.Domain) string {
+	if s.direct(app) {
+		if d.HTTPS {
+			return "https://" + d.Host
+		}
+		return "http://" + d.Host
+	}
 	st := s.proxyStatus()
 	if d.HTTPS && st.secure() {
 		return "https://" + d.Host + portSuffix(st.HTTPS, "443")

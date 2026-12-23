@@ -25,7 +25,7 @@ import (
 // Options configures New. The command line only needs Store and DataDir, to write a panel backup.
 type Options struct {
 	Store    *store.Store
-	Drivers  map[string]core.Driver
+	Drivers  *core.Drivers
 	Deployer core.Deployer
 	DataDir  string
 	Notify   core.Notifier
@@ -151,6 +151,9 @@ func (s *Service) enter() (leave func(), ok bool) {
 	s.wg.Add(1)
 	return s.wg.Done, true
 }
+
+// Busy reports whether a backup is being made or put back.
+func (s *Service) Busy() bool { return len(s.slot) > 0 }
 
 // tryTake takes the only slot for jobs when it is free.
 func (s *Service) tryTake() bool {

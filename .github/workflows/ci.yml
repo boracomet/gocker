@@ -44,7 +44,44 @@ jobs:
         env:
           GOCKER_DOCKER_TEST: "1"
           GOCKER_NET_TEST: "1"
+          GOCKER_UPDATE_TEST: "1"
         run: go test -race -timeout 10m ./...
+
+  machines:
+    name: Two machines
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: An app moves to another machine and back
+        env:
+          GOCKER_SERVER_PASSWORD: only-for-this-test
+        run: |
+          docker run -d --privileged --name far -e DOCKER_TLS_CERTDIR= docker:29-dind
+          docker exec far sh -c 'apk add -q --no-cache openssh-server && ssh-keygen -A && echo "root:$0" | chpasswd && printf "PermitRootLogin yes\nPasswordAuthentication yes\nAllowTcpForwarding yes\nAllowStreamLocalForwarding yes\n" > /etc/ssh/sshd_config && /usr/sbin/sshd' "$GOCKER_SERVER_PASSWORD"
+          for i in $(seq 60); do docker exec far docker info > /dev/null 2>&1 && break; sleep 1; done
+          export GOCKER_SERVER_TEST="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' far)"
+          go test -count=1 -timeout 10m -v -run TestRealServer ./internal/servers/
+
+  databases:
+    name: Backups of real databases
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - env:
+          GOCKER_DUMP_TEST: "1"
+        run: go test -count=1 -timeout 10m -v -run TestRealDumps ./internal/backup/
 
   postgres:
     name: Tests with PostgreSQL
@@ -131,6 +168,7 @@ jobs:
       - run: go test -timeout 10m ./...
         env:
           GOCKER_NET_TEST: "1"
+          GOCKER_UPDATE_TEST: "1"
 
   install:
     name: Install on ${{ matrix.os }}

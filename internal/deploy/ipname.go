@@ -48,9 +48,10 @@ func ipInName(host string) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
-// ownAddress checks the address a person typed. Without one it takes the public IPv4 address of this machine: an
+// ownAddress checks the address a person typed. Without one it takes the public IPv4 address of the machine that
+// receives the visitors of the app: an
 // IPv6 address at home changes every few days and the router usually blocks it, so that one has to be typed.
-func (s *Service) ownAddress(ctx context.Context, typed string) (netip.Addr, error) {
+func (s *Service) ownAddress(ctx context.Context, app core.App, typed string) (netip.Addr, error) {
 	if typed = strings.Trim(strings.TrimSpace(typed), "[]"); typed != "" {
 		ip, err := netip.ParseAddr(typed)
 		if ip = ip.Unmap(); err != nil || ip.Zone() != "" || !ip.IsGlobalUnicast() {
@@ -60,11 +61,16 @@ func (s *Service) ownAddress(ctx context.Context, typed string) (netip.Addr, err
 		}
 		return ip, nil
 	}
-	if s.o.PublicIPs != nil {
-		for _, a := range addresses(s.o.PublicIPs(ctx)) {
-			if ip, err := netip.ParseAddr(a); err == nil && ip.Is4() {
-				return ip, nil
-			}
+	var own []string
+	switch {
+	case s.direct(app):
+		own = s.o.Fronts.Addresses(app.ServerID)
+	case s.o.PublicIPs != nil:
+		own = s.o.PublicIPs(ctx)
+	}
+	for _, a := range addresses(own) {
+		if ip, err := netip.ParseAddr(a); err == nil && ip.Is4() {
+			return ip, nil
 		}
 	}
 	return netip.Addr{}, core.Bad("address", "address_unknown", core.T(
@@ -84,20 +90,20 @@ func (s *Service) addIPName(c *gin.Context) {
 	if !httpx.Bind(c, &b) {
 		return
 	}
-	ip, err := s.ownAddress(c.Request.Context(), b.Address)
+	ip, err := s.ownAddress(c.Request.Context(), app, b.Address)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	// The certificate authority has to reach the machine, which it cannot inside a home or company network.
-	st := s.proxyStatus()
-	https := st.secure() && !ip.IsPrivate() && !sharedByProviders.Contains(ip)
+	st, direct := s.proxyStatus(), s.direct(app)
+	https := (direct || st.secure()) && !ip.IsPrivate() && !sharedByProviders.Contains(ip)
 	d, err := s.attach(c.Request.Context(), p, app, ipName(app.Slug, ip), https)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	plain := d
-	plain.HTTPS = https && (st.HTTP == "" || st.HTTP == "off") // http works at once and leads to https later
-	httpx.OK(c, gin.H{"item": domainFor(p, d), "url": s.domainURL(plain)})
+	plain.HTTPS = https && !direct && (st.HTTP == "" || st.HTTP == "off") // http works at once and leads to https later
+	httpx.OK(c, gin.H{"item": domainFor(p, d), "url": s.domainURL(app, plain)})
 }

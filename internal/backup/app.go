@@ -19,7 +19,7 @@ import (
 )
 
 func (s *Service) driver(app core.App) (core.Driver, error) {
-	if d := s.o.Drivers[app.Driver]; d != nil && s.o.Deployer != nil {
+	if d := s.o.Drivers.Get(app.Place()); d != nil && s.o.Deployer != nil {
 		return d, nil
 	}
 	return nil, errNoDriver

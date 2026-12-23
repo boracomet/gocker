@@ -193,14 +193,16 @@ All need *manage* on the app. The commands run with `/bin/sh -c` inside its runn
 
 ## New versions — `internal/update`
 
+Everything here needs every right (`*`).
+
 | Route | Body → answer |
 |---|---|
-| `GET /update` *(settings.manage)* | → `{version, daily: bool, latest: {version, notes, url, publishedAt} \| null, newer: bool, problem: Text \| null, last: {state, from, to, startedAt, log}}`. `latest` is what this panel saw since it started; reading asks nobody. `problem` says why this Gocker cannot replace itself. `last.state` is `""`, `"running"`, `"done"` or `"failed"` |
-| `POST /update/look` *(settings.manage)* | asks GitHub → the same answer. 503 `no_answer`, `not_public` |
-| `PUT /update` *(settings.manage)* | `{daily: bool}`: look once a day and tell about a new version once (`panel.update`) → the same answer |
-| `POST /update` *(\*)* *confirm* | `{version}`, the one in `latest` → `{}`; then the panel stops and comes back. 409 `by_hand`, `newest`, `own_build`, `update_running`, 503 `not_started` |
+| `GET /update` | → `{version, auto: bool, possible: bool, why: Text, checkedAt, problem: Text, newer: bool, latest: {version, publishedAt, notes, page} \| null, step, part: 0–1, failed: Text, busy: Text, last: {from, to, ok} \| null}`. `why` says why this Gocker cannot replace itself, `busy` what an update by itself waits for: an app on its way, a backup, a scheduled task, an open temporary address, a terminal. `step` is `""`, `"download"`, `"save"` or `"restart"` |
+| `PUT /update` *confirm* | `{auto: bool}`: install new versions without asking → the same answer |
+| `POST /update/check` | asks GitHub → the same answer |
+| `POST /update/install` *confirm* | begins; then the panel stops and comes back. 409 `update_read_only`, `update_container`, `update_running`, `update_nothing` |
 
-The installer this program came with does the work, outside of the service: it compares the download with its checksum, copies the data, and puts the old program and its data back when the new one does not answer.
+The download is checked and tried before anything changes, and the data is copied. When the new version does not come up, the old one returns with its data.
 
 ## Files of an app — `internal/files`
 

@@ -231,10 +231,10 @@ func TestAppsAndAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(Options{Store: st, Drivers: map[string]core.Driver{
+	s := New(Options{Store: st, Drivers: core.NewDrivers(map[string]core.Driver{
 		"docker": fakeDriver{list: []core.Instance{{ID: "1", AppID: "a", Running: true}, {ID: "2", AppID: "a", Running: true}, {ID: "3", AppID: "b", Running: true}, {ID: "4", AppID: "gone", Running: true}}},
 		"other":  fakeDriver{err: errors.New("down")},
-	}})
+	})})
 	s.sampleApps(ctx)
 	if u := s.AppUsage(); len(u) != 2 || u[0].MemoryBytes != 200 {
 		t.Fatalf("%+v", u)

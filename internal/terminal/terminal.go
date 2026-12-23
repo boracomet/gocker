@@ -33,9 +33,16 @@ const (
 // Options is what New needs.
 type Options struct {
 	Store   *store.Store
-	Drivers map[string]core.Driver
+	Drivers *core.Drivers
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
+	Servers Servers // nil = there are none
+}
+
+// Servers are the other machines on which a command line can be opened.
+type Servers interface {
+	Name(id string) string // "" when there is no such server
+	Shell(ctx context.Context, id string, s core.ExecSpec) (int, error)
 }
 
 // Service implements httpx.Module.
@@ -54,8 +61,16 @@ type Service struct {
 // page, so that proof is given before, when the ticket is handed out.
 type ticket struct {
 	user, session string
-	app           *core.App // nil is the machine
+	app           *core.App // nil is a machine
+	server        string    // which one, "" is this one
 	until         time.Time
+}
+
+// Busy reports whether somebody works in a terminal.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.total > 0
 }
 
 func New(o Options) *Service {
@@ -116,17 +131,24 @@ var (
 
 func (s *Service) ticket(c *gin.Context) {
 	var in struct {
-		AppID string `json:"appId"` // "" is the machine
+		AppID  string `json:"appId"`  // "" is a machine
+		Server string `json:"server"` // which one, "" is this one
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
 	ctx, p := c.Request.Context(), httpx.User(c)
-	t := ticket{user: p.UserID, session: p.SessionID, until: time.Now().Add(ticketLife)}
+	t := ticket{server: in.Server, user: p.UserID, session: p.SessionID, until: time.Now().Add(ticketLife)}
 	err := func() error {
 		if in.AppID == "" {
 			if !p.Can(core.CapAll) {
 				return core.ErrForbidden
+			}
+			if in.Server != "" { // the panel's key opens that machine anyway, so there is no switch for it
+				if s.o.Servers == nil || s.o.Servers.Name(in.Server) == "" {
+					return core.ErrNotFound
+				}
+				return nil
 			}
 			on, err := s.allowed(ctx)
 			if err == nil && !on {
@@ -144,7 +166,7 @@ func (s *Service) ticket(c *gin.Context) {
 		case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
 			return core.ErrForbidden
 		}
-		if _, ok := s.o.Drivers[a.Driver].(core.Execer); !ok {
+		if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
 			return errNoContainer
 		}
 		_, err = s.instance(ctx, a)
@@ -177,7 +199,7 @@ func (s *Service) ticket(c *gin.Context) {
 
 // instance finds the running container of an app; during a deployment the one that visitors see.
 func (s *Service) instance(ctx context.Context, a core.App) (string, error) {
-	list, err := s.o.Drivers[a.Driver].List(ctx)
+	list, err := s.o.Drivers.Get(a.Place()).List(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -327,11 +349,15 @@ func (s *Service) serve(c *gin.Context) {
 	begin, target, name := time.Now(), "machine", ""
 	if t.app != nil {
 		target, name = t.app.ID, t.app.Name
+	} else if t.server != "" {
+		target, name = t.server, s.o.Servers.Name(t.server)
 	}
 	log := func(what string, more map[string]any) {
 		kind := "app"
-		if t.app == nil {
-			kind, name = "settings", ""
+		if t.server != "" {
+			kind = "server"
+		} else if t.app == nil {
+			kind = "settings"
 		}
 		detail := map[string]any{"name": name}
 		for k, v := range more {
@@ -364,6 +390,9 @@ var (
 func isKnown(err error) bool { var e *core.Error; return errors.As(err, &e) }
 
 func (s *Service) shell(ctx context.Context, t ticket, spec core.ExecSpec) (int, error) {
+	if t.server != "" {
+		return s.o.Servers.Shell(ctx, t.server, spec)
+	}
 	if t.app == nil {
 		if on, err := s.allowed(ctx); err != nil {
 			return -1, err
@@ -378,7 +407,7 @@ func (s *Service) shell(ctx context.Context, t ticket, spec core.ExecSpec) (int,
 	}
 	spec.Cmd = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"}
 	spec.Env = []string{"TERM=xterm-256color"}
-	code, err := s.o.Drivers[t.app.Driver].(core.Execer).Exec(ctx, id, spec)
+	code, err := s.o.Drivers.Get(t.app.Place()).(core.Execer).Exec(ctx, id, spec)
 	if err == nil && (code == 126 || code == 127) {
 		err = core.Conflict("no_shell", core.T(
 			"This container has no command line. Very small images leave it out.", "Bu konteynerde komut satırı yok. Çok küçük imajlarda bulunmaz."))

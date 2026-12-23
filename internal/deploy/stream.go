@@ -185,14 +185,14 @@ func (s *Service) appLogs(c *gin.Context) {
 // runsNow asks the driver whether the live version of an app is running.
 func (s *Service) runsNow(ctx context.Context, appID string) bool {
 	app, err := s.st.App(ctx, appID)
-	if err != nil || app.CurrentID == "" || s.o.Drivers[app.Driver] == nil {
+	if err != nil || app.CurrentID == "" || s.o.Drivers.Get(app.Place()) == nil {
 		return false
 	}
 	cur, err := s.st.Deployment(ctx, app.CurrentID)
 	if err != nil {
 		return false
 	}
-	inst, err := s.find(ctx, s.o.Drivers[app.Driver], cur.InstanceID)
+	inst, err := s.find(ctx, s.o.Drivers.Get(app.Place()), cur.InstanceID)
 	return err == nil && inst != nil && inst.Running
 }
 

@@ -67,7 +67,7 @@ exec "$dump" -uroot --single-transaction --quick --routines --events --triggers 
 	// The user of the app may be another one than where the backup comes from.
 	finish: mySetup + `user="${MYSQL_USER:-${MARIADB_USER:-}}"; [ -n "$user" ] || exit 0
 quote() { printf %s "$1" | sed "s/[\\\\']/\\\\&/g"; }
-` + myNames + ` | while IFS= read -r name; do
+` + strings.TrimSpace(myNames) + ` | while IFS= read -r name; do
 printf 'GRANT ALL ON ` + "`%s`" + `.* TO '"'%s'@'%%'"';\n' "$(printf %s "$name" | sed 's/` + "`/``" + `/g; s/[_%]/\\&/g')" "$(quote "$user")"; done | "$sql" -uroot`,
 }
 

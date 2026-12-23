@@ -52,6 +52,10 @@ func findStrays(leader program, home string) []program {
 				reaper = name == "systemd"
 				reapers[up] = reaper
 			}
+			// The parent may have ended while the list was being read: then its child is an orphan by now.
+			if !reaper {
+				reaper = int(up) == leader.pid && up > 0 || syscall.Kill(int(up), 0) == syscall.ESRCH
+			}
 			if reaper && worksIn(p, home) {
 				list = append(list, p)
 			}

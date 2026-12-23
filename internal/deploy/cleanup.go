@@ -13,7 +13,7 @@ import (
 
 // prune keeps the newest versions for rollbacks and removes the rest, together with old logs.
 // It is given up when Gocker stops or the driver does not answer; the next deployment goes on with it.
-func (s *Service) prune(drv core.Driver, appID string) {
+func (s *Service) prune(drv core.Driver, appID, server string) {
 	ctx, cancel := context.WithTimeout(s.base, s.tm.prune)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -26,7 +26,7 @@ func (s *Service) prune(drv core.Driver, appID string) {
 	for _, id := range old {
 		s.removeLog(id)
 	}
-	drop, err := s.unneeded(ctx, appID)
+	drop, err := s.unneeded(ctx, appID, server)
 	if err != nil {
 		slog.Warn("old versions not looked up", "app", appID, "err", err)
 		return
@@ -35,13 +35,14 @@ func (s *Service) prune(drv core.Driver, appID string) {
 		if ctx.Err() != nil {
 			return
 		}
-		s.dropArtifact(ctx, drv, appID, a)
+		s.dropArtifact(ctx, drv, appID, server, a)
 	}
+	s.pruneAway(appID, server)
 }
 
-// unneeded lists the artifacts of an app that are neither live, nor waiting, nor among the newest ones that worked.
-func (s *Service) unneeded(ctx context.Context, appID string) ([]string, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT status, artifact FROM deployments WHERE app_id=? AND artifact<>'' ORDER BY number DESC`, appID)
+// unneeded lists the artifacts of an app on one machine that are neither live, nor waiting, nor among the newest ones that worked.
+func (s *Service) unneeded(ctx context.Context, appID, server string) ([]string, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT status, artifact FROM deployments WHERE app_id=? AND server_id=? AND artifact<>'' ORDER BY number DESC`, appID, server)
 	if err != nil {
 		return nil, err
 	}
@@ -76,15 +77,15 @@ func (s *Service) unneeded(ctx context.Context, appID string) ([]string, error) 
 	return drop, rows.Err()
 }
 
-// dropArtifact removes one artifact unless another app runs from the same image.
-func (s *Service) dropArtifact(ctx context.Context, drv core.Driver, appID, artifact string) {
+// dropArtifact removes one artifact from a machine unless another app there runs from the same image.
+func (s *Service) dropArtifact(ctx context.Context, drv core.Driver, appID, server, artifact string) {
 	var shared bool
-	err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE artifact=? AND app_id<>?)`, artifact, appID).Scan(&shared)
+	err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE artifact=? AND server_id=? AND app_id<>?)`, artifact, server, appID).Scan(&shared)
 	if err == nil && !shared {
 		err = drv.RemoveArtifact(ctx, artifact)
 	}
 	if err == nil {
-		_, err = s.st.DB.ExecContext(ctx, `UPDATE deployments SET artifact='' WHERE app_id=? AND artifact=?`, appID, artifact)
+		_, err = s.st.DB.ExecContext(ctx, `UPDATE deployments SET artifact='' WHERE app_id=? AND server_id=? AND artifact=?`, appID, server, artifact)
 	}
 	if err != nil {
 		slog.Warn("old version not removed, trying again after the next deployment", "app", appID, "artifact", artifact, "err", err)

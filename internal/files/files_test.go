@@ -58,15 +58,17 @@ func TestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}} {
+	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}, {ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}} {
 		a.Slug, a.Name, a.Source = a.ID+"-app", a.ID, core.SourceImage
 		if err := st.CreateApp(t.Context(), a, nil, []core.Volume{{Name: "data", Path: "/data/"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	b := &box{list: []core.Instance{{ID: "other", AppID: "x", Running: true}, {ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}}}
+	far := &box{list: []core.Instance{{ID: "there", AppID: "f", Running: true}}}
 	confirmed := 0
-	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}}})
+	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}})})
+	s.o.Drivers.Set(core.Place(core.DriverDocker, "srv_far"), far)
 	who := &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -103,6 +105,9 @@ func TestFiles(t *testing.T) {
 		if res, _, _ := ask(p); res.StatusCode != want {
 			t.Errorf("%s: %d, want %d", p, res.StatusCode, want)
 		}
+	}
+	if res, body, _ := ask("/apps/f/files?path=/far"); res.StatusCode != 200 || far.asked != "there:/far" {
+		t.Errorf("on another server: %d %s %s", res.StatusCode, far.asked, body)
 	}
 	b.list = b.list[:2]
 	if res, _, _ := ask("/apps/a/files"); res.StatusCode != 409 {

@@ -65,22 +65,27 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 		d  core.Driver
 		in core.Instance
 	}
-	var jobs []job
-	for _, d := range s.drivers {
-		lctx, cancel := context.WithTimeout(ctx, driverWait)
-		list, err := d.List(lctx)
-		cancel()
-		if err != nil {
-			continue
-		}
-		for _, in := range list {
-			if in.Running && in.AppID != "" {
-				jobs = append(jobs, job{d, in})
-			}
-		}
-	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var jobs []job
+	for _, d := range s.drivers.All() { // all at once: a server that is away must not hold up the others
+		wg.Go(func() {
+			lctx, cancel := context.WithTimeout(ctx, driverWait)
+			defer cancel()
+			list, err := d.List(lctx)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, in := range list {
+				if in.Running && in.AppID != "" {
+					jobs = append(jobs, job{d, in})
+				}
+			}
+		})
+	}
+	wg.Wait()
 	seen := make(map[string]counters, len(jobs))
 	out := map[string]AppUsage{}
 	slots := make(chan struct{}, statsParallel)

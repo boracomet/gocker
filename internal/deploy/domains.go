@@ -118,7 +118,8 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, h
 	s.spawn(func() { // so the page can already say whether the name points here
 		ctx, cancel := context.WithTimeout(s.base, 20*time.Second)
 		defer cancel()
-		s.noteDNS(ctx, app, d.ID, s.checkDNS(ctx, d.Host))
+		s.noteDNS(ctx, app, d.ID, s.checkDNSOf(ctx, app, d.Host))
+		s.awaitLock(app, d)
 	})
 	return d, nil
 }
@@ -216,9 +217,13 @@ func (s *Service) checkDomain(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	r := s.checkDNS(ctx, d.Host)
+	r := s.checkDNSOf(ctx, app, d.Host)
 	s.noteDNS(ctx, app, d.ID, r)
-	if len(r.Found) > 0 && s.o.Proxy != nil { // not only when r.OK: behind a router or Cloudflare the addresses differ
+	if s.direct(app) {
+		if len(r.Found) > 0 {
+			s.spawn(func() { s.awaitLock(app, d) })
+		}
+	} else if len(r.Found) > 0 && s.o.Proxy != nil { // not only when r.OK: behind a router or Cloudflare the addresses differ
 		s.o.Proxy.Retry(d.Host)
 	}
 	httpx.OK(c, r)
@@ -232,13 +237,48 @@ type dnsResult struct {
 	Expected []string  `json:"expected"`
 }
 
+// checkDNSOf looks up a name that should lead to an app, wherever its visitors arrive.
+func (s *Service) checkDNSOf(ctx context.Context, app core.App, host string) dnsResult {
+	if s.direct(app) {
+		return s.lookUp(ctx, host, func(context.Context) []string { return s.o.Fronts.Addresses(app.ServerID) })
+	}
+	return s.checkDNS(ctx, host)
+}
+
+// awaitLock watches for the certificate of a name whose visitors arrive on a server of their own: only opening the
+// address like a browser tells whether it is there.
+func (s *Service) awaitLock(app core.App, d core.Domain) {
+	if !s.direct(app) || !d.HTTPS {
+		return
+	}
+	for _, wait := range []time.Duration{0, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute} {
+		select {
+		case <-time.After(wait):
+		case <-s.base.Done():
+			return
+		}
+		if answersSafely(s.base, d.Host) {
+			s.setDomain(s.base, d.Host, domainActive, core.Text{})
+			return
+		}
+	}
+	s.changeDomain(s.base, d.Host, func(now string) (string, core.Text) {
+		return now, core.T("The secure address does not work yet. Check that the name leads to the server and that its ports 80 and 443 are open, then check again.",
+			"Güvenli adres henüz çalışmıyor. Adın sunucuya götürdüğünü ve sunucunun 80 ile 443 portlarının açık olduğunu kontrol edip yeniden deneyin.")
+	})
+}
+
 // checkDNS looks a name up and compares it with the addresses of this machine.
 func (s *Service) checkDNS(ctx context.Context, host string) dnsResult {
+	return s.lookUp(ctx, host, s.o.PublicIPs)
+}
+
+func (s *Service) lookUp(ctx context.Context, host string, own func(context.Context) []string) dnsResult {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	r := dnsResult{Found: []string{}, Expected: []string{}}
-	if s.o.PublicIPs != nil {
-		r.Expected = addresses(s.o.PublicIPs(ctx))
+	if own != nil {
+		r.Expected = addresses(own(ctx))
 	}
 	raw, err := s.o.LookupHost(ctx, host)
 	r.Found = addresses(raw)
@@ -318,7 +358,7 @@ func (s *Service) noteDNS(ctx context.Context, app core.App, id string, r dnsRes
 	if err != nil {
 		return
 	}
-	secure := s.proxyStatus().secure()
+	secure := s.proxyStatus().secure() || s.direct(app)
 	s.changeDomain(ctx, d.Host, func(now string) (string, core.Text) {
 		switch {
 		case !r.OK && now == domainActive:

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -24,6 +25,13 @@ type DockerOptions struct {
 	Dir string
 	// Logins returns the sign-ins for registries with private images; nil when there are none.
 	Logins func(ctx context.Context) []Login
+
+	// The rest is for an engine on another machine. Dial replaces Host and reaches that engine. Panel returns the name
+	// this panel already goes by, so that images and storage are known on every machine. Forward turns an address on
+	// that machine into one that works here.
+	Dial    func(ctx context.Context) (net.Conn, error)
+	Panel   func() (string, error)
+	Forward func(addr string) string
 }
 
 // Docker runs apps in containers, with Docker or anything that speaks its API.
@@ -97,8 +105,26 @@ func (d *Docker) loadState() (*panelState, error) {
 			return nil, errPanelFile.With(err)
 		}
 	}
+	if d.opts.Panel != nil {
+		name, err := d.opts.Panel()
+		if err != nil {
+			return nil, err
+		}
+		st.Panel = name
+	}
 	d.state = &st
 	return d.state, nil
+}
+
+// PanelName is what this panel marks its containers with.
+func (d *Docker) PanelName() (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st, err := d.loadState()
+	if err != nil {
+		return "", err
+	}
+	return st.Panel, nil
 }
 
 func (d *Docker) stateFile() string { return filepath.Join(d.opts.Dir, "docker.json") }
@@ -166,7 +192,13 @@ func (d *Docker) connect(ctx context.Context) (*engine, string, error) {
 	}
 	var failure error = fs.ErrNotExist
 	for _, host := range d.hosts() {
-		e, err := newEngine(host)
+		var e *engine
+		var err error
+		if d.opts.Dial != nil {
+			e = engineOver(host, d.opts.Dial)
+		} else {
+			e, err = newEngine(host)
+		}
 		if err == nil {
 			err = e.probe(ctx)
 		}
@@ -196,6 +228,8 @@ func (d *Docker) forget(e *engine) {
 
 func (d *Docker) hosts() []string {
 	switch {
+	case d.opts.Dial != nil:
+		return []string{farHost}
 	case d.bound != "":
 		return []string{d.bound}
 	case d.opts.Host != "":
@@ -273,7 +307,21 @@ type help struct {
 }
 
 func unavailable(h help) *core.Error {
-	return core.Unavailable("containers_unavailable", core.Join(" ", h.problem, h.fix))
+	return core.Unavailable(codeUnavailable, core.Join(" ", h.problem, h.fix))
+}
+
+const codeUnavailable = "containers_unavailable"
+
+// told finds what the connection to another machine said about itself, inside of what we made of it.
+func told(err error) *core.Error {
+	var e *core.Error
+	for errors.As(err, &e) {
+		if e.Code != codeUnavailable {
+			return e
+		}
+		err = e.Err
+	}
+	return nil
 }
 
 func explain(err error, goos string, installed bool) help {
@@ -284,6 +332,9 @@ func explain(err error, goos string, installed bool) help {
 	}[goos]
 	if where == "" {
 		where = "https://docs.docker.com/engine/install/"
+	}
+	if e := told(err); e != nil {
+		return help{problem: e.Message}
 	}
 	switch {
 	case errors.Is(err, errRemoteEngine):

@@ -262,3 +262,28 @@ func (s *Service) moveHead(ctx context.Context, repoID, branch, from, to string)
 	})
 	return moved && err == nil, err
 }
+
+// Tokens returns a token for every connected GitHub account that has a working one. The panel looks for new versions
+// of itself with them, because those may lie in a private repository.
+func (s *Service) Tokens(ctx context.Context) []string {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT id FROM git_accounts WHERE provider='github' ORDER BY created_at, id`)
+	if err != nil {
+		logWarn("the GitHub accounts cannot be read", "", err)
+		return nil
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	_ = rows.Close()
+	var out []string
+	for _, id := range ids {
+		if t, err := s.accountToken(ctx, id); err == nil && t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}

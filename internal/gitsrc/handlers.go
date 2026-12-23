@@ -2,7 +2,6 @@ package gitsrc
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -57,21 +56,11 @@ func (s *Service) addRepo(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	r.ID, r.PollSeconds, r.CreatedAt = core.NewID("repo"), defaultPoll, s.now().UnixMilli()
-
-	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
-	granted, err := s.insertRepo(ctx, p, r, remote)
-	if store.IsUnique(err) {
-		s.reconnect(c, r, remote)
-		return
-	}
+	v, err := s.attach(context.WithoutCancel(c.Request.Context()), httpx.User(c), r, remote)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.audit.Record(ctx, p, "repo.create", core.GrantRepo, r.ID, map[string]any{"name": r.FullName, "private": r.Private, "roleGranted": granted})
-	v := repoRow{Repo: r}.view(p)
-	v.Level = core.LevelManage
 	httpx.OK(c, gin.H{"item": v})
 }
 
@@ -119,53 +108,14 @@ func (s *Service) findOnAccount(ctx context.Context, accountID, full string) (co
 	}
 	g, err := s.gh.repo(ctx, token, full)
 	if err == nil {
-		// Metadata alone is not enough to deploy. Find out now, not at the first deployment.
-		_, _, err = s.gh.head(ctx, token, full, g.DefaultBranch, cachedHead{})
-		if noBranch(err) && (g.DefaultBranch != "" || apiStatus(err) == http.StatusConflict) {
-			err = nil // empty repository: fine, code can come later
-		}
+		err = s.readable(ctx, token, g)
 	}
 	s.noteAccount(ctx, accountID, err)
 	if err != nil {
 		return core.Repo{}, "", err
 	}
-	if !validGitHubName(g.FullName) || checkBranch(g.DefaultBranch) != nil {
-		return core.Repo{}, "", errGitHubOdd
-	}
-	return core.Repo{AccountID: accountID, Provider: providerGitHub, FullName: g.FullName, CloneURL: githubURL(g.FullName), DefaultBranch: g.DefaultBranch, Private: g.Private}, remoteID(g), nil
-}
-
-// reconnect handles a repository that is connected already. When it has no account, or does not work with
-// the one it has, the account given now is attached; otherwise there is nothing to do.
-func (s *Service) reconnect(c *gin.Context, r core.Repo, remote string) {
-	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
-	old, err := scanRepo(s.store.DB.QueryRowContext(ctx, `SELECT `+repoCols+` FROM repos r WHERE r.clone_url = ?`, r.CloneURL))
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	works := old.AccountID != "" && (old.AccountID == r.AccountID || old.problem.IsZero())
-	if r.AccountID == "" || works || p.RepoLevel(old.ID) < core.LevelManage {
-		httpx.Fail(c, core.Conflict("repo_exists", core.T(
-			"This repository is already connected. If you cannot see it in the list, ask an administrator for access.",
-			"Bu depo zaten bağlı. Listede göremiyorsanız bir yöneticiden erişim isteyin.")))
-		return
-	}
-	if old.remoteID != "" && old.remoteID != remote {
-		httpx.Fail(c, errOtherRepo)
-		return
-	}
-	if _, err := s.store.DB.ExecContext(ctx, `UPDATE repos SET account_id=?, private=?, remote_id=?, last_error='' WHERE id=?`, r.AccountID, r.Private, remote, old.ID); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	s.forget(old.ID) // starts with a clean schedule
-	s.audit.Record(ctx, p, "repo.reconnect", core.GrantRepo, old.ID, map[string]any{"name": old.FullName})
-	if old, err = s.repo(ctx, old.ID); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, gin.H{"item": old.view(p)})
+	r, err := onAccount(accountID, g)
+	return r, remoteID(g), err
 }
 
 func (s *Service) patchRepo(c *gin.Context, r repoRow) {

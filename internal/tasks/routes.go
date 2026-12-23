@@ -96,7 +96,7 @@ func (s *Service) index(c *gin.Context) {
 		}
 		items = append(items, v)
 	}
-	_, possible := s.o.Drivers[a.Driver].(core.Execer)
+	_, possible := s.o.Drivers.Get(a.Place()).(core.Execer)
 	httpx.OK(c, gin.H{"items": items, "possible": possible, "time": s.now().Format("15:04 MST")}) // the times are those of the machine
 }
 
@@ -153,7 +153,7 @@ func (s *Service) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, ok := s.o.Drivers[a.Driver].(core.Execer); !ok {
+	if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
 		httpx.Fail(c, errNoContainer)
 		return
 	}

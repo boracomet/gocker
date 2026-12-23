@@ -102,6 +102,22 @@ func TestAddIPName(t *testing.T) {
 	}
 }
 
+// The visitors of an app on another server arrive there, whatever this machine can do.
+func TestIPNameOnServer(t *testing.T) {
+	w := newWeb(t)
+	w.o.Fronts = &fakeFronts{}
+	w.o.LookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.99"}, nil }
+	app := w.addApp(func(a *core.App) { a.Slug, a.ServerID, a.NoIndex = "blog", "srv_far", true }, nil, nil)
+	const want = "blog.203-0-113-99.sslip.io"
+	out := w.ok("owner", "POST", "/apps/"+app.ID+"/domains/ip", `{}`)
+	if item(out, "item", "host") != want || item(out, "item", "https") != true || out["url"] != "http://"+want {
+		t.Fatalf("%v", out)
+	}
+	if r := w.o.Fronts.(*fakeFronts).of("srv_far"); len(r) != 1 || !r[0].NoIndex || len(r[0].Hosts) != 1 || r[0].Hosts[0].Host != want {
+		t.Errorf("the server was told %+v", r)
+	}
+}
+
 // A domain of its own is the address of an app, also when the name with the IP address was there first.
 func TestOwnDomainFirst(t *testing.T) {
 	w := newWeb(t)

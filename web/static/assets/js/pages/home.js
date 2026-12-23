@@ -99,7 +99,7 @@ export function watchUsage(signal) {
   look();
 }
 
-export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), a.tags.length > 0 && h('div', { class: 'row', style: 'gap:.35rem' }, a.tags.map((x) => h('span', { class: 'tag' }, x))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))), usageRow(a.id));
+export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image, a.serverName && ' · ' + a.serverName))), a.tags.length > 0 && h('div', { class: 'row', style: 'gap:.35rem' }, a.tags.map((x) => h('span', { class: 'tag' }, x))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))), usageRow(a.id));
 
 // Keeping "Only this machine" is a choice too. The access page remembers here that it was made.
 const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };

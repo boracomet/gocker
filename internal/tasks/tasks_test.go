@@ -118,7 +118,7 @@ func setup(t *testing.T) *world {
 		}
 	}
 	w := &world{t: t, notes: &told{}, b: &box{list: []core.Instance{{ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}, {ID: "other", AppID: "x", Running: true}}}}
-	w.s = New(Options{Store: st, Audit: st, Notify: w.notes, Drivers: map[string]core.Driver{core.DriverDocker: w.b, core.DriverProcess: struct{ core.Driver }{}},
+	w.s = New(Options{Store: st, Audit: st, Notify: w.notes, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: w.b, core.DriverProcess: struct{ core.Driver }{}}),
 		Lines: func(_ context.Context, _ string, emit func(string)) (io.WriteCloser, error) {
 			return &lines{emit: emit}, nil
 		}})
@@ -330,5 +330,24 @@ func TestInputAndRights(t *testing.T) {
 	w.who = &core.Principal{UserID: "v"}
 	if code := w.do("GET", "/apps/a/tasks", "", nil); code != 404 {
 		t.Errorf("for a stranger: %d", code)
+	}
+}
+
+// An app on another server has its container there.
+func TestTaskOnServer(t *testing.T) {
+	w := setup(t)
+	far := &box{list: []core.Instance{{ID: "there", AppID: "f", Running: true}}}
+	if err := w.s.st.CreateApp(t.Context(), core.App{ID: "f", Slug: "f", Name: "f", Source: core.SourceImage, Driver: core.DriverDocker, ServerID: "srv_far", Desired: core.StateRunning}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if code := w.do("POST", "/apps/f/tasks", `{"command":"ok","schedule":"@daily"}`, nil); code != 409 {
+		t.Errorf("a server nobody knows: %d", code)
+	}
+	w.s.o.Drivers.Set(core.Place(core.DriverDocker, "srv_far"), far)
+	if code, err := w.s.exec(t.Context(), core.App{ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}, task{Command: "ok", Timeout: 5}, &tail{}); code != 0 || err != nil {
+		t.Errorf("%d %v", code, err)
+	}
+	if w.s.Busy() {
+		t.Error("busy without a task")
 	}
 }

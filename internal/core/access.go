@@ -17,12 +17,13 @@ const (
 	CapMail        Cap = "mail.manage"
 	CapBackups     Cap = "backups.manage"
 	CapNetwork     Cap = "network.manage" // private access (split tunnel), panel addresses
+	CapServers     Cap = "servers.manage" // other machines on which this panel runs apps
 	CapSettings    Cap = "settings.manage"
 	CapAudit       Cap = "audit.view"
 )
 
 // AllCaps lists every capability a custom role can be given.
-var AllCaps = []Cap{CapAppsCreate, CapHostRun, CapReposManage, CapUsersManage, CapMonitoring, CapAlerts, CapSecurity, CapMail, CapBackups, CapNetwork, CapSettings, CapAudit}
+var AllCaps = []Cap{CapAppsCreate, CapHostRun, CapReposManage, CapUsersManage, CapMonitoring, CapAlerts, CapSecurity, CapMail, CapBackups, CapNetwork, CapServers, CapSettings, CapAudit}
 
 // Level is how much a role may do with one app or repository. Each level includes the ones below it.
 type Level int

@@ -21,7 +21,7 @@ import (
 // Options is what New needs.
 type Options struct {
 	Store   *store.Store
-	Drivers map[string]core.Driver
+	Drivers *core.Drivers
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
 }
@@ -70,7 +70,7 @@ func (s *Service) target(c *gin.Context) (t target, ok bool) {
 			return errPath
 		}
 		t.path = path.Clean(p)
-		drv := s.o.Drivers[t.app.Driver]
+		drv := s.o.Drivers.Get(t.app.Place())
 		if t.drv, ok = drv.(core.Filer); !ok {
 			return errNoContainer
 		}

@@ -22,7 +22,7 @@ func (s signIn) Authenticate(*http.Request, string) (*core.Principal, error) {
 func TestDriversAPI(t *testing.T) {
 	f := newFakeEngine(t)
 	f.srv.Close()
-	module := NewAPI(map[string]core.Driver{"process": newTestProcess(t, t.TempDir()), "docker": f.driver("")})
+	module := NewAPI(core.NewDrivers(map[string]core.Driver{"process": newTestProcess(t, t.TempDir()), "docker": f.driver("")}))
 	ask := func(who *core.Principal) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		httpx.New(httpx.Options{Auth: signIn{who}, Modules: []httpx.Module{module}}).ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/drivers", nil))

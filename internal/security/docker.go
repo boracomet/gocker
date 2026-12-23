@@ -18,7 +18,7 @@ func (s *Service) dockerChecks() []check {
 // dockerPorts: before version 28, Docker on Linux let neighbours in the same network reach ports that are
 // published on 127.0.0.1 only (github.com/moby/moby/issues/45610).
 func (s *Service) dockerPorts(ctx context.Context, e *env) *Check {
-	d := s.o.Drivers[core.DriverDocker]
+	d := s.o.Drivers.Get(core.DriverDocker)
 	if d == nil || e.goos != "linux" {
 		return nil
 	}
@@ -39,7 +39,7 @@ func (s *Service) dockerPorts(ctx context.Context, e *env) *Check {
 }
 
 func (s *Service) dockerMemory(ctx context.Context, _ *env) *Check {
-	d, ok := s.o.Drivers[core.DriverDocker].(interface {
+	d, ok := s.o.Drivers.Get(core.DriverDocker).(interface {
 		LimitsMemory(context.Context) (bool, error)
 	})
 	if !ok {

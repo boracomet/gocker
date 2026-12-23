@@ -33,7 +33,7 @@ func (s *Service) change(ctx context.Context, appID string, fn func(ctx context.
 	// The change is finished even when the browser goes away in the middle of it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	drv, err := s.driver(ctx, app.Driver)
+	drv, err := s.driver(ctx, app.Place())
 	if err != nil {
 		return err
 	}
@@ -367,7 +367,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 
 // removeAll takes away what the driver holds for an app.
 func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) error {
-	artifacts, err := s.ids(ctx, `SELECT DISTINCT artifact FROM deployments WHERE app_id=? AND artifact<>''`, app.ID)
+	artifacts, err := s.ids(ctx, `SELECT DISTINCT artifact FROM deployments WHERE app_id=? AND server_id=? AND artifact<>''`, app.ID, app.ServerID)
 	if err != nil {
 		return err
 	}
@@ -378,7 +378,7 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 	if !started {
 		return nil // the driver never heard of it
 	}
-	drv, err := s.driver(ctx, app.Driver)
+	drv, err := s.driver(ctx, app.Place())
 	if err != nil {
 		if len(artifacts) == 0 && app.CurrentID == "" {
 			return nil // nothing was ever built, so nothing is left behind
@@ -425,7 +425,10 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 		}
 	}
 	for _, a := range artifacts {
-		s.dropArtifact(ctx, drv, app.ID, a)
+		s.dropArtifact(ctx, drv, app.ID, app.ServerID, a)
+	}
+	if withData {
+		s.dropLeft(ctx, app.ID)
 	}
 	return nil
 }
