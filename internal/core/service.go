@@ -134,9 +134,20 @@ type Route struct {
 	AppName string
 	NoIndex bool // ask search engines to leave the pages out
 
+	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app
 
 	Inside string // on a server: name and port of the app inside the container network there, "" while it is stopped
+}
+
+// Trial is a new version of an app that runs beside the live one and gets a part of its visitors.
+type Trial struct {
+	Target  string // host:port; "" while it does not run: then everybody gets the live version
+	Version string // its deployment and that of the live version, under which their visits are counted
+	Live    string
+	Key     string         // a secret made for this trial: whoever opens a page with ?gocker-try=Key gets the new version
+	Percent int            // how many of 100 other visitors get it
+	From    []netip.Prefix // visitors from these addresses always get it
 }
 
 // Fronts publish the apps of servers on the servers themselves, so that visitors do not depend on this machine.

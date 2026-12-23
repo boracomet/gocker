@@ -86,3 +86,64 @@ func TestTraffic(t *testing.T) {
 		t.Errorf("somebody else sees it: %d", code)
 	}
 }
+
+func TestVersionsAreCountedApart(t *testing.T) {
+	box, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CreateApp(t.Context(), core.App{ID: "a", Slug: "a", Name: "A", Source: core.SourceImage, Driver: core.DriverDocker}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"old", "new"} {
+		if _, err := st.DB.ExecContext(t.Context(), `INSERT INTO deployments (id, app_id, number, status, trigger, created_at) VALUES (?,?,?,?,?,?)`, id, "a", i+1, "live", "manual", i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(st)
+	now := time.Date(2026, 12, 24, 10, 1, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	see := func(n int, version string, status int) {
+		for range n {
+			s.Seen(proxy.Visit{AppID: "a", Version: version, Path: "/", Status: status, Bytes: 10, Took: 8 * time.Millisecond})
+		}
+	}
+	see(7, "", 200) // before the second one started
+	see(90, "old", 200)
+	see(8, "new", 200)
+	s.flush(t.Context())
+	see(2, "new", 500) // the same five minutes again
+	see(1, "gone", 200)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}) }))
+	ask := func() (a struct {
+		Total    point
+		Versions []versionItem
+	}) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/apps/a/traffic?range=1h", nil))
+		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || w.Code != 200 || a.Versions == nil {
+			t.Fatalf("%d %v %s", w.Code, err, w.Body)
+		}
+		return a
+	}
+	a := ask()
+	if a.Total.Requests != 108 || a.Total.Failed != 2 {
+		t.Errorf("the app: %+v", a.Total)
+	}
+	if v := a.Versions; len(v) != 2 || v[0].Deployment != "new" || v[0].Requests != 10 || v[0].Failed != 2 || v[0].Bytes != 100 ||
+		v[1].Deployment != "old" || v[1].Requests != 90 || v[1].Failed != 0 || v[1].P95 < 5 || v[1].P95 > 10 {
+		t.Errorf("%+v", v)
+	}
+	now = now.Add(2 * time.Hour)
+	if a := ask(); len(a.Versions) != 0 {
+		t.Errorf("two hours later: %+v", a.Versions)
+	}
+}

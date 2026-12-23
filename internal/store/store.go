@@ -111,7 +111,13 @@ ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in sh
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;`
+ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side
+  deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE, at INTEGER NOT NULL,
+  requests INTEGER NOT NULL, refused INTEGER NOT NULL, failed INTEGER NOT NULL, bytes INTEGER NOT NULL, times TEXT NOT NULL,
+  PRIMARY KEY (deployment_id, at)
+) STRICT;
+CREATE INDEX traffic_versions_at ON traffic_versions(at);`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

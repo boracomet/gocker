@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -119,8 +120,9 @@ func (s *sum) merge(o sum) {
 
 // live is what is not in the database yet, and what never goes there.
 type live struct {
-	waiting map[int64]*sum // by the start of their five minutes
-	minutes [6]struct {
+	waiting  map[int64]*sum            // by the start of their five minutes
+	versions map[string]map[int64]*sum // the same by deployment, only while two of them run side by side
+	minutes  [6]struct {
 		at int64
 		sum
 	}
@@ -150,15 +152,16 @@ func (s *Service) Seen(v proxy.Visit) {
 	defer s.mu.Unlock()
 	l := s.apps[v.AppID]
 	if l == nil {
-		l = &live{waiting: map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
+		l = &live{waiting: map[int64]*sum{}, versions: map[string]map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
 		s.apps[v.AppID] = l
 	}
-	w := l.waiting[slot]
-	if w == nil {
-		w = &sum{}
-		l.waiting[slot] = w
+	count(l.waiting, slot, v)
+	if v.Version != "" {
+		if l.versions[v.Version] == nil {
+			l.versions[v.Version] = map[int64]*sum{}
+		}
+		count(l.versions[v.Version], slot, v)
 	}
-	w.add(v)
 	m := &l.minutes[minute%int64(len(l.minutes))]
 	if m.at != minute {
 		m.at, m.sum = minute, sum{}
@@ -175,6 +178,13 @@ func (s *Service) Seen(v proxy.Visit) {
 	if p != nil {
 		p.add(v)
 	}
+}
+
+func count(slots map[int64]*sum, at int64, v proxy.Visit) {
+	if slots[at] == nil {
+		slots[at] = &sum{}
+	}
+	slots[at].add(v)
 }
 
 var changing = regexp.MustCompile(`^(\d+|[0-9a-fA-F-]{16,}|.{41,})$`)
@@ -232,8 +242,10 @@ func (s *Service) Run(ctx context.Context) {
 		s.flush(ctx)
 		if s.now().Sub(cleaned) >= time.Hour {
 			cleaned = s.now()
-			if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM traffic WHERE at < ?`, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
-				slog.Warn("old visits not removed", "err", err)
+			for _, q := range []string{`DELETE FROM traffic WHERE at < ?`, `DELETE FROM traffic_versions WHERE at < ?`} {
+				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
+					slog.Warn("old visits not removed", "err", err)
+				}
 			}
 		}
 	}
@@ -241,34 +253,42 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) flush(ctx context.Context) {
 	s.mu.Lock()
-	waiting := map[string]map[int64]*sum{}
+	waiting, versions := map[string]map[int64]*sum{}, map[string]map[int64]*sum{}
 	for id, l := range s.apps {
 		if len(l.waiting) > 0 {
 			waiting[id], l.waiting = l.waiting, map[int64]*sum{}
 		}
+		maps.Copy(versions, l.versions)
+		clear(l.versions)
 	}
 	s.mu.Unlock()
+	s.saveAll(ctx, "traffic", "app_id", waiting)
+	s.saveAll(ctx, "traffic_versions", "deployment_id", versions)
+}
+
+func (s *Service) saveAll(ctx context.Context, table, key string, waiting map[string]map[int64]*sum) {
 	for id, slots := range waiting {
 		for at, v := range slots {
-			if err := s.save(ctx, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
-				slog.Warn("visits not saved", "app", id, "err", err)
+			if err := s.save(ctx, table, key, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
+				slog.Warn("visits not saved", key, id, "err", err)
 			}
 		}
 	}
 }
 
-func (s *Service) save(ctx context.Context, appID string, at int64, v sum) error {
+// save adds to what a table has for these five minutes. table and key are names from this file.
+func (s *Service) save(ctx context.Context, table, key, id string, at int64, v sum) error {
 	var old string
-	err := s.st.DB.QueryRowContext(ctx, `SELECT times FROM traffic WHERE app_id=? AND at=?`, appID, at).Scan(&old)
+	err := s.st.DB.QueryRowContext(ctx, `SELECT times FROM `+table+` WHERE `+key+`=? AND at=?`, id, at).Scan(&old)
 	if err == nil {
 		v.Times.merge(parseTimes(old))
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO traffic (app_id, at, requests, refused, failed, bytes, times) VALUES (?,?,?,?,?,?,?)
-		ON CONFLICT (app_id, at) DO UPDATE SET requests=traffic.requests+excluded.requests, refused=traffic.refused+excluded.refused,
-		failed=traffic.failed+excluded.failed, bytes=traffic.bytes+excluded.bytes, times=excluded.times`,
-		appID, at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.String())
+	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO `+table+` AS t (`+key+`, at, requests, refused, failed, bytes, times) VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT (`+key+`, at) DO UPDATE SET requests=t.requests+excluded.requests, refused=t.refused+excluded.refused,
+		failed=t.failed+excluded.failed, bytes=t.bytes+excluded.bytes, times=excluded.times`,
+		id, at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.String())
 	return err
 }
 
@@ -291,6 +311,12 @@ func (v sum) point(at int64) point {
 
 type pathItem struct {
 	Path string `json:"path"`
+	point
+}
+
+// versionItem is how one version did while it ran beside another one.
+type versionItem struct {
+	Deployment string `json:"deployment"`
 	point
 }
 
@@ -344,6 +370,11 @@ func (s *Service) get(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	versions, err := s.versions(ctx, id, first)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	points := []point{}
 	for at := first; at <= last; at += step {
 		if v := slots[at]; v != nil {
@@ -352,7 +383,35 @@ func (s *Service) get(c *gin.Context) {
 			points = append(points, point{At: at})
 		}
 	}
-	httpx.OK(c, gin.H{"stepSeconds": step / 1000, "points": points, "total": all.point(first), "paths": s.slowest(id)})
+	httpx.OK(c, gin.H{"stepSeconds": step / 1000, "points": points, "total": all.point(first), "versions": versions, "paths": s.slowest(id)})
+}
+
+// versions adds up the visits of every version that shared them with another one, the newest first.
+func (s *Service) versions(ctx context.Context, appID string, since int64) ([]versionItem, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT d.id, t.requests, t.refused, t.failed, t.bytes, t.times FROM traffic_versions t
+		JOIN deployments d ON d.id = t.deployment_id WHERE d.app_id=? AND t.at>=? ORDER BY d.created_at DESC, d.id`, appID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids, all := []string{}, map[string]*sum{}
+	for rows.Next() {
+		var id, t string
+		var v sum
+		if err := rows.Scan(&id, &v.Requests, &v.Refused, &v.Failed, &v.Bytes, &t); err != nil {
+			return nil, err
+		}
+		v.Times = parseTimes(t)
+		if all[id] == nil {
+			ids, all[id] = append(ids, id), &sum{}
+		}
+		all[id].merge(v)
+	}
+	out := make([]versionItem, len(ids))
+	for i, id := range ids {
+		out[i] = versionItem{id, all[id].point(since)}
+	}
+	return out, rows.Err()
 }
 
 // slowest lists the parts of an app that kept visitors waiting longest within the last one or two hours.

@@ -200,6 +200,11 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 // pass gives a request to its app.
 func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
+	if to.trial != nil {
+		if to, r = p.side(w, r, to); to == nil {
+			return
+		}
+	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
 		r.Body = body
@@ -221,7 +226,7 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 			if w.taken { // an open connection says nothing about how fast the app is
 				took = 0
 			}
-			p.o.Seen(Visit{AppID: to.id, Path: path, Status: w.status, Bytes: w.sent, Took: took})
+			p.o.Seen(Visit{AppID: to.id, Version: to.version, Path: path, Status: w.status, Bytes: w.sent, Took: took})
 		}()
 	}
 	to.forward.ServeHTTP(w, r)
@@ -229,11 +234,12 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 
 // Visit is one request that an app answered.
 type Visit struct {
-	AppID  string
-	Path   string
-	Status int // 0 when the visitor left before an answer
-	Bytes  int64
-	Took   time.Duration // 0 for connections that stay open, such as WebSockets
+	AppID   string
+	Version string // the deployment that answered, only while two of them run side by side
+	Path    string
+	Status  int // 0 when the visitor left before an answer
+	Bytes   int64
+	Took    time.Duration // 0 for connections that stay open, such as WebSockets
 }
 
 // sendOn leads a visitor to another address. The host comes from the owner alone: a path begins with a slash.

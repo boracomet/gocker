@@ -28,17 +28,20 @@ type app struct {
 	name    string
 	target  string // host:port, "" while the app is stopped
 	forward *httputil.ReverseProxy
+
+	version string // the deployment, known only while two versions run side by side
+	trial   *trial // the second one, usually nil
 }
 
 func (p *Proxy) build(routes []core.Route) *table {
 	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
-		a := &app{id: r.AppID, name: r.AppName, target: r.Target}
-		if a.target != "" {
-			a.forward = p.forwarder(a.name, a.target)
-			if r.NoIndex {
-				a.forward.ModifyResponse = unlisted
-			}
+		a := p.version(r, r.Target)
+		if t := r.Trial; t != nil && t.Target != "" && t.Key != "" && a.target != "" {
+			second := p.version(r, t.Target)
+			remembers(a.forward)
+			remembers(second.forward)
+			a.version, second.version, a.trial = t.Live, t.Version, newTrial(second, t)
 		}
 		if r.Redirect == nil {
 			t.apps[r.AppID] = a
@@ -53,6 +56,18 @@ func (p *Proxy) build(routes []core.Route) *table {
 		}
 	}
 	return t
+}
+
+// version is an app as it answers at one address.
+func (p *Proxy) version(r core.Route, target string) *app {
+	a := &app{id: r.AppID, name: r.AppName, target: target}
+	if a.target != "" {
+		a.forward = p.forwarder(a.name, a.target)
+		if r.NoIndex {
+			a.forward.ModifyResponse = unlisted
+		}
+	}
+	return a
 }
 
 // place is what a host leads to, nil when it is not in the table.
