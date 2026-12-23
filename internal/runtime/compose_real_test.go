@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -136,7 +137,7 @@ func TestRealCompose(t *testing.T) {
 	build := func(files map[string]string) (string, error) {
 		n++
 		var log bytes.Buffer
-		a, err := c.Build(bg, core.BuildRequest{App: app, DeploymentID: "dep_" + string(rune('0'+n)), Number: n, Dir: writeFiles(t, t.TempDir(), files), Env: env}, &log)
+		a, err := c.Build(bg, core.BuildRequest{App: app, DeploymentID: "dep_" + strconv.Itoa(n), Number: n, Dir: writeFiles(t, t.TempDir(), files), Env: env}, &log)
 		if err != nil {
 			t.Logf("build %d: %v\n%s", n, err, log.String())
 		} else {
@@ -335,8 +336,8 @@ func TestRealCompose(t *testing.T) {
 		"root":       "services: {web: {image: busybox, volumes: ['/:/host']}}",
 		"parent":     "services: {web: {image: busybox, volumes: ['../..:/host']}}",
 		"host":       "services: {web: {image: busybox, network_mode: host}}",
-		"volume":     "services: {web: {image: busybox, volumes: ['v:/x']}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /}}}",
-		"env file":   "services: {web: {image: busybox, env_file: [/etc/passwd]}}",
+		"volume":     "services: {web: {image: busybox, volumes: ['root:/x']}}\nvolumes: {root: {driver_opts: {type: none, o: bind, device: /}}}",
+		"env file":   "services: {web: {image: busybox, env_file: ['" + writeFiles(t, t.TempDir(), map[string]string{"secret.env": "A=1\n"}) + "/secret.env']}}", // it exists, but only on the machine
 		"include":    "include: [/etc/passwd]\nservices: {web: {image: busybox}}",
 	} {
 		_, err := build(map[string]string{"compose.yaml": raw})

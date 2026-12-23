@@ -248,7 +248,7 @@ func (w *workshop) config(ctx context.Context, p *project, log io.Writer) (*comp
 		return f, err
 	}
 	// The files of a project that existed before are not ours to change, and a service may read its .env by itself.
-	raw, err := ask("--no-env-resolution")
+	raw, err := ask("--no-env-resolution", "--no-interpolate") // the first one alone does nothing before Compose 5
 	if err != nil {
 		return nil, err
 	}

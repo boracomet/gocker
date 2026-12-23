@@ -268,11 +268,14 @@ func TestStoreNames(t *testing.T) {
 }
 
 func TestOverride(t *testing.T) {
-	done := parse(t, `{"services":{"a":{"image":"x","environment":{"FROM_FILE":"old","FIXED":"file"}},"b":{"image":"x"}}}`)
-	raw := parse(t, `{"services":{"a":{"image":"x","environment":{"FIXED":"file"},"env_file":[{"path":"/p/.env","required":true}]},"b":{"image":"x"}}}`)
+	done := parse(t, `{"services":{"a":{"image":"x","environment":{"FROM_FILE":"old","FIXED":"file"}},"b":{"image":"x"},"c":{"image":"x","environment":{"FIXED":"file","FROM_FILE":"old"}}}}`)
+	raw := parse(t, `{"services":{"a":{"image":"x","environment":{"FIXED":"file"},"env_file":[{"path":"/p/.env","required":true}]},"b":{"image":"x"},"c":{"image":"x","environment":["FIXED=${X}"],"env_file":[{"path":"/p/.env"}]}}}`)
 	done.Override(raw, "/p/.env", map[string]string{"FROM_FILE": "n$w", "FIXED": "panel"})
 	if got := asJSON(done.service("a")["environment"]); got != `{"FIXED":"file","FROM_FILE":"n$$w"}` {
 		t.Errorf("a: %s", got)
+	}
+	if got := asJSON(done.service("c")["environment"]); got != `{"FIXED":"file","FROM_FILE":"n$$w"}` {
+		t.Errorf("c, which has a list: %s", got)
 	}
 	if done.service("b")["environment"] != nil {
 		t.Error("b does not read the file")

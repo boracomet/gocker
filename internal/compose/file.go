@@ -376,8 +376,21 @@ func (f *File) Finished() {
 	}
 }
 
+// named are the variables a service sets itself. As people write them they are a list or a map.
+func named(service object) map[string]bool {
+	keys := map[string]bool{}
+	for k := range child(service, "environment") {
+		keys[k] = true
+	}
+	for _, v := range list(service, "environment") {
+		k, _, _ := strings.Cut(fmt.Sprint(v), "=")
+		keys[k] = true
+	}
+	return keys
+}
+
 // Override gives the services that read the file env by themselves the variables of the panel instead. raw is the same
-// project before such files were read: what it names itself stays.
+// project before such files were read and variables filled in: what it names itself stays.
 func (f *File) Override(raw *File, env string, with map[string]string) {
 	for _, name := range f.Services() {
 		reads := false
@@ -388,13 +401,13 @@ func (f *File) Override(raw *File, env string, with map[string]string) {
 		if !reads {
 			continue
 		}
-		svc, own := f.service(name), child(raw.service(name), "environment")
+		svc, own := f.service(name), named(raw.service(name))
 		all := child(svc, "environment")
 		if all == nil {
 			all = object{}
 		}
 		for k, v := range with {
-			if _, fixed := own[k]; !fixed {
+			if !own[k] {
 				all[k] = strings.ReplaceAll(v, "$", "$$")
 			}
 		}
