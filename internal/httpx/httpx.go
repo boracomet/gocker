@@ -242,9 +242,9 @@ func requireUser(a Authenticator) gin.HandlerFunc {
 	}
 }
 
-// still reports whether the person has kept their rights since the request began. Requests can stay open long
+// Still reports whether the person has kept their rights since the request began. Requests can stay open long
 // enough for an owner to take them away: while a body arrives slowly, and for hours on a live stream.
-func still(c *gin.Context) bool {
+func Still(c *gin.Context) bool {
 	if f, ok := c.Get(networkKey); ok && !f.(func() bool)() {
 		return false // the owner has shut out this address since
 	}
@@ -287,11 +287,22 @@ func Fail(c *gin.Context, err error) {
 	var e *core.Error
 	if !errors.As(err, &e) {
 		slog.Error("request failed", "method", c.Request.Method, "path", c.FullPath(), "err", err)
-		e = &core.Error{Status: 500, Code: "internal", Message: core.T("Something went wrong on our side. The details are in Gocker's log.", "Bizim tarafımızda bir sorun oldu. Ayrıntılar Gocker günlüğünde.")}
+		e = errInternal
 	} else if e.Err != nil && !errors.Is(e, core.ErrNotFound) {
 		slog.Warn("request refused", "method", c.Request.Method, "path", c.FullPath(), "code", e.Code, "err", e.Err)
 	}
 	c.AbortWithStatusJSON(e.Status, gin.H{"error": gin.H{"code": e.Code, "message": e.Message, "field": e.Field}})
+}
+
+var errInternal = &core.Error{Status: 500, Code: "internal", Message: core.T("Something went wrong on our side. The details are in Gocker's log.", "Bizim tarafımızda bir sorun oldu. Ayrıntılar Gocker günlüğünde.")}
+
+// Message is what people are told about an error on connections that Fail cannot answer.
+func Message(err error) core.Text {
+	var e *core.Error
+	if !errors.As(err, &e) {
+		e = errInternal
+	}
+	return e.Message
 }
 
 // Bind reads a JSON body into v. It answers the request itself and returns false when the body is not valid.
@@ -304,7 +315,7 @@ func Bind(c *gin.Context, v any) bool {
 	}
 	if err == nil {
 		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Time{}) // the body is here, the work may take longer
-		if !still(c) {
+		if !Still(c) {
 			Fail(c, errRightsChanged)
 			return false
 		}
@@ -332,7 +343,7 @@ func Stream(c *gin.Context, ch <-chan events.Message) {
 		case <-c.Request.Context().Done():
 			return
 		case <-tick.C:
-			if !still(c) {
+			if !Still(c) {
 				return // the browser connects again by itself and is then checked like everybody
 			}
 			if _, err := io.WriteString(c.Writer, ": ping\n\n"); err != nil {

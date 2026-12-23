@@ -1,0 +1,415 @@
+// Package terminal opens a command line in the browser: inside an app's container, or on the machine itself.
+package terminal
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+const (
+	settingMachine = "terminal.machine"
+
+	perPerson  = 8
+	atAll      = 32
+	ticketLife = 30 * time.Second
+	idle       = 30 * time.Minute
+	pulse      = 25 * time.Second
+)
+
+// Options is what New needs.
+type Options struct {
+	Store   *store.Store
+	Drivers map[string]core.Driver
+	Audit   core.Auditor
+	Confirm gin.HandlerFunc
+}
+
+// Service implements httpx.Module.
+type Service struct {
+	o       Options
+	machine func(ctx context.Context, s core.ExecSpec) (int, error) // the shell of the machine
+	idle    time.Duration
+
+	mu      sync.Mutex
+	tickets map[string]ticket
+	open    map[string]int // sessions by person
+	total   int
+}
+
+// ticket lets a page open one connection. A WebSocket cannot carry the header that proves a request came from our own
+// page, so that proof is given before, when the ticket is handed out.
+type ticket struct {
+	user, session string
+	app           *core.App // nil is the machine
+	until         time.Time
+}
+
+func New(o Options) *Service {
+	return &Service{o: o, machine: machineShell, idle: idle, tickets: map[string]ticket{}, open: map[string]int{}}
+}
+
+func (s *Service) Routes(_, api *gin.RouterGroup) {
+	g := api.Group("/terminal")
+	g.GET("", httpx.Need(core.CapAll), s.status)
+	g.PUT("", httpx.Need(core.CapAll), s.o.Confirm, s.allow)
+	g.POST("/tickets", s.o.Confirm, s.ticket)
+	g.GET("/ws", s.serve)
+}
+
+func (s *Service) allowed(ctx context.Context) (bool, error) {
+	var on bool
+	_, err := s.o.Store.Setting(ctx, settingMachine, &on)
+	return on, err
+}
+
+func (s *Service) status(c *gin.Context) {
+	on, err := s.allowed(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	name, all := whoami()
+	httpx.OK(c, gin.H{"machine": on, "user": name, "everything": all})
+}
+
+func (s *Service) allow(c *gin.Context) {
+	var in struct {
+		Machine bool `json:"machine"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	ctx := c.Request.Context()
+	if err := s.o.Store.SetSetting(ctx, settingMachine, in.Machine); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, httpx.User(c), "terminal.allow", "settings", "terminal", map[string]any{"machine": in.Machine})
+	httpx.OK(c, nil)
+}
+
+var (
+	errOff = core.Conflict("terminal_off", core.T(
+		"The terminal of the machine is switched off. An owner or administrator can switch it on.",
+		"Makinenin terminali kapalı. Bir sahip ya da yönetici açabilir."))
+	errNoContainer = core.Conflict("no_container", core.T(
+		"This app runs directly on the machine, so there is no container to look into.",
+		"Bu uygulama doğrudan makinede çalışıyor; içine bakılacak bir konteyner yok."))
+	errNotRunning = core.Conflict("not_running", core.T("The app is not running. Start it and try again.", "Uygulama çalışmıyor. Başlatıp yeniden deneyin."))
+	errTooMany    = core.Conflict("too_many_terminals", core.T("Too many terminals are open. Close one and try again.", "Çok fazla terminal açık. Birini kapatıp yeniden deneyin."))
+	errTicket     = &core.Error{Status: 403, Code: "bad_ticket", Message: core.T("This terminal can no longer be opened. Try again.", "Bu terminal artık açılamaz. Yeniden deneyin.")}
+)
+
+func (s *Service) ticket(c *gin.Context) {
+	var in struct {
+		AppID string `json:"appId"` // "" is the machine
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	ctx, p := c.Request.Context(), httpx.User(c)
+	t := ticket{user: p.UserID, session: p.SessionID, until: time.Now().Add(ticketLife)}
+	err := func() error {
+		if in.AppID == "" {
+			if !p.Can(core.CapAll) {
+				return core.ErrForbidden
+			}
+			on, err := s.allowed(ctx)
+			if err == nil && !on {
+				err = errOff
+			}
+			return err
+		}
+		a, err := s.o.Store.App(ctx, in.AppID)
+		if err != nil {
+			return err
+		}
+		switch l := p.LevelOn(a); {
+		case l < core.LevelView:
+			return core.ErrNotFound
+		case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
+			return core.ErrForbidden
+		}
+		if _, ok := s.o.Drivers[a.Driver].(core.Execer); !ok {
+			return errNoContainer
+		}
+		_, err = s.instance(ctx, a)
+		t.app = &a
+		return err
+	}()
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	id := core.NewID("tkt")
+	s.mu.Lock()
+	for k, v := range s.tickets {
+		if time.Now().After(v.until) {
+			delete(s.tickets, k)
+		}
+	}
+	if s.open[t.user] >= perPerson || s.total >= atAll || len(s.tickets) >= 4*atAll {
+		err = errTooMany
+	} else {
+		s.tickets[id] = t
+	}
+	s.mu.Unlock()
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"ticket": id})
+}
+
+// instance finds the running container of an app; during a deployment the one that visitors see.
+func (s *Service) instance(ctx context.Context, a core.App) (string, error) {
+	list, err := s.o.Drivers[a.Driver].List(ctx)
+	if err != nil {
+		return "", err
+	}
+	id := ""
+	for _, in := range list {
+		if in.AppID == a.ID && in.Running && (id == "" || in.DeploymentID == a.CurrentID) {
+			id = in.ID
+		}
+	}
+	if id == "" {
+		return "", errNotRunning
+	}
+	return id, nil
+}
+
+// enter uses up a ticket and counts the session. It must be left again.
+func (s *Service) enter(id string, p *core.Principal) (ticket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tickets[id]
+	delete(s.tickets, id)
+	if !ok || time.Now().After(t.until) || t.user != p.UserID || t.session != p.SessionID {
+		return t, errTicket
+	}
+	if s.open[t.user] >= perPerson || s.total >= atAll {
+		return t, errTooMany
+	}
+	s.open[t.user]++
+	s.total++
+	return t, nil
+}
+
+func (s *Service) leave(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.total--
+	if s.open[user]--; s.open[user] <= 0 {
+		delete(s.open, user)
+	}
+}
+
+// hello is the first message of the page, note any later one that is not typed text.
+type hello struct {
+	Ticket string `json:"ticket"`
+	core.TermSize
+}
+
+// bye tells the page how it ended.
+type bye struct {
+	End  string `json:"end"`
+	Code int    `json:"code"`
+}
+
+func (s *Service) serve(c *gin.Context) {
+	p := httpx.User(c)
+	conn, err := websocket.Accept(c.Writer, c.Request, nil) // refuses pages of other sites
+	if err != nil {
+		return // it has answered
+	}
+	defer conn.CloseNow()
+	// Two contexts, because a read or write whose context ends takes the connection with it, and the page should still
+	// hear why its shell was ended.
+	line := c.Request.Context()
+	ctx, cancel := context.WithCancelCause(line)
+	defer cancel(nil)
+	conn.SetReadLimit(64 << 10)
+
+	first, done := context.WithTimeout(line, 10*time.Second)
+	kind, raw, err := conn.Read(first)
+	done()
+	var hi hello
+	if err != nil || kind != websocket.MessageText || json.Unmarshal(raw, &hi) != nil {
+		return
+	}
+	say := func(v any) error {
+		raw, _ := json.Marshal(v)
+		wctx, done := context.WithTimeout(line, 20*time.Second)
+		defer done()
+		return conn.Write(wctx, websocket.MessageText, raw)
+	}
+	finish := func(code int, err error) {
+		b := bye{Code: code}
+		if err != nil {
+			b.End = httpx.Message(err).In(p.Locale)
+		}
+		_ = say(b)
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}
+	t, err := s.enter(hi.Ticket, p)
+	if err != nil {
+		finish(-1, err)
+		return
+	}
+	defer s.leave(t.user)
+
+	var last atomic.Int64 // when something was typed or shown
+	touch := func() { last.Store(time.Now().UnixNano()) }
+	touch()
+	in, typed := io.Pipe()
+	defer in.Close()
+	sizes := make(chan core.TermSize, 1)
+	go func() {
+		defer cancel(errGone)
+		defer typed.Close()
+		for {
+			kind, raw, err := conn.Read(line)
+			if err != nil {
+				return
+			}
+			if kind == websocket.MessageBinary {
+				touch()
+				if _, err := typed.Write(raw); err != nil {
+					return
+				}
+				continue
+			}
+			var size core.TermSize
+			if json.Unmarshal(raw, &size) == nil && size.Rows > 0 && size.Cols > 0 {
+				select { // only the newest counts
+				case <-sizes:
+				default:
+				}
+				sizes <- limit(size)
+			}
+		}
+	}()
+	go func() {
+		tick := time.NewTicker(pulse)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			switch {
+			case !httpx.Still(c):
+				cancel(errRights)
+			case time.Since(time.Unix(0, last.Load())) > s.idle:
+				cancel(errIdle)
+			case say(struct{}{}) != nil: // also keeps routers in between from forgetting the connection
+				cancel(errGone)
+			}
+		}
+	}()
+
+	begin, target, name := time.Now(), "machine", ""
+	if t.app != nil {
+		target, name = t.app.ID, t.app.Name
+	}
+	log := func(what string, more map[string]any) {
+		kind := "app"
+		if t.app == nil {
+			kind, name = "settings", ""
+		}
+		detail := map[string]any{"name": name}
+		for k, v := range more {
+			detail[k] = v
+		}
+		s.o.Audit.Record(context.WithoutCancel(ctx), p, what, kind, target, detail)
+	}
+	log("terminal.open", nil)
+	spec := core.ExecSpec{Stdin: in, Stdout: out{line, conn, touch}, TTY: true, Size: limit(hi.TermSize), Resize: sizes}
+	code, err := s.shell(ctx, t, spec)
+	why := context.Cause(ctx)
+	if errors.Is(why, errGone) {
+		err = nil
+	} else if why != nil {
+		err = why
+	}
+	log("terminal.close", map[string]any{"seconds": int(time.Since(begin).Seconds())})
+	if err != nil && !isKnown(err) {
+		slog.Warn("terminal ended", "target", target, "err", err)
+	}
+	finish(code, err)
+}
+
+var (
+	errGone   = errors.New("the page is gone")
+	errIdle   = core.Conflict("terminal_idle", core.T("Closed, because nothing happened for half an hour.", "Yarım saattir bir şey olmadığı için kapatıldı."))
+	errRights = core.Conflict("rights_changed", core.T("Closed, because what you may do has changed.", "Yapabilecekleriniz değiştiği için kapatıldı."))
+)
+
+func isKnown(err error) bool { var e *core.Error; return errors.As(err, &e) }
+
+func (s *Service) shell(ctx context.Context, t ticket, spec core.ExecSpec) (int, error) {
+	if t.app == nil {
+		if on, err := s.allowed(ctx); err != nil {
+			return -1, err
+		} else if !on {
+			return -1, errOff
+		}
+		return s.machine(ctx, spec)
+	}
+	id, err := s.instance(ctx, *t.app)
+	if err != nil {
+		return -1, err
+	}
+	spec.Cmd = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"}
+	spec.Env = []string{"TERM=xterm-256color"}
+	code, err := s.o.Drivers[t.app.Driver].(core.Execer).Exec(ctx, id, spec)
+	if err == nil && (code == 126 || code == 127) {
+		err = core.Conflict("no_shell", core.T(
+			"This container has no command line. Very small images leave it out.", "Bu konteynerde komut satırı yok. Çok küçük imajlarda bulunmaz."))
+	}
+	return code, err
+}
+
+func limit(s core.TermSize) core.TermSize {
+	if s.Rows == 0 || s.Cols == 0 {
+		return core.TermSize{Rows: 24, Cols: 80}
+	}
+	return core.TermSize{Rows: min(s.Rows, 500), Cols: min(s.Cols, 1000)}
+}
+
+// out sends what the program prints to the page.
+type out struct {
+	ctx   context.Context
+	conn  *websocket.Conn
+	touch func()
+}
+
+func (o out) Write(p []byte) (int, error) {
+	o.touch()
+	n := len(p)
+	for part := range slices.Chunk(p, 32<<10) {
+		ctx, done := context.WithTimeout(o.ctx, time.Minute)
+		err := o.conn.Write(ctx, websocket.MessageBinary, part)
+		done()
+		if err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}
