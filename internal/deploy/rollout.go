@@ -18,19 +18,21 @@ import (
 // rollout is one deployment while it runs. The lane is held only once the new version is built, so what is live
 // stays looked after while a build takes long.
 type rollout struct {
-	s    *Service
-	lane *lane
-	held bool // the lane is ours
-	job  *job
-	d    core.Deployment
-	app  core.App
-	env  []core.EnvVar
-	vols []core.Volume
-	data bool // two copies must not run at the same time
-	drv  core.Driver
-	log  *deployLog
-	old  *core.Deployment // what is live now, nil the first time
-	free func()           // gives the build slot back
+	s     *Service
+	lane  *lane
+	held  bool // the lane is ours
+	job   *job
+	d     core.Deployment
+	app   core.App
+	env   []core.EnvVar
+	vols  []core.Volume
+	data  bool // two copies must not run at the same time
+	drv   core.Driver
+	wrote bool        // a move has begun to write data on the new machine
+	from  core.Driver // runs the old version: another one than drv when the app moves to another machine
+	log   *deployLog
+	old   *core.Deployment // what is live now, nil the first time
+	free  func()           // gives the build slot back
 }
 
 // run carries out one deployment and returns it with its final status, and the driver when one was used.
@@ -134,14 +136,23 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	}
 	r.say(core.Tf("Version #%d of %s", "%[2]s, sürüm #%[1]d", r.d.Number, r.app.Name))
 	r.d.StartedAt = core.Now()
+	if !r.moving() {
+		r.d.ServerID = r.app.ServerID // the app may have moved while this waited
+	}
 	if err := r.step(ctx, core.DeployBuilding); err != nil {
 		return err
 	}
-	drv, err := s.driver(ctx, r.app.Driver)
+	drv, err := s.driver(ctx, core.Place(r.app.Driver, r.d.ServerID))
 	if err != nil {
 		return err
 	}
-	r.drv = drv
+	r.drv, r.from = drv, drv
+	if r.moving() {
+		if r.from, err = s.driver(ctx, r.app.Place()); err != nil {
+			return err
+		}
+		return nil // the wish of a person
+	}
 	return r.wanted()
 }
 
@@ -179,7 +190,7 @@ func (r *rollout) wanted() error {
 
 // driver returns a driver that can be used right now, or tells what to do about it.
 func (s *Service) driver(ctx context.Context, name string) (core.Driver, error) {
-	drv := s.o.Drivers[name]
+	drv := s.o.Drivers.Get(name)
 	if drv == nil {
 		return nil, core.Unavailable("driver_missing", core.T(
 			"This machine cannot run this kind of app.", "Bu makine bu tür uygulamaları çalıştıramıyor."))
@@ -206,6 +217,8 @@ func (r *rollout) artifact(ctx context.Context) error {
 	defer cancel()
 	var err error
 	switch {
+	case r.moving():
+		err = r.bring(ctx)
 	case r.d.Artifact != "":
 		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
 		return nil
@@ -298,24 +311,33 @@ func (r *rollout) sideBySide(ctx context.Context) error {
 		return err
 	}
 	if r.old != nil && r.old.InstanceID != "" && r.old.InstanceID != inst.ID {
-		r.s.retire(r.drv, r.old.InstanceID)
+		r.s.retire(r.from, r.old.InstanceID)
 	}
+	r.leave(ctx)
 	return nil
 }
 
 // replace stops the old version first, because two copies must not write to the same data.
 func (r *rollout) replace(ctx context.Context) error {
-	if err := r.s.alone(ctx, r.drv, r.app.ID, r.data, r.old.InstanceID); err != nil {
+	if err := r.s.alone(ctx, r.from, r.app.ID, r.data, r.old.InstanceID); err != nil {
 		return err // the running version was not touched
+	}
+	if r.moving() {
+		if err := r.s.alone(ctx, r.drv, r.app.ID, r.data, ""); err != nil {
+			return err
+		}
 	}
 	r.say(core.T("This app stores data, so the running version is stopped first.",
 		"Bu uygulama veri sakladığı için önce çalışan sürüm durduruluyor."))
 	r.s.point(ctx, r.app.ID, "")
-	err := r.s.halt(ctx, r.drv, r.old.InstanceID, r.s.tm.dataGrace)
+	err := r.s.halt(ctx, r.from, r.old.InstanceID, r.s.tm.dataGrace)
 	if err != nil {
 		err = plain(err, "stop_failed", core.T(
 			"We could not stop the running version, so the new one was not started.",
 			"Çalışan sürüm durdurulamadı, bu yüzden yeni sürüm başlatılmadı."))
+	}
+	if err == nil && r.moving() {
+		err = r.carry(ctx)
 	}
 	var inst core.Instance
 	if err == nil {
@@ -325,13 +347,15 @@ func (r *rollout) replace(ctx context.Context) error {
 		err = r.goLive(ctx, inst)
 	}
 	if err != nil {
+		r.clear(ctx)
 		return r.comeBack(ctx, err)
 	}
 	if r.old.InstanceID != "" && r.old.InstanceID != inst.ID {
-		if err := r.s.take(context.WithoutCancel(ctx), r.drv, r.old.InstanceID); err != nil {
+		if err := r.s.take(context.WithoutCancel(ctx), r.from, r.old.InstanceID); err != nil {
 			slog.Warn("old version not removed, trying again later", "instance", r.old.InstanceID, "err", err)
 		}
 	}
+	r.leave(ctx)
 	return nil
 }
 
@@ -343,7 +367,7 @@ func (r *rollout) comeBack(ctx context.Context, cause error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
 	r.say(core.T("Starting the previous version again.", "Önceki sürüm yeniden başlatılıyor."))
-	inst, err := r.s.bringUp(ctx, r.drv, r.app, r.old)
+	inst, err := r.s.bringUp(ctx, r.from, r.app, r.old)
 	if err != nil {
 		slog.Error("previous version not started again", "app", r.app.ID, "err", r.hide(err.Error()))
 		return &core.Error{Status: 500, Code: "return_failed", Err: cause, Message: join(messageOf(cause), core.T(
@@ -446,11 +470,11 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 			core.DeployReplaced, r.app.ID, core.DeployLive, r.d.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=?, artifact=?, instance_id=?, instance_addr=?, error='{}', finished_at=? WHERE id=?`,
-			r.d.Status, r.d.Artifact, inst.ID, inst.Addr, r.d.FinishedAt, r.d.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=?, artifact=?, instance_id=?, instance_addr=?, error='{}', finished_at=?, server_id=? WHERE id=?`,
+			r.d.Status, r.d.Artifact, inst.ID, inst.Addr, r.d.FinishedAt, r.d.ServerID, r.d.ID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=? WHERE id=?`, r.d.ID, core.StateRunning, core.Now(), r.app.ID)
+		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=?, server_id=? WHERE id=?`, r.d.ID, core.StateRunning, core.Now(), r.d.ServerID, r.app.ID)
 		return err
 	})
 	if err != nil {

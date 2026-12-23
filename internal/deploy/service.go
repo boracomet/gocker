@@ -21,7 +21,8 @@ import (
 // Options is what New needs from the other modules.
 type Options struct {
 	Store     *store.Store
-	Drivers   map[string]core.Driver
+	Drivers   *core.Drivers
+	Fronts    core.Fronts // of the servers, nil when there are none
 	Source    core.SourceFetcher
 	Router    core.Router
 	Proxy     ProxyInfo
@@ -198,6 +199,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/restart", s.act("app.restart", s.Restart))
 	api.POST("/apps/:id/stop", s.act("app.stop", s.Stop))
 	api.POST("/apps/:id/start", s.act("app.start", s.Start))
+	api.POST("/apps/:id/move", httpx.Need(core.CapAppsCreate), s.moveApp)
+	api.GET("/apps/:id/left", s.getLeft)
+	api.DELETE("/apps/:id/left", s.o.Confirm, s.deleteLeft)
 	api.GET("/apps/:id/deployments", s.appDeployments)
 	api.GET("/apps/:id/logs", s.appLogs)
 	api.GET("/apps/:id/domains", s.listDomains)

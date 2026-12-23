@@ -132,7 +132,7 @@ func (s *Service) Rollback(ctx context.Context, appID, deploymentID, userID stri
 }
 
 func canRollback(app core.App, d core.Deployment) bool {
-	return d.Status == core.DeployReplaced && d.Artifact != "" && d.ID != app.CurrentID
+	return d.Status == core.DeployReplaced && d.Artifact != "" && d.ID != app.CurrentID && d.ServerID == app.ServerID
 }
 
 func (s *Service) enqueue(ctx context.Context, app core.App, d core.Deployment) (*core.Deployment, error) {
@@ -148,6 +148,9 @@ func (s *Service) enqueue(ctx context.Context, app core.App, d core.Deployment) 
 	}
 
 	d.ID, d.AppID, d.Status, d.CreatedAt = core.NewID("dep"), app.ID, core.DeployQueued, core.Now()
+	if d.Trigger != core.TriggerMove {
+		d.ServerID = app.ServerID
+	}
 	if err := s.st.CreateDeployment(ctx, &d); err != nil {
 		if store.IsForeignKey(err) { // deleted a moment ago
 			return nil, core.ErrNotFound.With(err)
@@ -315,7 +318,7 @@ func (s *Service) work(l *lane) {
 		close(j.done)
 		s.announce(context.WithoutCancel(s.base), d)
 		if drv != nil { // last: whatever goes wrong here must not keep the app busy
-			s.prune(drv, d.AppID)
+			s.prune(drv, d.AppID, d.ServerID)
 		}
 	}
 }

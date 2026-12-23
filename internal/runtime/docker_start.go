@@ -213,7 +213,7 @@ func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance,
 		return core.Instance{}, d.startError(err)
 	}
 	ok = true
-	return c.instance(), nil
+	return d.here(c.instance()), nil
 }
 
 // artifact returns the image of an instance. A downloaded one that somebody cleaned up is downloaded again; one

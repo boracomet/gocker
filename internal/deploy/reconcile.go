@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -53,14 +54,26 @@ func (s *Service) reconcile(ctx context.Context) {
 	}
 	byDriver := map[string][]core.App{}
 	for _, a := range apps {
-		byDriver[a.Driver] = append(byDriver[a.Driver], a)
+		byDriver[a.Place()] = append(byDriver[a.Place()], a)
 	}
+	type answer struct {
+		drv   core.Driver
+		found map[string][]core.Instance
+		ok    bool
+	}
+	answers := map[string]*answer{}
+	var asking sync.WaitGroup
+	for name := range byDriver { // all at once: a server that is away must not hold up the others
+		a := &answer{drv: s.o.Drivers.Get(name)}
+		answers[name] = a
+		asking.Go(func() { a.found, a.ok = s.look(ctx, name, a.drv) })
+	}
+	asking.Wait()
 	var repairs []*repair
 	changed := false
 	for name, group := range byDriver {
-		drv := s.o.Drivers[name]
-		found, ok := s.look(ctx, name, drv)
-		if !ok {
+		drv, found := answers[name].drv, answers[name].found
+		if !answers[name].ok {
 			continue // not reachable: we know nothing, so we change nothing
 		}
 		for _, a := range group {
@@ -319,13 +332,13 @@ func (s *Service) mend(ctx context.Context, r *repair) {
 	r.news.died, r.news.crashed = true, r.news.crashed || n.crashed
 }
 
-// snapshotTargets copies where traffic goes.
-func (s *Service) snapshotTargets() map[string]string {
+// snapshotTargets copies where traffic goes, and which apps were looked at since Gocker started.
+func (s *Service) snapshotTargets() (targets map[string]string, seen map[string]bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := make(map[string]string, len(s.lanes))
+	targets, seen = make(map[string]string, len(s.lanes)), make(map[string]bool, len(s.lanes))
 	for id, l := range s.lanes {
-		t[id] = l.target
+		targets[id], seen[id] = l.target, l.seen
 	}
-	return t
+	return targets, seen
 }

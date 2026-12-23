@@ -40,6 +40,15 @@ ALTER TABLE git_accounts ADD COLUMN manage_url TEXT NOT NULL DEFAULT '';`
 
 // version03 is what came with 0.3.
 const version03 = `
+CREATE TABLE servers ( -- other machines this panel runs apps on, reached over SSH
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
+  host_key TEXT NOT NULL, direct INTEGER NOT NULL DEFAULT 1, addrs TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
+) STRICT;
+ALTER TABLE apps ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- '' = this machine
+ALTER TABLE deployments ADD COLUMN server_id TEXT NOT NULL DEFAULT '';
+CREATE TABLE left_behind ( -- data of an app that stayed on a machine when the app moved away
+  app_id TEXT NOT NULL, server_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (app_id, server_id)
+) STRICT;
 CREATE TABLE remote_copies ( -- backups in a storage somewhere else; a row outlives the file on this machine
   id TEXT PRIMARY KEY, -- of the backup
   kind TEXT NOT NULL, app_id TEXT NOT NULL DEFAULT '', app_name TEXT NOT NULL DEFAULT '', file TEXT NOT NULL,

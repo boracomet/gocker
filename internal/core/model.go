@@ -24,6 +24,7 @@ type App struct {
 	Name        string `json:"name"`
 	Source      string `json:"source"`
 	Driver      string `json:"driver"`
+	ServerID    string `json:"serverId"` // "" = this machine
 	RepoID      string `json:"repoId"`
 	Branch      string `json:"branch"`
 	RootDir     string `json:"rootDir"` // folder inside the repository, "" for the top
@@ -87,12 +88,14 @@ const (
 	TriggerRollback = "rollback"
 	TriggerCreate   = "create"
 	TriggerConfig   = "config" // settings or variables changed
+	TriggerMove     = "move"   // to another machine
 )
 
 // Deployment is one attempt to put a version of an app live.
 type Deployment struct {
 	ID            string `json:"id"`
 	AppID         string `json:"appId"`
+	ServerID      string `json:"serverId"` // where it runs or ran, "" = this machine
 	Number        int    `json:"number"`
 	Status        string `json:"status"`
 	Trigger       string `json:"trigger"`

@@ -24,6 +24,7 @@ const (
 	labelDeployment = "dev.gocker.deployment"
 	labelVolume     = "dev.gocker.volume"
 	labelHelper     = "dev.gocker.helper" // short-lived containers that read or write a volume
+	labelFront      = "dev.gocker.front"  // receives the visitors of a server
 
 	stopTimeout = 30 * time.Second // on top of the grace time, for the engine's own work
 )
@@ -119,6 +120,10 @@ func (d *Docker) owned(ctx context.Context, id string) (*engine, container, erro
 // engineError makes a failed request presentable when the engine itself is the problem.
 func (d *Docker) engineError(err error) error {
 	var dial *dialError
+	var told *core.Error
+	if errors.As(err, &dial) && errors.As(dial.err, &told) { // the way to another machine is broken
+		return told
+	}
 	if errors.As(err, &dial) || errors.Is(err, errSilent) {
 		return core.Unavailable("containers_unavailable", core.T(
 			"Docker does not answer. Check that it is running and try again.",
@@ -152,7 +157,15 @@ func (d *Docker) StartExisting(ctx context.Context, id string) (core.Instance, e
 	if err != nil {
 		return core.Instance{}, d.engineError(err)
 	}
-	return c.instance(), nil
+	return d.here(c.instance()), nil
+}
+
+// here makes the address of an instance usable on this machine.
+func (d *Docker) here(in core.Instance) core.Instance {
+	if d.opts.Forward != nil && in.Addr != "" {
+		in.Addr = d.opts.Forward(in.Addr)
+	}
+	return in
 }
 
 // remove deletes a container. Volumes always stay, also nameless ones: nobody was asked about that data.
@@ -211,6 +224,9 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 		if !f.Labels.ours(panel) || !containerID.MatchString(f.Id) {
 			continue
 		}
+		if f.Labels[labelFront] != "" {
+			continue
+		}
 		if f.Labels[labelHelper] != "" {
 			// Left behind when the panel ended in the middle of a backup. One that is only just being created is not
 			// in our list yet, hence the minute.
@@ -228,7 +244,7 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 		if err != nil {
 			return nil, d.engineError(err)
 		}
-		out = append(out, c.instance())
+		out = append(out, d.here(c.instance()))
 	}
 	d.keepStats(out)
 	slices.SortFunc(out, func(a, b core.Instance) int { return strings.Compare(a.ID, b.ID) })

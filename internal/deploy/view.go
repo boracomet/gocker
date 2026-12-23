@@ -35,6 +35,8 @@ type AppView struct {
 	Share    *share.State     `json:"share"` // the temporary address, if somebody asked for one
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
+
+	ServerName string `json:"serverName"` // "" = this machine
 }
 
 // views builds the cards of apps the person was already allowed to see.
@@ -57,7 +59,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	}
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID)}
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID)}
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}
@@ -81,7 +83,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			v.URL = v.LocalURL
 			for _, d := range v.Domains {
 				if d.Status == domainActive {
-					v.URL = s.domainURL(d)
+					v.URL = s.domainURL(a, d)
 					break
 				}
 			}
@@ -139,7 +141,7 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 	if at := s.lanes[app.ID]; at != nil {
 		l.running, l.waiting, l.seen, l.w, l.deleted = at.running, at.waiting, at.seen, at.w, at.deleted
 	}
-	down := s.down[app.Driver]
+	down := s.down[app.Place()]
 	s.mu.Unlock()
 
 	switch {
@@ -183,7 +185,13 @@ func localeFor(p *core.Principal) string {
 }
 
 // domainURL is the address visitors use. The port shows only when the proxy does not use the usual one.
-func (s *Service) domainURL(d core.Domain) string {
+func (s *Service) domainURL(app core.App, d core.Domain) string {
+	if s.direct(app) {
+		if d.HTTPS {
+			return "https://" + d.Host
+		}
+		return "http://" + d.Host
+	}
 	st := s.proxyStatus()
 	if d.HTTPS && st.secure() {
 		return "https://" + d.Host + portSuffix(st.HTTPS, "443")

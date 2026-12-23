@@ -176,7 +176,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestEveryCapabilityIsExplained(t *testing.T) {
-	risky := map[core.Cap]bool{core.CapHostRun: true, core.CapUsersManage: true, core.CapBackups: true, core.CapSettings: true, core.CapNetwork: true}
+	risky := map[core.Cap]bool{core.CapHostRun: true, core.CapUsersManage: true, core.CapBackups: true, core.CapSettings: true, core.CapNetwork: true, core.CapServers: true}
 	if len(capOptions) != len(core.AllCaps) {
 		t.Fatalf("%d explained, %d exist", len(capOptions), len(core.AllCaps))
 	}

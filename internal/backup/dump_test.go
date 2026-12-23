@@ -3,6 +3,7 @@ package backup
 import (
 	"encoding/json"
 	"io"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -120,5 +121,19 @@ func TestDumpNeedsItsDatabase(t *testing.T) {
 	set(`UPDATE apps SET template_id = 'postgresql', desired = 'stopped'`)
 	if v := w.item(made.ID); !strings.Contains(v.Error, "Önce bu uygulamayı başlatın") {
 		t.Errorf("%s", v.Error)
+	}
+}
+
+func TestDumpScriptsAreShell(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no shell here")
+	}
+	for engine, r := range engines {
+		for name, script := range map[string]string{"names": r.names, "dump": r.dump("x"), "roles": r.dump(pgRoles), "load": r.load("x"), "load roles": r.load(pgRoles), "finish": r.finish} {
+			if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
+				t.Errorf("%s, %s: %v %s\n%s", engine, name, err, out, script)
+			}
+		}
 	}
 }

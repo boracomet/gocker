@@ -53,14 +53,14 @@ type AppUsage struct {
 // Options configures New.
 type Options struct {
 	Store   *store.Store
-	Drivers map[string]core.Driver
+	Drivers *core.Drivers
 	DataDir string
 }
 
 // Service samples the machine and answers the monitoring routes.
 type Service struct {
 	st      *store.Store
-	drivers map[string]core.Driver
+	drivers *core.Drivers
 	dataDir string
 	src     source
 	now     func() time.Time

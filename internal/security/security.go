@@ -27,7 +27,7 @@ const (
 // Options configures New.
 type Options struct {
 	Store   *store.Store
-	Drivers map[string]core.Driver
+	Drivers *core.Drivers
 	Access  func() string // "local", "tunnel" or "public"
 	Audit   core.Auditor
 	DataDir string

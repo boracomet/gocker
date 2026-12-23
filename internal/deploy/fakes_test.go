@@ -364,7 +364,7 @@ func newBench(t *testing.T) *bench {
 // open builds a service like cmd/gocker does, with short waiting times. Its background work ends with the test.
 func (b *bench) open(st *store.Store, dir string) *Service {
 	s := New(Options{
-		Store: st, Drivers: map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}, Source: fakeSource{}, Router: b.router,
+		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Router: b.router,
 		Proxy: fakeProxy{}, Bus: events.New(), Notify: b.notes, Audit: st, DataDir: dir,
 		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
 	})

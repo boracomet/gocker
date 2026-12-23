@@ -45,7 +45,7 @@ func TestRealDumps(t *testing.T) {
 			ready: `pg_isready -h 127.0.0.1 -U app -d app`,
 			fill: pg("app", `CREATE TABLE t (a text); INSERT INTO t SELECT 'çok ' || g FROM generate_series(1, 20000) g`) + " && " + pg("app", `CREATE DATABASE \"Odd a=b\"`) +
 				" && " + `psql -U app -d app -Xq -c 'CREATE ROLE reader LOGIN'`,
-			spoil: pg("app", `DELETE FROM t; DROP ROLE reader; CREATE DATABASE later`),
+			spoil: pg("app", `DELETE FROM t; DROP ROLE reader`) + " && " + pg("app", `CREATE DATABASE later`),
 			look:  pg("app", `SELECT (SELECT count(*) FROM t) || ' ' || (SELECT string_agg(datname, ',' ORDER BY datname) FROM pg_database WHERE NOT datistemplate) || ' ' || (SELECT count(*) FROM pg_roles WHERE rolname = 'reader')`),
 			want:  "20000 Odd a=b,app,later,postgres 1",
 		},
@@ -73,7 +73,7 @@ func TestRealDumps(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, &log)
 			}
-			app := w.app("app_a", core.StateRunning, map[string]map[string]string{"data": {}})
+			app := w.app("app_"+c.engine, core.StateRunning, map[string]map[string]string{"data": {}})
 			_, err = w.st.DB.Exec(`UPDATE apps SET template_id = ? WHERE id = ?`, c.engine, app.ID)
 			must(t, err)
 			app.TemplateID, app.Port, app.MemoryMB = c.engine, tpl.Port, 1024
@@ -86,7 +86,7 @@ func TestRealDumps(t *testing.T) {
 					_ = drv.RemoveVolume(ctx, app.ID, v.Name)
 				}
 			})
-			w.s.o.Drivers[core.DriverDocker] = drv
+			w.s.o.Drivers.Set(core.DriverDocker, drv)
 			w.s.tm.stall = time.Minute
 			do := func(script string) (string, int) {
 				var out bytes.Buffer
@@ -111,7 +111,7 @@ func TestRealDumps(t *testing.T) {
 				}
 			}
 			sure(c.fill)
-			made := w.make(`{"kind":"app","appId":"app_a"}`)
+			made := w.make(`{"kind":"app","appId":"app_` + c.engine + `"}`)
 			if made.Status != statusDone || strings.Contains(w.dep.did(), "stop") {
 				t.Fatalf("%+v", made)
 			}
@@ -122,6 +122,9 @@ func TestRealDumps(t *testing.T) {
 			}
 			if got := sure(c.look); got != c.want {
 				t.Fatalf("after the restore: %q instead of %q", got, c.want)
+			}
+			if c.engine == "mysql" || c.engine == "mariadb" { // the user of the app may use what came back
+				sure(`export MYSQL_PWD="${MYSQL_PASSWORD:-${MARIADB_PASSWORD:-}}"; $(command -v mariadb || command -v mysql) -h127.0.0.1 -u"${MYSQL_USER:-$MARIADB_USER}" -N -B -e "SELECT COUNT(*) FROM other_one.u"`)
 			}
 			if n, code := do(`tail -c +1 /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -c GOCKER_SIZE`); code == 0 {
 				t.Errorf("%s commands stayed behind", n)

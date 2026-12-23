@@ -180,7 +180,10 @@ func (s *Service) checkLimits(a core.App) error {
 			"Limits only work for apps in a container. Write 0 for memory and processor, or run this app with Docker.",
 			"Sınırlar yalnızca konteynerde çalışan uygulamalarda geçerlidir. Bellek ve işlemci için 0 yazın ya da bu uygulamayı Docker ile çalıştırın."))
 	}
-	total := int(s.memTotal >> 20)
+	total, cores := int(s.memTotal>>20), runtime.NumCPU()
+	if a.ServerID != "" { // its engine lowers what is too much
+		total, cores = 0, 1024
+	}
 	if a.MemoryMB != 0 && (a.MemoryMB < minMemoryMB || (total > 0 && a.MemoryMB > total)) {
 		if total > 0 {
 			return core.Bad("memoryMb", "bad_memory", core.Tf(
@@ -190,7 +193,7 @@ func (s *Service) checkLimits(a core.App) error {
 		return core.Bad("memoryMb", "bad_memory", core.Tf("The memory limit must be at least %d MB, or 0 for no limit.",
 			"Bellek sınırı en az %d MB olmalı; sınır istemiyorsanız 0 yazın.", minMemoryMB))
 	}
-	if cores := runtime.NumCPU(); a.CPUMilli != 0 && (a.CPUMilli < minCPUMilli || a.CPUMilli > cores*1000) {
+	if a.CPUMilli != 0 && (a.CPUMilli < minCPUMilli || a.CPUMilli > cores*1000) {
 		return core.Bad("cpuMilli", "bad_cpu", core.Tf(
 			"The processor limit must be between %d and %d (1000 is one core), or 0 for no limit.",
 			"İşlemci sınırı %d ile %d arasında olmalı (1000 bir çekirdektir); sınır istemiyorsanız 0 yazın.", minCPUMilli, cores*1000))

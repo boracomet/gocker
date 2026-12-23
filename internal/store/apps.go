@@ -8,12 +8,12 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at, server_id`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID)
 	return a, err
 }
 
@@ -61,8 +61,8 @@ func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 // CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
 func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt)
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at, server_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID)
 		if err != nil {
 			return err
 		}
@@ -201,11 +201,11 @@ func (s *Store) DeleteDomain(ctx context.Context, appID, id string) error {
 	return nil
 }
 
-const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at`
+const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at, server_id`
 
 func scanDeployment(r scanner) (d core.Deployment, err error) {
 	var errText string
-	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt); err != nil {
+	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.ServerID); err != nil {
 		return d, err
 	}
 	return d, json.Unmarshal([]byte(errText), &d.Error)
@@ -217,8 +217,8 @@ func (s *Store) CreateDeployment(ctx context.Context, d *core.Deployment) error 
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number),0)+1 FROM deployments WHERE app_id=?`, d.AppID).Scan(&d.Number); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt)
+		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID)
 		return err
 	})
 }
@@ -229,8 +229,8 @@ func (s *Store) SaveDeployment(ctx context.Context, d core.Deployment) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE deployments SET status=?, commit_sha=?, commit_message=?, commit_author=?, artifact=?, instance_id=?, instance_addr=?, error=?, started_at=?, finished_at=? WHERE id=?`,
-		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.InstanceID, d.InstanceAddr, string(raw), d.StartedAt, d.FinishedAt, d.ID)
+	_, err = s.DB.ExecContext(ctx, `UPDATE deployments SET status=?, commit_sha=?, commit_message=?, commit_author=?, artifact=?, instance_id=?, instance_addr=?, error=?, started_at=?, finished_at=?, server_id=? WHERE id=?`,
+		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.InstanceID, d.InstanceAddr, string(raw), d.StartedAt, d.FinishedAt, d.ServerID, d.ID)
 	return err
 }
 

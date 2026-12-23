@@ -34,6 +34,7 @@ import (
 	"github.com/boracomet/gocker/internal/scan"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/security"
+	"github.com/boracomet/gocker/internal/servers"
 	"github.com/boracomet/gocker/internal/share"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/terminal"
@@ -127,9 +128,18 @@ func serve(ctx context.Context, cfg config.Config) error {
 	var signIns *registry.Service // needs the driver, and the driver needs it
 	docker := gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir, Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) }})
 	signIns = registry.New(registry.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Try: docker.TryLogin})
-	drivers := map[string]core.Driver{
+	drivers := core.NewDrivers(map[string]core.Driver{
 		core.DriverDocker:  docker,
 		core.DriverProcess: process,
+	})
+
+	machines, err := servers.New(servers.Options{
+		Store: st, Audit: st, Notify: notes, Drivers: drivers, Local: docker, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(),
+		Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) },
+		Email:  func() string { return setting(st, deploy.SettingProxyEmail) },
+	})
+	if err != nil {
+		return err
 	}
 
 	hookBase := func() string {
@@ -161,20 +171,21 @@ func serve(ctx context.Context, cfg config.Config) error {
 	shares := share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Share: shares, Template: catalog.Get, PanelNames: tun.PanelNames, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Share: shares, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
+	machines.Changed = apps.Reroute
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
 	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
-	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
+	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
 	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
 
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -204,7 +215,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

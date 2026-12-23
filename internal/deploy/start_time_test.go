@@ -51,12 +51,12 @@ func TestDomainWithoutHTTPS(t *testing.T) {
 	b.noteDNS(bg, app, "dom_1", dnsResult{OK: true})
 	d, err := b.domain(bg, app, "dom_1")
 	b.must(err)
-	if d.Status != domainActive || !strings.Contains(domainFor(nil, d).LastError, "lock") || b.domainURL(d) != "http://a.example.com" {
-		t.Errorf("%+v, %s", d, b.domainURL(d))
+	if d.Status != domainActive || !strings.Contains(domainFor(nil, d).LastError, "lock") || b.domainURL(app, d) != "http://a.example.com" {
+		t.Errorf("%+v, %s", d, b.domainURL(app, d))
 	}
 	b.o.Proxy = fakeProxy{}
 	b.OnCert("a.example.com", nil)
-	if d, _ = b.domain(bg, app, "dom_1"); d.LastError != "" || b.domainURL(d) != "https://a.example.com" {
-		t.Errorf("%+v, %s", d, b.domainURL(d))
+	if d, _ = b.domain(bg, app, "dom_1"); d.LastError != "" || b.domainURL(app, d) != "https://a.example.com" {
+		t.Errorf("%+v, %s", d, b.domainURL(app, d))
 	}
 }

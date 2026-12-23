@@ -105,11 +105,27 @@ func newEngine(host string) (*engine, error) {
 		}
 		return c, nil
 	}
+	return engineOver(host, dial), nil
+}
+
+// farHost stands for an engine on another machine. The docker command cannot use it; see bridge.
+const farHost = "far"
+
+// engineOver talks to an engine through connections that somebody else makes.
+func engineOver(host string, open func(ctx context.Context) (net.Conn, error)) *engine {
+	dial := func(ctx context.Context) (net.Conn, error) {
+		c, err := open(ctx)
+		var known *dialError
+		if err != nil && !errors.As(err, &known) {
+			err = &dialError{err}
+		}
+		return c, err
+	}
 	return &engine{host: host, quick: quickTime, slow: slowTime, dial: dial, http: &http.Client{
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableCompression: true, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
 		// The engine never redirects; following one could send data elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}}
 }
 
 // probe asks the engine who it is and settles on an API version.

@@ -25,7 +25,7 @@ import (
 // Options configures New. The command line only needs Store and DataDir, to write a panel backup.
 type Options struct {
 	Store    *store.Store
-	Drivers  map[string]core.Driver
+	Drivers  *core.Drivers
 	Deployer core.Deployer
 	DataDir  string
 	Notify   core.Notifier

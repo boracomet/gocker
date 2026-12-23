@@ -64,9 +64,17 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		args:   args,
 		logins: d.logins(ctx),
 	}
-	docker := ""
+	docker, host := "", e.host
 	if !e.podman { // Podman builds modern Dockerfiles through the API
 		docker = d.cli(ctx)
+	}
+	if docker != "" && host == farHost {
+		var end func()
+		if host, end, err = bridge(ctx, e.dial); err != nil {
+			docker = "" // the engine's own builder still works
+		} else {
+			defer end()
+		}
 	}
 	stages := findStages(dockerfile, args)
 	d.refreshBases(ctx, stages, log)
@@ -81,7 +89,7 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		pw.CloseWithError(writeContext(ctx, pw, root, dockerfile, skip))
 	}()
 	if docker != "" {
-		err = buildWithCLI(ctx, docker, e.host, job, pr, log)
+		err = buildWithCLI(ctx, docker, host, job, pr, log)
 	} else {
 		err = e.build(ctx, job, pr, log)
 	}

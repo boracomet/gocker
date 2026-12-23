@@ -15,6 +15,7 @@ type createBody struct {
 	Name        string        `json:"name"`
 	Source      string        `json:"source"`
 	Driver      string        `json:"driver"`
+	ServerID    string        `json:"serverId"` // "" = this machine
 	RepoID      string        `json:"repoId"`
 	Branch      string        `json:"branch"`
 	RootDir     string        `json:"rootDir"`
@@ -77,7 +78,7 @@ func (s *Service) createApp(c *gin.Context) {
 func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (draft, error) {
 	now := core.Now()
 	d := draft{env: b.Env, vols: b.Volumes, app: core.App{
-		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver,
+		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
 		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd,
 		Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
 	}}
@@ -90,6 +91,9 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	}
 	if a.Driver == core.DriverProcess && !p.Can(core.CapHostRun) {
 		return d, core.ErrForbidden
+	}
+	if err := s.checkPlace(a.Driver, a.ServerID); err != nil {
+		return d, err
 	}
 	if a.Driver == core.DriverProcess && a.Source != core.SourceGit {
 		return d, core.Bad("driver", "needs_container", core.T(
