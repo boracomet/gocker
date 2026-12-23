@@ -50,7 +50,7 @@ code, pre, .mono { font-family: var(--mono); font-size: .88em; }
 .nowrap { white-space: nowrap; } .break { overflow-wrap: anywhere; }
 
 /* layout helpers */
-.stack { display: flex; flex-direction: column; gap: 1rem; } .stack-s { display: flex; flex-direction: column; gap: .5rem; } .stack-l { display: flex; flex-direction: column; gap: 1.75rem; } .stack-l > :empty { display: none; }
+.stack { display: flex; flex-direction: column; gap: 1rem; } .stack-s { display: flex; flex-direction: column; gap: .5rem; } .stack-xs { display: flex; flex-direction: column; gap: .2rem; } .stack-l { display: flex; flex-direction: column; gap: 1.75rem; } .stack-l > :empty { display: none; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .row.top { align-items: flex-start; }
 .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
 .grow { flex: 1 1 0; min-width: 0; }

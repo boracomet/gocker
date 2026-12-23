@@ -307,7 +307,21 @@ type help struct {
 }
 
 func unavailable(h help) *core.Error {
-	return core.Unavailable("containers_unavailable", core.Join(" ", h.problem, h.fix))
+	return core.Unavailable(codeUnavailable, core.Join(" ", h.problem, h.fix))
+}
+
+const codeUnavailable = "containers_unavailable"
+
+// told finds what the connection to another machine said about itself, inside of what we made of it.
+func told(err error) *core.Error {
+	var e *core.Error
+	for errors.As(err, &e) {
+		if e.Code != codeUnavailable {
+			return e
+		}
+		err = e.Err
+	}
+	return nil
 }
 
 func explain(err error, goos string, installed bool) help {
@@ -319,10 +333,10 @@ func explain(err error, goos string, installed bool) help {
 	if where == "" {
 		where = "https://docs.docker.com/engine/install/"
 	}
-	var told *core.Error
+	if e := told(err); e != nil {
+		return help{problem: e.Message}
+	}
 	switch {
-	case errors.As(err, &told): // another machine, and the connection to it knows best
-		return help{problem: told.Message}
 	case errors.Is(err, errRemoteEngine):
 		return help{core.T("The DOCKER_HOST setting points to another machine, or to an address Gocker cannot use.", "DOCKER_HOST ayarı başka bir makineyi ya da Gocker'ın kullanamadığı bir adresi gösteriyor."),
 			core.T("Gocker needs Docker on the same machine. Remove DOCKER_HOST and restart Gocker.", "Gocker, Docker'ın aynı makinede olmasını gerektirir. DOCKER_HOST ayarını kaldırıp Gocker'ı yeniden başlatın."), where}

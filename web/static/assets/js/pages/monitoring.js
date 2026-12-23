@@ -1,7 +1,8 @@
 import { get, post, put, del, live } from '../api.js';
 import { t, bytes, percent, num, clock, dateTime, ago, duration } from '../i18n.js';
-import { h, fill, btn, card, head, note, meter, form, field, check, dialog, status, chart, skeleton, toast, command } from '../ui.js';
+import { h, fill, btn, card, head, note, meter, form, field, check, dialog, status, chart, skeleton, toast } from '../ui.js';
 import { can } from '../main.js';
+import { clean } from './servers.js';
 
 export const metricName = (m) => ({ cpu: t('Processor', 'İşlemci'), memory: t('Memory', 'Bellek'), disk: t('Disk', 'Disk'), load: t('Load per core', 'Çekirdek başına yük'), errors: t('Errors for visitors', 'Ziyaretçilere giden hatalar'), slow: t('Answer time', 'Yanıt süresi') })[m] || m;
 
@@ -20,7 +21,7 @@ export default async function monitoring({ signal, refresh }) {
   const docker = used >= 85 && (await get('/drivers', { signal }).catch(() => null))?.items.some((d) => d.available && d.engine === 'Docker');
   const full = used >= 85 && note(used >= 95 ? 'bad' : 'warn', h('strong', null, t('The disk is almost full.', 'Disk neredeyse dolu.')), ' ', t('Apps can stop when nothing fits any more. Delete what you no longer need: ', 'Yer kalmayınca uygulamalar durabilir. Artık gerekmeyenleri silin: '),
     can('backups.manage') && [h('a', { href: '#/backups' }, t('backups', 'yedekler')), ', '], h('a', { href: '#/apps' }, t('apps', 'uygulamalar')), '.',
-    docker && h('div', { style: 'margin-top:.6rem' }, command((sys.os === 'linux' ? 'sudo ' : '') + 'docker builder prune', t('Docker also keeps leftovers from building. This command on the machine removes them; the next build takes longer.', 'Docker hazırlıktan kalanları da saklar. Makinede çalıştıracağınız bu komut onları siler; bir sonraki hazırlama daha uzun sürer.'))));
+    docker && can('*') && h('div', { style: 'margin-top:.6rem' }, btn(t('Clean up after builds', 'Hazırlık kalıntılarını temizle'), async () => { await clean(''); refresh(); }, { kind: 's' })));
 
   // Live numbers only while somebody is looking at this page.
   let es = null;

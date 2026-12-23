@@ -125,7 +125,7 @@ func (d *Docker) engineError(err error) error {
 		return told
 	}
 	if errors.As(err, &dial) || errors.Is(err, errSilent) {
-		return core.Unavailable("containers_unavailable", core.T(
+		return core.Unavailable(codeUnavailable, core.T(
 			"Docker does not answer. Check that it is running and try again.",
 			"Docker yanıt vermiyor. Çalıştığını kontrol edip tekrar deneyin.")).With(err)
 	}

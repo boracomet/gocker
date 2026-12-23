@@ -67,7 +67,7 @@ func (s *Service) whereText(id string) core.Text {
 	if id == "" {
 		return core.T("the panel's machine", "panelin makinesi")
 	}
-	return core.T(s.serverName(id), s.serverName(id))
+	return core.Plain(s.serverName(id))
 }
 
 // checkPlace tells whether an app can run on a server.

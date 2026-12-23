@@ -140,7 +140,7 @@ func (s *Service) places(c *gin.Context) {
 	items := []gin.H{}
 	for _, v := range s.list() {
 		v.mu.Lock()
-		items = append(items, gin.H{"id": v.row.ID, "name": v.row.Name, "ready": v.online && v.engine.Available, "direct": v.row.Direct})
+		items = append(items, gin.H{"id": v.row.ID, "name": v.row.Name, "ready": v.online && v.engine.Available, "direct": v.row.Direct, "addrs": append([]string{}, v.row.Addrs...)})
 		v.mu.Unlock()
 	}
 	httpx.OK(c, gin.H{"items": items})

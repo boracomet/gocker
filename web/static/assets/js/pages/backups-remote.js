@@ -54,16 +54,16 @@ const copies = (all, signal, reload) => dialog(t('Copies in the storage', 'Depol
 export async function remoteCard({ signal, refresh, reload, folder }) {
   const r = await get('/backups/remote', { signal });
   if (!r.on) {
-    return card(t('A copy somewhere else', 'Başka bir yerde kopya'),
+    return card(t('A copy somewhere else', 'Başka bir yerde kopya'), h('div', { class: 'stack' },
       note('warn', t('These copies are on the same disk. If it breaks they are lost too.', 'Bu kopyalar aynı diskte duruyor. Disk bozulursa onlar da kaybolur.'), h('div', { class: 'small muted break' }, folder)),
       h('p', { class: 'muted' }, t('Connect a storage and every backup is encrypted and sent there by itself. After a disaster a new panel finds them again.', 'Bir depolama bağlayın: her yedek şifrelenip oraya kendiliğinden gönderilir. Bir felaketten sonra yeni bir panel onları yeniden bulur.')),
-      h('div', null, btn(t('Connect a storage', 'Depolama bağla'), () => settings(r, refresh), { kind: 'primary' })));
+      h('div', null, btn(t('Connect a storage', 'Depolama bağla'), () => settings(r, refresh), { kind: 'primary' }))));
   }
   const bad = r.copies.filter((c) => c.status !== 'done' && c.error), newest = r.copies.find((c) => c.status === 'done');
-  return card(t('A copy somewhere else', 'Başka bir yerde kopya'),
+  return card(t('A copy somewhere else', 'Başka bir yerde kopya'), h('div', { class: 'stack' },
     bad.length > 0 && note('bad', t('Some copies could not be sent. Gocker keeps trying.', 'Bazı kopyalar gönderilemedi. Gocker denemeye devam ediyor.'), h('div', { class: 'small break' }, bad[0].error)),
     h('p', { class: 'break' }, [r.settings.bucket, r.settings.folder].filter(Boolean).join('/'), h('span', { class: 'muted' }, ' · ', r.settings.endpoint.replace(/^https?:\/\//, ''))),
     h('p', { class: 'small muted' }, newest ? t('Newest copy: {0}. The newest {1} are kept.', 'En yeni kopya: {0}. Son {1} kopya saklanır.', ago(newest.createdAt), r.settings.keep) : t('No copy has been sent yet.', 'Henüz kopya gönderilmedi.')),
     h('div', { class: 'row wrap' }, btn(t('Show the copies', 'Kopyaları göster'), () => copies(r.copies, signal, () => { reload(); refresh(); })), btn(t('Settings', 'Ayarlar'), () => settings(r, refresh), { kind: 'quiet' }),
-      btn(t('Disconnect', 'Bağlantıyı kes'), async () => { if (await confirm(t('Disconnect this storage?', 'Bu depolamanın bağlantısı kesilsin mi?'), t('The copies there stay. With the same settings and passphrase they are found again.', 'Oradaki kopyalar kalır. Aynı ayarlar ve parolayla yeniden bulunurlar.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/backups/remote'); refresh(); } }, { kind: 'quiet' })));
+      btn(t('Disconnect', 'Bağlantıyı kes'), async () => { if (await confirm(t('Disconnect this storage?', 'Bu depolamanın bağlantısı kesilsin mi?'), t('The copies there stay. With the same settings and passphrase they are found again.', 'Oradaki kopyalar kalır. Aynı ayarlar ve parolayla yeniden bulunurlar.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/backups/remote'); refresh(); } }, { kind: 'quiet' }))));
 }

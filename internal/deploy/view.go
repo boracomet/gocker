@@ -37,6 +37,7 @@ type AppView struct {
 	Latest   *core.Deployment `json:"latest"`
 
 	ServerName string `json:"serverName"` // "" = this machine
+	Unchecked  bool   `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
 }
 
 // views builds the cards of apps the person was already allowed to see.
@@ -59,7 +60,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	}
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID)}
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}
@@ -135,6 +136,13 @@ func (s *Service) latest(ctx context.Context, appID string) (*core.Deployment, e
 }
 
 // condition puts the state of an app into one word and one sentence. It never claims more than was checked.
+// isDown tells whether a machine did not answer when we last asked what runs there.
+func (s *Service) isDown(place string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.down[place].IsZero()
+}
+
 func (s *Service) condition(app core.App, latest *core.Deployment) (string, core.Text) {
 	s.mu.Lock()
 	var l lane

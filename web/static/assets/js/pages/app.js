@@ -1,6 +1,6 @@
 // One app: overview, versions, live output, variables, addresses, settings.
 import { get, post, put, patch, del, live } from '../api.js';
-import { t, tx, bytes, percent, clock, dateTime, around } from '../i18n.js';
+import { t, tx, bytes, percent, clock, dateTime, ago, around } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, confirm, tabs, toast, logView, empty, chart, copy, status, command, keepFocus } from '../ui.js';
 import { icon } from '../icons.js';
 import { can, go } from '../main.js';
@@ -81,7 +81,7 @@ export default async function app({ params, signal, refresh }) {
           h('dt', null, t('Comes from', 'Kaynağı')), h('dd', { class: 'break' }, a.source === 'git' ? `${a.repoName} · ${a.branch}` : a.image),
           a.current && [h('dt', null, t('Live version', 'Yayındaki sürüm')), h('dd', null, h('a', { href: `${base}/versions/${a.current.id}` }, deployTitle(a.current)), h('div', { class: 'small muted' }, deployMeta(a.current)))],
           a.source === 'git' && [h('dt', null, t('New code', 'Yeni kod')), h('dd', null, a.autoDeploy ? t('Goes online by itself', 'Kendiliğinden yayına çıkar') : t('Waits for you to publish', 'Yayınlamanızı bekler'))],
-          h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, a.driver === 'docker' ? t('in a container', 'konteynerde') : t('directly on this machine', 'doğrudan bu makinede')))),
+          h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, a.driver !== 'docker' ? t('directly on this machine', 'doğrudan bu makinede') : a.serverName ? t('in a container on {0}', '{0} sunucusunda, konteynerde', a.serverName) : t('in a container', 'konteynerde')))),
       data.connection.length > 0 && card(t('Sign-in and connection', 'Giriş ve bağlantı bilgileri'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For your first sign-in, and for other apps on this panel that need to reach it.', 'İlk girişiniz ve bu panelde ona ulaşması gereken diğer uygulamalar için.')), h('dl', { class: 'kv' }, data.connection.map((c) => [h('dt', null, tx(c.label)), h('dd', { class: 'row', style: 'flex-wrap:nowrap' }, secretText(c))]))),
       box);
   }
@@ -139,6 +139,7 @@ export default async function app({ params, signal, refresh }) {
     const problems = h('div', { class: 'stack' });
     // The ports and the dates of certificates are for people who manage the panel; what is wrong with a domain itself everybody sees.
     const askProxy = async () => (can('settings.manage') ? get('/proxy', { signal }).catch(() => null) : null);
+    const place = a.serverId && can('apps.create') ? (await get('/places', { signal }).catch(() => null))?.items.find((x) => x.id === a.serverId) : null, far = place?.direct ? place.addrs.join(', ') : '';
     let proxy = await askProxy();
     const certificate = (d) => {
       const c = d.https && proxy?.certificates?.find((x) => x.host === d.host);
@@ -173,7 +174,7 @@ export default async function app({ params, signal, refresh }) {
     };
     const draw = () => {
       if (manage) drawQuick();
-      const refocus = keepFocus(list), blocked = portProblems(proxy?.httpProblem, a.domains.some((d) => d.https) && proxy?.httpsProblem);
+      const refocus = keepFocus(list), blocked = place?.direct ? [] : portProblems(proxy?.httpProblem, a.domains.some((d) => d.https) && proxy?.httpsProblem);
       fill(problems, blocked);
       problems.hidden = !blocked.length;
       fill(list, local, a.domains.map(row));
@@ -183,7 +184,32 @@ export default async function app({ params, signal, refresh }) {
     update = () => reload().catch(() => {}); // the next change tries again
     draw();
     return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), manage && card(t('Temporary address', 'Geçici adres'), quick), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { await post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https }); refresh(); } },
-      field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: 'blog.example.com', help: t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the public IP address of this machine (numbers like 203.0.113.10, your server provider shows them). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin dış IP adresini yazın (203.0.113.10 gibi sayılar, sunucu sağlayıcınız gösterir). Sonra alan adını buraya yazın.') }), check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, [t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet. ', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir. '), certTerms()]))));
+      field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: 'blog.example.com', help: far ? t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the address of the server {0} ({1}). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına {0} sunucusunun adresini yazın ({1}). Sonra alan adını buraya yazın.', a.serverName, far) : t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the public IP address of this machine (numbers like 203.0.113.10, your server provider shows them). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin dış IP adresini yazın (203.0.113.10 gibi sayılar, sunucu sağlayıcınız gösterir). Sonra alan adını buraya yazın.') }), check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, [t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet. ', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir. '), certTerms()]))));
+  }
+
+  // Another machine is offered when there is one and this person may put apps there.
+  async function movingCard() {
+    if (!can('apps.create') || !published) return null;
+    const places = (await get('/places', { signal }).catch(() => ({ items: [] }))).items.filter((p) => p.id !== a.serverId);
+    if (a.serverId) places.unshift({ id: '', name: t("The panel's machine", 'Panelin makinesi'), ready: true });
+    if (!places.length) return null;
+    const kept = data.volumes.length > 0;
+    return card(t('Move to another machine', 'Başka makineye taşı'), form({ class: 'narrow', label: t('Move', 'Taşı'), onsubmit: async (v) => {
+      const to = places.find((p) => p.id === v.serverId);
+      if (!await confirm(t('Move {0} to {1}?', '{0} şuraya taşınsın mı: {1}?', a.name, to.name), kept ? t('The app is stopped while its data is copied and compared, so it is away for that time. If anything goes wrong it starts again where it is now.', 'Verileri kopyalanıp karşılaştırılırken uygulama durur, o süre boyunca açılmaz. Bir şey ters giderse şu an çalıştığı yerde yeniden başlar.') : t('It starts there first and only then stops here, so visitors notice nothing.', 'Önce orada başlar, ancak ondan sonra burada durur; ziyaretçiler bir şey fark etmez.'), t('Move', 'Taşı'))) return;
+      const r = await post(`/apps/${id}/move`, { serverId: v.serverId });
+      go(`/apps/${id}/versions/${r.deployment.id}`);
+    } }, field('serverId', t('Where to', 'Nereye'), { options: places.map((p) => [p.id, p.ready ? p.name : t('{0} (not ready)', '{0} (hazır değil)', p.name)]) }),
+    a.domains?.length > 0 && note('info', t('Afterwards the DNS record of its domains has to show the address of the new machine.', 'Taşıdıktan sonra alan adlarının DNS kaydı yeni makinenin adresini göstermelidir.'))));
+  }
+  async function leftCard() {
+    const { items } = await get(`/apps/${id}/left`, { signal }).catch(() => ({ items: [] }));
+    if (!items.length) return null;
+    return card(t('Old data on other machines', 'Eski makinede kalan veriler'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, t('Kept from before the move, in case you need it. Delete it once everything works.', 'Taşımadan önceki veriler, gerekir diye saklandı. Her şey çalışıyorsa silebilirsiniz.')),
+      h('div', { class: 'list' }, items.map((l) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, tx(l.name)), h('div', { class: 'small muted' }, ago(l.at))), btn(t('Delete', 'Sil'), async () => {
+        if (!await confirm(t('Delete the old data on {0}?', '{0} üzerindeki eski veriler silinsin mi?', tx(l.name)), t('This cannot be undone. The app and its current data are not touched.', 'Bu geri alınamaz. Uygulamaya ve şu anki verilerine dokunulmaz.'), t('Delete', 'Sil'), { danger: true })) return;
+        await del(`/apps/${id}/left?server=${encodeURIComponent(l.serverId)}`); toast(t('Deleted', 'Silindi')); refresh();
+      }, { kind: 's danger' })))));
   }
 
   async function settings() {
@@ -197,6 +223,7 @@ export default async function app({ params, signal, refresh }) {
     const where = h('div', { class: 'small muted stack-s', style: 'margin-top:.6rem' });
     const tell = () => { if (proc) fill(where, folders().map((v) => h('div', { class: 'break' }, v.name, ' → ', h('code', null, 'GOCKER_VOLUME_' + v.name.toUpperCase().replaceAll('-', '_'))))); };
     tell();
+    const [moving, old] = manage && !proc ? await Promise.all([movingCard(), leftCard()]) : [];
     return h('div', { class: 'stack-l' }, msg,
       h('section', { class: 'card' }, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, v); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
         field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }),
@@ -208,6 +235,7 @@ export default async function app({ params, signal, refresh }) {
         h('div', { class: 'cols' }, field('port', t('Port', 'Port'), { type: 'number', min: 0, max: 65535, value: a.port || '', help: noPort() }), field('healthPath', t('Health page', 'Sağlık sayfası'), { value: a.healthPath, mono: true, help: t('Leave it empty if unsure. A page inside your app, such as /healthz, that Gocker opens to see that a new version works.', 'Emin değilseniz boş bırakın. Yeni sürümün çalıştığını anlamak için Gocker’ın açtığı, uygulamanızın içindeki bir sayfa; örneğin /healthz.') })),
         !proc && h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })))),
       card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), locked ? h('div', { class: 'stack' }, h('div', null, vols, where), lockedNote()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),
+      moving, old,
       card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: data.volumes.length > 0 && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
   }
 }

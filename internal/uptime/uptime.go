@@ -370,7 +370,7 @@ func (s *Service) changed(ctx context.Context, old, now check) error {
 		_, err := s.st.DB.ExecContext(ctx, `INSERT INTO check_incidents (id, check_id, started_at, error) VALUES (?,?,?,?)`, core.NewID("inc"), now.ID, now.Since, now.Error.JSON())
 		s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteDown, Severity: core.SeverityCritical, Link: "/sites", Key: now.ID,
 			Title: core.Tf("%s cannot be reached", "%s açılmıyor", now.Name),
-			Body:  core.Join(" ", now.Error, core.Text{EN: now.URL, TR: now.URL})})
+			Body:  core.Join(" ", now.Error, core.Plain(now.URL))})
 		return err
 	}
 	if old.Status != statusDown {

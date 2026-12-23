@@ -16,14 +16,15 @@ import (
 
 // TestRealDumps lets real databases write their data out and read it again. It runs in CI only:
 //
-//	GOCKER_DOCKER_TEST=1 go test -run TestRealDumps ./internal/backup/
+//	GOCKER_DUMP_TEST=1 go test -run TestRealDumps ./internal/backup/
 func TestRealDumps(t *testing.T) {
-	if os.Getenv("GOCKER_DOCKER_TEST") != "1" {
-		t.Skip("set GOCKER_DOCKER_TEST=1 to use the real engine of this machine")
+	if os.Getenv("GOCKER_DUMP_TEST") != "1" {
+		t.Skip("set GOCKER_DUMP_TEST=1 to use the real engine of this machine")
 	}
 	const pass = `p'a"s\s $x`
+	const myPass = `pa"s $x` // the image of MySQL puts it into a command without marking quotes
 	myEnv := func(p string) []core.EnvVar {
-		return []core.EnvVar{{Key: p + "_DATABASE", Value: "app"}, {Key: p + "_USER", Value: "app"}, {Key: p + "_PASSWORD", Value: "x1"}, {Key: p + "_ROOT_PASSWORD", Value: pass}}
+		return []core.EnvVar{{Key: p + "_DATABASE", Value: "app"}, {Key: p + "_USER", Value: "app"}, {Key: p + "_PASSWORD", Value: "x1"}, {Key: p + "_ROOT_PASSWORD", Value: myPass}}
 	}
 	mySQL := func(q string) string {
 		return `export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-${MARIADB_ROOT_PASSWORD:-}}"; $(command -v mariadb || command -v mysql) -h127.0.0.1 -uroot -N -B -e "` + q + `"`
