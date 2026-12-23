@@ -28,7 +28,7 @@ func newTheme(dark bool) theme {
 // state is the colour of an app's state or a version's status.
 func (t theme) state(s string) color.Color {
 	switch s {
-	case "running", "live", "ok":
+	case "running", "live", "trial", "ok":
 		return t.good
 	case "deploying", "queued", "building", "starting", "warn":
 		return t.warn

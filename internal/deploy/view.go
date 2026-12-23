@@ -35,6 +35,7 @@ type AppView struct {
 	Share    *share.State     `json:"share"` // the temporary address, if somebody asked for one
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
+	Trial    *TrialView       `json:"trial"` // the version that runs beside the live one, usually nil
 
 	ServerName string `json:"serverName"` // "" = this machine
 	Unchecked  bool   `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
@@ -53,6 +54,10 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	byApp := map[string][]core.Domain{}
 	for _, d := range domains {
 		byApp[d.AppID] = append(byApp[d.AppID], domainFor(p, d))
+	}
+	trials, err := s.st.Trials(ctx, only)
+	if err != nil {
+		return nil, err
 	}
 	repos, err := s.pairs(ctx, `SELECT id, full_name FROM repos`)
 	if err != nil {
@@ -77,6 +82,11 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 				return nil, err
 			}
 			v.Current = &d
+		}
+		if t, ok := trials[a.ID]; ok {
+			if v.Trial, err = s.trialView(ctx, t, v.Level); err != nil {
+				return nil, err
+			}
 		}
 		v.State, v.Health = s.condition(a, v.Latest)
 		if a.Web && a.Port > 0 {

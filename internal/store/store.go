@@ -128,7 +128,12 @@ CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions,
   requests INTEGER NOT NULL, refused INTEGER NOT NULL, failed INTEGER NOT NULL, bytes INTEGER NOT NULL, times TEXT NOT NULL,
   PRIMARY KEY (deployment_id, at)
 ) STRICT;
-CREATE INDEX traffic_versions_at ON traffic_versions(at);`
+CREATE INDEX traffic_versions_at ON traffic_versions(at);
+ALTER TABLE deployments ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE app_trials ( -- the version of an app that runs beside the live one, and who gets it
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+  key_enc TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL
+) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

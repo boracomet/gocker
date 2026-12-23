@@ -76,9 +76,17 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 		if s.held(app.ID) {
 			return errHeld
 		}
+		t, second, err := s.onTrial(ctx, app.ID)
+		if err != nil {
+			return err
+		}
+		s.hideTrial(app.ID)
 		s.point(ctx, app.ID, core.Instance{})
 		if err := s.halt(ctx, drv, cur.InstanceID, s.patience(ctx, app.ID)); err != nil {
 			return plain(err, "stop_failed", textNotStopped)
+		}
+		if t != nil { // up starts it again; if it could not be stopped, it just goes on
+			_ = s.halt(ctx, drv, second.InstanceID, s.tm.grace)
 		}
 		return s.up(ctx, drv, app, cur)
 	})
@@ -111,6 +119,13 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 	s.laneLocked(app.ID).w = watching(inst, s.now())
 	s.mu.Unlock()
 	s.point(ctx, app.ID, inst)
+	t, second, err := s.onTrial(ctx, app.ID)
+	if err == nil && t != nil {
+		err = s.startTrial(ctx, drv, app, &second)
+	}
+	if err != nil {
+		slog.Warn("version on trial not started, trying again later", "app", app.ID, "err", err)
+	}
 	return nil
 }
 
@@ -121,11 +136,21 @@ var textNotStopped = core.T(
 // Stop implements core.Deployer. The app keeps its data and can be started again.
 func (s *Service) Stop(ctx context.Context, appID string) error {
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
+		t, second, err := s.onTrial(ctx, app.ID)
+		if err != nil {
+			return err
+		}
 		// The wish is saved first: an app may need long to end, and code pushed meanwhile must not start it again.
 		if err := s.st.SetAppDesired(ctx, app.ID, core.StateStopped); err != nil {
 			return err
 		}
+		s.hideTrial(app.ID)
 		s.point(ctx, app.ID, core.Instance{})
+		if t != nil { // it comes back when the app is started
+			if err := s.halt(ctx, drv, second.InstanceID, s.tm.grace); err != nil {
+				slog.Warn("version on trial still runs, trying again later", "app", app.ID, "err", err)
+			}
+		}
 		if err := s.halt(ctx, drv, cur.InstanceID, s.tm.dataGrace); err != nil {
 			if back := s.st.SetAppDesired(context.WithoutCancel(ctx), app.ID, app.Desired); back != nil {
 				slog.Error("app is still marked as stopped", "app", app.ID, "err", back)
@@ -264,6 +289,20 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 	if err := s.alone(ctx, drv, app.ID, s.keepsData(ctx, drv, cur.Artifact, vols), cur.InstanceID); err != nil {
 		return core.Instance{}, err
 	}
+	inst, err := s.revive(ctx, drv, app, cur, vols)
+	if err != nil {
+		return inst, err
+	}
+	s.remember(ctx, cur, inst)
+	s.mu.Lock()
+	l := s.laneLocked(app.ID)
+	l.w.instance, l.w.restarts, l.w.up, l.w.since = inst.ID, inst.Restarts, true, s.now()
+	s.mu.Unlock()
+	return inst, nil
+}
+
+// revive starts the stopped instance of a version, or makes a new one from its artifact when that is gone.
+func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment, vols []core.Volume) (core.Instance, error) {
 	inst, err := drv.StartExisting(ctx, cur.InstanceID)
 	if err != nil {
 		// Of several containers some may be missing; then the stored version brings them back.
@@ -282,15 +321,10 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 			return inst, err
 		}
 	}
-	s.remember(ctx, cur, inst)
-	s.mu.Lock()
-	l := s.laneLocked(app.ID)
-	l.w.instance, l.w.restarts, l.w.up, l.w.since = inst.ID, inst.Restarts, true, s.now()
-	s.mu.Unlock()
 	return inst, nil
 }
 
-// remember saves where the live version runs now.
+// remember saves where a version runs now.
 func (s *Service) remember(ctx context.Context, cur *core.Deployment, inst core.Instance) {
 	if cur.InstanceID == inst.ID && cur.InstanceAddr == inst.Addr {
 		return

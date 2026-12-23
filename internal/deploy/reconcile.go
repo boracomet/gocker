@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,7 +14,20 @@ import (
 
 // place is where the live version of an app should be running.
 type place struct {
+	id               string // of the version
 	instanceID, addr string
+}
+
+// find looks for its instance, -1 when it is gone.
+func (p place) find(found []core.Instance) int {
+	if p.id == "" {
+		return -1
+	}
+	if i := slices.IndexFunc(found, func(i core.Instance) bool { return i.ID == p.instanceID }); i >= 0 {
+		return i
+	}
+	// The ID changed, e.g. after the driver made it anew.
+	return slices.IndexFunc(found, func(i core.Instance) bool { return i.DeploymentID == p.id })
 }
 
 // repair is what one app needs so that it is in the state people asked for.
@@ -23,14 +37,15 @@ type repair struct {
 	gen       int
 	leftovers []string
 	start     bool
-	stop      string         // instance to stop
+	stop      []string       // instances to stop
 	moved     *core.Instance // runs somewhere else than the database says
 	news      news
 	exitCode  int
+	second    secondRepair // for the version on trial
 }
 
 func (r *repair) needed() bool {
-	return len(r.leftovers) > 0 || r.start || r.stop != "" || r.moved != nil
+	return len(r.leftovers) > 0 || r.start || len(r.stop) > 0 || r.moved != nil || r.second != (secondRepair{})
 }
 
 // reconcile compares what runs with what should run, with one question per driver, and corrects the difference
@@ -46,7 +61,7 @@ func (s *Service) reconcile(ctx context.Context) {
 		}
 		return
 	}
-	places, err := s.places(ctx)
+	places, trials, err := s.places(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("apps not checked", "err", err)
@@ -78,7 +93,7 @@ func (s *Service) reconcile(ctx context.Context) {
 			continue // not reachable: we know nothing, so we change nothing
 		}
 		for _, a := range group {
-			r, moved := s.compare(a, places[a.CurrentID], found[a.ID], gens[a.ID])
+			r, moved := s.compare(a, places[a.ID], trials[a.ID], found[a.ID], gens[a.ID])
 			changed = changed || moved
 			if r != nil {
 				r.drv = drv
@@ -109,23 +124,29 @@ func (s *Service) generations() map[string]int {
 	return g
 }
 
-// places reads where every live version was running last.
-func (s *Service) places(ctx context.Context) (map[string]place, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT d.id, d.instance_id, d.instance_addr FROM apps a JOIN deployments d ON d.id = a.current_id`)
+// places reads where the live version of every app was running last, and the one on trial.
+func (s *Service) places(ctx context.Context) (live, trials map[string]place, err error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT a.id, 0, d.id, d.instance_id, d.instance_addr FROM apps a JOIN deployments d ON d.id = a.current_id
+		UNION ALL SELECT t.app_id, 1, d.id, d.instance_id, d.instance_addr FROM app_trials t JOIN deployments d ON d.id = t.deployment_id`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	out := map[string]place{}
+	live, trials = map[string]place{}, map[string]place{}
 	for rows.Next() {
-		var id string
+		var app string
+		var trial int
 		var p place
-		if err := rows.Scan(&id, &p.instanceID, &p.addr); err != nil {
-			return nil, err
+		if err := rows.Scan(&app, &trial, &p.id, &p.instanceID, &p.addr); err != nil {
+			return nil, nil, err
 		}
-		out[id] = p
+		if trial == 1 {
+			trials[app] = p
+		} else {
+			live[app] = p
+		}
 	}
-	return out, rows.Err()
+	return live, trials, rows.Err()
 }
 
 // look lists a driver's instances by app. When it does not answer, the reason is kept for the pages.
@@ -162,7 +183,7 @@ func (s *Service) setDown(name string, why core.Text) {
 }
 
 // compare decides what one app needs and notes what it saw. moved tells that its traffic goes somewhere else now.
-func (s *Service) compare(app core.App, at place, found []core.Instance, gen int) (r *repair, moved bool) {
+func (s *Service) compare(app core.App, at, try place, found []core.Instance, gen int) (r *repair, moved bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	l := s.laneLocked(app.ID)
@@ -170,19 +191,9 @@ func (s *Service) compare(app core.App, at place, found []core.Instance, gen int
 		return nil, false // our picture is old
 	}
 	r = &repair{app: app, gen: gen}
-	live := -1
+	live, beside := at.find(found), try.find(found)
 	for i := range found {
-		if app.CurrentID != "" && found[i].ID == at.instanceID {
-			live = i
-		}
-	}
-	for i := range found { // the ID changed, e.g. after the driver made it anew
-		if live < 0 && app.CurrentID != "" && found[i].DeploymentID == app.CurrentID {
-			live = i
-		}
-	}
-	for i := range found {
-		if i != live && !s.draining[found[i].ID] {
+		if i != live && i != beside && !s.draining[found[i].ID] {
 			r.leftovers = append(r.leftovers, found[i].ID)
 		}
 	}
@@ -194,7 +205,7 @@ func (s *Service) compare(app core.App, at place, found []core.Instance, gen int
 	case app.Desired == core.StateStopped:
 		l.w = watch{}
 		if live >= 0 && found[live].Running {
-			r.stop = found[live].ID
+			r.stop = append(r.stop, found[live].ID)
 		}
 	default:
 		inst := core.Instance{ID: at.instanceID, ExitCode: -1} // gone
@@ -216,8 +227,36 @@ func (s *Service) compare(app core.App, at place, found []core.Instance, gen int
 			target, ports = inst.Addr, inst.Ports
 		}
 	}
-	moved = l.target != target || !maps.Equal(l.ports, ports)
-	l.target, l.ports = target, ports
+	second := ""
+	switch {
+	case try.id == "":
+		l.w2 = watch{}
+	case app.Desired == core.StateStopped:
+		l.w2 = watch{}
+		if beside >= 0 && found[beside].Running {
+			r.stop = append(r.stop, found[beside].ID)
+		}
+	default:
+		inst := core.Instance{ID: try.instanceID, ExitCode: -1} // gone
+		if beside >= 0 {
+			inst = found[beside]
+		}
+		now := s.now()
+		l.w2.observe(now, inst, s.tm.steady)
+		switch {
+		case l.w2.crashed:
+			r.second.hopeless = true
+		case !inst.Running && !now.Before(l.w2.next):
+			r.second.start, r.second.exitCode = true, l.w2.exitCode
+		case inst.Running && (inst.ID != try.instanceID || inst.Addr != try.addr):
+			r.second.moved = &inst
+		}
+		if inst.Running {
+			second = inst.Addr
+		}
+	}
+	moved = l.target != target || !maps.Equal(l.ports, ports) || l.second != second
+	l.target, l.ports, l.second = target, ports, second
 	if !r.needed() && r.news == (news{}) {
 		return nil, moved
 	}
@@ -303,11 +342,16 @@ func (s *Service) mend(ctx context.Context, r *repair) {
 			slog.Warn("leftover not removed, trying again later", "app", r.app.ID, "instance", id, "err", err)
 		}
 	}
-	if r.stop != "" {
-		if err := s.halt(ctx, r.drv, r.stop, s.tm.dataGrace); err != nil {
+	for _, id := range r.stop {
+		if err := s.halt(ctx, r.drv, id, s.tm.dataGrace); err != nil {
 			slog.Warn("stopped app still runs, trying again later", "app", r.app.ID, "err", err)
 		}
 	}
+	s.mendLive(ctx, r)
+	s.mendTrial(ctx, r)
+}
+
+func (s *Service) mendLive(ctx context.Context, r *repair) {
 	if !r.start && r.moved == nil {
 		return
 	}
@@ -341,6 +385,8 @@ type target struct {
 	addr  string
 	ports map[string]string // of a compose app, by "service:port"
 	seen  bool              // looked at since Gocker started
+
+	second string // the same as addr for the version on trial
 }
 
 func (s *Service) snapshotTargets() map[string]target {
@@ -348,7 +394,7 @@ func (s *Service) snapshotTargets() map[string]target {
 	defer s.mu.Unlock()
 	out := make(map[string]target, len(s.lanes))
 	for id, l := range s.lanes {
-		out[id] = target{l.target, l.ports, l.seen} // ports is never changed, only replaced
+		out[id] = target{l.target, l.ports, l.seen, l.second} // ports is never changed, only replaced
 	}
 	return out
 }

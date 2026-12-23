@@ -482,7 +482,7 @@ func (s *Service) compare(ctx context.Context, a core.App, branch, sha string, m
 			return appUndecided, nil
 		case commit == "":
 			continue // it ended before the code was there
-		case commit == sha && (!moved || busy || status == core.DeployLive):
+		case commit == sha && (!moved || busy || status == core.DeployLive || status == core.DeployTrial):
 			return appCurrent, nil
 		}
 		// After a change of the branch in the settings the person decides when to deploy.

@@ -130,6 +130,7 @@ const (
 	DeployBuilding   = "building"
 	DeployStarting   = "starting"
 	DeployLive       = "live"
+	DeployTrial      = "trial"    // runs beside the live version for a part of the visitors
 	DeployReplaced   = "replaced" // was live, a newer one took over; can be rolled back to
 	DeployFailed     = "failed"
 	DeployCanceled   = "canceled"
@@ -152,6 +153,7 @@ type Deployment struct {
 	Number        int    `json:"number"`
 	Status        string `json:"status"`
 	Trigger       string `json:"trigger"`
+	Trial         bool   `json:"trial"` // it was to run beside the live version, not to take its place
 	Branch        string `json:"branch"`
 	CommitSHA     string `json:"commitSha"`
 	CommitMessage string `json:"commitMessage"`

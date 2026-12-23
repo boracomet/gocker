@@ -113,6 +113,7 @@ type DeployRequest struct {
 	Trigger   string
 	CommitSHA string // "" = newest on the app's branch
 	UserID    string // "" = automatic
+	Trial     bool   // run it beside the live version; while there is such a version, every new one takes its place
 }
 
 // SourceFetcher gets code from a connected repository.

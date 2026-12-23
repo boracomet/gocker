@@ -51,7 +51,11 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	if err != nil {
 		return nil, nil, err
 	}
-	places, err := s.places(ctx)
+	places, _, err := s.places(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	trials, err := s.st.Trials(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -75,11 +79,14 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex,
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
+		if t, ok := trials[a.ID]; ok && t.Key != "" && a.ServerID == "" {
+			routes[at[a.ID]].Trial = &core.Trial{Target: to.second, Version: t.DeploymentID, Live: a.CurrentID, Key: t.Key, Percent: t.Percent, From: t.From}
+		}
 		if s.direct(a) {
 			owner[a.ID] = a.ServerID
 			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex}
 			// Until the app was looked at, the database knows best: the server must not show it as stopped meanwhile.
-			if id := places[a.CurrentID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
+			if id := places[a.ID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
 				name := id[:12] // a container answers to the start of its ID
 				if a.Driver == core.DriverCompose {
 					name = core.InsideName(a.ID, a.Compose.Service)

@@ -320,11 +320,11 @@ func (s *Store) DeleteDomain(ctx context.Context, appID, id string) error {
 	return nil
 }
 
-const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at, server_id`
+const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at, server_id, trial`
 
 func scanDeployment(r scanner) (d core.Deployment, err error) {
 	var errText string
-	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.ServerID); err != nil {
+	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.ServerID, &d.Trial); err != nil {
 		return d, err
 	}
 	return d, json.Unmarshal([]byte(errText), &d.Error)
@@ -336,8 +336,8 @@ func (s *Store) CreateDeployment(ctx context.Context, d *core.Deployment) error 
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number),0)+1 FROM deployments WHERE app_id=?`, d.AppID).Scan(&d.Number); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id, trial) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID, d.Trial)
 		return err
 	})
 }

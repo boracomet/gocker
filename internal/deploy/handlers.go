@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,7 +63,11 @@ func (s *Service) getApp(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn})
+	you := "" // where the person comes from, for the addresses that always get a version on trial
+	if ip, err := netip.ParseAddr(c.ClientIP()); err == nil && !ip.Unmap().IsLoopback() {
+		you = ip.Unmap().WithZone("").String()
+	}
+	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn, "canTry": s.mayTry(ctx, app) == nil, "you": you})
 }
 
 // connection tells how to reach a ready-made app, e.g. a database. Secrets are left empty unless reveal is set.
@@ -114,6 +119,7 @@ func (s *Service) deployApp(c *gin.Context) {
 	}
 	var b struct {
 		CommitSHA string `json:"commitSha"`
+		Trial     bool   `json:"trial"`
 	}
 	if c.Request.ContentLength != 0 && !httpx.Bind(c, &b) { // the body may be left out
 		return
@@ -124,12 +130,12 @@ func (s *Service) deployApp(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID})
+	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID, Trial: b.Trial})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number})
+	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number, "trial": d.Trial})
 	httpx.OK(c, gin.H{"deployment": d})
 }
 

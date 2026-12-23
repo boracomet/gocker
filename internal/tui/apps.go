@@ -147,6 +147,8 @@ func (m *model) statusName(status string) string {
 		return m.t("Starting", "Başlatılıyor")
 	case core.DeployLive:
 		return m.t("Live", "Yayında")
+	case core.DeployTrial:
+		return m.t("On trial", "Deneniyor")
 	case core.DeployReplaced:
 		return m.t("Earlier version", "Önceki sürüm")
 	case core.DeployFailed:
@@ -163,7 +165,7 @@ func (m *model) dot(state string) string {
 	switch state {
 	case "deploying", core.DeployQueued, core.DeployBuilding, core.DeployStarting:
 		return m.spinner()
-	case "running", core.DeployLive:
+	case "running", core.DeployLive, core.DeployTrial:
 		return "●"
 	case "crashed", "failed":
 		return "▲"
