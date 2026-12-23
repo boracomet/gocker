@@ -11,6 +11,7 @@ import (
 // table is never changed once it is built; Apply swaps the whole of it.
 type table struct {
 	hosts map[string]*place
+	apps  map[string]*app // by ID
 }
 
 // place is what a host name leads to.
@@ -27,12 +28,13 @@ type app struct {
 }
 
 func (p *Proxy) build(routes []core.Route) *table {
-	t := &table{hosts: make(map[string]*place, 2*len(routes))}
+	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
 		a := &app{name: r.AppName, target: r.Target}
 		if a.target != "" {
 			a.forward = p.forwarder(a.name, a.target)
 		}
+		t.apps[r.AppID] = a
 		for _, h := range r.Hosts {
 			host := cleanHost(h.Host)
 			if _, taken := t.hosts[host]; host == "" || taken {

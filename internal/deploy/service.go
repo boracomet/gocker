@@ -30,6 +30,7 @@ type Options struct {
 	Audit     core.Auditor
 	DataDir   string
 	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
+	Share     Sharer                         // temporary addresses; nil when there are none
 
 	Template   func(id string) (catalog.Template, bool) // catalog.Get
 	PanelNames func() []string                          // every name the panel is opened under; no app may take one
@@ -202,6 +203,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/domains", s.addDomain)
 	api.DELETE("/apps/:id/domains/:domainId", s.deleteDomain)
 	api.POST("/apps/:id/domains/:domainId/check", s.checkDomain)
+	api.POST("/apps/:id/share", s.openShare)
+	api.DELETE("/apps/:id/share", s.closeShare)
 	api.GET("/deployments", s.recentDeployments)
 	api.GET("/deployments/:id", s.getDeployment)
 	api.GET("/deployments/:id/stream", s.streamDeployment)

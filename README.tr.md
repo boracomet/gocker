@@ -8,6 +8,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
+- **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **İki adımlı giriş, parola kontrolü, hareket listesi, API anahtarları.**
@@ -74,6 +75,7 @@ gocker apps
 gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 1 olur
 gocker logs blog
 gocker rollback blog
+gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret
 gocker tui              # hepsi tek ekranda, klavyeyle ya da fareyle
 gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
@@ -104,7 +106,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 
 ## Bilmeniz iyi olur
 
-- Bir panel bir makineyi yönetir. Desteklenmeyenler: birden çok sunucu, Docker Compose projeleri, özel imaj depoları, Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz), tarayıcıda terminal, ziyaretçi istatistikleri ve erişilebilirlik takibi, Cloudflare tünelleri.
+- Bir panel bir makineyi yönetir. Desteklenmeyenler: birden çok sunucu, Docker Compose projeleri, özel imaj depoları, Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz), tarayıcıda terminal, ziyaretçi istatistikleri ve erişilebilirlik takibi, kendi alan adınızla kalıcı Cloudflare tünelleri (yalnızca geçici adresler var).
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.

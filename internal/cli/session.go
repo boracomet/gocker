@@ -42,6 +42,7 @@ type session struct {
 	desktop    func() bool
 	browse     func(address string) error
 	pause      func(try int) time.Duration // before connecting again
+	every      time.Duration               // between two questions about a temporary address
 	settle     time.Duration               // a live log that is silent this long has sent its earlier lines
 }
 
@@ -51,7 +52,7 @@ func newSession(env Env) *session {
 	}
 	s := &session{
 		Env: env, locale: Locale(), out: newSink(env.Stdout), err: newSink(env.Stderr), sudo: throughSudo(),
-		dial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, links: links, desktop: hasDesktop, browse: browse, settle: 500 * time.Millisecond,
+		dial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, links: links, desktop: hasDesktop, browse: browse, every: 2 * time.Second, settle: 500 * time.Millisecond,
 		pause: func(try int) time.Duration { return min(500*time.Millisecond<<(try-1), 8*time.Second) },
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)

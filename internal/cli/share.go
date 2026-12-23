@@ -1,0 +1,73 @@
+package cli
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+const shareLimit = 25 * time.Minute // fetching the program on a slow line, then the panel's own limits
+
+// temporary asks for a temporary address and prints it as soon as it works.
+func (s *session) temporary(ctx context.Context, in input) error {
+	app, err := s.findApp(ctx, in.words[0])
+	if err != nil {
+		return err
+	}
+	path := appPath(app) + "/share"
+	if in.has("stop") {
+		if _, err := s.panel.call(ctx, http.MethodDelete, path, nil, nil); err != nil {
+			return err
+		}
+		s.good(core.Tf("The temporary address of %s is closed.", "%s uygulamasının geçici adresi kapatıldı.", word(app.Name)))
+		return nil
+	}
+	var now struct {
+		Share *shareState `json:"share"`
+	}
+	if _, err := s.panel.call(ctx, http.MethodPost, path, nil, &now); err != nil {
+		return err
+	}
+	told := ""
+	for end := time.Now().Add(shareLimit); ; {
+		st := now.Share
+		if st == nil {
+			return problem("share_closed", "Somebody closed the temporary address.", "Geçici adres biri tarafından kapatıldı.")
+		}
+		switch {
+		case st.Status == "open":
+			u, err := webAddress(st.URL)
+			if err != nil {
+				return err
+			}
+			s.put(s.out, "", u.String())
+			s.note(core.Tf("Everybody who knows this address can open the app. Close it with: gocker share %s --stop", "Bu adresi bilen herkes uygulamayı açabilir. Kapatmak için: gocker share %s --stop", word(app.Slug)))
+			return nil
+		case st.Status == "failed":
+			return &core.Error{Code: "share_failed", Message: st.Problem}
+		case time.Now().After(end):
+			return problem("share_slow", "The address still does not work. The panel shows how it goes on.", "Adres hâlâ çalışmıyor. Nasıl ilerlediğini panelde görebilirsiniz.")
+		case st.Status != told:
+			told = st.Status
+			if told == "preparing" {
+				s.note(core.T("Fetching Cloudflare’s program. This happens only the first time.", "Cloudflare’in programı alınıyor. Bu yalnızca ilk seferde olur."))
+			} else {
+				s.note(core.T("Waiting until the address works everywhere. This can take a few minutes.", "Adresin her yerde çalışması bekleniyor. Birkaç dakika sürebilir."))
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(s.every):
+		}
+		var view struct {
+			Item appView `json:"item"`
+		}
+		if _, err := s.panel.get(ctx, appPath(app), &view); err != nil {
+			return err
+		}
+		now.Share = view.Item.Share
+	}
+}

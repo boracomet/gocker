@@ -104,6 +104,9 @@ func (s *Service) patchApp(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	if !app.Web || app.Port == 0 {
+		s.endShare(app.ID)
+	}
 	s.tellNow(ctx, app, nil)
 	v, err := s.view(ctx, p, app)
 	if err != nil {

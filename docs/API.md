@@ -84,8 +84,9 @@ People and roles *(users.manage)*
 
 ## Apps — `internal/deploy`
 
-`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null}`.
+`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`.
 `state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
+`Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (`url` may be set already, but it does not work yet), `open`, `failed` (`problem` says why).
 
 | Route | Body → answer |
 |---|---|
@@ -108,6 +109,8 @@ People and roles *(users.manage)*
 | `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps; `state: "deleted"` when one is gone |
 | `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
 | `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS and tries for a certificate again soon |
+| `POST /apps/:id/share` *(manage)* | asks for a temporary address on `trycloudflare.com` → `{share: Share}` at once; `GET /apps/:id` and `status` in `GET /events` tell how it goes on. Asking again keeps an address that is open and starts over after `failed`. 409 `not_web`, `not_deployed`, `too_many_shares` (at most 10) |
+| `DELETE /apps/:id/share` *(manage)* | closes it → `{}`. It also ends with the app, with its web page and when Gocker stops |
 | `GET /catalog` | → `{items: [{id, name, category: "app"\|"database", description: Text, icon, web: bool, memoryMb, fields: [{key, label: Text, help: Text, secret: bool, generated: bool, default}]}]}` |
 | `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, httpProblem: Text, httpsProblem: Text, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; the problems say why a port could not be opened and are empty when all is well; PUT `{email}` |
 

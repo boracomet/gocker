@@ -25,6 +25,11 @@ type app struct {
 	RepoName string           `json:"repoName"`
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
+	Share    *struct {
+		Status  string    `json:"status"`
+		URL     string    `json:"url"`
+		Problem core.Text `json:"problem"`
+	} `json:"share"` // the temporary address
 }
 
 // mayUse reports whether the person may publish, start and stop the app. The panel checks it again.

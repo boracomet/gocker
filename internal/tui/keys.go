@@ -89,6 +89,9 @@ func (m *model) keys() []hint {
 		out = append(out, hint{"d", m.t("publish", "yayınla")}, hint{"s", stop}, hint{"r", m.t("restart", "yeniden başlat")})
 	}
 	out = append(out, hint{"o", m.t("browser", "tarayıcı")})
+	if a.Web && a.Level == "manage" {
+		out = append(out, hint{"p", m.t("temporary address", "geçici adres")})
+	}
 	if m.opened == "" {
 		out = append(out, hint{"/", m.t("search", "ara")})
 	}
@@ -222,6 +225,9 @@ func (m *model) appKey(key string) tea.Cmd {
 	if key == "enter" && m.opened == "" {
 		return m.open(a.ID)
 	}
+	if key == "p" && a.Web && a.Level == "manage" {
+		return m.share(a)
+	}
 	if m.opened != "" && m.shown == nil && m.part == partVersions && len(m.versions) > 0 {
 		switch key {
 		case "enter":
@@ -323,6 +329,7 @@ func (m *model) help() []hint {
 		{"b", m.t("go back to the chosen version", "seçili sürüme dön")},
 		{"x", m.t("cancel a version, delete a variable", "sürümü iptal et, değişkeni sil")},
 		{"o", m.t("open the app in the browser", "uygulamayı tarayıcıda aç")},
+		{"p", m.t("open or close a temporary address on the internet", "internette geçici bir adres aç ya da kapat")},
 		{"w", m.t("open the web panel", "web panelini aç")},
 		{"/", m.t("search an app", "uygulama ara")},
 		{"m", m.t("mouse on or off, to select text", "metin seçmek için fareyi aç ya da kapat")},

@@ -13,6 +13,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n.
 - **Domains with free certificates**, renewed by themselves. The web server is built in.
+- **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in, password check, activity list, API keys.**
@@ -53,43 +54,49 @@ Your repository holds a Node shop, a Go API or just a folder of HTML. Open **App
 
 Add your domain under **Addresses**. Gocker tells you which DNS record to create, waits for it and gets the certificate. From then on a `git push` is all you do.
 
-### 2. Start your own notes, automation or blog in a minute
+### 2. Show it to somebody before you own a domain
+
+Your app runs on the laptop in front of you and a friend should see it. Press "Get a temporary address" under **Addresses**, or type `gocker share blog`. Cloudflare gives out a random address that ends in `trycloudflare.com`; no account, no open port, no router settings. Gocker shows it only after it has checked from the internet that it works, which can take a few minutes.
+
+Everybody who knows the address can open the app, and only this app, never the panel. It ends when you close it or when Gocker restarts, and the next one is different. This is for trying things out: Cloudflare [promises no uptime](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), allows 200 requests at the same time and does not pass on live event streams (Server-Sent Events). Gocker uses the program `cloudflared`, about 40 MB of memory while an address is open; when the machine does not have it, Gocker fetches a fixed version from Cloudflare's GitHub page and checks it before use. On FreeBSD install it yourself with `pkg install cloudflared`.
+
+### 3. Start your own notes, automation or blog in a minute
 
 No code at all: pick a ready-made app, give it a name, done. Passwords are made for you, and the data survives updates.
 
 ![Ready-made apps to choose from, each with the memory it needs](docs/img/new-app.webp)
 
-### 3. Undo a bad release
+### 4. Undo a bad release
 
 The new version is live and something is wrong? **Versions** lists the earlier ones. "Go back" switches in seconds, because the old version is still there and nothing is built again.
 
 ![The versions of an app](docs/img/versions.webp)
 
-### 4. Let the agency change one site, and nothing else
+### 5. Let the agency change one site, and nothing else
 
 Make a role that may manage the company website and use its repository. Invite the agency with it. They do not even see that your other apps exist.
 
 ![The role "Web agency": it can use one repository and change one app, and cannot see the others](docs/img/roles.webp)
 
-### 5. Run five small projects on the smallest server
+### 6. Run five small projects on the smallest server
 
 Gocker itself needs little, so the memory you pay for goes to your apps. **Resources** shows what each app uses, you can give each a limit, and a warning reaches you by mail, Telegram, Slack, Discord or webhook before the machine is full.
 
 ![Processor, memory, disk and network of the machine and of every app](docs/img/resources.webp)
 
-### 6. Use the old Mac or PC at home
+### 7. Use the old Mac or PC at home
 
 The same program runs on a Mac mini, a Windows PC or a FreeBSD box. The panel stays invisible to the internet; the guide sets up a tunnel that only your phone and laptop use, and only for the panel. The rest of their traffic goes its usual way.
 
 ![Private access: what a split tunnel is, and the devices that may use it](docs/img/private-access.webp)
 
-### 7. Find out what is unsafe on a rented server
+### 8. Find out what is unsafe on a rented server
 
 Open ports, password sign-in over SSH, missing updates, no firewall: the security check explains each finding in plain words, with the command that fixes it. Gocker never changes your machine by itself.
 
 ![The security check: one finding is open and shows the two commands that fix it](docs/img/security.webp)
 
-### 8. Publish from GitHub Actions, only after the tests
+### 9. Publish from GitHub Actions, only after the tests
 
 Turn off "Publish new code by itself" and let your pipeline decide. The command follows the log and fails the job when the new version does not go live:
 
@@ -103,7 +110,7 @@ Turn off "Publish new code by itself" and let your pipeline decide. The command 
 
 This needs a panel your pipeline can reach. If yours is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.
 
-### 9. Work in your own language
+### 10. Work in your own language
 
 Everybody chooses their language in the panel: the menus, the error messages, the mails and the terminal follow. Visitors see waiting and error pages in the language of their browser.
 
@@ -155,6 +162,7 @@ gocker apps
 gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker rollback blog
+gocker share blog       # a temporary address on the internet; --stop closes it
 gocker env blog set API_KEY --secret
 gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
@@ -182,7 +190,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 
 ## Good to know
 
-- One panel manages one machine. Not supported: several servers, Docker Compose projects, private image registries, Git submodules and LFS, mailbox hosting (Gocker sends mail, it does not receive it), a terminal in the browser, visitor statistics and uptime checks, Cloudflare tunnels.
+- One panel manages one machine. Not supported: several servers, Docker Compose projects, private image registries, Git submodules and LFS, mailbox hosting (Gocker sends mail, it does not receive it), a terminal in the browser, visitor statistics and uptime checks, permanent Cloudflare tunnels with your own domain (only the temporary addresses).
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.

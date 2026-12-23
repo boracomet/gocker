@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/share"
 )
 
 // States of an app as the panel shows them.
@@ -31,6 +32,7 @@ type AppView struct {
 	Health   core.Text        `json:"health"`
 	RepoName string           `json:"repoName"`
 	Domains  []core.Domain    `json:"domains"`
+	Share    *share.State     `json:"share"` // the temporary address, if somebody asked for one
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
 }
@@ -55,7 +57,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	}
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID]}
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID)}
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}

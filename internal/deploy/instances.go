@@ -352,6 +352,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		return err
 	}
 	done = true
+	s.endShare(app.ID)
 	for _, id := range logs {
 		s.removeLog(id)
 	}

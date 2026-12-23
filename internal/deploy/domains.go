@@ -117,9 +117,7 @@ func (s *Service) addDomain(c *gin.Context) {
 func (s *Service) newDomain(ctx context.Context, app core.App, host string, https bool) (core.Domain, error) {
 	var d core.Domain
 	if !app.Web || app.Port == 0 {
-		return d, core.Conflict("not_web", core.T(
-			"This app has no web page, so it cannot have a name. You can change that in its settings.",
-			"Bu uygulamanın web sayfası yok, bu yüzden ona ad verilemez. Bunu ayarlarından değiştirebilirsiniz."))
+		return d, errNotWeb
 	}
 	host, err := cleanHost(host)
 	if err != nil {

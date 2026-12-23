@@ -27,6 +27,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates |
+| `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |

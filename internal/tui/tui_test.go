@@ -81,7 +81,7 @@ func newFake() *fake {
 	return &fake{live: make(chan string), answers: map[string]string{
 		"GET /me": `{"user":{"caps":["*"]}}`,
 		"GET /apps": fmt.Sprintf(`{"items":[
-			{"id":"a1","slug":"blog","name":"Blog","level":"manage","state":"running","url":"https://blog.example.com","repoName":"ada/blog","branch":"main","memoryMb":512,"current":{"id":"d3","number":3,"status":"live","commitSha":"a1b2c3d4e5","commitMessage":"Yeni ana sayfa","createdAt":%d}},
+			{"id":"a1","slug":"blog","name":"Blog","level":"manage","web":true,"state":"running","url":"https://blog.example.com","repoName":"ada/blog","branch":"main","memoryMb":512,"current":{"id":"d3","number":3,"status":"live","commitSha":"a1b2c3d4e5","commitMessage":"Yeni ana sayfa","createdAt":%d}},
 			{"id":"a2","slug":"db","name":"Veritabanı \u001b]0;evil\u0007\u001b[31m","level":"use","state":"stopped"},
 			{"id":"a3","slug":"shop","name":"Mağaza","level":"view","state":"crashed","url":"https://shop.example.com","health":{"en":"It ends right after it starts.","tr":"Başladıktan hemen sonra kapanıyor."}}]}`, now-180000),
 		"GET /apps/a1/deployments?limit=50": versions,
@@ -258,6 +258,34 @@ func TestApps(t *testing.T) {
 	s.see("Blog durduruldu.")
 	s.keys("q")
 	s.until("the end", func() bool { return s.quit })
+}
+
+func TestTemporaryAddress(t *testing.T) {
+	f := newFake()
+	s := start(t, f, 120, 30)
+	with := func(share string) { // what the panel says about Blog from now on
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.answers["GET /apps"] = `{"items":[{"id":"a1","slug":"blog","name":"Blog","level":"manage","web":true,"state":"running","share":` + share + `}]}`
+		f.answers["POST /apps/a1/share"], f.answers["DELETE /apps/a1/share"] = `{}`, `{}`
+	}
+	s.see("Blog", "geçici adres")
+	with(`{"status":"connecting"}`)
+	s.keys("p")
+	s.see("Geçici adres alınsın mı?", "adresi bilen herkes")
+	s.keys("enter")
+	s.see("Bağlanıyor")
+	f.wantAsked(t, `POST /apps/a1/share {}`)
+	with(`{"status":"open","url":"https://quiet-whale.trycloudflare.com"}`)
+	f.live <- `status {"appId":"a1","state":"running","deployment":{"id":"d3","appId":"a1","number":3,"status":"live"}}`
+	s.see("https://quiet-whale.trycloudflare.com")
+	with(`null`)
+	s.keys("enter", "p")
+	s.see("Geçici adres kapatılsın mı?")
+	s.keys("enter")
+	s.see("Geçici adres kapatıldı")
+	s.gone("quiet-whale")
+	f.wantAsked(t, `DELETE /apps/a1/share null`)
 }
 
 func TestPublishWithTheMouse(t *testing.T) {

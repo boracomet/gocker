@@ -112,6 +112,15 @@ func commands() []command {
 			example: "gocker open blog",
 		},
 		{
+			name: "share", usage: core.T("share <app> [--stop]", "share <uygulama> [--stop]"), min: 1, max: 1, run: (*session).temporary,
+			about: core.T("give an app a temporary address on the internet, without a domain", "bir uygulamaya alan adı olmadan internette geçici bir adres verir"),
+			more: core.T(
+				"Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site.",
+				"Cloudflare, trycloudflare.com ile biten rastgele bir adres verir. Adresi bilen herkes uygulamayı açabilir. --stop ile ya da Gocker yeniden başlayınca biter, sonraki adres farklı olur. Denemek içindir, gerçek bir site için değil."),
+			options: []option{{"stop", "", core.T("close the temporary address", "geçici adresi kapatır")}},
+			example: "gocker share blog",
+		},
+		{
 			name: "security", usage: core.T("security [--json]", "security [--json]"), options: []option{asJSON}, run: (*session).security,
 			about:   core.T("check the machine and show the commands that fix it", "makineyi kontrol eder, düzelten komutları gösterir"),
 			example: "gocker security",

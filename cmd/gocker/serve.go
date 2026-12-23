@@ -33,6 +33,7 @@ import (
 	"github.com/boracomet/gocker/internal/scan"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/security"
+	"github.com/boracomet/gocker/internal/share"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/tunnel"
 	"github.com/boracomet/gocker/web"
@@ -113,9 +114,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },
 	})
+	shares := share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Template: catalog.Get, PanelNames: tun.PanelNames, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, Share: shares, Template: catalog.Get, PanelNames: tun.PanelNames, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
@@ -156,7 +158,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, usage.Run, warn.Run, code.Run, copies.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

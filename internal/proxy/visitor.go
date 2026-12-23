@@ -16,8 +16,12 @@ type visitor struct {
 	local  bool // from this machine
 }
 
-// visitor believes only the connection itself, unless it comes from a web server the owner named in Options.Front.
+// visitor believes only the connection itself, unless it comes from a web server the owner named in Options.Front
+// or through a tunnel.
 func (p *Proxy) visitor(r *http.Request) visitor {
+	if r.Context().Value(tunneled{}) != nil {
+		return fromTunnel(r)
+	}
 	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
 	v := visitor{addr: peer.Addr().Unmap(), secure: r.TLS != nil}
 	if !p.inFront(v.addr) {

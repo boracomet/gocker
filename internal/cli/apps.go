@@ -20,6 +20,14 @@ type appView struct {
 	State   string           `json:"state"`
 	Health  core.Text        `json:"health"`
 	Current *core.Deployment `json:"current"`
+	Share   *shareState      `json:"share"`
+}
+
+// shareState is the temporary address of an app.
+type shareState struct {
+	Status  string    `json:"status"`
+	URL     string    `json:"url"`
+	Problem core.Text `json:"problem"`
 }
 
 type appList struct {

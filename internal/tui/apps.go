@@ -258,6 +258,7 @@ func (m *model) drawCard(p *pane, a app) {
 		}
 	}
 	line(m.t("Address", "Adres"), a.URL, m.th.info)
+	line(m.t("Temporary", "Geçici"), m.shareText(a), m.th.info)
 	line(m.t("Code", "Kod"), a.RepoName, m.th.ink)
 	if a.RepoName != "" {
 		line(m.t("Branch", "Dal"), a.Branch, m.th.ink)
@@ -279,6 +280,19 @@ func (m *model) drawCard(p *pane, a app) {
 	}
 }
 
+// shareText is the temporary address of an app, or how far it is. "" when nobody asked for one.
+func (m *model) shareText(a app) string {
+	switch {
+	case a.Share == nil:
+		return ""
+	case a.Share.Status == "failed":
+		return a.Share.Problem.In(m.Locale)
+	case a.Share.Status == "open":
+		return a.Share.URL
+	}
+	return m.spinner() + " " + m.t("Connecting", "Bağlanıyor")
+}
+
 func (m *model) limit(mb int) string {
 	if mb == 0 {
 		return ""
@@ -291,6 +305,9 @@ func (m *model) drawApp(p *pane, a *app) {
 	p.add(paint(m.th.faint, "‹ ")+strong(m.th.ink, one(a.Name))+"   "+state+"   "+paint(m.th.info, one(a.URL)), m.back)
 	if h := a.Health.In(m.Locale); h != "" && a.State != "running" {
 		p.text(m.th.soft, h)
+	}
+	if text := m.shareText(*a); text != "" {
+		p.add(paint(m.th.faint, m.t("Temporary address", "Geçici adres")+"  ") + paint(m.th.info, one(text)))
 	}
 	line, x := "", p.x
 	for i, name := range []string{m.t("Log", "Günlük"), m.t("Versions", "Sürümler"), m.t("Variables", "Değişkenler")} {
@@ -464,6 +481,25 @@ func (m *model) startOrStop(a app) tea.Cmd {
 	m.ask(m.tf("Stop %s?", "%s durdurulsun mu?", one(a.Name)), m.t("Nobody can reach it until you start it again. Its data is kept.", "Yeniden başlatana kadar kimse ulaşamaz. Verileri saklanır."), m.t("Stop", "Durdur"), true, func() tea.Cmd {
 		return m.act(a, "stop", m.t("%s was stopped. Its data is kept.", "%s durduruldu. Verileri saklanıyor."))
 	})
+	return nil
+}
+
+// share opens a temporary address on the internet, or closes it.
+func (m *model) share(a app) tea.Cmd {
+	path := "/apps/" + url.PathEscape(a.ID) + "/share"
+	if a.Share != nil && a.Share.Status != "failed" {
+		m.ask(m.t("Close the temporary address?", "Geçici adres kapatılsın mı?"), m.t("It stops working at once, and the next one is different.", "Hemen çalışmaz olur, sonraki adres farklı olur."), m.t("Close", "Kapat"), true, func() tea.Cmd {
+			return fetch(m, false, http.MethodDelete, path, nil, func(struct{}) tea.Cmd {
+				return tea.Batch(m.say("ok", m.t("The temporary address is closed", "Geçici adres kapatıldı")), m.loadApps())
+			})
+		})
+		return nil
+	}
+	m.ask(m.t("Get a temporary address?", "Geçici adres alınsın mı?"),
+		m.tf("Cloudflare gives %s a random address. Everybody who knows it can open the app, until you close it or Gocker restarts. The first time Gocker may have to fetch the program cloudflared.", "Cloudflare, %s uygulamasına rastgele bir adres verir. Siz kapatana ya da Gocker yeniden başlayana kadar adresi bilen herkes uygulamayı açabilir. İlk seferde Gocker'ın cloudflared programını alması gerekebilir.", one(a.Name)),
+		m.t("Get the address", "Adresi al"), false, func() tea.Cmd {
+			return fetch(m, false, http.MethodPost, path, struct{}{}, func(struct{}) tea.Cmd { return m.loadApps() })
+		})
 	return nil
 }
 
