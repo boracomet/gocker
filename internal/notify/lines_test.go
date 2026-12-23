@@ -150,7 +150,7 @@ func TestChannelRules(t *testing.T) {
 	}
 	for _, e := range offered {
 		want := 403
-		if e.ID == core.EventSignIn || e.ID == core.EventUpdate {
+		if !namesApps(e.ID) {
 			want = 200
 		}
 		if code, answer := request(s, blind, "POST", "/channels", body(e.ID)); code != want {
