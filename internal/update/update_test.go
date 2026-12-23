@@ -1,0 +1,396 @@
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/boracomet/gocker/internal/backup"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
+)
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"v0.3.0", "v0.2.0", true}, {"v0.2.0", "v0.3.0", false}, {"v0.3.0", "v0.3.0", false}, {"v0.10.0", "v0.9.9", true}, {"v1.0.0", "v0.99.99", true},
+		{"v0.3.0", "v0.3.0-dev", true}, {"v0.3.0-dev", "v0.3.0", false}, {"v0.3.0-rc.2", "v0.3.0-rc.1", true},
+		{"v0.3.0", "dev", false}, {"nightly", "v0.3.0", false}, {"v0.3", "v0.2.0", false}, {"v0.-3.0", "v0.0.1", false},
+	} {
+		if got := newer(c.a, c.b); got != c.want {
+			t.Errorf("newer(%s, %s) = %t", c.a, c.b, got)
+		}
+	}
+}
+
+// github answers like the real one, for a private repository.
+type github struct {
+	*httptest.Server
+	tag, program, sum, token string
+	asked, unchanged         int
+}
+
+func newGitHub(t *testing.T, tag, program, token string) *github {
+	h := sha256.Sum256([]byte(program))
+	g := &github{tag: tag, program: program, sum: hex.EncodeToString(h[:]), token: token}
+	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g.token != "" && r.Header.Get("Authorization") != "Bearer "+g.token {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case "/releases/latest":
+			g.asked++
+			if r.Header.Get("If-None-Match") == g.tag {
+				g.unchanged++
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("ETag", g.tag)
+			_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": g.tag, "body": "What is new", "published_at": "2026-12-24T10:00:00Z", "assets": []map[string]any{
+				{"name": programName(), "url": g.URL + "/program", "size": len(g.program)}, {"name": sumsName, "url": g.URL + "/sums", "size": 100}}})
+		case "/program":
+			http.Redirect(w, r, "/storage", http.StatusFound)
+		case "/storage":
+			_, _ = io.WriteString(w, g.program)
+		case "/sums":
+			_, _ = io.WriteString(w, strings.Repeat("0", 64)+"  another\n"+g.sum+"  "+programName()+"\n")
+		}
+	}))
+	t.Cleanup(g.Close)
+	return g
+}
+
+func TestFindInPrivateRepository(t *testing.T) {
+	g := newGitHub(t, "v1.0.0", "x", "right")
+	s := newSource(g.URL, func(context.Context) []string { return []string{"wrong", "right"} })
+	for range 3 {
+		r, err := s.latest(t.Context())
+		if err != nil || r.Tag != "v1.0.0" || r.token != "right" {
+			t.Fatal(r, err)
+		}
+	}
+	if g.asked != 3 || g.unchanged != 2 {
+		t.Errorf("%d questions, %d of them cheap", g.asked, g.unchanged)
+	}
+	g.token = "changed"
+	if _, err := s.latest(t.Context()); !errors.Is(err, errNoAccess) {
+		t.Error(err)
+	}
+}
+
+func TestDownload(t *testing.T) {
+	g := newGitHub(t, "v1.0.0", "the program", "")
+	exe := filepath.Join(t.TempDir(), "gocker")
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := newSource(g.URL, nil)
+	r, err := s.latest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last int64
+	name, err := s.download(t.Context(), r, exe, func(part, _ int64) { last = part })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(name); string(b) != "the program" || last != int64(len(b)) || filepath.Dir(name) != filepath.Dir(exe) {
+		t.Errorf("%s %q %d", name, b, last)
+	}
+	_ = os.Remove(name)
+
+	for what, spoil := range map[string]func(){
+		"another sum":  func() { g.sum = strings.Repeat("a", 64) },
+		"another size": func() { g.program += "!" },
+		"no sum":       func() { g.sum = "" },
+	} {
+		program, sum := g.program, g.sum
+		spoil()
+		if _, err := s.download(t.Context(), r, exe, nil); !errors.Is(err, errDamaged) {
+			t.Errorf("%s: %v", what, err)
+		}
+		g.program, g.sum = program, sum
+	}
+	r.Assets = nil
+	if _, err := s.download(t.Context(), r, exe, nil); err == nil {
+		t.Error("a release without programs")
+	}
+	if rest, _ := os.ReadDir(filepath.Dir(exe)); len(rest) != 1 {
+		t.Errorf("%d files are left behind", len(rest))
+	}
+}
+
+// world is a machine on which programs are only files, and a restart is only noted.
+type world struct {
+	t       *testing.T
+	dir     string
+	exe     string
+	source  string
+	box     *secret.Box
+	starts  int
+	refuses bool
+}
+
+func newWorld(t *testing.T) *world {
+	dir := t.TempDir()
+	w := &world{t: t, dir: filepath.Join(dir, "data"), exe: filepath.Join(dir, "gocker")}
+	if err := os.MkdirAll(w.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if w.box, err = secret.Open(w.dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	w.source = storetest.Source(t, filepath.Join(w.dir, "gocker.db"))
+	w.put(w.exe, "one")
+	return w
+}
+
+func (w *world) put(name, text string) {
+	w.t.Helper()
+	if err := os.WriteFile(name, []byte(text), 0o755); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) has(name, text string) {
+	w.t.Helper()
+	if b, err := os.ReadFile(name); err != nil || string(b) != text {
+		w.t.Fatalf("%s has %q (%v), want %q", filepath.Base(name), b, err, text)
+	}
+}
+
+func (w *world) guard(version string) *Guard {
+	return &Guard{data: w.dir, source: w.source, version: version, exe: w.exe, restart: func(string) error {
+		w.starts++
+		if w.refuses {
+			w.refuses = false
+			return errors.New("it cannot be started")
+		}
+		return nil
+	}}
+}
+
+func (w *world) begin(version string) *Guard {
+	w.t.Helper()
+	g := w.guard(version)
+	if err := g.begin(); err != nil {
+		w.t.Fatal(err)
+	}
+	return g
+}
+
+func (w *world) handOver(from, to string) {
+	w.t.Helper()
+	g := w.begin(from)
+	next := filepath.Join(filepath.Dir(w.exe), ".gocker.new-1")
+	w.put(next, to)
+	if err := g.End(&Next{file: next, version: to}, nil); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestNewVersionTakesOver(t *testing.T) {
+	w := newWorld(t)
+	w.handOver("one", "two")
+	w.has(w.exe, "two")
+	w.has(beside(w.exe, "old"), "one")
+	g := w.begin("two")
+	if !g.Fresh() || w.starts != 1 {
+		t.Fatal(g.st, w.starts)
+	}
+	if err := g.confirm(); err != nil {
+		t.Fatal(err)
+	}
+	if g := w.begin("two"); g.Fresh() || g.st.Phase != done || g.st.From != "one" {
+		t.Error(g.st)
+	}
+	if _, err := os.Stat(beside(w.exe, "old")); err == nil {
+		t.Error("the old program is still there")
+	}
+}
+
+func TestVersionThatDoesNotComeUp(t *testing.T) {
+	for how, fail := range map[string]func(w *world){
+		"it ends with an error": func(w *world) {
+			if err := w.begin("two").End(nil, errors.New("no")); err == nil || err.Error() != "no" {
+				w.t.Error(err)
+			}
+		},
+		"it is gone without a word": func(w *world) { w.begin("two"); w.begin("two") },
+		"it cannot even be started": nil,
+	} {
+		t.Run(how, func(t *testing.T) {
+			w := newWorld(t)
+			w.refuses = fail == nil
+			w.handOver("one", "two")
+			if fail != nil {
+				fail(w)
+			}
+			w.has(w.exe, "one")
+			if w.starts != 2 {
+				t.Errorf("%d restarts", w.starts)
+			}
+			if g := w.begin("one"); g.st.Phase != undone || g.st.Error == "" || g.st.Restore || g.Fresh() {
+				t.Error(g.st)
+			}
+		})
+	}
+}
+
+func TestOtherVersionByHand(t *testing.T) {
+	w := newWorld(t)
+	w.handOver("one", "two")
+	w.put(w.exe, "three")
+	if g := w.begin("three"); g.st != nil {
+		t.Error(g.st)
+	}
+	w.has(w.exe, "three")
+}
+
+func TestDataComesBack(t *testing.T) {
+	w := newWorld(t)
+	st, err := store.Open(w.source, w.box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(t.Context(), "colour", "blue"); err != nil {
+		t.Fatal(err)
+	}
+	g := w.begin("one")
+	if err := g.save(t.Context(), backup.New(backup.Options{Store: st, DataDir: w.dir}).WriteBackup); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(t.Context(), "colour", "what the new version made of it"); err != nil {
+		t.Fatal(err)
+	}
+	if st.Postgres() {
+		_, err = st.DB.Exec(`UPDATE gocker_schema SET version = 1000`)
+	} else {
+		_, err = st.DB.Exec(`PRAGMA user_version = 1000`)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if _, err := store.Open(w.source, w.box); err == nil {
+		t.Fatal("the old version can read it, so this test shows nothing")
+	}
+
+	// The new version empties a PostgreSQL database before it goes; here it can no longer open what the test did to it.
+	if store.IsPostgres(w.source) {
+		w.source = storetest.Source(t, filepath.Join(w.dir, "again.db"))
+		again, err := store.Open(w.source, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = again.Close()
+		if err := w.guard("two").empty(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.st = &state{Phase: undoing, From: "one", To: "two", Exe: w.exe, Restore: true, Error: "no"}
+	if err := g.write(); err != nil {
+		t.Fatal(err)
+	}
+	if g := w.begin("one"); g.st.Phase != undone {
+		t.Fatal(g.st)
+	}
+	st, err = store.Open(w.source, w.box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var colour string
+	if _, err := st.Setting(t.Context(), "colour", &colour); err != nil || colour != "blue" {
+		t.Error(colour, err)
+	}
+}
+
+type notes struct{ events []core.Event }
+
+func (n *notes) Notify(_ context.Context, e core.Event) { n.events = append(n.events, e) }
+
+// A panel with everything around it: it updates itself, does not when somebody works, and does not try twice.
+func TestByItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the new program is a shell script")
+	}
+	w := newWorld(t)
+	st, err := store.Open(w.source, w.box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	script := "#!/bin/sh\necho gocker v1.1.0 test/test\n"
+	g := newGitHub(t, "v1.1.0", script, "")
+	told, busy := &notes{}, core.T("wait", "bekle")
+	handed := make(chan *Next, 1)
+	s := New(Options{Store: st, Audit: st, Notify: told, Version: "v1.0.0", Guard: w.begin("v1.0.0"), API: g.URL,
+		Backup: backup.New(backup.Options{Store: st, DataDir: w.dir}).WriteBackup, Busy: func() core.Text { return busy }, Restart: func(n *Next) { handed <- n }})
+	s.tm.first, s.tm.every = time.Millisecond, time.Millisecond
+	run := func(d time.Duration) {
+		ctx, cancel := context.WithTimeout(t.Context(), d)
+		defer cancel()
+		s.Run(ctx)
+	}
+	run(200 * time.Millisecond)
+	if len(handed) != 0 {
+		t.Fatal("it did not wait")
+	}
+	busy = core.Text{}
+	go run(10 * time.Second)
+	select {
+	case n := <-handed:
+		w.has(n.file, script)
+		if n.version != "v1.1.0" {
+			t.Error(n)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no update", s.problem, s.failed)
+	}
+	if f, err := os.Open(s.o.Guard.path(copyName)); err != nil || backup.Readable(f) != nil {
+		t.Error("there is no copy of the data")
+	}
+	if len(told.events) != 0 {
+		t.Error(told.events)
+	}
+
+	// It came back, so it is not tried again by itself.
+	s.o.Guard.st = &state{Phase: undone, From: "v1.0.0", To: "v1.1.0", Exe: w.exe}
+	s.tell(t.Context())
+	s.tell(t.Context())
+	if len(told.events) != 1 || told.events[0].Severity != core.SeverityWarning || s.wanted(t.Context()) {
+		t.Error(told.events, s.wanted(t.Context()))
+	}
+
+	// Without the switch people are told once.
+	told.events = nil
+	if err := st.SetSetting(t.Context(), settingAuto, false); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(told.events) != 1 {
+		t.Error(told.events)
+	}
+}

@@ -179,6 +179,7 @@ const (
 	EventSiteUp         = "site.up"
 	EventServerDown     = "server.down" // a server of this panel cannot be reached
 	EventServerUp       = "server.up"
+	EventUpdate         = "panel.update" // a new version of Gocker is out, was installed, or did not come up
 )
 
 // Event is something worth telling people about.

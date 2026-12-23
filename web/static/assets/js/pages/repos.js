@@ -1,7 +1,7 @@
 // GitHub accounts and connected repositories.
-import { get, post, patch, del } from '../api.js';
+import { get, post, put, patch, del } from '../api.js';
 import { t, tx, ago, dateTime } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, choices, empty, confirm, toast, dialog, status, skeleton } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, empty, confirm, toast, dialog, status, skeleton } from '../ui.js';
 import { icon } from '../icons.js';
 import { can } from '../main.js';
 
@@ -60,28 +60,57 @@ export default async function repos({ params, query, signal, refresh }) {
   };
 
   const choose = (acc, kind) => btn(t('Choose on GitHub', "GitHub'da seç"), null, { href: acc.manageUrl, icon: 'github', kind });
-  const browse = (acc) => dialog(t('Choose repositories', 'Depo seçin'), () => {
-    const out = h('div', { class: 'list card flush', style: 'max-height:50vh;overflow:auto' }, h('div', null, skeleton()));
+  // browse lets the person tick repositories, or takes all of them. What is ticked stays so while they search.
+  const browse = (acc) => dialog(t('Choose repositories', 'Depo seçin'), (close) => {
+    const out = h('div', { class: 'list card flush', style: 'max-height:46vh;overflow:auto' }, h('div', null, skeleton()));
+    const picked = new Set(), boxes = new Map(); // full name → its checkbox, as far as it is on the screen
     let timer, page = 1, q = '', turn = 0; // only the newest search may draw
+    const some = btn(t('Add selected', 'Seçilenleri ekle'), () => add({ fullNames: [...picked] }), { kind: 'primary', disabled: true });
+    const every = btn(t('Add all', 'Hepsini ekle'), async () => {
+      if (await confirm(t('Add all repositories?', 'Bütün depolar eklensin mi?'), t('Every repository Gocker may read comes into the list. Nothing is published before you make an app of it.', "Gocker'ın okuyabildiği her depo listeye gelir. Siz uygulama yapmadan hiçbiri yayınlanmaz."), t('Add all', 'Hepsini ekle'))) await add({ all: true });
+    });
+    const all = h('input', { type: 'checkbox', class: 'pick', 'aria-label': t('Select everything shown', 'Görünenlerin hepsini seç'), onchange: () => { for (const [name, b] of boxes) { b.checked = all.checked; picked[all.checked ? 'add' : 'delete'](name); } count(); } });
+    const label = h('span', { class: 'small muted', role: 'status' });
+    const count = () => {
+      const shown = [...boxes.values()], on = shown.filter((b) => b.checked).length;
+      all.checked = on > 0 && on === shown.length;
+      all.indeterminate = on > 0 && on < shown.length;
+      all.disabled = !shown.length;
+      some.disabled = !picked.size;
+      label.textContent = picked.size ? t(picked.size === 1 ? '1 selected' : '{0} selected', '{0} depo seçildi', picked.size) : t('Select everything shown', 'Görünenlerin hepsini seç');
+    };
+    const add = async (what) => {
+      const r = await post('/repos/many', { accountId: acc.id, ...what });
+      close();
+      if (r.added || !r.failed.length) toast(r.added ? t(r.added === 1 ? '1 repository added' : '{0} repositories added', '{0} depo eklendi', r.added) : t('All of them were there already', 'Hepsi zaten ekliydi'));
+      if (r.failed.length) await dialog(t('Not everything could be added', 'Hepsi eklenemedi'), () => h('div', { class: 'stack-s' }, r.failed.map((x) => h('p', { class: 'break' }, h('strong', null, x.fullName), ': ', x.error))));
+    };
     const load = async (more) => {
       const my = ++turn;
       if (!more) page = 1;
       const r = await get(`/git/accounts/${acc.id}/repos?q=${encodeURIComponent(q)}&page=${page}`).catch((e) => { if (my === turn) fill(out, h('div', null, note('bad', e.message))); });
       if (!r || my !== turn) return;
-      const rows = r.items.map((x) => {
+      if (!more) { fill(out); boxes.clear(); } else out.lastChild.remove();
+      out.append(...r.items.map((x) => {
         // A repository whose account was disconnected is still in our list, without an account. Adding it again repairs it.
-        const act = h('span'), lost = list.items.find((y) => (x.connectedId ? y.id === x.connectedId : y.fullName === x.fullName) && !y.accountId && y.level === 'manage');
-        const done = () => fill(act, status('ok', t('Added', 'Eklendi')));
-        if (x.connectedId && !lost) done(); else fill(act, btn(lost ? t('Connect again', 'Yeniden bağla') : t('Add', 'Ekle'), async () => { await post('/repos', { accountId: acc.id, fullName: x.fullName }); if (lost) lost.accountId = acc.id; done(); }, { kind: 's' }));
-        return h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.fullName), ' ', x.private && h('span', { class: 'tag' }, t('private', 'özel')), x.description && h('div', { class: 'small muted break' }, x.description)), act);
-      });
-      if (!more) fill(out); else out.lastChild.remove();
-      out.append(...rows);
+        const lost = list.items.some((y) => (x.connectedId ? y.id === x.connectedId : y.fullName === x.fullName) && !y.accountId && y.level === 'manage'), here = x.connectedId && !lost;
+        const about = h('span', { class: 'grow' }, h('strong', { class: 'break' }, x.fullName), ' ', x.private && h('span', { class: 'tag' }, t('private', 'özel')), x.description && h('span', { class: 'small muted break', style: 'display:block' }, x.description));
+        if (here) return h('div', null, h('span', { class: 'pick' }), about, status('ok', t('Added', 'Eklendi')));
+        const box = h('input', { type: 'checkbox', class: 'pick', checked: picked.has(x.fullName), onchange: () => { picked[box.checked ? 'add' : 'delete'](x.fullName); count(); } });
+        boxes.set(x.fullName, box);
+        return h('label', { style: 'cursor:pointer' }, box, about, lost && h('span', { class: 'small muted' }, t('connect again', 'yeniden bağla')));
+      }));
       if (r.nextPage) out.append(h('div', null, btn(t('Show more', 'Daha fazla'), () => { page = r.nextPage; return load(true); }, { kind: 's quiet' })));
       if (!out.children.length) fill(out, h('div', { class: 'muted' }, acc.app ? t('Nothing found. Gocker only sees the repositories you chose on GitHub.', "Bir şey bulunamadı. Gocker yalnızca GitHub'da seçtiğiniz depoları görür.") : t('Nothing found. The key may not include that repository.', 'Bir şey bulunamadı. Anahtar o depoyu içermiyor olabilir.')));
+      count();
     };
+    const follow = check('follow', t('Add new repositories by itself from now on', 'Bundan sonra açılan depoları kendiliğinden ekle'), acc.follow, acc.app ? t('Works when you allowed “All repositories” on GitHub. Looked for every 10 minutes.', "GitHub'da “All repositories” izni verdiyseniz çalışır. 10 dakikada bir bakılır.") : t('Looked for every 10 minutes.', '10 dakikada bir bakılır.'));
+    follow.querySelector('input').addEventListener('change', async (e) => { const on = e.target.checked; e.target.disabled = true; try { await put(`/git/accounts/${acc.id}/follow`, { on }); acc.follow = on; toast(t('Saved', 'Kaydedildi')); } catch (err) { e.target.checked = !on; toast(err.message, 'bad'); } e.target.disabled = false; });
     load();
-    return [h('input', { class: 'input', type: 'search', placeholder: t('Search', 'Ara'), 'aria-label': t('Search repositories', 'Depolarda ara'), oninput: (e) => { q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }), out, acc.app && h('div', { class: 'row small muted' }, t('A repository is missing?', 'Bir depo eksik mi?'), choose(acc, 's'))];
+    return [h('input', { class: 'input', type: 'search', placeholder: t('Search', 'Ara'), 'aria-label': t('Search repositories', 'Depolarda ara'), oninput: (e) => { q = e.target.value; clearTimeout(timer); timer = setTimeout(load, 300); } }),
+      h('label', { class: 'pickall' }, all, label), out, follow,
+      acc.app && h('div', { class: 'row small muted' }, t('A repository is missing?', 'Bir depo eksik mi?'), choose(acc, 's')),
+      h('div', { class: 'dlg-foot' }, every, some)];
   }).then(refresh);
 
   const disconnect = async (x) => {

@@ -410,6 +410,9 @@ func (s *Service) requeue(ctx context.Context, d core.Deployment) error {
 	return err
 }
 
+// Busy reports whether a version is on its way anywhere.
+func (s *Service) Busy() bool { return len(s.queued()) > 0 }
+
 // queued lists the deployments this process knows about.
 func (s *Service) queued() map[string]bool {
 	s.mu.Lock()

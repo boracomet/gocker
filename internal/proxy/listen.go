@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/listen"
 )
 
 // side is one of the two ports.
@@ -96,7 +97,7 @@ func (p *Proxy) Run(ctx context.Context) error {
 func (p *Proxy) listen(ctx context.Context, s *side, serve func(net.Listener) error) {
 	last := ""
 	for {
-		l, err := net.Listen("tcp", s.addr)
+		l, err := listen.TCP(s.addr)
 		if err == nil {
 			slog.Info("the proxy listens", "addr", l.Addr().String())
 			s.set(l.Addr(), core.Text{})

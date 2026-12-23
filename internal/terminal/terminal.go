@@ -66,6 +66,13 @@ type ticket struct {
 	until         time.Time
 }
 
+// Busy reports whether somebody works in a terminal.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.total > 0
+}
+
 func New(o Options) *Service {
 	return &Service{o: o, machine: machineShell, idle: idle, tickets: map[string]ticket{}, open: map[string]int{}}
 }

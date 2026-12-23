@@ -152,6 +152,9 @@ func (s *Service) enter() (leave func(), ok bool) {
 	return s.wg.Done, true
 }
 
+// Busy reports whether a backup is being made or put back.
+func (s *Service) Busy() bool { return len(s.slot) > 0 }
+
 // tryTake takes the only slot for jobs when it is free.
 func (s *Service) tryTake() bool {
 	select {

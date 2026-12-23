@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"github.com/boracomet/gocker/internal/events"
 	"github.com/boracomet/gocker/internal/gitsrc"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/listen"
 	"github.com/boracomet/gocker/internal/mail"
 	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/notify"
@@ -40,6 +42,7 @@ import (
 	"github.com/boracomet/gocker/internal/terminal"
 	"github.com/boracomet/gocker/internal/traffic"
 	"github.com/boracomet/gocker/internal/tunnel"
+	"github.com/boracomet/gocker/internal/update"
 	"github.com/boracomet/gocker/internal/uptime"
 	"github.com/boracomet/gocker/web"
 )
@@ -82,7 +85,7 @@ func moveIn(ctx context.Context, cfg config.Config, st *store.Store) error {
 	return nil
 }
 
-// serve runs everything until ctx ends.
+// serve runs the panel until ctx ends, or until a newer version of it takes over.
 func serve(ctx context.Context, cfg config.Config) error {
 	debug.SetGCPercent(50) // a little more work for the processor, clearly less memory
 	if err := cfg.MakeDataDir(); err != nil {
@@ -93,34 +96,47 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("another Gocker is already using %s: %w", cfg.DataDir, err)
 	}
 	defer unlock()
-	st, err := openStore(cfg)
+	guard, err := update.Begin(cfg.DataDir, cfg.Source(), version, unlock)
 	if err != nil {
 		return err
+	}
+	next, err := panel(ctx, cfg, guard)
+	if ctx.Err() != nil {
+		return err // somebody stops Gocker, so nothing takes over
+	}
+	return guard.End(next, err)
+}
+
+// panel runs everything until ctx ends. next is the version that shall take over, when that is why it ended.
+func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *update.Next, err error) {
+	st, err := openStore(cfg)
+	if err != nil {
+		return nil, err
 	}
 	defer st.Close()
 	release, err := st.Alone(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer release()
 	if err := moveIn(ctx, cfg, st); err != nil {
-		return err
+		return nil, err
 	}
 
 	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm()})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	bus := events.New()
 	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL, Confirm: auth.RequireConfirm()})
 	notes := notify.New(notify.Options{Store: st, Mail: mailer, Audit: st, PanelURL: tun.PanelURL})
 	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, Version: version, Public: func() bool { return tun.Mode() == "public" }})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	process, err := gruntime.NewProcess(cfg.Path("process"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer process.Close()                                    // its apps are children of this program; the next start brings them back
 	stopHold := context.AfterFunc(ctx, process.HoldRestarts) // the system may stop the apps at the same moment
@@ -139,7 +155,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Email:  func() string { return setting(st, deploy.SettingProxyEmail) },
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	hookBase := func() string {
@@ -181,11 +197,34 @@ func serve(ctx context.Context, cfg config.Config) error {
 	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
+	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
+
+	busy := func() core.Text {
+		switch {
+		case apps.Busy():
+			return core.T("A new version of an app is on its way.", "Bir uygulamanın yeni sürümü yayına alınıyor.")
+		case copies.Busy():
+			return core.T("A backup is running.", "Bir yedekleme sürüyor.")
+		case shares.Busy():
+			return core.T("A temporary address is open. It ends when Gocker starts again.", "Geçici bir adres açık. Gocker yeniden açılınca bu adres kapanır.")
+		case shells.Busy():
+			return core.T("Somebody works in a terminal.", "Biri terminalde çalışıyor.")
+		}
+		return core.Text{}
+	}
+	fresh := update.New(update.Options{
+		Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Version: version, Guard: guard, API: os.Getenv("GOCKER_UPDATE_API"),
+		Tokens: git.Tokens, Busy: busy,
+		Backup:  func(ctx context.Context, w io.Writer) error { return copies.WriteBackup(ctx, w) },
+		Healthy: func(ctx context.Context) error { return healthcheck(ctx, cfg) },
+		Restart: func(n *update.Next) { replace(n, nil) },
+		Failed:  func(err error) { replace(nil, err) },
+	})
 
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, fresh},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -197,14 +236,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	handler = engine
 
 	// The address must be free before anything else starts, so a second copy fails with a clear message.
-	main, err := net.Listen("tcp", cfg.PanelAddr)
+	main, err := listen.TCP(cfg.PanelAddr)
 	if err != nil {
-		return fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
+		return nil, fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
 	}
 	me, gone, err := announce(cfg, main.Addr().String())
 	if err != nil {
 		_ = main.Close()
-		return err
+		return nil, err
 	}
 	defer gone()
 	// Live streams stay open for as long as a browser tab does; when Gocker stops, this ends them.
@@ -214,16 +253,26 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	failed := make(chan error, 2)
+	takeover := make(chan *update.Next, 1)
+	replace = func(n *update.Next, err error) {
+		if err != nil {
+			failed <- err
+			return
+		}
+		listen.Keep() // before anything closes
+		takeover <- n
+	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, fresh.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}
 	}} {
 		wg.Go(func() { f(ctx) })
 	}
-	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(main) }()
+	defer time.AfterFunc(15*time.Second, listen.Rest).Stop() // the proxy has opened its ports by then
 	slog.Info("Gocker is running", "version", version, "panel", "http://"+cfg.PanelAddr, "data", cfg.DataDir)
 	if token, needed, err := people.SetupToken(ctx); err != nil {
 		slog.Error("no setup code", "err", err)
@@ -237,6 +286,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	select {
 	case err = <-failed:
+	case next = <-takeover:
+		slog.Info("a newer version takes over")
 	case <-ctx.Done():
 		err = nil
 	}
@@ -250,7 +301,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
-	return err
+	return next, err
 }
 
 // extraListeners opens the panel on the tunnel's address too. That address only exists while the tunnel

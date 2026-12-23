@@ -28,6 +28,7 @@ var offered = []struct {
 	{core.EventSiteUp, core.T("A checked site works again", "Kontrol edilen bir site yeniden çalışıyor")},
 	{core.EventServerDown, core.T("A server cannot be reached", "Bir sunucuya ulaşılamıyor")},
 	{core.EventServerUp, core.T("A server can be reached again", "Bir sunucu yeniden erişilebilir")},
+	{core.EventUpdate, core.T("A new version of Gocker is out or was installed", "Gocker'ın yeni bir sürümü çıktı ya da kuruldu")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
 	{core.EventCertificate, core.T("A certificate could not be renewed or ends soon", "Bir sertifika yenilenemedi ya da süresi yakında doluyor")},
 	{core.EventScanFound, core.T("A serious problem was found in an app's code", "Bir uygulamanın kodunda ciddi bir sorun bulundu")},
@@ -43,7 +44,7 @@ func isOffered(id string) bool {
 }
 
 // namesApps reports whether messages about this kind of event contain names of apps.
-func namesApps(kind string) bool { return kind != core.EventSignIn }
+func namesApps(kind string) bool { return kind != core.EventSignIn && kind != core.EventUpdate }
 
 // mailPerson hands the mail to the outbox and reports whether nothing went wrong.
 func (s *Service) mailPerson(ctx context.Context, e core.Event) bool {

@@ -171,6 +171,18 @@ func (s *Service) Close(appID string) bool {
 	return true
 }
 
+// Busy reports whether any temporary address is open. Its name changes when Gocker starts again.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.open {
+		if a.cancel != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // State returns nil for an app without a temporary address.
 func (s *Service) State(appID string) *State {
 	s.mu.Lock()

@@ -44,6 +44,7 @@ jobs:
         env:
           GOCKER_DOCKER_TEST: "1"
           GOCKER_NET_TEST: "1"
+          GOCKER_UPDATE_TEST: "1"
         run: go test -race -timeout 10m ./...
 
   machines:
@@ -167,6 +168,7 @@ jobs:
       - run: go test -timeout 10m ./...
         env:
           GOCKER_NET_TEST: "1"
+          GOCKER_UPDATE_TEST: "1"
 
   install:
     name: Install on ${{ matrix.os }}

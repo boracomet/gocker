@@ -30,6 +30,7 @@ type account struct {
 	App       bool   `json:"app"`       // approved on GitHub, not with a token
 	Installed bool   `json:"installed"` // the repositories were chosen
 	ManageURL string `json:"manageUrl"` // where they are chosen
+	Follow    bool   `json:"follow"`    // new repositories are added by themselves
 }
 
 const accountCols = `id, provider, name, login, created_at, last_ok_at, last_error, app_id, app_slug, installation_id, manage_url`
@@ -61,9 +62,18 @@ func (s *Service) listAccounts(c *gin.Context) {
 		}
 		items = append(items, a)
 	}
-	if err := rows.Err(); err != nil {
+	err = rows.Err()
+	var f followed
+	if err == nil {
+		_ = rows.Close()
+		f, err = s.follows(ctx)
+	}
+	if err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	for i := range items {
+		_, items[i].Follow = f[items[i].ID]
 	}
 	httpx.OK(c, gin.H{"items": items})
 }

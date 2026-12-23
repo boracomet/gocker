@@ -170,3 +170,26 @@ func liteCode(err error) int {
 	}
 	return 0
 }
+
+// Steps tells how far this version of Gocker brings a database. Another number means that the older of two versions
+// cannot read what the newer one has opened.
+func Steps() int { return len(migrations) }
+
+// Drop removes everything that Gocker keeps in a PostgreSQL database. An older version, which cannot read what this
+// one made of it, then begins with an empty database and fills it from a backup.
+func (s *Store) Drop(ctx context.Context) error {
+	if !s.pg {
+		return errors.New("only a PostgreSQL database can be emptied")
+	}
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		for _, m := range migrations {
+			for _, t := range ddlTable.FindAllStringSubmatch(m, -1) {
+				if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+t[1]+` CASCADE`); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS gocker_schema; DROP FUNCTION IF EXISTS json_extract(text, text)`)
+		return err
+	})
+}
