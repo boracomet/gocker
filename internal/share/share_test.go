@@ -265,6 +265,31 @@ func TestLost(t *testing.T) {
 	}
 }
 
+// Cloudflare may need long to switch an address on, but without a connection there is nothing to wait for.
+func TestLostWhileWaiting(t *testing.T) {
+	b := newBench(t)
+	b.mu.Lock()
+	b.inside = false
+	b.mu.Unlock()
+	b.tm.reach, b.tm.lost = time.Hour, 200*time.Millisecond
+	if err := b.Open("app_a"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); b.visit("/x") != "app app_a"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the program does not run")
+		}
+	}
+	time.Sleep(400 * time.Millisecond) // longer than lost: with a connection it must go on waiting
+	if st := b.State("app_a"); st.Status != Connecting || st.URL != "" {
+		t.Fatalf("it gave up too early: %+v", st)
+	}
+	b.mode("offline")
+	if st := b.wait("app_a", Failed); st.Problem.EN != errLost.Message.EN {
+		t.Errorf("state: %+v", st)
+	}
+}
+
 func TestLimit(t *testing.T) {
 	b := newBench(t)
 	b.program = func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() }

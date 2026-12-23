@@ -56,7 +56,7 @@ Add your domain under **Addresses**. Gocker tells you which DNS record to create
 
 ### 2. Show it to somebody before you own a domain
 
-Your app runs on the laptop in front of you and a friend should see it. Press "Get a temporary address" under **Addresses**, or type `gocker share blog`. Cloudflare gives out a random address that ends in `trycloudflare.com`; no account, no open port, no router settings. Gocker shows it only after it has checked from the internet that it works, which can take a few minutes.
+Your app runs on the laptop in front of you and a friend should see it. Press "Get a temporary address" under **Addresses**, or type `gocker share blog`. Cloudflare gives out a random address that ends in `trycloudflare.com`; no account, no open port, no router settings. Gocker shows it only after it has checked from the internet that it works. That can take seconds, but since December 2026 Cloudflare often needs [many minutes to switch new addresses on](https://github.com/cloudflare/cloudflared/issues/1835); Gocker waits up to an hour, also when you close the page.
 
 Everybody who knows the address can open the app, and only this app, never the panel. It ends when you close it or when Gocker restarts, and the next one is different. This is for trying things out: Cloudflare [promises no uptime](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), allows 200 requests at the same time and does not pass on live event streams (Server-Sent Events). Gocker uses the program `cloudflared`, about 40 MB of memory while an address is open; when the machine does not have it, Gocker fetches a fixed version from Cloudflare's GitHub page and checks it before use. On FreeBSD install it yourself with `pkg install cloudflared`.
 

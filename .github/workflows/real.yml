@@ -53,11 +53,11 @@ jobs:
           GOCKER_TEMPLATE_TEST: "1"
         run: go test -count=1 -timeout 85m -v -run TestReadyMadeApps ./cmd/gocker
 
-  share:
-    name: A temporary address (${{ matrix.os }})
+  program:
+    name: The program for temporary addresses (${{ matrix.os }})
     if: inputs.only == '' || inputs.only == 'share'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +69,24 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Fetch, open, visit and close
+      - name: Fetch, compare and start
         env:
           GOCKER_SHARE_TEST: "1"
-        run: go test -count=1 -timeout 12m -v -run TestReal ./internal/share
+        run: go test -count=1 -v -run TestRealProgram ./internal/share
+
+  share:
+    name: A temporary address
+    if: inputs.only == '' || inputs.only == 'share'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # Cloudflare may need many minutes to switch a new address on
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Open, visit and close
+        env:
+          GOCKER_SHARE_TEST: "1"
+        run: go test -count=1 -timeout 55m -v -run TestRealAddress ./internal/share

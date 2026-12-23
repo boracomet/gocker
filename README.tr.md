@@ -8,7 +8,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
-- **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez.
+- **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **İki adımlı giriş, parola kontrolü, hareket listesi, API anahtarları.**

@@ -168,15 +168,25 @@ func (s *Service) connect(ctx context.Context, t *link) (string, error) {
 
 // waitReached waits until a request from the internet arrives here. Nobody should get an address before that: a
 // browser that asks too early remembers for a while that the name does not exist.
+//
+// Cloudflare may switch a new address on only after many minutes (github.com/cloudflare/cloudflared/issues/1835).
+// Patience is the only cure: a second try gets another address and starts at the end of the queue.
 func (s *Service) waitReached(ctx context.Context, t *link, host, proof string) error {
-	for end := time.Now().Add(s.tm.reach); ; {
+	start := time.Now()
+	for last := start; ; {
 		if s.reached(ctx, host, proofPath+proof, proof) {
 			return nil
 		}
-		if time.Now().After(end) {
+		waited := time.Since(start)
+		if waited > s.tm.reach {
 			return errNotReachable.With(t.said.err())
 		}
-		if err := t.pause(ctx, s.tm.try); err != nil {
+		if t.connected(ctx) {
+			last = time.Now()
+		} else if time.Since(last) > s.tm.lost {
+			return errLost
+		}
+		if err := t.pause(ctx, max(s.tm.try, min(waited/30, 20*time.Second))); err != nil {
 			return err
 		}
 	}

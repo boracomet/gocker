@@ -8,7 +8,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const shareLimit = 25 * time.Minute // fetching the program on a slow line, then the panel's own limits
+const shareLimit = 80 * time.Minute // fetching the program on a slow line, then the panel's own limits
 
 // temporary asks for a temporary address and prints it as soon as it works.
 func (s *session) temporary(ctx context.Context, in input) error {
@@ -54,7 +54,7 @@ func (s *session) temporary(ctx context.Context, in input) error {
 			if told == "preparing" {
 				s.note(core.T("Fetching Cloudflare’s program. This happens only the first time.", "Cloudflare’in programı alınıyor. Bu yalnızca ilk seferde olur."))
 			} else {
-				s.note(core.T("Waiting until the address works everywhere. This can take a few minutes.", "Adresin her yerde çalışması bekleniyor. Birkaç dakika sürebilir."))
+				s.note(core.T("Waiting until Cloudflare switches the address on. That can take seconds, at busy times 20 minutes or more. It goes on by itself, also when you leave.", "Cloudflare’in adresi açması bekleniyor. Bu birkaç saniye, yoğun zamanlarda 20 dakika ya da daha uzun sürebilir. Siz ayrılsanız da kendiliğinden devam eder."))
 			}
 		}
 		select {

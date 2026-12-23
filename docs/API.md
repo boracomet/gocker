@@ -86,7 +86,7 @@ People and roles *(users.manage)*
 
 `AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`.
 `state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
-`Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (`url` may be set already, but it does not work yet), `open`, `failed` (`problem` says why).
+`Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (it does not work yet, or not at the moment; Cloudflare may need many minutes for a new address, and it fails after an hour), `open`, `failed` (`problem` says why).
 
 | Route | Body → answer |
 |---|---|

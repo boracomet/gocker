@@ -51,6 +51,7 @@ func TestRealAddress(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "app "+id) })
 	}})
 	s.program = func(context.Context) (string, error) { return exe, nil }
+	s.tm.reach = 45 * time.Minute // Cloudflare is slow with new addresses at busy times
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); s.Run(ctx) }()

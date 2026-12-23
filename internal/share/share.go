@@ -46,8 +46,8 @@ type Options struct {
 type timing struct {
 	tick    time.Duration // between two questions while it connects
 	connect time.Duration // until Cloudflare has given out an address and is connected
-	reach   time.Duration // until that address works from the internet
-	try     time.Duration // between two tries to reach it
+	reach   time.Duration // until that address works from the internet; Cloudflare has been seen to need 20 minutes and more
+	try     time.Duration // between two tries to reach it, at first
 	watch   time.Duration // how often an open one is checked
 	lost    time.Duration // after this long without a connection the address is gone for good
 	grace   time.Duration // for the program to end
@@ -86,7 +86,7 @@ func New(o Options) *Service {
 	s := &Service{
 		o: o, open: map[string]*address{}, ready: make(chan struct{}), fetching: make(chan struct{}, 1), reached: reachedFromOutside,
 		tm: timing{
-			tick: 500 * time.Millisecond, connect: 90 * time.Second, reach: 4 * time.Minute, try: 3 * time.Second,
+			tick: 500 * time.Millisecond, connect: 90 * time.Second, reach: time.Hour, try: 3 * time.Second,
 			watch: 30 * time.Second, lost: 10 * time.Minute, grace: 4 * time.Second,
 		},
 	}
