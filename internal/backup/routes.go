@@ -14,13 +14,14 @@ import (
 )
 
 // Routes implements httpx.Module.
-func (s *Service) Routes(_, api *gin.RouterGroup) {
+func (s *Service) Routes(open, api *gin.RouterGroup) {
 	g := api.Group("/backups", httpx.Need(core.CapBackups))
 	g.GET("", s.list)
 	g.POST("", s.create)
 	g.PUT("/schedule", s.putSchedule)
 	g.POST("/upload", s.o.Confirm, s.receive)
 	s.remoteRoutes(g)
+	s.moveRoutes(open, g)
 	g.GET("/:id/download", s.o.Confirm, s.download)
 	g.POST("/:id/restore", s.o.Confirm, s.restore)
 	g.DELETE("/:id", s.o.Confirm, s.remove)

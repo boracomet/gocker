@@ -31,6 +31,13 @@ type Options struct {
 	Notify   core.Notifier
 	Audit    core.Auditor
 	Confirm  gin.HandlerFunc // the *confirm* rule; without it nothing can be downloaded, restored or deleted
+
+	// Again ends the panel and starts it anew, for a move to or from another computer. Without it there is none.
+	Again func()
+	// Newcomer lets somebody with the setup code go on while nobody has an account, or answers the request itself.
+	Newcomer func(c *gin.Context, token string) bool
+	// Arrived is told about every app that runs here after such a move.
+	Arrived func(app core.App)
 }
 
 var _ httpx.Module = (*Service)(nil)
@@ -56,6 +63,9 @@ type Service struct {
 	inUse     map[string]bool // backups whose files a job is working with
 	restoring string          // the backup that is being put back
 
+	leaving     *leaving  // a move to another computer that was begun
+	moveProblem core.Text // why the last one did not get far
+
 	planning sync.Mutex // held while the schedule or the storage is changed
 
 	wake    chan struct{} // something new waits for the storage
@@ -72,6 +82,8 @@ type timings struct {
 	stall      time.Duration // a copy that brings nothing for this long is given up, so the app can start again
 	silence    time.Duration // the same for a file that somebody sends
 	retry      time.Duration // the shortest wait before the storage is asked again
+	leave      time.Duration // so long the last answer has to go out before the panel ends
+	look       time.Duration // between two looks at a version that is on its way
 }
 
 // New prepares the module and changes nothing: the command line uses it beside a running panel.
@@ -85,6 +97,7 @@ func New(o Options) *Service {
 		tm: timings{
 			again: 5 * time.Second, stopLimit: 30 * time.Minute, startLimit: 2 * time.Hour,
 			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute, retry: 2 * time.Second,
+			leave: 500 * time.Millisecond, look: time.Second,
 		},
 		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), inUse: map[string]bool{},
 	}
@@ -112,6 +125,7 @@ func (s *Service) Run(ctx context.Context) {
 	logIf("folder not created", os.MkdirAll(s.folder, 0o700)) // the free space can only be asked for a folder that exists
 	s.recoverJobs(s.base)
 	s.launch(s.send)
+	s.launch(s.arrive)
 	for ctx.Err() == nil {
 		s.tick(s.base)
 		wait := time.NewTimer(untilNextHour(s.now()))

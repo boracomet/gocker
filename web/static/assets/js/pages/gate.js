@@ -1,7 +1,7 @@
 // Everything before the panel: first setup, sign-in, forgotten password, invitations.
-import { get, post } from '../api.js';
-import { t, tx, lang, setLang, LANGS } from '../i18n.js';
-import { h, fill, btn, form, field, note, themeToggle, run } from '../ui.js';
+import { get, post, upload } from '../api.js';
+import { t, tx, lang, setLang, LANGS, bytes, percent } from '../i18n.js';
+import { h, fill, btn, form, field, note, status, themeToggle, run } from '../ui.js';
 import { possible, use } from '../passkey.js';
 
 export function show(root, kind, token, query, done) {
@@ -22,6 +22,7 @@ const noToken = () => new Error(t('The secret part of the link is missing. Pleas
 // The commands must open the data of the installed service, and that belongs to the system.
 const asAdmin = () => t('If Gocker was installed for the whole machine, put sudo in front; on Windows use PowerShell as administrator.', 'Gocker tüm makine için kurulduysa başına sudo yazın; Windows’ta PowerShell’i yönetici olarak açın.');
 
+const link = (onclick, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); onclick(); } }, text);
 const title = (a, b) => h('div', null, h('h1', null, a), b && h('p', null, b));
 
 // passwordField shows while typing how strong the password is and what would make it better.
@@ -46,7 +47,7 @@ export function passwordField(name, label, person = () => ({})) {
 const same = (v) => { if (v.password !== v.again) throw Object.assign(new Error(t('The two passwords are not the same.', 'İki parola aynı değil.')), { field: 'again' }); };
 const againField = () => field('again', t('Password again', 'Parola tekrar'), { type: 'password', autocomplete: 'new-password' });
 
-async function setup(box, { query, done }) {
+async function setup(box, { query, done, swap }) {
   const token = query.get('token');
   if (token) hideToken('setup');
   const code = field('token', t('Setup code', 'Kurulum kodu'), { value: token, mono: true, autocomplete: 'off', help: [t('Gocker printed it in the terminal when it started. To see it again, run this on the machine itself: ', 'Gocker başlarken terminale yazdı. Tekrar görmek için makinenin kendisinde şunu çalıştırın: '), h('code', null, 'gocker setup-token'), '. ', asAdmin()] });
@@ -60,7 +61,57 @@ async function setup(box, { query, done }) {
   code, field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }),
   field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username', help: t('You sign in with it. Nothing is sent anywhere.', 'Bununla giriş yaparsınız. Hiçbir yere gönderilmez.') }),
   passwordField('password', t('Password', 'Parola'), () => ({ email: f.elements.email.value, name: f.elements.name.value })), againField());
-  fill(box, title(t('Welcome aboard', 'Hoş geldiniz, kaptan'), t('Create the owner account of this panel. It takes a minute.', 'Bu panelin sahip hesabını oluşturun. Bir dakika sürer.')), f);
+  fill(box, title(t('Welcome aboard', 'Hoş geldiniz, kaptan'), t('Create the owner account of this panel. It takes a minute.', 'Bu panelin sahip hesabını oluşturun. Bir dakika sürer.')), h('p', null, link(() => arrival(box, token, () => setup(box, { query: new URLSearchParams(token ? { token } : {}), done, swap }), swap), t('I am moving from another computer', 'Başka bir bilgisayardan taşınıyorum'))), f);
+}
+
+// arrival takes the file of a panel that moves here. It is sent first and stays, so a mistyped password costs nothing.
+async function arrival(box, token, back, swap) {
+  const here = await get('/setup/move', { quiet: true });
+  let waiting = here.waiting;
+  const code = () => field('token', t('Setup code', 'Kurulum kodu'), { value: token, mono: true, autocomplete: 'off', help: [t('To see it, run this on the machine itself: ', 'Görmek için makinenin kendisinde şunu çalıştırın: '), h('code', null, 'gocker setup-token'), '. ', asAdmin()] });
+  const head = title(t('Moving here', 'Buraya taşınma'), t('Everything from the other computer comes back here: people, settings, apps and their data.', 'Diğer bilgisayardaki her şey burada geri gelir: kişiler, ayarlar, uygulamalar ve verileri.'));
+  const foot = h('p', null, link(back, t('Start with an empty panel instead', 'Bunun yerine boş bir panelle başla')));
+  const file = () => {
+    const bar = h('i'), text = h('span', { class: 'small muted num' }), progress = h('div', { class: 'stack-s', hidden: true }, h('div', { class: 'meter ok' }, bar), text), c = code();
+    c.hidden = !!token;
+    fill(box, head, here.problem && note('bad', h('strong', null, t('It did not work out.', 'Olmadı.')), h('p', null, tx(here.problem))),
+      form({ label: t('Send the file', 'Dosyayı gönder'), onsubmit: async (v, f) => {
+        const chosen = f.elements.file.files[0];
+        if (!chosen) throw Object.assign(new Error(t('Please choose a file.', 'Lütfen bir dosya seçin.')), { field: 'file' });
+        progress.hidden = false;
+        try {
+          await upload('/setup/move', chosen, { quiet: true, headers: { 'X-Setup-Token': v.token }, onprogress: (part) => { bar.style.width = part * 100 + '%'; fill(text, percent(part * 100)); } });
+        } catch (e) { if (e.field === 'token') c.hidden = false; throw e; } finally { progress.hidden = true; }
+        token = v.token;
+        waiting = chosen.size;
+        password();
+      } }, c, field('file', t('The file from the other computer', 'Diğer bilgisayardaki dosya'), { type: 'file', accept: '.enc', help: t('In the panel there: Settings, Panel, “Move the panel to another computer”. Its name begins with gocker-move.', 'Oradaki panelde: Ayarlar, Panel, “Paneli başka bir bilgisayara taşı”. Adı gocker-move ile başlar.') }), progress), foot);
+  };
+  const password = () => {
+    const c = code();
+    c.hidden = !!token;
+    fill(box, head, note('ok', t('The file is here ({0}).', 'Dosya burada ({0}).', bytes(waiting))),
+      form({ label: t('Take everything over', 'Her şeyi devral'), extra: link(file, t('Another file', 'Başka dosya')), onsubmit: async (v) => {
+        await post('/setup/move/open', { token: v.token, passphrase: v.passphrase }, { quiet: true }).catch((e) => { if (e.field === 'token') c.hidden = false; throw e; });
+        wait();
+      } }, c, field('passphrase', t('Password of the file', 'Dosyanın parolası'), { type: 'password', autocomplete: 'off', help: t('The one you chose on the other computer for the move.', 'Diğer bilgisayarda taşıma için seçtiğiniz parola.') })), foot);
+    box.querySelector('[name=passphrase]').focus();
+  };
+  const wait = async () => {
+    fill(box, head, h('p', { class: 'row', role: 'status' }, status('busy', t('Gocker takes everything over and starts again…', 'Gocker her şeyi devralıp yeniden açılıyor…'))));
+    for (let i = 0; ; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      if (!box.isConnected) return;
+      const s = await get('/setup', { quiet: true }).catch(() => null);
+      if (s && !s.needed) break;
+      if (s && i > 5) { // it is back, but still as it was
+        const now = await get('/setup/move', { quiet: true }).catch(() => null);
+        if (now?.problem) { here.problem = now.problem; return file(); }
+      }
+    }
+    fill(box, title(t('Welcome to the new place', 'Yeni yerinize hoş geldiniz'), t('The panel lives here now. Sign in with your old account.', 'Panel artık burada. Eski hesabınızla giriş yapın.')), h('div', { class: 'row' }, btn(t('Go to sign-in', 'Girişe git'), () => { swap('login'); }, { kind: 'primary' })));
+  };
+  if (waiting > 0) password(); else file();
 }
 
 async function login(box, { swap, done }) {

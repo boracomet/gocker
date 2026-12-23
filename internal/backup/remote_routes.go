@@ -106,7 +106,7 @@ func (s *Service) putRemote(c *gin.Context) {
 	}
 	switch {
 	case in.Passphrase != "" && len([]rune(in.Passphrase)) < minPassphrase:
-		httpx.Fail(c, core.Bad("passphrase", "short_passphrase", core.Tf("Use at least %d characters.", "En az %d karakter kullanın.", minPassphrase)))
+		httpx.Fail(c, shortPassphrase())
 		return
 	case in.Passphrase != "":
 		next.Pass, next.Salt = s.st.Box.Seal(settingRemote+":pass", in.Passphrase), newSalt()

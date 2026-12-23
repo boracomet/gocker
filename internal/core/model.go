@@ -121,6 +121,7 @@ const (
 	TriggerCreate   = "create"
 	TriggerConfig   = "config" // settings or variables changed
 	TriggerMove     = "move"   // to another machine
+	TriggerArrive   = "arrive" // together with the panel
 )
 
 // Deployment is one attempt to put a version of an app live.

@@ -39,6 +39,8 @@ type link struct {
 	socket   string        // of the engine there, once known
 	ports    map[int]*forward
 	closed   bool
+	turn     int   // of this panel, see core.SettingTurn
+	taken    error // another panel looks after the server
 }
 
 // target is where a server is and how to know it again.
@@ -250,8 +252,11 @@ func (l *link) dialEngine(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	l.mu.Lock()
-	socket := l.socket
+	socket, taken := l.socket, l.taken
 	l.mu.Unlock()
+	if taken != nil {
+		return nil, taken
+	}
 	if socket == "" {
 		f, err := l.probe(ctx)
 		if err != nil {

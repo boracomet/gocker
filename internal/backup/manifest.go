@@ -13,13 +13,15 @@ import (
 const (
 	kindPanel = "panel"
 	kindApp   = "app"
+	kindMove  = "move" // everything a panel takes along to another computer
 
 	formatVersion = 1
 	dumpVersion   = 2 // an app backup with dumps: older programs must not take their files for volumes
 	manifestName  = "manifest.json"
 	dbName        = "gocker.db"
 	keyName       = "secret.key"
-	engineName    = "docker.json" // how the Docker driver recognises its containers and volumes
+	engineName    = "docker.json"  // how the Docker driver recognises its containers and volumes
+	panelName     = "panel.tar.gz" // the panel's own backup inside a package for another computer
 
 	keyFromFile = "file"
 	keyFromEnv  = "environment"
@@ -40,8 +42,9 @@ type manifest struct {
 	KeyCheck string    `json:"keyCheck,omitempty"` // a sealed word that only opens with the right key
 	Note     core.Text `json:"note,omitzero"`
 
-	App   *manifestApp   `json:"app,omitempty"` // app backups only
-	Files []manifestFile `json:"files"`         // in the order in which they follow
+	App   *manifestApp   `json:"app,omitempty"`  // app backups only
+	Move  *manifestMove  `json:"move,omitempty"` // packages for another computer only
+	Files []manifestFile `json:"files"`          // in the order in which they follow
 }
 
 type manifestApp struct {
@@ -52,6 +55,18 @@ type manifestApp struct {
 
 	Unused []string `json:"unused,omitempty"` // volumes that held nothing yet and are not among the files
 	Engine string   `json:"engine,omitempty"` // the database that wrote the files; "" when they are volumes
+}
+
+type manifestMove struct {
+	From string     `json:"from"` // the name of the computer
+	Apps []movedApp `json:"apps"` // that ran on it, in the order in which they come up again
+}
+
+type movedApp struct {
+	ID     string `json:"id"`
+	Run    bool   `json:"run"`              // it was running
+	Commit string `json:"commit,omitempty"` // the version that ran
+	Backup string `json:"backup,omitempty"` // holds its data
 }
 
 type manifestFile struct {
@@ -101,8 +116,14 @@ func (m *manifest) check(kind string) error {
 	if kind == kindPanel && (!seen[dbName] || m.Key != keyFromFile && m.Key != keyFromEnv || seen[keyName] != (m.Key == keyFromFile)) {
 		return errDamaged
 	}
+	if kind == kindMove && (!seen[panelName] || m.Move == nil) {
+		return errDamaged
+	}
 	return nil
 }
+
+// versionFile is a stored version of a compose project, as the driver keeps it in the data folder.
+var versionFile = regexp.MustCompile(`^compose/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json|\.tar\.gz)$`)
 
 func (m *manifest) expects(f manifestFile) bool {
 	if m.Version == dumpVersion {
@@ -110,6 +131,10 @@ func (m *manifest) expects(f manifestFile) bool {
 	}
 	if m.Kind == kindApp {
 		return volumePattern.MatchString(f.Volume) && f.Name == volumeFile(f.Volume)
+	}
+	if m.Kind == kindMove {
+		slug, _, _ := nameParts(f.Name)
+		return f.Name == panelName || slug != "" || versionFile.MatchString(f.Name)
 	}
 	return f.Name == dbName || (f.Name == keyName || f.Name == engineName) && f.Size <= maxSmallFile
 }

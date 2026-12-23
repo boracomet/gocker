@@ -412,3 +412,49 @@ func TestFrontConfig(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// Of a panel that was moved and the one that stayed behind, only the newer looks after the servers.
+func TestOnePanelPerServer(t *testing.T) {
+	w, d := newWorld(t), newSSHD(t)
+	v := w.join(d)
+	ctx := t.Context()
+	w.s.check(ctx, v)
+	file := filepath.Join(d.home, ".gocker", "turn")
+	if _, err := os.Stat(file); err == nil {
+		t.Error("a panel that never moved leaves nothing on a server")
+	}
+
+	must(t, w.st.SetSetting(ctx, core.SettingTurn, 1)) // the panel arrived on another computer
+	w.open()
+	now := w.s.get(v.row.ID)
+	w.s.check(ctx, now)
+	if raw, err := os.ReadFile(file); err != nil || strings.TrimSpace(string(raw)) != "1" || !now.online {
+		t.Fatalf("%q, %v, online %v", raw, err, now.online)
+	}
+
+	must(t, w.st.SetSetting(ctx, core.SettingTurn, 0)) // the one that stayed behind
+	w.open()
+	old := w.s.get(v.row.ID)
+	w.s.check(ctx, old)
+	var e *core.Error
+	if _, err := old.link.dialEngine(ctx); !errors.As(err, &e) || e.Code != "server_taken" || old.online {
+		t.Fatalf("it still works with the server: %v", err)
+	}
+	if raw, _ := os.ReadFile(file); strings.TrimSpace(string(raw)) != "1" {
+		t.Errorf("it wrote %q", raw)
+	}
+	seen := w.ok("GET", "/servers", nil)["items"].([]any)[0].(map[string]any)
+	if seen["taken"] != true || seen["state"] != "away" {
+		t.Errorf("%v", seen)
+	}
+
+	// Somebody decides that this one goes on.
+	w.ok("POST", "/servers/"+v.row.ID+"/claim", map[string]any{})
+	raw, _ := os.ReadFile(file)
+	var turn int
+	_, err := w.st.Setting(ctx, core.SettingTurn, &turn)
+	must(t, err)
+	if !old.online || old.link.isTaken() || strings.TrimSpace(string(raw)) != "2" || turn != 2 {
+		t.Errorf("online %v, file %q, turn %d", old.online, raw, turn)
+	}
+}

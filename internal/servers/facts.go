@@ -3,6 +3,7 @@ package servers
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ for s in /var/run/docker.sock "/run/user/$(id -u)/docker.sock" "$HOME/.docker/ru
   if [ -r "$s" ] && [ -w "$s" ]; then say socket "$s"; else say locked "$s"; fi
 done
 if [ "$(id -u)" = 0 ]; then say root 1; elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then say root 1; fi
+[ -r "$HOME/.gocker/turn" ] && say turn "$(head -c 20 "$HOME/.gocker/turn")"
 if command -v ip >/dev/null 2>&1; then ip -o addr show scope global 2>/dev/null | awk '{sub("/.*","",$4); print "addr=" $4}'; fi
 exit 0
 `
@@ -49,6 +51,7 @@ type facts struct {
 	docker, root           bool
 	socket, locked         string
 	addrs                  []string
+	turn                   int // see core.SettingTurn
 }
 
 func (l *link) probe(ctx context.Context) (facts, error) {
@@ -58,7 +61,47 @@ func (l *link) probe(ctx context.Context) (facts, error) {
 	if err := l.run(ctx, factsScript, &limited{w: &out, left: 64 << 10}); err != nil {
 		return facts{}, explain(err, l.name(), l.target())
 	}
-	return parseFacts(out.String()), nil
+	f := parseFacts(out.String())
+	var other error
+	l.mu.Lock()
+	mine := l.turn
+	l.mu.Unlock()
+	if f.turn > mine {
+		other = offline("server_taken", core.Tf(
+			"Another Gocker panel looks after the server %s now, because this one was moved to another computer. This panel leaves it alone.",
+			"%s sunucusuna artık başka bir Gocker paneli bakıyor, çünkü bu panel başka bir bilgisayara taşındı. Bu panel sunucuya dokunmuyor.", l.name()))
+	}
+	l.mu.Lock()
+	l.taken = other
+	l.mu.Unlock()
+	return f, other
+}
+
+// claim tells a server that this panel looks after it, so that the one it was moved from does not any more.
+func (l *link) claim(ctx context.Context) error {
+	l.mu.Lock()
+	mine := l.turn
+	l.mu.Unlock()
+	return l.run(ctx, `umask 077; mkdir -p "$HOME/.gocker" && echo `+strconv.Itoa(mine)+` > "$HOME/.gocker/turn"`, io.Discard)
+}
+
+// behind tells that the server does not know yet that this panel took over.
+func (l *link) behind(f facts) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return f.turn < l.turn
+}
+
+func (l *link) setTurn(n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.turn = n
+}
+
+func (l *link) isTaken() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.taken != nil
 }
 
 func parseFacts(s string) facts {
@@ -112,6 +155,8 @@ func parseFacts(s string) facts {
 			}
 		case "root":
 			f.root = true
+		case "turn":
+			f.turn = int(num(v) & 0xffffff)
 		case "addr":
 			if ip, err := netip.ParseAddr(v); err == nil && public(ip) {
 				f.addrs = append(f.addrs, ip.String())

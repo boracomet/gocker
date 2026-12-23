@@ -100,6 +100,10 @@ type Deployer interface {
 	Start(ctx context.Context, appID string) error
 }
 
+// SettingTurn counts how often the panel moved to another computer. A server keeps the highest number it saw, and only the
+// panel with that number looks after it: two at once would remove what the other one starts.
+const SettingTurn = "servers.turn"
+
 // DeployRequest asks for a new deployment.
 type DeployRequest struct {
 	AppID     string
