@@ -30,13 +30,16 @@ type Sample struct {
 	NetRx    uint64  `json:"netRx"` // bytes per second
 	NetTx    uint64  `json:"netTx"`
 	Load1    float64 `json:"load1"`
+
+	DiskRead  uint64 `json:"diskRead"` // bytes per second
+	DiskWrite uint64 `json:"diskWrite"`
 }
 
 // Reading is a Sample plus what was really measured, so a failed reading is never taken for zero.
 type Reading struct {
 	Sample
 	CPUOK, MemOK, DiskOK, LoadOK bool
-	NetOK                        bool
+	NetOK, IOOK                  bool
 	MemTotal, DiskTotal          uint64
 	Cores                        int
 }
@@ -48,7 +51,12 @@ type AppUsage struct {
 	MemoryBytes uint64
 	MemoryLimit uint64 // 0 = none
 	At          int64
+
+	Rates
 }
+
+// Rates are bytes per second between two looks.
+type Rates struct{ NetRx, NetTx, DiskRead, DiskWrite uint64 }
 
 // Options configures New.
 type Options struct {
@@ -84,6 +92,7 @@ type Service struct {
 
 	// Only the apps goroutine touches this.
 	appLong map[string]*bucket
+	appSeen map[string]counters // by instance
 }
 
 // New returns the service. Run must be called for numbers to appear.
@@ -103,6 +112,7 @@ func New(o Options) *Service {
 		minute:   bucket{width: time.Minute.Milliseconds()},
 		long:     bucket{width: (15 * time.Minute).Milliseconds()},
 		appLong:  map[string]*bucket{},
+		appSeen:  map[string]counters{},
 	}
 }
 

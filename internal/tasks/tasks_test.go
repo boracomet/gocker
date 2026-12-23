@@ -1,0 +1,334 @@
+package tasks
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
+)
+
+// box is a driver with one container. The command "wait" runs until somebody ends it.
+type box struct {
+	core.Driver
+	mu   sync.Mutex
+	list []core.Instance
+	ran  []string
+}
+
+func (b *box) List(context.Context) ([]core.Instance, error) { return b.list, nil }
+
+func (b *box) Exec(ctx context.Context, id string, s core.ExecSpec) (int, error) {
+	b.mu.Lock()
+	b.ran = append(b.ran, id+" "+strings.Join(s.Cmd, "|"))
+	b.mu.Unlock()
+	switch cmd := s.Cmd[2]; cmd {
+	case "wait":
+		<-ctx.Done()
+		return 0, context.Cause(ctx)
+	case "bad":
+		_, _ = io.WriteString(s.Stderr, "it broke\n")
+		return 3, nil
+	case "much":
+		for i := range 20000 {
+			fmt.Fprintf(s.Stdout, "line %d\n", i)
+		}
+	case "odd":
+		return 0, errors.New("dial unix /secret/path")
+	default:
+		_, _ = io.WriteString(s.Stdout, "done "+cmd)
+	}
+	return 0, nil
+}
+
+type told struct {
+	mu   sync.Mutex
+	list []core.Event
+}
+
+func (n *told) Notify(_ context.Context, e core.Event) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.list = append(n.list, e)
+}
+
+func (n *told) count() int { n.mu.Lock(); defer n.mu.Unlock(); return len(n.list) }
+
+type lines struct {
+	buf  string
+	emit func(string)
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.buf += string(p)
+	for {
+		a, b, ok := strings.Cut(l.buf, "\n")
+		if !ok {
+			return len(p), nil
+		}
+		l.emit(a)
+		l.buf = b
+	}
+}
+
+func (l *lines) Close() error {
+	if l.buf != "" {
+		l.emit(l.buf)
+	}
+	return nil
+}
+
+type world struct {
+	t     *testing.T
+	s     *Service
+	b     *box
+	notes *told
+	who   *core.Principal
+	r     *gin.Engine
+}
+
+func setup(t *testing.T) *world {
+	keys, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker, Desired: core.StateRunning}, {ID: "p", Driver: core.DriverProcess}} {
+		a.Slug, a.Name, a.Source = a.ID, a.ID, core.SourceImage
+		if err := st.CreateApp(t.Context(), a, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &world{t: t, notes: &told{}, b: &box{list: []core.Instance{{ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}, {ID: "other", AppID: "x", Running: true}}}}
+	w.s = New(Options{Store: st, Audit: st, Notify: w.notes, Drivers: map[string]core.Driver{core.DriverDocker: w.b, core.DriverProcess: struct{ core.Driver }{}},
+		Lines: func(_ context.Context, _ string, emit func(string)) (io.WriteCloser, error) {
+			return &lines{emit: emit}, nil
+		}})
+	w.who = &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}
+	gin.SetMode(gin.TestMode)
+	w.r = gin.New()
+	w.s.Routes(nil, w.r.Group("", func(c *gin.Context) { httpx.SetUser(c, w.who) }))
+	return w
+}
+
+// begin runs the service until the test ends, and returns a function that ends it earlier.
+func (w *world) begin() func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); w.s.Run(ctx) }()
+	w.until("the service runs", func() bool { w.s.mu.Lock(); defer w.s.mu.Unlock(); return w.s.base != nil })
+	end := func() { cancel(); <-done }
+	w.t.Cleanup(end)
+	return end
+}
+
+func (w *world) until(what string, ok func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			w.t.Fatalf("waited too long: %s", what)
+		}
+	}
+}
+
+func (w *world) do(method, url, in string, out any) int {
+	w.t.Helper()
+	rec := httptest.NewRecorder()
+	w.r.ServeHTTP(rec, httptest.NewRequest(method, url, strings.NewReader(in)))
+	if out != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			w.t.Fatalf("%s: %s", err, rec.Body)
+		}
+	}
+	return rec.Code
+}
+
+func (w *world) add(command string) string {
+	w.t.Helper()
+	var out struct{ Item view }
+	if code := w.do("POST", "/apps/a/tasks", fmt.Sprintf(`{"command":%q,"schedule":"0 0 1 1 *"}`, command), &out); code != 200 || out.Item.ID == "" {
+		w.t.Fatalf("%d", code)
+	}
+	return out.Item.ID
+}
+
+// byHand runs a task and returns how it ended, with its output.
+func (w *world) byHand(id string) (record, string) {
+	w.t.Helper()
+	var out struct{ Run string }
+	if code := w.do("POST", "/apps/a/tasks/"+id+"/run", "", &out); code != 200 {
+		w.t.Fatalf("%d", code)
+	}
+	return w.ended(id, out.Run)
+}
+
+func (w *world) ended(id, run string) (record, string) {
+	w.t.Helper()
+	var got struct {
+		Run    record
+		Output string
+	}
+	w.until("the run ends", func() bool {
+		w.s.mu.Lock()
+		_, busy := w.s.busy[id]
+		w.s.mu.Unlock()
+		return !busy && w.do("GET", "/apps/a/tasks/"+id+"/runs/"+run, "", &got) == 200 && got.Run.EndedAt > 0
+	})
+	return got.Run, got.Output
+}
+
+func TestRuns(t *testing.T) {
+	w := setup(t)
+	w.begin()
+	ok := w.add("clean up")
+	if r, out := w.byHand(ok); r.Status != runOK || out != "done clean up" || !r.ByHand {
+		t.Errorf("%+v %q", r, out)
+	}
+	if w.b.ran[0] != "on /bin/sh|-c|clean up" {
+		t.Errorf("ran %q", w.b.ran)
+	}
+	bad := w.add("bad")
+	for range 3 {
+		if r, out := w.byHand(bad); r.Status != runFailed || r.Code != 3 || out != "it broke" || r.Problem.IsZero() {
+			t.Errorf("%+v %q", r, out)
+		}
+	}
+	if w.notes.count() != 1 {
+		t.Errorf("told %d times about one trouble", w.notes.count())
+	}
+	if e := w.notes.list[0]; e.Kind != core.EventTaskFailed || e.Title.EN != "The task “bad” of a failed" || e.Title.TR != "a uygulamasının “bad” görevi başarısız oldu" {
+		t.Errorf("%+v", e)
+	}
+	if r, _ := w.byHand(w.add("odd")); r.Status != runFailed || strings.Contains(r.Problem.EN, "/secret") {
+		t.Errorf("%+v", r)
+	}
+	_, out := w.byHand(w.add("much"))
+	if len(out) > maxOutput+10 || !strings.HasPrefix(out, "…\n") || !strings.HasSuffix(out, "line 19999") {
+		t.Errorf("%d characters, from %q", len(out), out[:20])
+	}
+	for range keepRuns + 3 {
+		w.byHand(ok)
+	}
+	var h struct{ Runs []record }
+	if w.do("GET", "/apps/a/tasks/"+ok+"/runs", "", &h); len(h.Runs) != keepRuns {
+		t.Errorf("%d runs are kept", len(h.Runs))
+	}
+}
+
+func TestEnding(t *testing.T) {
+	w := setup(t)
+	end := w.begin()
+	id := w.add("wait")
+	var one, two struct{ Run string }
+	w.do("POST", "/apps/a/tasks/"+id+"/run", "", &one)
+	if code := w.do("POST", "/apps/a/tasks/"+id+"/run", "", nil); code != 409 {
+		t.Errorf("twice at once: %d", code)
+	}
+	w.do("POST", "/apps/a/tasks/"+id+"/stop", "", nil)
+	if r, _ := w.ended(id, one.Run); r.Status != runStopped {
+		t.Errorf("%+v", r)
+	}
+	w.do("PUT", "/apps/a/tasks/"+id, `{"command":"wait","schedule":"@daily","timeout":1}`, nil)
+	if r, _ := w.byHand(id); r.Status != runTimeout {
+		t.Errorf("%+v", r)
+	}
+	w.do("PUT", "/apps/a/tasks/"+id, `{"command":"wait","schedule":"@daily"}`, nil)
+	w.do("POST", "/apps/a/tasks/"+id+"/run", "", &two)
+	end()
+	if r, _ := w.ended(id, two.Run); r.Status != runInterrupted {
+		t.Errorf("%+v", r)
+	}
+	if code := w.do("POST", "/apps/a/tasks/"+id+"/run", "", nil); code != 409 {
+		t.Errorf("after the end: %d", code)
+	}
+	if n := w.notes.count(); n != 1 { // only for the one that took too long
+		t.Errorf("told %d times", n)
+	}
+}
+
+func TestStoppedApp(t *testing.T) {
+	w := setup(t)
+	w.begin()
+	w.b.list = nil
+	id := w.add("x")
+	if r, _ := w.byHand(id); r.Status != runFailed {
+		t.Errorf("an app that should run: %+v", r)
+	}
+	if _, err := w.s.st.DB.Exec(`UPDATE apps SET desired='stopped' WHERE id='a'`); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := w.byHand(id); r.Status != runSkipped {
+		t.Errorf("a stopped app: %+v", r)
+	}
+}
+
+func TestOnTime(t *testing.T) {
+	w := setup(t)
+	var mu sync.Mutex
+	now := time.Date(2026, 5, 4, 10, 0, 30, 0, time.UTC)
+	set := func(at time.Time) { mu.Lock(); now = at; mu.Unlock(); w.s.poke() }
+	w.s.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	id := w.add("tick")
+	w.do("PUT", "/apps/a/tasks/"+id, `{"command":"tick","schedule":"*/5 * * * *"}`, nil)
+	off := w.add("off")
+	w.do("PUT", "/apps/a/tasks/"+off, `{"command":"off","schedule":"* * * * *","enabled":false}`, nil)
+	w.begin()
+	ran := func() int { w.b.mu.Lock(); defer w.b.mu.Unlock(); return len(w.b.ran) }
+	time.Sleep(30 * time.Millisecond)
+	if ran() != 0 {
+		t.Fatal("too early")
+	}
+	set(time.Date(2026, 5, 4, 10, 5, 0, 0, time.UTC))
+	w.until("the first run", func() bool { return ran() == 1 })
+	set(time.Date(2026, 5, 4, 10, 5, 40, 0, time.UTC))
+	time.Sleep(30 * time.Millisecond)
+	set(time.Date(2026, 5, 4, 10, 10, 1, 0, time.UTC))
+	w.until("the second run", func() bool { return ran() == 2 })
+	set(time.Date(2026, 5, 4, 18, 2, 0, 0, time.UTC)) // the machine slept
+	time.Sleep(50 * time.Millisecond)
+	if ran() != 2 {
+		t.Errorf("%d runs: what was missed is not made up for", ran())
+	}
+}
+
+func TestInputAndRights(t *testing.T) {
+	w := setup(t)
+	for _, in := range []string{`{"command":"","schedule":"@daily"}`, `{"command":"a","schedule":"daily"}`, `{"command":"a","schedule":"0 0 30 2 *"}`, `{"command":"a","schedule":"@daily","timeout":-1}`, `{"command":"a","schedule":"@daily","name":"` + strings.Repeat("x", 61) + `"}`} {
+		if code := w.do("POST", "/apps/a/tasks", in, nil); code != 400 {
+			t.Errorf("%s: %d", in, code)
+		}
+	}
+	if code := w.do("POST", "/apps/p/tasks", `{"command":"a","schedule":"@daily"}`, nil); code != 409 {
+		t.Errorf("an app without a container: %d", code)
+	}
+	id := w.add("echo top-secret")
+	var sealed string
+	if err := w.s.st.DB.QueryRow(`SELECT command_enc FROM app_tasks WHERE id=?`, id).Scan(&sealed); err != nil || strings.Contains(sealed, "top-secret") {
+		t.Errorf("stored as %q, %v", sealed, err)
+	}
+	if code := w.do("GET", "/apps/p/tasks/"+id+"/runs", "", nil); code != 404 {
+		t.Errorf("through another app: %d", code)
+	}
+	w.who = &core.Principal{UserID: "v"}
+	if code := w.do("GET", "/apps/a/tasks", "", nil); code != 404 {
+		t.Errorf("for a stranger: %d", code)
+	}
+}

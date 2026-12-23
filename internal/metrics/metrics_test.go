@@ -181,6 +181,48 @@ func (f fakeDriver) Stats(context.Context, string) (core.InstanceStats, error) {
 	return core.InstanceStats{CPUPercent: 10, MemoryBytes: 100}, nil
 }
 
+func TestDiskTraffic(t *testing.T) {
+	for name, whole := range map[string]bool{
+		"sda": true, "nvme0n1": true, "mmcblk0": true, "xvda": true, "vda": true, "disk0": true, "ada0": true, "C:": true,
+		"sda1": false, "nvme0n1p2": false, "mmcblk0p1": false, "vda15": false, "dm-0": false, "md0": false, "loop3": false, "zram0": false, "sr0": false,
+	} {
+		if wholeDisk(name) != whole {
+			t.Errorf("%s: %v", name, !whole)
+		}
+	}
+	t0 := time.UnixMilli(1_000_000)
+	prev := raw{at: t0, io: map[string]netCount{"sda": {1000, 50}}, ioOK: true}
+	r := compute(prev, raw{at: t0.Add(2 * time.Second), io: map[string]netCount{"sda": {1200, 450}, "sdb": {9, 9}}, ioOK: true})
+	if !r.IOOK || r.DiskRead != 100 || r.DiskWrite != 200 {
+		t.Errorf("%+v", r)
+	}
+	if compute(raw{at: t0}, prev).IOOK {
+		t.Error("a speed without a first reading")
+	}
+
+	// An app: the first look only remembers the totals, a container that started again counts from zero.
+	at := func(sec int64, n ...uint64) counters {
+		return counters{t0.Add(time.Duration(sec) * time.Second), [4]uint64(n)}
+	}
+	if got := (counters{}).until(at(0, 9, 9, 9, 9)); got != (Rates{}) {
+		t.Errorf("first look: %+v", got)
+	}
+	if got := at(0, 100, 0, 50, 70).until(at(10, 200, 40, 10, 170)); got != (Rates{NetRx: 10, NetTx: 4, DiskWrite: 10}) {
+		t.Errorf("second look: %+v", got)
+	}
+}
+
+func TestSpeedsAreKept(t *testing.T) {
+	s := New(Options{Store: testStore(t)})
+	now := time.UnixMilli(1_800_000_000_000)
+	s.now = func() time.Time { return now }
+	s.save(context.Background(), "a", 60, Sample{At: now.Add(-time.Minute).UnixMilli(), DiskRead: 7, DiskWrite: 8, NetRx: 9})
+	_, points, err := s.history(context.Background(), "a", ranges["1h"])
+	if err != nil || len(points) != 1 || points[0].DiskRead != 7 || points[0].DiskWrite != 8 || points[0].NetRx != 9 {
+		t.Fatalf("%+v %v", points, err)
+	}
+}
+
 func TestAppsAndAccess(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()

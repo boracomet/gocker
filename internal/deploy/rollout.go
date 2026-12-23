@@ -250,8 +250,15 @@ func (r *rollout) build(ctx context.Context) error {
 		return err
 	}
 	r.say(core.T("Building", "Hazırlanıyor"))
+	env, secrets := r.buildEnv()
+	mark := ""
+	if len(secrets) > 0 {
+		if mark, err = r.s.st.BuildSecretsMark(ctx, r.app.ID); err != nil {
+			return err
+		}
+	}
 	r.d.Artifact, err = r.drv.Build(ctx, core.BuildRequest{
-		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: r.buildEnv(),
+		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: env, Secrets: secrets, SecretsMark: mark,
 	}, r.log)
 	return plain(err, "build_failed", core.T(
 		"The build did not finish. The last lines of the log usually say why.",
@@ -266,23 +273,27 @@ func publicByName(key string) bool {
 	})
 }
 
-// buildEnv leaves secrets out of container builds: they would stay readable inside the image.
-func (r *rollout) buildEnv() map[string]string {
-	env := map[string]string{}
+// buildEnv keeps secrets apart from the other variables of a container build: those stay readable inside the image.
+// The build gets only the secrets somebody has chosen for it, in a way that leaves nothing behind.
+func (r *rollout) buildEnv() (env, secrets map[string]string) {
+	env, secrets = map[string]string{}, map[string]string{}
 	var kept []string
 	for _, v := range r.env {
-		if v.Secret && r.app.Driver == core.DriverDocker && !publicByName(v.Key) {
+		switch {
+		case !v.Secret || r.app.Driver != core.DriverDocker || publicByName(v.Key):
+			env[v.Key] = v.Value
+		case v.Build:
+			secrets[v.Key] = v.Value
+		default:
 			kept = append(kept, v.Key)
-			continue
 		}
-		env[v.Key] = v.Value
 	}
 	if len(kept) > 0 {
 		names := strings.Join(kept, ", ")
-		r.say(core.Tf("Secret variables are only available when the app runs, not while it is built: %s",
-			"Gizli değişkenler yalnızca uygulama çalışırken kullanılabilir, hazırlanırken kullanılamaz: %s", names))
+		r.say(core.Tf("Secret variables are only available when the app runs, not while it is built: %s. If the build needs one, choose “While building too” next to it.",
+			"Gizli değişkenler yalnızca uygulama çalışırken kullanılabilir, hazırlanırken kullanılamaz: %s. Hazırlama sırasında gerekiyorsa yanındaki “Hazırlanırken de” seçeneğini işaretleyin.", names))
 	}
-	return env
+	return env, secrets
 }
 
 // sideBySide starts the new version next to the old one and switches when it works.

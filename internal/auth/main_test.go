@@ -147,6 +147,7 @@ type client struct {
 	e      *env
 	cookie string // the session
 	known  string // the note that this browser signed in before
+	trip   string // on the way to a sign-in provider
 	bearer string
 	ip     string
 	agent  string
@@ -203,6 +204,9 @@ func (c *client) held(method, path string, body any, meanwhile func()) reply {
 	if c.known != "" {
 		r.AddCookie(&http.Cookie{Name: cookieName(r, knownCookie), Value: c.known})
 	}
+	if c.trip != "" {
+		r.AddCookie(&http.Cookie{Name: cookieName(r, tripCookie), Value: c.trip})
+	}
 	if c.bearer != "" {
 		r.Header.Set("Authorization", "Bearer "+c.bearer)
 	}
@@ -216,6 +220,8 @@ func (c *client) held(method, path string, body any, meanwhile func()) reply {
 			c.cookie = k.Value
 		case cookieName(r, knownCookie):
 			c.known = k.Value
+		case cookieName(r, tripCookie):
+			c.trip = k.Value
 		}
 	}
 	return out

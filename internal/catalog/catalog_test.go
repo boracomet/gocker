@@ -22,7 +22,7 @@ import (
 // examples fills in the fields that have neither a default nor a generated value.
 var examples = map[string]string{
 	"host": "mariadb", "server": "postgresql", "password": "p@ss word", "title": "Opening soon", "text": "Come back in May.",
-	"databaseUrl": "postgresql://app:abcdefghjkmn@postgresql:5432/app",
+	"databaseUrl": "postgresql://app:abcdefghjkmn@postgresql:5432/app", "address": "https://blog.example.com", "email": "you@example.com",
 }
 
 func required(t Template) map[string]string {
@@ -158,6 +158,7 @@ func TestRender(t *testing.T) {
 	}
 
 	wp, _ := Get("wordpress")
+	directus, _ := Get("directus")
 	for _, c := range []struct {
 		tpl    Template
 		values map[string]string
@@ -166,6 +167,7 @@ func TestRender(t *testing.T) {
 	}{
 		{wp, map[string]string{"host": "mariadb"}, "password", "missing_field"},
 		{wp, map[string]string{"host": "http://mariadb/", "password": "x"}, "host", "bad_field"},
+		{directus, map[string]string{"email": "me@home"}, "email", "bad_field"},
 		{pg, map[string]string{"nope": "x"}, "nope", "unknown_field"},
 		{pg, map[string]string{"password": "short"}, "password", "bad_field"},
 		{pg, map[string]string{"password": "with@sign/in-it"}, "password", "bad_field"}, // would break the address

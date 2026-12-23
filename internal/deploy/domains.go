@@ -99,11 +99,19 @@ func (s *Service) addDomain(c *gin.Context) {
 	if !httpx.Bind(c, &b) {
 		return
 	}
-	ctx := c.Request.Context()
-	d, err := s.newDomain(ctx, app, b.Host, b.HTTPS)
+	d, err := s.attach(c.Request.Context(), p, app, b.Host, b.HTTPS)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	httpx.OK(c, gin.H{"item": domainFor(p, d)})
+}
+
+// attach gives an app a name and starts to look whether it leads here.
+func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, host string, https bool) (core.Domain, error) {
+	d, err := s.newDomain(ctx, app, host, https)
+	if err != nil {
+		return d, err
 	}
 	s.o.Audit.Record(ctx, p, "domain.add", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host, "https": d.HTTPS})
 	s.applyRoutes(ctx)
@@ -112,7 +120,7 @@ func (s *Service) addDomain(c *gin.Context) {
 		defer cancel()
 		s.noteDNS(ctx, app, d.ID, s.checkDNS(ctx, d.Host))
 	})
-	httpx.OK(c, gin.H{"item": domainFor(p, d)})
+	return d, nil
 }
 
 func errTaken() *core.Error {
@@ -235,11 +243,21 @@ func (s *Service) checkDNS(ctx context.Context, host string) dnsResult {
 	raw, err := s.o.LookupHost(ctx, host)
 	r.Found = addresses(raw)
 	var dns *net.DNSError
+	inName, fromIP := ipInName(host)
 	switch {
 	case err != nil && !(errors.As(err, &dns) && dns.IsNotFound):
 		slog.Warn("name not looked up", "host", host, "err", err)
 		r.Message = core.T("We could not ask the internet's phone book (DNS) right now. Please try again in a few minutes.",
 			"İnternetin telefon rehberine (DNS) şu anda ulaşılamadı. Lütfen birkaç dakika sonra tekrar deneyin.")
+		return r
+	case len(r.Found) == 0 && fromIP:
+		r.Message = core.T("The service sslip.io did not answer for this name. Some routers also hide names that lead into your own network. Please try again in a few minutes.",
+			"sslip.io hizmeti bu ad için yanıt vermedi. Bazı yönlendiriciler de kendi ağınıza götüren adları gizler. Lütfen birkaç dakika sonra tekrar deneyin.")
+		return r
+	case fromIP && !slices.Contains(r.Expected, inName.String()) && slices.Equal(r.Found, []string{inName.String()}):
+		r.OK, r.Expected = true, r.Found
+		r.Message = core.Tf("This name leads to %s, the address written in it. Open it to see that this is your machine.",
+			"Bu ad, içinde yazan %s adresine götürüyor. Bunun sizin makineniz olduğunu görmek için adresi açın.", inName.String())
 		return r
 	case len(r.Found) == 0:
 		r.Message = core.T("This name does not lead anywhere yet. Create it at your domain provider; new names can take up to a few hours to show up.",

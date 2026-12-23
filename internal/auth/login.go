@@ -64,20 +64,27 @@ func (s *Service) postLogin(c *gin.Context) {
 	if stale {
 		s.rehash(ctx, p, in.Password)
 	}
-	if p.twoFactor {
-		w, err := s.waysFor(c, p, forSignIn)
-		if err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-		httpx.OK(c, struct {
-			TwoFactor bool `json:"twoFactor"`
-			ways
-		}{true, w})
+	if !p.twoFactor {
+		s.limit.reset(limits.account, account)
+	}
+	s.enter(c, p, byPassword)
+}
+
+// enter signs somebody in who passed the first step, or asks for the second one.
+func (s *Service) enter(c *gin.Context, p person, how string) {
+	if !p.twoFactor {
+		s.signIn(c, p, how)
 		return
 	}
-	s.limit.reset(limits.account, account)
-	s.signIn(c, p, byPassword)
+	w, err := s.waysFor(c, p, forSignIn)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, struct {
+		TwoFactor bool `json:"twoFactor"`
+		ways
+	}{true, w})
 }
 
 // rehash stores the password with today's costs. The sign-in goes on when that fails.

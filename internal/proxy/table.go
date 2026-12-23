@@ -36,6 +36,9 @@ func (p *Proxy) build(routes []core.Route) *table {
 		a := &app{id: r.AppID, name: r.AppName, target: r.Target}
 		if a.target != "" {
 			a.forward = p.forwarder(a.name, a.target)
+			if r.NoIndex {
+				a.forward.ModifyResponse = unlisted
+			}
 		}
 		if r.Redirect == nil {
 			t.apps[r.AppID] = a

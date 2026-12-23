@@ -305,6 +305,14 @@ func TestDockerBuildThroughAPI(t *testing.T) {
 	if !strings.HasSuffix(log.String(), "npm run build\nThe command returned 1\n") {
 		t.Errorf("log %q", log.String())
 	}
+	secret := buildRequest(t)
+	secret.Secrets = map[string]string{"NPM_TOKEN": "very-private"}
+	f.queries["POST /build"] = ""
+	_, err = d.Build(bg, secret, &log)
+	wantCode(t, err, "secrets_need_buildkit")
+	if f.queries["POST /build"] != "" || strings.Contains(log.String(), "very-private") {
+		t.Error("a secret went to the old builder")
+	}
 	f.buildReply = `{"error":"the --mount option requires BuildKit. Refer to https://docs.docker.com/go/buildkit/"}`
 	_, err = d.Build(bg, buildRequest(t), io.Discard)
 	wantCode(t, err, "needs_buildkit")
@@ -338,6 +346,14 @@ func TestDockerBuildThroughCLI(t *testing.T) {
 	}
 	if f.did("POST /build") {
 		t.Error("the engine's old builder was used too")
+	}
+	log.Reset()
+	r.Secrets, r.SecretsMark = map[string]string{"NPM_TOKEN": "very-private", "LD_PRELOAD": "/tmp/y.so"}, "00ff"
+	if _, err := d.Build(bg, r, &log); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if l := log.String(); !strings.Contains(l, " --secret id=LD_PRELOAD,env=BUILD_SECRET_0 --secret id=NPM_TOKEN,env=BUILD_SECRET_1 -\n") || !strings.Contains(l, "env LD_PRELOAD=\n") || strings.Contains(l, "very-private") {
+		t.Errorf("secrets of the build:\n%s", l)
 	}
 	r.Env["API_URL"] = "fail"
 	_, err := d.Build(bg, r, &log)

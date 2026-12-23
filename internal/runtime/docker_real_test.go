@@ -72,6 +72,21 @@ func TestRealDocker(t *testing.T) {
 	if !strings.Contains(string(text), "GET / HTTP") {
 		t.Errorf("log: %s", text)
 	}
+	list, more, err := d.Files(bg, in.ID, "/srv/data")
+	must(err)
+	if len(list) != 1 || more || list[0].Name != "greeting" || list[0].Kind != core.FileFile || list[0].Size != 6 {
+		t.Errorf("files %+v", list)
+	}
+	f, r, err := d.ReadFile(bg, in.ID, "/srv/data/greeting")
+	must(err)
+	if text, err := io.ReadAll(r); err != nil || string(text) != "hello\n" || f.Size != 6 {
+		t.Errorf("file %q %+v %v", text, f, err)
+	}
+	r.Close()
+	_, _, err = d.Files(bg, in.ID, "/none")
+	wantCode(t, err, "not_a_folder")
+	_, _, err = d.ReadFile(bg, in.ID, "/none")
+	wantCode(t, err, "no_file")
 	st, err := d.Stats(bg, in.ID)
 	must(err)
 	if st.MemoryBytes == 0 || st.MemoryBytes > 64<<20 || st.MemoryLimit != 64<<20 || st.CPUPercent < 0 || st.CPUPercent > 200 {

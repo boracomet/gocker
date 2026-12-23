@@ -6,6 +6,8 @@ type bucket struct {
 	n, nDisk, nNet, nLoad  int
 	cpu, mem, disk, rx, tx float64
 	load                   float64
+	nIO                    int
+	read, write            float64
 }
 
 // add puts r in its bucket. When r belongs to a later one, the finished average comes back.
@@ -26,6 +28,11 @@ func (b *bucket) add(r Reading) (done Sample, full bool) {
 		b.nNet++
 		b.rx += float64(r.NetRx)
 		b.tx += float64(r.NetTx)
+	}
+	if r.IOOK {
+		b.nIO++
+		b.read += float64(r.DiskRead)
+		b.write += float64(r.DiskWrite)
 	}
 	if r.LoadOK {
 		b.nLoad++
@@ -48,6 +55,7 @@ func (b *bucket) peek() (Sample, bool) {
 	return Sample{
 		At: b.start, CPU: avg(b.cpu, b.n), MemUsed: uint64(avg(b.mem, b.n)), DiskUsed: uint64(avg(b.disk, b.nDisk)),
 		NetRx: uint64(avg(b.rx, b.nNet)), NetTx: uint64(avg(b.tx, b.nNet)), Load1: avg(b.load, b.nLoad),
+		DiskRead: uint64(avg(b.read, b.nIO)), DiskWrite: uint64(avg(b.write, b.nIO)),
 	}, true
 }
 

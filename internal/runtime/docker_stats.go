@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -38,6 +39,12 @@ type statsReply struct {
 		Rx uint64 `json:"rx_bytes"`
 		Tx uint64 `json:"tx_bytes"`
 	} `json:"networks"`
+	BlkioStats struct {
+		Bytes []struct {
+			Op    string `json:"op"`
+			Value uint64 `json:"value"`
+		} `json:"io_service_bytes_recursive"`
+	} `json:"blkio_stats"`
 }
 
 // Stats takes one reading. The first one for a container needs two, half a second apart.
@@ -87,6 +94,14 @@ func (d *Docker) Stats(ctx context.Context, id string) (core.InstanceStats, erro
 	for _, n := range s.Networks {
 		out.NetRxBytes += n.Rx
 		out.NetTxBytes += n.Tx
+	}
+	for _, b := range s.BlkioStats.Bytes { // one line for each disk
+		switch strings.ToLower(b.Op) { // "Read" with cgroup v1, "read" with v2
+		case "read":
+			out.DiskReadBytes += b.Value
+		case "write":
+			out.DiskWriteBytes += b.Value
+		}
 	}
 	return out, nil
 }

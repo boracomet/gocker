@@ -38,6 +38,7 @@ type Service struct {
 	breach  *breachChecker
 	limit   *limiter
 	tickets *ticketBox
+	oidc    *providerClient
 
 	settingsMu sync.Mutex // one change at a time, so memory and database agree
 	settings   atomic.Pointer[securitySettings]
@@ -49,7 +50,7 @@ type Service struct {
 func New(o Options) (*Service, error) {
 	s := &Service{opt: o, store: o.Store, now: time.Now, hasher: newHasher(), breach: newBreachChecker(), jobs: make(chan struct{}, 32)}
 	clock := func() time.Time { return s.now() }
-	s.limit, s.tickets = newLimiter(clock), newTicketBox(clock)
+	s.limit, s.tickets, s.oidc = newLimiter(clock), newTicketBox(clock), newProviderClient(clock)
 	if s.opt.Version == "" {
 		s.opt.Version = buildVersion()
 	}
@@ -79,6 +80,10 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	open.POST("/auth/reset", s.postReset)
 	open.GET("/auth/invite/:token", s.getInvite)
 	open.POST("/auth/invite/:token", s.postAcceptInvite)
+	open.GET("/auth/oidc", s.getOIDC)
+	open.POST("/auth/oidc/start", s.postOIDCStart)
+	open.GET("/auth/oidc/callback", s.getOIDCCallback)
+	open.POST("/auth/oidc/finish", s.postOIDCFinish)
 
 	confirm := RequireConfirm()
 	api.GET("/me", s.getMe)
@@ -96,6 +101,10 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	own.POST("/me/passkeys/start", confirm, s.slowDown, s.postPasskeyStart)
 	own.POST("/me/passkeys", confirm, s.postPasskey)
 	own.DELETE("/me/passkeys/:id", confirm, s.deletePasskey)
+	own.GET("/me/oidc", s.getLink)
+	own.POST("/me/oidc/start", confirm, s.slowDown, s.postLinkStart)
+	own.POST("/me/oidc", s.slowDown, s.postLink)
+	own.DELETE("/me/oidc", confirm, s.deleteLink)
 	own.GET("/me/sessions", s.getSessions)
 	own.DELETE("/me/sessions/:id", s.deleteSession)
 	own.POST("/me/sessions/end-others", s.slowDown, s.postEndOthers)
@@ -123,6 +132,9 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	api.GET("/settings/security", httpx.Need(core.CapSettings), s.getSettings)
 	// These settings decide who needs 2FA, so a token may read but not change them.
 	api.PUT("/settings/security", httpx.Need(core.CapSettings), sessionOnly, s.putSettings)
+	api.GET("/settings/oidc", httpx.Need(core.CapSettings), s.getProvider)
+	api.PUT("/settings/oidc", httpx.Need(core.CapSettings), sessionOnly, confirm, s.putProvider)
+	api.DELETE("/settings/oidc", httpx.Need(core.CapSettings), sessionOnly, confirm, s.deleteProvider)
 }
 
 const (

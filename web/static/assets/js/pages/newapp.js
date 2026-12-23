@@ -72,7 +72,7 @@ export default async function newapp({ query, signal }) {
       let found, problem;
       try { found = await get(`/repos/${repo.id}/inspect?branch=${encodeURIComponent(branch)}&dir=${encodeURIComponent(dir)}`, { signal }); } catch (e) { if (e.name === 'AbortError') return; problem = e.message; found = { notes: [] }; }
       if (my !== turn) return;
-      const process = !docker?.available, env = kept.env || envEditor(), old = kept.values || {};
+      const process = !docker?.available, env = kept.env || envEditor([], false, !process), old = kept.values || {};
       const again = (o) => inspect(repo, o.branch ?? branch, names, o.dir ?? dir, { env, values: values(details.querySelector('form')) });
       const driver = old.driver ?? (process ? 'process' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
       // The first note about a Dockerfile only repeats that it is used.

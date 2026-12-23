@@ -10,11 +10,35 @@ import (
 
 const shareLimit = 80 * time.Minute // fetching the program on a slow line, then the panel's own limits
 
+// fromIP gives an app a name that holds the machine's IP address, and prints it.
+func (s *session) fromIP(ctx context.Context, app appView) error {
+	var made struct {
+		URL string `json:"url"`
+	}
+	if _, err := s.panel.call(ctx, http.MethodPost, appPath(app)+"/domains/ip", map[string]string{"address": ""}, &made); err != nil {
+		return err
+	}
+	u, err := webAddress(made.URL)
+	if err != nil {
+		return err
+	}
+	s.put(s.out, "", u.String())
+	s.note(core.T("This address stays. It needs ports 80 and 443 open to the internet; https follows by itself. Remove it in the panel under Addresses.",
+		"Bu adres kalıcıdır. 80 ve 443 portlarının internete açık olması gerekir; https kendiliğinden gelir. Panelde Adresler bölümünden kaldırılır."))
+	return nil
+}
+
 // temporary asks for a temporary address and prints it as soon as it works.
 func (s *session) temporary(ctx context.Context, in input) error {
+	if in.has("stop") && in.has("sslip") {
+		return misused("Use --stop or --sslip, not both. A name from sslip.io is removed in the panel.", "--stop ya da --sslip kullanın, ikisini birden değil. sslip.io adı panelden kaldırılır.")
+	}
 	app, err := s.findApp(ctx, in.words[0])
 	if err != nil {
 		return err
+	}
+	if in.has("sslip") {
+		return s.fromIP(ctx, app)
 	}
 	path := appPath(app) + "/share"
 	if in.has("stop") {

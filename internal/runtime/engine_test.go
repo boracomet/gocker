@@ -3,6 +3,7 @@ package runtime
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ type fakeEngine struct {
 	networks        map[string]bool
 	user            string            // of every created container
 	archives        map[string][]byte // what GET archive returns, by path
+	pathStats       map[string]string // what HEAD archive tells, by path
 	put             map[string][]byte // what PUT archive received, by container
 	pullStream      string
 	buildReply      string
@@ -373,6 +375,13 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 	case action == "archive" && r.Method == "PUT":
 		f.put[id] = body
 		reply(200, nil)
+	case action == "archive" && r.Method == "HEAD":
+		s, ok := f.pathStats[r.URL.Query().Get("path")]
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString([]byte(s)))
 	case action == "archive":
 		a, ok := f.archives[r.URL.Query().Get("path")]
 		if !ok {

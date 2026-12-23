@@ -1,6 +1,6 @@
 // Pieces that several pages about apps share.
-import { t, tx, ago, duration, around } from './i18n.js';
-import { h, fill, btn, status, dialog, toast, note } from './ui.js';
+import { t, tx, ago, duration, around, bytes } from './i18n.js';
+import { h, fill, btn, status, dialog, toast, note, form, field, card, chart } from './ui.js';
 import { icon } from './icons.js';
 
 export const appState = (a) => status(...({
@@ -35,19 +35,26 @@ export const portProblems = (...texts) => texts.map(tx).filter(Boolean).map((tex
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // Build tools write variables with these names into the public pages, so calling them secret would be wrong.
 const PUBLIC = /^(NEXT_PUBLIC_|NUXT_PUBLIC_|PUBLIC_|VITE_|REACT_APP_|VUE_APP_|GATSBY_)/;
-// envEditor edits variables. items: [{key, value, secret}]. get() returns them; an untouched stored secret comes back as null.
-export function envEditor(items = [], stored = false) {
+// envEditor edits variables. items: [{key, value, secret, build}]. get() returns them; an untouched stored secret comes back as null.
+// building: the app is built in a container, where a secret is only there when somebody says so.
+// shared are the variables of the panel that may be given to this app.
+export function envEditor(items = [], stored = false, building = false, shared = []) {
   const rows = h('div', { class: 'stack-s' }), box = h('div', { class: 'stack-s' });
   const row = (v = { key: '', value: '', secret: false }, old = false) => {
     const key = h('input', { class: 'input mono', placeholder: 'DATABASE_URL', value: v.key, 'aria-label': t('Name', 'Ad'), spellcheck: 'false', autocapitalize: 'off' });
-    const hiddenValue = old && v.secret;
+    const hiddenValue = old && v.secret, from = v.shared;
     // A one-line field drops line breaks, so a longer value (a private key) is kept aside until it is changed.
     const long = /[\r\n]/.test(v.value || '') ? v.value : null;
-    const value = h('input', { class: 'input mono', value: v.value || '', type: v.secret ? 'password' : 'text', autocomplete: 'off', placeholder: hiddenValue ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', 'aria-label': t('Value', 'Değer'), spellcheck: 'false' });
-    const secret = h('input', { type: 'checkbox', checked: v.secret, disabled: hiddenValue, onchange: () => { value.type = secret.checked ? 'password' : 'text'; } });
-    const e = h('div', { class: 'env-row' }, h('div', null, key), h('div', null, value), h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, secret, t('Secret', 'Gizli')), btn('', () => e.remove(), { icon: 'trash', kind: 'quiet icon s', aria: t('Remove', 'Kaldır') }));
+    const value = from ? h('div', { class: 'small muted break' }, t('from the shared variable {0}', 'ortak değişkenden: {0}', from)) : h('input', { class: 'input mono', value: v.value || '', type: v.secret ? 'password' : 'text', autocomplete: 'off', placeholder: hiddenValue ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', 'aria-label': t('Value', 'Değer'), spellcheck: 'false' });
+    const secret = h('input', { type: 'checkbox', checked: v.secret, disabled: hiddenValue || !!from, onchange: () => { value.type = secret.checked ? 'password' : 'text'; tell(); } });
+    const build = h('input', { type: 'checkbox', checked: v.build }), also = building && h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, build, t('While building too', 'Hazırlanırken de'));
+    // Names such as VITE_… are in the build anyway.
+    const tell = () => { if (also) also.hidden = !secret.checked || PUBLIC.test(key.value.trim()); };
+    key.addEventListener('input', tell);
+    tell();
+    const e = h('div', { class: 'env-row' }, h('div', null, key), h('div', null, value), h('div', { class: 'stack-s' }, h('label', { class: 'row small nowrap', style: 'gap:.35rem' }, secret, t('Secret', 'Gizli')), also), btn('', () => e.remove(), { icon: 'trash', kind: 'quiet icon s', aria: t('Remove', 'Kaldır') }));
     const start = value.value;
-    e.read = () => ({ key: key.value.trim(), value: hiddenValue && !value.value ? null : long !== null && value.value === start ? long : value.value, secret: secret.checked });
+    e.read = () => from ? { key: key.value.trim(), value: null, secret: !!v.secret, shared: from, ...(building && { build: !!v.secret && build.checked }) } : ({ key: key.value.trim(), ...(stored && { shared: '' }), value: hiddenValue && !value.value ? null : long !== null && value.value === start ? long : value.value, secret: secret.checked, ...(building && { build: secret.checked && build.checked }) });
     rows.append(e);
     return key;
   };
@@ -56,7 +63,9 @@ export function envEditor(items = [], stored = false) {
     const area = h('textarea', { class: 'input mono', rows: 10, placeholder: 'API_KEY=…\nDEBUG=false', 'aria-label': '.env' });
     return [h('p', { class: 'muted' }, t('One NAME=value per line. They are kept secret, except names such as VITE_… or NEXT_PUBLIC_…, which end up in public pages anyway.', 'Her satıra bir AD=değer. Gizli tutulurlar; yalnızca VITE_… ya da NEXT_PUBLIC_… gibi adlar gizlenmez, çünkü onlar zaten herkese açık sayfalara yazılır.')), area, h('div', { class: 'dlg-foot' }, btn(t('Add them', 'Ekle'), () => close(area.value), { kind: 'primary' }))];
   }).then((text) => { for (const [key, value] of parseEnv(text || '')) { [...rows.children].find((r) => r.read().key === key)?.remove(); row({ key, value, secret: !PUBLIC.test(key) }); } });
-  fill(box, rows, h('div', { class: 'row' }, btn(t('Add a variable', 'Değişken ekle'), () => row().focus(), { icon: 'plus', kind: 's' }), btn(t('Paste .env', '.env yapıştır'), paste, { kind: 's quiet' })));
+  const choose = () => dialog(t('Use a shared variable', 'Ortak değişken kullan'), (close) => form({ footClass: 'dlg-foot', label: t('Add', 'Ekle'), cancel: () => close(), onsubmit: (v) => close(v.shared) },
+    field('shared', t('Shared variable', 'Ortak değişken'), { options: shared.map((v) => [v.key, v.key]), help: t('The app gets it under the same name; you can change the name afterwards.', 'Uygulama onu aynı adla alır; adı sonra değiştirebilirsiniz.') }))).then((key) => { const v = shared.find((x) => x.key === key); if (v) row({ key, secret: v.secret, shared: key }); });
+  fill(box, rows, h('div', { class: 'row' }, btn(t('Add a variable', 'Değişken ekle'), () => row().focus(), { icon: 'plus', kind: 's' }), shared.length > 0 && btn(t('Use a shared one', 'Ortak olanı kullan'), choose, { kind: 's quiet' }), btn(t('Paste .env', '.env yapıştır'), paste, { kind: 's quiet' })));
   return { el: box, get() {
     const list = [...rows.children].map((r) => r.read()).filter((v) => v.key || v.value);
     const bad = list.find((v) => !KEY.test(v.key));
@@ -74,3 +83,10 @@ export function parseEnv(text) {
 
 export const publishError = (d) => d?.error && tx(d.error);
 export const say = (en, tr) => toast(t(en, tr));
+
+// traffic draws what goes over the network and to the disk. A machine that does not count one of them gets no empty chart.
+export const traffic = (points, o, network, disk) => [
+  [network, t('Network traffic over time', 'Zamana göre ağ trafiği'), t('in', 'gelen'), 'netRx', t('out', 'giden'), 'netTx'],
+  [disk, t('Disk traffic over time', 'Zamana göre disk trafiği'), t('read', 'okunan'), 'diskRead', t('written', 'yazılan'), 'diskWrite'],
+].filter(([, , , a, , b]) => points.some((p) => p[a] || p[b])).map(([title, label, one, a, two, b]) =>
+  card(title, chart(points, [{ label: one, get: (p) => p[a] }, { label: two, color: 2, get: (p) => p[b] }], { ...o, min: 10240, format: (v) => bytes(v) + '/s', label })));

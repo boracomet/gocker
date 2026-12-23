@@ -80,8 +80,12 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			v.LocalURL = s.o.Router.LocalURL(a.Slug)
 			v.URL = v.LocalURL
 			for _, d := range v.Domains {
-				if d.Status == domainActive {
-					v.URL = s.domainURL(d)
+				_, fromIP := ipInName(d.Host)
+				if d.Status != domainActive || fromIP && v.URL != v.LocalURL {
+					continue
+				}
+				v.URL = s.domainURL(d)
+				if !fromIP { // a domain of its own goes first
 					break
 				}
 			}

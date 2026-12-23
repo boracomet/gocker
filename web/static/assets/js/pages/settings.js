@@ -1,7 +1,7 @@
 // The person's own account, and panel-wide settings.
 import { get, post, put, patch, del } from '../api.js';
 import { t, tx, ago, around, dateTime, setLang, lang, LANGS } from '../i18n.js';
-import { h, btn, card, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { portProblems } from '../parts.js';
@@ -12,8 +12,29 @@ const RELEASES = 'https://github.com/boracomet/gocker/releases';
 
 export default async function settings({ params, signal, refresh }) {
   const tab = params.tab || 'profile', panel = can('settings.manage');
-  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries']], tab, t('Settings', 'Ayarlar')),
-    await ({ profile, sessions, panel: panelTab, registries }[tab] || profile)()];
+  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['variables', t('Shared variables', 'Ortak değişkenler'), '#/settings/variables'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries']], tab, t('Settings', 'Ayarlar')),
+    await ({ profile, sessions, panel: panelTab, variables, registries }[tab] || profile)()];
+
+  // Variables that several apps use, such as the address of a mail server.
+  async function variables() {
+    const { items } = await get('/variables', { signal });
+    const edit = (v) => dialog(v ? v.key : t('Add a shared variable', 'Ortak değişken ekle'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (f) => {
+      const key = v?.key || f.key.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw Object.assign(new Error(t('Use letters, digits and _, and do not start with a digit.', 'Harf, rakam ve _ kullanın, rakamla başlamayın.')), { field: 'key' });
+      const { item } = await put('/variables/' + key, { value: v?.secret && !f.value ? null : f.value, secret: v?.secret || f.secret });
+      close(); await refresh();
+      toast(item.used > 0 ? t('Saved. The apps that use it get the new value when they are published again.', 'Kaydedildi. Onu kullanan uygulamalar yeni değeri yeniden yayınlandıklarında alır.') : t('Saved', 'Kaydedildi'));
+    } },
+      !v && field('key', t('Name', 'Ad'), { required: true, mono: true, placeholder: 'SMTP_HOST', help: t('Letters, digits and _', 'Harf, rakam ve _') }),
+      field('value', t('Value', 'Değer'), { mono: true, type: v?.secret ? 'password' : 'text', value: v?.value || '', autocomplete: 'off', placeholder: v?.secret ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '' }),
+      !v?.secret && check('secret', t('Secret', 'Gizli'), !v, t('It is never shown again. You can still replace it.', 'Bir daha gösterilmez. Yine de değiştirebilirsiniz.'))));
+    const remove = async (v) => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', v.key), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/variables/' + encodeURIComponent(v.key)); refresh(); } };
+    return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Shared variables', 'Ortak değişkenler')), btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })),
+      h('p', { class: 'muted', style: 'padding:0 1.25rem .8rem' }, t('Write a value once and use it in several apps, such as the address and password of your mail server. An app only gets it when you add it under its variables.', 'Bir değeri bir kez yazın, birden çok uygulamada kullanın; örneğin posta sunucunuzun adresini ve parolasını. Uygulama onu yalnızca siz değişkenlerine eklediğinizde alır.')),
+      h('div', { class: 'list' }, items.map((v) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'mono break' }, v.key), h('div', { class: 'small muted break' }, v.secret ? t('hidden', 'gizli') : v.value || t('empty', 'boş')),
+        h('div', { class: 'small muted' }, v.used ? [t('used by', 'kullanan:'), ' ', v.apps.map((a, i) => [i > 0 && ', ', h('a', { href: `#/apps/${a.id}/variables` }, a.name)]), v.used > v.apps.length && ` +${v.used - v.apps.length}`] : t('not used yet', 'henüz kullanılmıyor'))),
+        btn(t('Change', 'Değiştir'), () => edit(v), { kind: 's quiet' }), btn('', () => remove(v), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))));
+  }
 
   // Sign-ins for places with private images. The password only goes in, never out again.
   async function registries() {
@@ -27,14 +48,23 @@ export default async function settings({ params, signal, refresh }) {
   }
 
   async function profile() {
-    const me = state.me, keys = me.twoFactor ? (await get('/me/passkeys', { signal })).items : [];
+    const me = state.me, [keys, link] = await Promise.all([me.twoFactor ? get('/me/passkeys', { signal }).then((r) => r.items) : [], me.mustEnableTwoFactor ? {} : get('/me/oidc', { signal })]);
     return h('div', { class: 'stack-l' },
       me.mustEnableTwoFactor && note('warn', t('Your panel asks everybody in your role to turn on two-step sign-in. Please do it now to continue.', 'Paneliniz rolünüzdeki herkesten iki adımlı girişi açmasını istiyor. Devam etmek için lütfen şimdi açın.')),
       card(t('Two-step sign-in', 'İki adımlı giriş'), me.twoFactor ? secondOn(me, keys) : secondOff()),
+      link.name && card(t('Sign in with {0}', '{0} ile giriş', link.name), linked(link)),
       h('div', { class: 'grid two' },
         card(t('About you', 'Bilgileriniz'), form({ onsubmit: async (v) => { await patch('/me', { name: v.name, locale: v.locale }); window.gockerTheme.set(v.theme); await setLang(v.locale); location.reload(); } }, field('name', t('Name', 'Ad'), { value: me.name, maxlength: 80, autocomplete: 'name' }), h('div', { class: 'cols' }, field('locale', t('Language', 'Dil'), { value: lang(), options: LANGS }), field('theme', t('Look', 'Görünüm'), { value: window.gockerTheme.get(), options: [['light', t('Light', 'Açık')], ['dark', t('Dark', 'Koyu')], ['system', t('Like my device', 'Cihazım gibi')]] })), h('p', { class: 'small muted' }, `${me.email} · ${roleName(me)}`))),
         card(t('Change password', 'Parola değiştir'), form({ onsubmit: async (v, f) => { await post('/me/password', { current: v.current, password: v.password }); f.reset(); toast(t('Password changed. Your other devices were signed out.', 'Parola değişti. Diğer cihazlarınızdaki oturumlar kapatıldı.')); } }, field('current', t('Current password', 'Şimdiki parola'), { type: 'password', autocomplete: 'current-password' }), passwordField('password', t('New password', 'Yeni parola'), () => ({ email: me.email, name: me.name }))))),
       h('div', null, btn(t('Sign out', 'Çıkış yap'), signOut, { icon: 'out' })));
+  }
+
+  // The provider takes the place of the password at sign-in. The password itself stays, for sensitive steps.
+  function linked(l) {
+    const off = async () => { if (await confirm(t('Disconnect {0}?', '{0} bağlantısı kesilsin mi?', l.name), t('You then sign in with your password. If {0} knows you by the same e-mail address, its button connects you again.', 'Ardından parolanızla girersiniz. {0} sizi aynı e-posta adresiyle tanıyorsa düğmesi sizi yeniden bağlar.', l.name), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/me/oidc'); refresh(); } };
+    return l.connected
+      ? h('div', { class: 'stack' }, status('ok', t('Connected', 'Bağlı')), h('p', { class: 'small muted break' }, [l.email, l.lastUsedAt > 0 && t('last used {0}', 'son kullanım: {0}', ago(l.lastUsedAt))].filter(Boolean).join(' · ')), h('div', null, btn(t('Disconnect', 'Bağlantıyı kes'), off, { kind: 's quiet' })))
+      : h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('Connect your account there, and one click brings you in here. Two-step sign-in stays as it is.', 'Oradaki hesabınızı bağlayın, buraya tek tıkla girin. İki adımlı giriş olduğu gibi kalır.')), h('div', null, btn(t('Connect', 'Bağla'), async () => { location.assign((await post('/me/oidc/start')).url); }, { icon: 'key' })));
   }
 
   // where says why this page cannot ask for a fingerprint, and leads to the address that can.
@@ -110,25 +140,75 @@ export default async function settings({ params, signal, refresh }) {
     };
     return h('div', { class: 'stack-l' },
       h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Where you are signed in', 'Oturumunuzun açık olduğu yerler')), s.items.length > 1 && btn(t('Sign out everywhere else', 'Diğerlerinin hepsini kapat'), async () => { await post('/me/sessions/end-others'); refresh(); }, { kind: 's' })), h('div', { class: 'list' }, s.items.map((x) => h('div', null, icon('laptop'), h('div', { class: 'grow' }, h('strong', null, x.device), h('div', { class: 'small muted' }, `${x.ip} · ${ago(x.lastSeenAt)}`)), x.current ? h('span', { class: 'tag ok' }, t('this one', 'burası')) : btn(t('Sign out', 'Kapat'), async () => { await del('/me/sessions/' + x.id); refresh(); }, { kind: 's quiet' }))))),
-      h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Keys for programs (API)', 'Programlar için anahtarlar (API)')), btn(t('New key', 'Yeni anahtar'), add, { icon: 'plus', kind: 's' })), k.items.length ? h('div', { class: 'list' }, k.items.map((x) => h('div', null, icon('key'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.name), h('div', { class: 'small muted' }, [t('last used {0}', 'son kullanım: {0}', ago(x.lastUsedAt)), x.expiresAt ? t('until {0}', 'bitiş: {0}', dateTime(x.expiresAt)) : t('never expires', 'süresiz')].join(' · '))), h('span', { class: 'tag' }, x.readOnly ? t('looks only', 'yalnızca bakar') : t('can change', 'değiştirebilir')), btn('', async () => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', x.name), t('Programs using it stop working.', 'Onu kullanan programlar çalışmaz olur.'), t('Delete', 'Sil'), { danger: true })) { await del('/me/tokens/' + x.id); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))) : h('p', { class: 'muted', style: 'padding:0 1.25rem 1.25rem' }, t('None. You only need one to use Gocker from a script.', 'Yok. Yalnızca Gocker’ı bir betikten kullanacaksanız gerekir.')), h('div', { class: 'stack-s', style: 'padding:.4rem 1.25rem 1.25rem' }, h('p', { class: 'muted' }, t('With a key you can also use Gocker from the terminal of your own computer. Install it there, then:', 'Bir anahtarla Gocker’ı kendi bilgisayarınızın terminalinden de kullanabilirsiniz. Oraya kurun, sonra:')), command('gocker login ' + location.origin), h('p', { class: 'small muted' }, t('Then for example: gocker apps, gocker deploy blog, gocker logs blog. All commands: gocker help', 'Ardından örneğin: gocker apps, gocker deploy blog, gocker logs blog. Tüm komutlar: gocker help')))));
+      h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Keys for programs (API)', 'Programlar için anahtarlar (API)')), btn(t('New key', 'Yeni anahtar'), add, { icon: 'plus', kind: 's' })), k.items.length ? h('div', { class: 'list' }, k.items.map((x) => h('div', null, icon('key'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.name), h('div', { class: 'small muted' }, [t('last used {0}', 'son kullanım: {0}', ago(x.lastUsedAt)), x.expiresAt ? t('until {0}', 'bitiş: {0}', dateTime(x.expiresAt)) : t('never expires', 'süresiz')].join(' · '))), h('span', { class: 'tag' }, x.readOnly ? t('looks only', 'yalnızca bakar') : t('can change', 'değiştirebilir')), btn('', async () => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', x.name), t('Programs using it stop working.', 'Onu kullanan programlar çalışmaz olur.'), t('Delete', 'Sil'), { danger: true })) { await del('/me/tokens/' + x.id); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))) : h('p', { class: 'muted', style: 'padding:0 1.25rem 1.25rem' }, t('None. You only need one to use Gocker from a script.', 'Yok. Yalnızca Gocker’ı bir betikten kullanacaksanız gerekir.')), h('div', { class: 'stack-s', style: 'padding:.4rem 1.25rem 1.25rem' }, h('p', { class: 'muted' }, t('With a key you can also use Gocker from the terminal of your own computer. Install it there, then:', 'Bir anahtarla Gocker’ı kendi bilgisayarınızın terminalinden de kullanabilirsiniz. Oraya kurun, sonra:')), command('gocker login ' + location.origin), h('p', { class: 'small muted' }, t('Then for example: gocker apps, gocker deploy blog, gocker logs blog. All commands: gocker help', 'Ardından örneğin: gocker apps, gocker deploy blog, gocker logs blog. Tüm komutlar: gocker help')),
+        h('details', null, h('summary', null, t('Connect an AI assistant', 'Yapay zekâ asistanı bağla')), h('div', { class: 'stack-s' }, h('p', { class: 'muted' }, t('Assistants that speak MCP can list your apps, read logs and publish, but only what your key allows. They never see secret values and cannot delete anything. Make a key that may only look if it should not change anything.', 'MCP konuşan asistanlar uygulamalarınızı listeleyebilir, günlükleri okuyabilir ve yayınlayabilir; ama yalnızca anahtarınızın izin verdiği kadar. Gizli değerleri hiç görmez, hiçbir şey silemezler. Bir şey değiştirmesin istiyorsanız yalnızca bakabilen bir anahtar oluşturun.')),
+          command('claude mcp add gocker -- gocker mcp', t('Where the command gocker is signed in, for example with Claude Code:', 'gocker komutuyla giriş yapılmış bilgisayarda, örneğin Claude Code için:')),
+          command(`claude mcp add --transport http gocker ${location.origin}/api/v1/mcp --header "Authorization: Bearer ${t('YOUR-KEY', 'ANAHTARINIZ')}"`, t('Or directly, without installing anything:', 'Ya da hiçbir şey kurmadan, doğrudan:')))))));
   }
 
   // Gocker does not look for new versions by itself, so this says how to get one. Same commands as in the README.
-  function update() {
-    const windows = state.info.os === 'windows';
-    return h('details', null, h('summary', null, t('How to update', 'Nasıl güncellenir')), h('div', { class: 'stack-s' },
-      h('p', { class: 'muted' }, windows ? t('Open PowerShell as administrator on this machine and run the installer again. Your apps and settings stay.', 'Bu makinede PowerShell’i yönetici olarak açın ve kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır.')
+  // The panel only asks GitHub when somebody wants it to: with the button, or once a day.
+  function versions(u) {
+    const box = h('div', { class: 'stack' }), windows = state.info.os === 'windows';
+    const byHand = () => h('div', { class: 'stack-s' },
+      h('p', { class: 'small muted' }, windows ? t('Open PowerShell as administrator on this machine and run the installer again. Your apps and settings stay.', 'Bu makinede PowerShell’i yönetici olarak açın ve kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır.')
         : t('Run the installer again on this machine. Your apps and settings stay. If you installed Gocker without sudo, leave it out.', 'Bu makinede kurulumu yeniden çalıştırın. Uygulamalarınız ve ayarlarınız kalır. Gocker’ı sudo olmadan kurduysanız o sözcüğü yazmayın.')),
-      command(windows ? `irm ${RELEASES}/latest/download/install.sh | iex` : `curl -fsSL ${RELEASES}/latest/download/install.sh | sudo sh`),
-      h('p', null, h('a', { href: RELEASES, target: '_blank', rel: 'noopener' }, t('See what is new', 'Yeniliklere bakın')))));
+      command(windows ? `irm ${RELEASES}/latest/download/install.sh | iex` : `curl -fsSL ${RELEASES}/latest/download/install.sh | sudo sh`));
+    const start = async () => {
+      const to = u.latest.version;
+      if (!await confirm(t('Update to {0}?', '{0} sürümüne güncellensin mi?', to), t('The panel and all sites pause for up to a minute; apps in containers keep running. A copy of your data is made first, and if the new version does not start, the old one comes back.', 'Panel ve tüm siteler bir dakikaya kadar durur; konteynerdeki uygulamalar çalışmaya devam eder. Önce verilerinizin bir kopyası alınır; yeni sürüm açılmazsa eskisi geri gelir.'), t('Update', 'Güncelle'))) return;
+      await post('/update', { version: to });
+      draw({ ...u, last: { state: 'running', to, log: '' } });
+    };
+    // While the panel restarts nobody answers. That is expected, so it just asks again.
+    const wait = async (to) => {
+      while (!signal.aborted) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const now = await get('/update', { quiet: true, signal }).catch(() => null);
+        if (!now || now.last.state === 'running') continue;
+        if (now.last.state === 'done') { location.reload(); return; }
+        return draw(now);
+      }
+    };
+    function draw(next) {
+      u = next;
+      const { last, latest } = u, running = last.state === 'running';
+      fill(box, h('div', { class: 'between' }, h('div', null, h('strong', null, 'Gocker ' + u.version), h('div', { class: 'small muted' }, `${state.info.os}/${state.info.arch}`)), !running && btn(t('Look for a new version', 'Yeni sürüm ara'), async () => { const found = await post('/update/look'); draw(found); if (!found.newer) toast(t('You have the newest version.', 'En yeni sürümü kullanıyorsunuz.')); }, { kind: 's', icon: 'restart' })),
+        running && note('info', t('Updating to {0}. The panel restarts on its own; please leave this page open.', '{0} sürümüne güncelleniyor. Panel kendi kendine yeniden başlar; lütfen bu sayfayı açık bırakın.', last.to)),
+        last.state === 'failed' && note('bad', t('The update to {0} did not work, so {1} still runs.', '{0} güncellemesi olmadı, bu yüzden {1} çalışmaya devam ediyor.', last.to, u.version)),
+        last.state === 'failed' && last.log && h('pre', { class: 'log', style: 'min-height:0' }, last.log),
+        !running && u.newer && h('div', { class: 'stack-s' }, status('ok', t('{0} is out', '{0} çıktı', latest.version)), latest.notes && h('details', null, h('summary', null, t('What is new', 'Yenilikler')), h('pre', { class: 'log', style: 'min-height:0;white-space:pre-wrap' }, latest.notes)), latest.url && h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, t('Read it on GitHub', 'GitHub’da oku')),
+          u.problem ? [h('p', { class: 'small' }, tx(u.problem)), byHand()] : can('*') ? h('div', null, btn(t('Update to {0}', '{0} sürümüne güncelle', latest.version), start, { kind: 'primary' })) : h('p', { class: 'small muted' }, t('An owner or administrator can install it.', 'Bir sahip ya da yönetici kurabilir.'))),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: u.daily, onchange: async (e) => { const box = e.target; try { u.daily = (await put('/update', { daily: box.checked })).daily; } catch (err) { box.checked = u.daily; toast(err.message, 'bad'); } } }), h('span', null, t('Look once a day and tell me', 'Günde bir kez bak ve haber ver'), h('span', { class: 'help' }, t('Asks GitHub for the newest version. Choose under Notifications where the message goes.', 'En yeni sürümü GitHub’a sorar. Haberin nereye gideceğini Bildirimler bölümünde seçin.')))),
+        !u.newer && h('details', null, h('summary', null, t('Update by hand', 'Elle güncelle')), byHand()));
+      if (running) wait(last.to);
+    }
+    draw(u);
+    return box;
+  }
+
+  function provider(p) {
+    const about = h('p', { class: 'muted' }, t('Lets people sign in with Google, Microsoft Entra ID, Keycloak, Authentik or any other provider that speaks OpenID Connect. It takes the place of the password at sign-in, nothing more: only people you invited get in, and two-step sign-in stays.', 'Kişilerin Google, Microsoft Entra ID, Keycloak, Authentik ya da OpenID Connect konuşan başka bir sağlayıcıyla girmesini sağlar. Girişte yalnızca parolanın yerini tutar: sadece davet ettikleriniz girebilir, iki adımlı giriş de aynen kalır.'));
+    if (state.me.roleId !== 'owner') return h('div', { class: 'stack' }, about, p.on ? status('ok', p.name || p.issuer) : status('', t('Not set up', 'Ayarlı değil')), h('p', { class: 'small muted' }, t('Only an owner can change this.', 'Bunu yalnızca bir sahip değiştirebilir.')));
+    const edit = () => dialog(t('Sign-in provider', 'Giriş sağlayıcısı'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
+      await put('/settings/oidc', { issuer: v.issuer, clientId: v.clientId, name: v.name, ...(v.clientSecret || !p.hasSecret ? { clientSecret: v.clientSecret } : {}) });
+      close(); toast(t('Saved. The sign-in page now has a button for it.', 'Kaydedildi. Giriş sayfasında artık bir düğmesi var.')); refresh();
+    } }, h('div', { class: 'stack-s' }, h('p', { class: 'small muted' }, t('First register Gocker at the provider as a web application, with this address to return to (redirect URI):', 'Önce sağlayıcıda Gocker’ı bir web uygulaması olarak kaydedin. Dönüş adresi (redirect URI) şu olsun:')), command(p.callback)),
+      field('issuer', t('Address of the provider (issuer)', 'Sağlayıcının adresi (issuer)'), { value: p.issuer, required: true, mono: true, placeholder: 'https://accounts.google.com' }),
+      field('clientId', t('Client ID', 'İstemci kimliği (client ID)'), { value: p.clientId, required: true, mono: true, autocomplete: 'off' }),
+      field('clientSecret', t('Client secret', 'İstemci sırrı (client secret)'), { type: 'password', autocomplete: 'off', placeholder: p.hasSecret ? t('stored; leave empty to keep it', 'kayıtlı; değiştirmemek için boş bırakın') : '' }),
+      field('name', t('Name on the button', 'Düğmedeki ad'), { value: p.name, maxlength: 40, placeholder: 'Google' })));
+    const remove = async () => { if (await confirm(t('Remove the sign-in provider?', 'Giriş sağlayıcısı kaldırılsın mı?'), t('Everybody signs in with their password again.', 'Herkes yeniden parolasıyla girer.'), t('Remove', 'Kaldır'), { danger: true })) { await del('/settings/oidc'); refresh(); } };
+    return h('div', { class: 'stack' }, about, p.on && status('ok', [p.name, p.issuer].filter(Boolean).join(' · ')), h('div', { class: 'row' }, btn(p.on ? t('Change', 'Değiştir') : t('Set up', 'Ayarla'), edit), p.on && btn(t('Remove', 'Kaldır'), remove, { kind: 'quiet' })));
   }
 
   async function panelTab() {
-    const [sec, proxy, drivers] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal })]);
+    const [sec, proxy, drivers, oidc, version] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), get('/update', { signal })]);
     return h('div', { class: 'stack-l' },
       card(t('Sign-in rules', 'Giriş kuralları'), form({ class: 'narrow', onsubmit: async (v) => { await put('/settings/security', { requireTwoFactor: v.requireTwoFactor, checkBreaches: v.checkBreaches, sessionDays: v.sessionDays }); toast(t('Saved', 'Kaydedildi')); await reloadMe(); refresh(); } }, field('requireTwoFactor', t('Who must use two-step sign-in', 'Kimler iki adımlı giriş kullanmak zorunda'), { value: sec.requireTwoFactor, options: [['off', t('nobody', 'kimse')], ['admins', t('owners and administrators', 'sahipler ve yöneticiler')], ['everyone', t('everybody', 'herkes')]] }), check('checkBreaches', t('Refuse passwords that leaked elsewhere', 'Başka yerlerde sızmış parolaları reddet'), sec.checkBreaches, t('Asks haveibeenpwned.com with only the first 5 characters of a scrambled form. The password itself never leaves this machine.', 'haveibeenpwned.com’a parolanın karıştırılmış halinin yalnızca ilk 5 karakteriyle sorulur. Parolanın kendisi bu makineden çıkmaz.')), field('sessionDays', t('Stay signed in for (days)', 'Oturum kaç gün açık kalsın'), { type: 'number', min: 1, max: 90, value: sec.sessionDays }))),
+      card(t('Sign in with another account', 'Başka bir hesapla giriş'), provider(oidc)),
       card(t('Certificates for https', 'https sertifikaları'), h('div', { class: 'stack' }, portProblems(proxy.httpProblem, proxy.httpsProblem), h('dl', { class: 'kv' }, h('dt', null, 'http'), h('dd', { class: 'mono break' }, proxy.http), h('dt', null, 'https'), h('dd', { class: 'mono break' }, proxy.https)), form({ class: 'narrow', onsubmit: async (v) => { await put('/proxy', v); toast(t('Saved', 'Kaydedildi')); } }, field('email', t("E-mail for Let's Encrypt", "Let's Encrypt için e-posta"), { type: 'email', value: proxy.email, help: t("Optional. Let's Encrypt no longer writes when a certificate is about to end. Gocker tells you when it cannot renew one: choose that event under Notifications.", "İsteğe bağlı. Let's Encrypt artık süresi dolmak üzere olan sertifikalar için yazmıyor. Gocker birini yenileyemezse size bildirir: bu olayı Bildirimler bölümünde seçin.") })), proxy.certificates?.length > 0 && h('div', { class: 'list' }, proxy.certificates.map((c) => h('div', { style: 'padding-inline:0' }, icon('lock'), h('div', { class: 'grow break' }, c.host, c.error && h('div', { class: 'small muted' }, c.error)), c.error ? status('bad', t('Problem', 'Sorun var')) : h('span', { class: 'small muted' }, t('until {0}', 'bitiş: {0}', dateTime(c.expiresAt)))))))),
       card(t('Where apps can run', 'Uygulamalar nerede çalışabilir'), h('div', { class: 'stack' }, drivers.items.map((d) => h('div', null, h('div', { class: 'between' }, h('strong', null, d.name === 'docker' ? t('In containers', 'Konteynerlerde') : t('Directly on this machine', 'Doğrudan bu makinede')), d.available ? status('ok', [d.engine, d.version].filter(Boolean).join(' ')) : status('warn', t('Not available', 'Kullanılamıyor'))), !d.available && h('p', { class: 'small muted' }, tx(d.problem), ' ', tx(d.fix), ' ', d.helpUrl && h('a', { href: d.helpUrl, target: '_blank', rel: 'noopener' }, t('Help', 'Yardım'))))))),
-      h('div', { class: 'small stack-s' }, h('p', { class: 'muted' }, `Gocker ${state.info.version} · ${state.info.os}/${state.info.arch}`), update()));
+      card(t('Version', 'Sürüm'), versions(version)));
   }
 }

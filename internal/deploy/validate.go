@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -219,6 +220,33 @@ func checkEnv(env []core.EnvVar) error {
 		seen[v.Key] = true
 	}
 	return nil
+}
+
+const (
+	maxTags   = 10
+	maxTagLen = 30
+)
+
+var tagRule = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._/:+-]*$`)
+
+// checkTags sorts them and leaves out doubles, whatever their case.
+func checkTags(list []string) (core.Tags, error) {
+	out := []string{}
+	for _, t := range list {
+		t = strings.Join(strings.Fields(t), " ")
+		if t == "" || slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, t) }) {
+			continue
+		}
+		if utf8.RuneCountInString(t) > maxTagLen || !tagRule.MatchString(t) {
+			return "", core.Bad("tags", "bad_tag", core.Tf("%q cannot be a tag. Use at most %d letters, digits, spaces and - _ . / : +", "%q bir etiket olamaz. En fazla %d harf, rakam, boşluk ve - _ . / : + kullanın.", cut(t, 40), maxTagLen))
+		}
+		out = append(out, t)
+	}
+	if len(out) > maxTags {
+		return "", core.Bad("tags", "too_many_tags", core.Tf("An app can have at most %d tags.", "Bir uygulamanın en fazla %d etiketi olabilir.", maxTags))
+	}
+	slices.SortFunc(out, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return core.Tags(strings.Join(out, ",")), nil
 }
 
 // systemFolders hold the container's own files; storage on top of them breaks it.

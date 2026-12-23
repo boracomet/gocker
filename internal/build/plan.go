@@ -28,6 +28,9 @@ type Plan struct {
 	dir        string // folder of the app when more than that is sent to the build, "" = the same
 	recipe     recipe
 	host       func(goos string) (build, run string)
+
+	secrets []string // see WithSecrets
+	mark    string
 }
 
 // recipe holds what differs between languages in a generated Dockerfile. Every value is written by

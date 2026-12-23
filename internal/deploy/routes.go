@@ -48,7 +48,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, error) {
 		}
 		at[a.ID] = len(routes)
 		routes = append(routes, core.Route{
-			AppID: a.ID, AppName: a.Name, Target: targets[a.ID],
+			AppID: a.ID, AppName: a.Name, Target: targets[a.ID], NoIndex: a.NoIndex,
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
 	}

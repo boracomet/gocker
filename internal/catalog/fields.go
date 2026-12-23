@@ -38,6 +38,9 @@ var (
 	urlRule = &rule{regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$`).MatchString, core.T(
 		"Write the address as you see it in the browser, for example https://app.example.com",
 		"Adresi tarayıcıda gördüğünüz gibi yazın, örneğin https://uygulama.example.com")}
+	emailRule = &rule{regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`).MatchString, core.T(
+		"Write an e-mail address such as you@example.com",
+		"siz@example.com gibi bir e-posta adresi yazın.")}
 	zoneRule = &rule{regexp.MustCompile(`^[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}$`).MatchString, core.T(
 		"Write a time zone such as Europe/Istanbul or UTC.",
 		"Europe/Istanbul ya da UTC gibi bir saat dilimi yazın.")}

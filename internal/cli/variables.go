@@ -20,6 +20,7 @@ type variable struct {
 	Key    string  `json:"key"`
 	Value  *string `json:"value"` // null keeps the stored value, also of a secret we never see
 	Secret bool    `json:"secret"`
+	Build  *bool   `json:"build,omitempty"` // without it the panel keeps what is stored
 
 	asked bool // the value was not in the command
 }
@@ -32,6 +33,8 @@ func (s *session) variables(ctx context.Context, in input) error {
 	switch {
 	case action == "" && in.has("secret"):
 		return misused("--secret belongs to “set”.", "--secret yalnızca “set” ile kullanılır.")
+	case in.has("build") && (action != "set" || !in.has("secret")):
+		return misused("--build belongs to “set … --secret”. Other variables are there while building anyway.", "--build yalnızca “set … --secret” ile kullanılır. Diğer değişkenler hazırlama sırasında zaten vardır.")
 	case action != "" && in.has("json"):
 		return misused("--json only works when you look at the variables.", "--json yalnızca değişkenlere bakarken kullanılır.")
 	case action == "":
@@ -46,6 +49,12 @@ func (s *session) variables(ctx context.Context, in input) error {
 	changes, err := s.readChanges(action, words, in.has("secret"))
 	if err != nil {
 		return err
+	}
+	if in.has("build") {
+		yes := true
+		for i := range changes {
+			changes[i].Build = &yes
+		}
 	}
 	app, err := s.findApp(ctx, in.words[0])
 	if err != nil {
@@ -123,6 +132,9 @@ func (s *session) showVariables(ctx context.Context, in input) error {
 	rows := make([][]cell, 0, len(items))
 	for _, v := range items {
 		c := cell{s.text("(secret, not shown)", "(gizli, gösterilmez)"), faint}
+		if v.Build != nil && *v.Build {
+			c.text = s.text("(secret, not shown; while building too)", "(gizli, gösterilmez; hazırlanırken de var)")
+		}
 		if !v.Secret && v.Value != nil {
 			c = cell{shownValue(*v.Value), ""}
 		}

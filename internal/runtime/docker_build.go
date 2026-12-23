@@ -39,10 +39,12 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		return "", err
 	}
 	names := buildArgNames(r.Env)
+	plan = plan.WithSecrets(r.SecretsMark, slices.Collect(maps.Keys(r.Secrets))...)
 	dockerfile, skip, err := chooseDockerfile(dir, plan, r.App, names, log)
 	if err != nil {
 		return "", err
 	}
+	secrets := usedSecrets(dockerfile, r.Secrets, log)
 	// Only what the Dockerfile asks for is passed on.
 	declared := build.DeclaredArgs(dockerfile)
 	args := map[string]string{}
@@ -63,10 +65,15 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		labels: labels{labelImagePanel: panel, labelImageApp: r.App.ID, labelImageDeployment: r.DeploymentID},
 		args:   args,
 		logins: d.logins(ctx),
+
+		secrets: secrets,
 	}
 	docker := ""
 	if !e.podman { // Podman builds modern Dockerfiles through the API
 		docker = d.cli(ctx)
+	}
+	if docker == "" && len(secrets) > 0 { // never fall back to a way that leaves them in the image
+		return "", errSecretsNeedBuildKit
 	}
 	stages := findStages(dockerfile, args)
 	d.refreshBases(ctx, stages, log)
@@ -177,6 +184,24 @@ type buildJob struct {
 	labels labels
 	args   map[string]string
 	logins []Login
+
+	secrets map[string]string // for BuildKit only
+}
+
+// usedSecrets returns those a Dockerfile asks for. Somebody who wrote his own is told what is missing in it.
+func usedSecrets(dockerfile string, all map[string]string, log io.Writer) map[string]string {
+	used := map[string]string{}
+	for _, k := range slices.Sorted(maps.Keys(all)) {
+		if build.UsesSecret(dockerfile, k) {
+			used[k] = all[k]
+			continue
+		}
+		if build.IsOurs(dockerfile) { // plain pages: nothing is built
+			continue
+		}
+		fmt.Fprintf(log, "The Dockerfile does not use the secret %s. Where a command needs it, write: RUN --mount=type=secret,id=%s %s=\"$(cat /run/secrets/%s)\" your-command\n", k, k, k, k)
+	}
+	return used
 }
 
 // build uses the engine's own builder.
@@ -218,7 +243,7 @@ func buildWithCLI(ctx context.Context, docker, host string, j buildJob, source i
 	}
 	defer remove()
 	cmd := exec.Command(docker, cliArgs(j)...)
-	cmd.Env = cliEnv(host, j.args)
+	cmd.Env = append(cliEnv(host, j.args), secretEnv(j.secrets)...)
 	if conf != "" {
 		cmd.Env = append(cmd.Env, "DOCKER_CONFIG="+conf) // the last one counts
 	}
@@ -237,7 +262,21 @@ func cliArgs(j buildJob) []string {
 	for _, k := range slices.Sorted(maps.Keys(j.args)) {
 		args = append(args, "--build-arg", k)
 	}
+	for i, k := range slices.Sorted(maps.Keys(j.secrets)) {
+		args = append(args, "--secret", "id="+k+",env="+secretVar(i))
+	}
 	return append(args, "-")
+}
+
+// secretVar is the variable in which the docker command finds a secret. It has a name of ours, because the names people
+// choose could change how a program on the host works.
+func secretVar(i int) string { return "BUILD_SECRET_" + strconv.Itoa(i) }
+
+func secretEnv(secrets map[string]string) (env []string) {
+	for i, k := range slices.Sorted(maps.Keys(secrets)) {
+		env = append(env, secretVar(i)+"="+secrets[k])
+	}
+	return env
 }
 
 func cliEnv(host string, args map[string]string) []string {

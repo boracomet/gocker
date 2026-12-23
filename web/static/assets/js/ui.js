@@ -174,15 +174,24 @@ export const meter = (value, label) => h('div', { class: 'meter ' + (value >= 90
 // logView keeps the newest lines in view until the reader scrolls up, and at most 2000 lines.
 export function logView(label) {
   const pre = h('pre', { class: 'log', tabindex: '0', 'aria-label': label });
-  let pending = [], queued = false;
-  return { el: pre, clear() { pending = []; fill(pre); }, add(line) {
-    pending.push(line + '\n');
+  let lines = [], pending = [], queued = false, want = ''; // lines are kept, so that a search also finds what came before
+  const wanted = (l) => !want || l.toLowerCase().includes(want), node = (l) => document.createTextNode(l + '\n');
+  return { el: pre, clear() { lines = []; pending = []; fill(pre); }, filter(q) {
+    want = q.trim().toLowerCase(); pending = [];
+    pre.dataset.none = want ? t('No line contains this yet.', 'Bunu içeren bir satır henüz yok.') : '';
+    fill(pre, lines.slice(-2000).filter(wanted).map(node));
+    pre.scrollTop = pre.scrollHeight;
+  }, add(line) {
+    lines.push(line);
+    if (lines.length > 4000) lines = lines.slice(-2000);
+    if (!wanted(line)) return;
+    pending.push(line);
     if (pending.length > 4000) pending = pending.slice(-2000); // nothing is drawn while the tab is hidden
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-      pre.append(...pending.map((l) => document.createTextNode(l)));
+      pre.append(...pending.map(node));
       pending = []; queued = false;
       while (pre.childNodes.length > 2000) pre.firstChild.remove();
       if (atEnd) pre.scrollTop = pre.scrollHeight;

@@ -12,7 +12,7 @@ export function show(root, kind, token, query, done) {
   fill(root, h('div', { class: 'gate' },
     h('div', { class: 'gate-art' }, h('img', { src: '/assets/img/gocker.svg', alt: t('The Gocker gopher standing on its whale', "Balinasının üstünde duran Gocker gopher'ı") }), h('p', null, t('Your apps, on your own machine, without the hard parts.', 'Uygulamalarınız kendi makinenizde, zor kısımları olmadan.'))),
     h('main', { class: 'gate-form' }, h('div', null, h('div', { class: 'gate-top' }, h('strong', null, 'Gocker'), h('div', { class: 'row', style: 'gap:.2rem' }, h('select', { class: 'lang-pick', 'aria-label': t('Language', 'Dil'), onchange: async (e) => { await setLang(e.target.value); again(); root.querySelector('.lang-pick').focus(); } }, LANGS.map(([v, l]) => h('option', { value: v, lang: v, selected: v === lang() }, l))), themeToggle())), box))));
-  ({ setup, login, forgot, reset, invite })[kind](box, { token, query, swap, done }).catch((e) => fill(box, note('bad', e.message), btn(t('Go to sign-in', 'Girişe git'), () => swap('login'))));
+  ({ setup, login, forgot, reset, invite, oidc })[kind](box, { token, query, swap, done }).catch((e) => fill(box, note('bad', e.message), btn(t('Go to sign-in', 'Girişe git'), () => swap('login'))));
 }
 
 // The secret of a link must not stay readable in the address bar and in the list of closed tabs.
@@ -69,7 +69,18 @@ async function login(box, { swap, done }) {
     if (r.twoFactor) second(box, r, done, swap); else done();
   } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' }), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' })));
   box.querySelector('input').focus();
+  const { name } = await get('/auth/oidc', { quiet: true }).catch(() => ({}));
+  if (name) box.append(h('div', { class: 'gate-or' }, t('or', 'ya da')), btn(t('Continue with {0}', '{0} ile devam et', name), async () => { location.assign((await post('/auth/oidc/start', null, { quiet: true })).url); }, { icon: 'key' }));
 }
+
+// oidc is where people land who come back from a sign-in provider. The answer they bring works once, so it is sent once.
+async function oidc(box, { token: back, swap, done }) {
+  fill(box, title(t('One moment…', 'Bir saniye…')));
+  sent ??= post('/auth/oidc/finish', back, { quiet: true });
+  const r = await sent;
+  if (r.twoFactor) second(box, r, done, swap); else done();
+}
+let sent;
 
 // second asks for the other half of two-step sign-in. w tells which ways this person has here.
 function second(box, w, done, swap) {

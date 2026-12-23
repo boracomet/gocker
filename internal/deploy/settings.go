@@ -27,6 +27,9 @@ type patchBody struct {
 	AutoDeploy  *bool   `json:"autoDeploy"`
 	MemoryMB    *int    `json:"memoryMb"`
 	CPUMilli    *int    `json:"cpuMilli"`
+	NoIndex     *bool   `json:"noIndex"`
+
+	Tags *[]string `json:"tags"`
 }
 
 func set[T any](to *T, from *T) {
@@ -53,6 +56,7 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.HealthPath, b.HealthPath)
 	set(&a.MemoryMB, b.MemoryMB)
 	set(&a.CPUMilli, b.CPUMilli)
+	set(&a.NoIndex, b.NoIndex)
 }
 
 // changes names the fields that differ and tells whether the running version has to be replaced to use them.
@@ -76,6 +80,8 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"autoDeploy", old.AutoDeploy != now.AutoDeploy, false},
 		{"memoryMb", old.MemoryMB != now.MemoryMB, true},
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
+		{"noIndex", old.NoIndex != now.NoIndex, false},
+		{"tags", old.Tags != now.Tags, false},
 	} {
 		if f.differs {
 			fields = append(fields, f.name)
@@ -126,6 +132,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 	}
 	app = old
 	b.apply(&app)
+	if b.Tags != nil {
+		if app.Tags, err = checkTags(*b.Tags); err != nil {
+			return app, false, err
+		}
+	}
 	if err := checkApp(&app); err != nil {
 		return app, false, err
 	}
@@ -178,6 +189,8 @@ type envItem struct {
 	Key    string  `json:"key"`
 	Value  *string `json:"value"` // null keeps the old one
 	Secret bool    `json:"secret"`
+	Build  *bool   `json:"build"`  // missing keeps the old one: older clients do not know it
+	Shared *string `json:"shared"` // the shared variable to take the value from; missing keeps it as long as the value stays
 }
 
 func (s *Service) putEnv(c *gin.Context) {
@@ -200,7 +213,7 @@ func (s *Service) putEnv(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	changed, err := s.saveEnv(ctx, app.ID, b.Items)
+	changed, err := s.saveEnv(ctx, p, app.ID, b.Items)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -212,7 +225,7 @@ func (s *Service) putEnv(c *gin.Context) {
 }
 
 // saveEnv replaces the variables of an app and names those that are different now.
-func (s *Service) saveEnv(ctx context.Context, appID string, items []envItem) (changed []string, err error) {
+func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, items []envItem) (changed []string, err error) {
 	s.saving.Lock()
 	defer s.saving.Unlock()
 	old, err := s.st.Env(ctx, appID)
@@ -223,14 +236,34 @@ func (s *Service) saveEnv(ctx context.Context, appID string, items []envItem) (c
 	for _, v := range old {
 		before[v.Key] = v
 	}
+	shared, err := s.sharedByKey(ctx)
+	if err != nil {
+		return nil, err
+	}
 	env := make([]core.EnvVar, 0, len(items))
 	for _, v := range items {
 		now := core.EnvVar{Key: v.Key, Secret: v.Secret}
 		was, known := before[v.Key]
 		switch {
+		case v.Shared != nil:
+			now.Shared = *v.Shared
+		case v.Value == nil || *v.Value == was.Value:
+			now.Shared = was.Shared
+		}
+		if now.Shared != "" {
+			if err := take(&now, shared, now.Shared == was.Shared || p.Can(core.CapSettings)); err != nil {
+				return nil, err
+			}
+		}
+		if now.Build = was.Build; v.Build != nil {
+			now.Build = *v.Build
+		}
+		now.Build = now.Build && now.Secret // the others are there while building anyway
+		switch {
+		case now.Shared != "":
 		case v.Value != nil:
 			now.Value = *v.Value
-		case known && (v.Secret || !was.Secret):
+		case known && was.Shared == "" && (v.Secret || !was.Secret):
 			now.Value = was.Value
 		default: // new, or a secret that would become readable
 			return nil, core.Bad("env", "missing_value", core.Tf("Please type the value of %s.", "Lütfen %s değişkeninin değerini yazın.", cut(v.Key, 40)))

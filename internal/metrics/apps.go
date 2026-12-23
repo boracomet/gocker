@@ -81,6 +81,7 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	seen := make(map[string]counters, len(jobs))
 	out := map[string]AppUsage{}
 	slots := make(chan struct{}, statsParallel)
 	for _, j := range jobs {
@@ -101,11 +102,43 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 			u.CPUPercent += st.CPUPercent
 			u.MemoryBytes += st.MemoryBytes
 			u.MemoryLimit += st.MemoryLimit
+			now := counters{at: s.now(), n: [4]uint64{st.NetRxBytes, st.NetTxBytes, st.DiskReadBytes, st.DiskWriteBytes}}
+			u.add(s.appSeen[j.in.ID].until(now))
+			seen[j.in.ID] = now
 			out[j.in.AppID] = u
 		})
 	}
 	wg.Wait()
+	s.appSeen = seen
 	return out
+}
+
+// counters are the running totals of one instance: network in and out, disk read and written.
+type counters struct {
+	at time.Time
+	n  [4]uint64
+}
+
+// until returns the speed between two looks. A counter that went back belongs to an instance that started again.
+func (c counters) until(now counters) Rates {
+	dt := now.at.Sub(c.at).Seconds()
+	if c.at.IsZero() || dt <= 0 {
+		return Rates{}
+	}
+	var r [4]uint64
+	for i := range r {
+		if now.n[i] >= c.n[i] {
+			r[i] = uint64(float64(now.n[i]-c.n[i]) / dt)
+		}
+	}
+	return Rates{r[0], r[1], r[2], r[3]}
+}
+
+func (r *Rates) add(o Rates) {
+	r.NetRx += o.NetRx
+	r.NetTx += o.NetTx
+	r.DiskRead += o.DiskRead
+	r.DiskWrite += o.DiskWrite
 }
 
 func (s *Service) sampleApps(ctx context.Context) {
@@ -126,8 +159,10 @@ func (s *Service) sampleApps(ctx context.Context) {
 		}
 		u.At = now
 		list = append(list, u)
-		r := Reading{Sample: Sample{At: now, CPU: u.CPUPercent, MemUsed: u.MemoryBytes}}
-		s.save(ctx, a.ID, 60, Sample{At: now - now%60_000, CPU: u.CPUPercent, MemUsed: u.MemoryBytes})
+		r := Reading{NetOK: true, IOOK: true, Sample: Sample{At: now, CPU: u.CPUPercent, MemUsed: u.MemoryBytes, NetRx: u.NetRx, NetTx: u.NetTx, DiskRead: u.DiskRead, DiskWrite: u.DiskWrite}}
+		minute := r.Sample
+		minute.At -= now % 60_000
+		s.save(ctx, a.ID, 60, minute)
 		b := s.appLong[a.ID]
 		if b == nil {
 			b = &bucket{width: (15 * time.Minute).Milliseconds()}

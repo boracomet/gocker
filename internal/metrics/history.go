@@ -60,7 +60,7 @@ func (s *Service) history(ctx context.Context, appID string, sp span) (step int,
 		if p.At-p.At%b.width <= last {
 			continue
 		}
-		if done, full := b.add(Reading{Sample: p, DiskOK: p.DiskUsed > 0, NetOK: true, LoadOK: true}); full {
+		if done, full := b.add(Reading{Sample: p, DiskOK: p.DiskUsed > 0, NetOK: true, LoadOK: true, IOOK: true}); full {
 			points = append(points, done)
 		}
 	}
@@ -72,7 +72,7 @@ func (s *Service) history(ctx context.Context, appID string, sp span) (step int,
 
 func (s *Service) rows(ctx context.Context, appID string, res, step int, from int64) ([]Sample, error) {
 	rows, err := s.st.DB.QueryContext(ctx, `SELECT (at / ?1) * ?1 AS t, AVG(cpu), CAST(AVG(mem) AS INTEGER), CAST(COALESCE(AVG(NULLIF(disk,0)),0) AS INTEGER),
-		CAST(AVG(net_rx) AS INTEGER), CAST(AVG(net_tx) AS INTEGER), AVG(load1)
+		CAST(AVG(net_rx) AS INTEGER), CAST(AVG(net_tx) AS INTEGER), AVG(load1), CAST(AVG(disk_read) AS INTEGER), CAST(AVG(disk_write) AS INTEGER)
 		FROM metrics WHERE app_id = ?2 AND res = ?3 AND at >= ?4 GROUP BY t ORDER BY t`, int64(step)*1000, appID, res, from)
 	if err != nil {
 		return nil, err
@@ -81,7 +81,7 @@ func (s *Service) rows(ctx context.Context, appID string, res, step int, from in
 	out := []Sample{}
 	for rows.Next() {
 		var p Sample
-		if err := rows.Scan(&p.At, &p.CPU, &p.MemUsed, &p.DiskUsed, &p.NetRx, &p.NetTx, &p.Load1); err != nil {
+		if err := rows.Scan(&p.At, &p.CPU, &p.MemUsed, &p.DiskUsed, &p.NetRx, &p.NetTx, &p.Load1, &p.DiskRead, &p.DiskWrite); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

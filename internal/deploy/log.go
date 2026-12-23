@@ -113,6 +113,21 @@ func (w *lineWriter) clean(s string) string {
 	return s
 }
 
+func (w *lineWriter) Close() error { w.flush(); return nil }
+
+// Lines returns a writer for what a command prints inside an app: emit gets clean lines without the app's secrets.
+func (s *Service) Lines(ctx context.Context, appID string, emit func(line string)) (io.WriteCloser, error) {
+	env, err := s.st.Env(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.liveSecrets(ctx, appID) // the container may still have older ones
+	if err != nil {
+		return nil, err
+	}
+	return &lineWriter{mask: newMask(append(env, used...)), emit: emit}, nil
+}
+
 // logLine is one line of a live log.
 type logLine struct {
 	Line string `json:"line"`

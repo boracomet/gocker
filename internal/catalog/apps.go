@@ -158,6 +158,74 @@ var apps = []Template{
 		Volumes: []core.Volume{volume("data", "/metabase-data")},
 	},
 	{
+		ID: "ghost", Name: "Ghost", Category: categoryApp, Icon: "note", Web: true, MemoryMB: 512,
+		Description: core.T(
+			"A blog or magazine with a calm editor, newsletters and members. It needs a MySQL database (not MariaDB): start that first. Then open the page /ghost right away, because its first visitor creates the owner account.",
+			"Sade bir düzenleyicisi, bültenleri ve üyeleri olan bir blog ya da dergi. Bir MySQL veritabanına ihtiyaç duyar (MariaDB değil): önce onu başlatın. Sonra /ghost sayfasını hemen açın, çünkü oraya ilk giren kişi sahip hesabını oluşturur."),
+		Fields: []Field{
+			{Key: "address", Label: core.T("Web address", "Web adresi"), rule: urlRule,
+				Help: core.T("The address your visitors will use. All links lead there, so it has to be right. If it changes later, type the new one into the variable url.", "Ziyaretçilerinizin kullanacağı adres. Tüm bağlantılar oraya gider, bu yüzden doğru olmalıdır. Sonradan değişirse yenisini url değişkenine yazın.")},
+			{Key: "host", Label: core.T("Database host", "Veritabanı sunucusu"), rule: hostRule,
+				Help: core.T("The line “Host” on the page of your MySQL app, for example mysql.", "MySQL uygulamanızın sayfasındaki “Sunucu” satırı, örneğin mysql.")},
+			{Key: "database", Label: core.T("Database name", "Veritabanı adı"), Default: "app", rule: nameRule,
+				Help: core.T("The line “Database” on the same page.", "Aynı sayfadaki “Veritabanı” satırı.")},
+			{Key: "user", Label: core.T("Database user", "Veritabanı kullanıcısı"), Default: "app", rule: nameRule,
+				Help: core.T("The line “User” on the same page.", "Aynı sayfadaki “Kullanıcı” satırı.")},
+			{Key: "password", Label: core.T("Database password", "Veritabanı şifresi"), Secret: true,
+				Help: core.T("The line “Password” on the same page.", "Aynı sayfadaki “Şifre” satırı.")},
+		},
+		Image: "ghost:6-alpine", Port: 2368, StartTime: slowStart,
+		Env: []core.EnvVar{
+			plain("url", "{{address}}"), plain("database__client", "mysql"), plain("database__connection__host", "{{host}}"),
+			plain("database__connection__database", "{{database}}"), plain("database__connection__user", "{{user}}"),
+			secret("database__connection__password", "{{password}}"),
+			// Ghost wants to mail a code to everybody who signs in on a new device. As long as no mail server is set
+			// up, that would lock out its owner.
+			plain("security__staffDeviceVerification", "false"),
+		},
+		Volumes:    []core.Volume{volume("content", "/var/lib/ghost/content")},
+		Connection: []Connection{line(core.T("Editor page", "Düzenleme sayfası"), "/ghost")},
+	},
+	{
+		ID: "directus", Name: "Directus", Category: categoryApp, Icon: "database", Web: true, MemoryMB: 1024,
+		Description: core.T(
+			"Manage the content of your websites and apps in a clear panel and fetch it from your own code. It keeps its data in a small built-in database. Its makers offer it for free to organizations below 50 people and 5 million dollars a year; a few functions, such as sign-in through other services, need their license key.",
+			"Web sitelerinizin ve uygulamalarınızın içeriğini düzenli bir panelden yönetin, kendi kodunuzdan alın. Verilerini küçük bir yerleşik veritabanında tutar. Yapımcıları onu 50 kişinin ve yılda 5 milyon doların altındaki kuruluşlara ücretsiz sunar; başka hizmetlerle giriş gibi birkaç işlev için lisans anahtarı gerekir."),
+		Fields: []Field{
+			{Key: "email", Label: core.T("Your e-mail address", "E-posta adresiniz"), rule: emailRule,
+				Help: core.T("You sign in with it. The first account may change everything.", "Bununla girersiniz. İlk hesap her şeyi değiştirebilir.")},
+			made("adminPassword", core.T("Your password", "Şifreniz"), core.T("Leave it empty and we make a strong one. You find it on the app's page afterwards.", "Boş bırakın, güçlü bir şifre üretilir. Sonra uygulamanın sayfasında görebilirsiniz.")),
+			address("http://localhost:8055", "PUBLIC_URL"),
+			made("secretKey", core.T("Secret key", "Gizli anahtar"), core.T("Protects sign-ins. Leave it empty and we make one.", "Oturumları korur. Boş bırakın, bir tane üretilir.")),
+		},
+		Image: "directus/directus:12", Port: 8055, HealthPath: "/server/ping", StartTime: slowStart,
+		Env: []core.EnvVar{
+			secret("SECRET", "{{secretKey}}"), plain("ADMIN_EMAIL", "{{email}}"), secret("ADMIN_PASSWORD", "{{adminPassword}}"),
+			plain("PUBLIC_URL", "{{address}}"), plain("IP_TRUST_PROXY", "true"), // only our proxy reaches its port
+		},
+		Volumes:    []core.Volume{volume("database", "/directus/database"), volume("uploads", "/directus/uploads"), volume("extensions", "/directus/extensions")},
+		Connection: []Connection{line(core.T("Sign-in name", "Giriş adı"), "{{env:ADMIN_EMAIL}}"), hidden(core.T("First password", "İlk şifre"), "{{env:ADMIN_PASSWORD}}")},
+	},
+	{
+		ID: "grafana", Name: "Grafana", Category: categoryApp, Icon: "chart", Web: true, MemoryMB: 512,
+		Description: core.T(
+			"Draws live charts from your databases and measurements and warns you when a value leaves its range. You add the places it reads from after signing in.",
+			"Veritabanlarınızdan ve ölçümlerinizden canlı grafikler çizer, bir değer aralığının dışına çıkınca sizi uyarır. Verileri okuyacağı yerleri giriş yaptıktan sonra eklersiniz."),
+		Fields: []Field{
+			{Key: "adminUser", Label: core.T("Your sign-in name", "Giriş adınız"), Default: "admin", rule: nameRule,
+				Help: core.T("The first account. It may change everything.", "İlk hesap. Her şeyi değiştirebilir.")},
+			made("adminPassword", core.T("Your password", "Şifreniz"), core.T("Leave it empty and we make a strong one. You find it on the app's page afterwards.", "Boş bırakın, güçlü bir şifre üretilir. Sonra uygulamanın sayfasında görebilirsiniz.")),
+			address("http://localhost:3000", "GF_SERVER_ROOT_URL"),
+		},
+		Image: "grafana/grafana:13.4", Port: 3000, HealthPath: "/api/health",
+		Env: []core.EnvVar{
+			plain("GF_SECURITY_ADMIN_USER", "{{adminUser}}"), secret("GF_SECURITY_ADMIN_PASSWORD", "{{adminPassword}}"),
+			plain("GF_SERVER_ROOT_URL", "{{address}}"), plain("GF_ANALYTICS_REPORTING_ENABLED", "false"),
+		},
+		Volumes:    []core.Volume{volume("data", "/var/lib/grafana")},
+		Connection: []Connection{line(core.T("Sign-in name", "Giriş adı"), "{{env:GF_SECURITY_ADMIN_USER}}"), hidden(core.T("First password", "İlk şifre"), "{{env:GF_SECURITY_ADMIN_PASSWORD}}")},
+	},
+	{
 		ID: "memos", Name: "Memos", Category: categoryApp, Icon: "note", Web: true, MemoryMB: 256,
 		Description: core.T(
 			"A quick notebook in your browser for thoughts, lists and links. The first account becomes the administrator, so create yours right away; you can then close sign-ups in its settings.",

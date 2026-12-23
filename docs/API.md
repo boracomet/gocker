@@ -22,12 +22,18 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) or `{ticket, passkey: Proof}` → `{user: Me}`; 400 `passkey_refused`, 503 `code_unreadable` when the panel's encryption key has changed (recovery codes still work) |
 | `POST /auth/logout` | → `{}` |
 | `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
-| `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person and deletes their API tokens |
+| `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person, deletes their API tokens and disconnects the sign-in provider |
 | `GET /auth/invite/:token` *open* | → `{email, roleName}` |
 | `POST /auth/invite/:token` *open* | `{name, password, locale}` → `{user: Me}` |
 | `POST /auth/confirm` | `{password}` → `{}` |
+| `GET /auth/oidc` *open* | → `{name}`; what the button for the sign-in provider says, `""` without one |
+| `POST /auth/oidc/start` *open* | → `{url}`, where the browser goes to sign in; also sets a cookie that lives for ten minutes. 404 `no_provider`, 400 `provider_failed` with the reason |
+| `GET /auth/oidc/callback` *open* | the redirect URI. It only sends the browser on to `/#/oidc?…`, whose page then makes the next request |
+| `POST /auth/oidc/finish` *open* | `{code, state, iss, error}` as they came → the same as `POST /auth/login`. 400 `trip_expired`, `provider_refused`, `provider_failed`; 403 `no_account`, `email_not_verified`, `account_disabled`; 409 `other_identity` |
 
 `Me`: `{id, email, name, locale, roleId, roleName, caps: [string], twoFactor: bool, twoFactorApp: bool, mustEnableTwoFactor: bool, createdAt}`. `caps` is `["*"]` for owner and admin. `twoFactor` is true with an authenticator app or at least one passkey, `twoFactorApp` only with the app.
+
+Signing in with a provider is OpenID Connect with the authorization code flow, PKCE and a checked ID token. The provider stands in for the password only. Somebody it does not know yet is matched by an e-mail address the provider calls verified, and from then on by the provider's own ID for them; people without an account need an invitation first. A second step is still asked for, and sensitive changes still ask for the password. Taking somebody away at the provider does not end sessions that are already open.
 
 Passkeys (fingerprint, face, security key) are a second step after the password, by WebAuthn with user verification. A passkey works only at the host name it was made for; browsers refuse addresses made of numbers and, except on localhost, plain http. All binary parts are base64url text without padding. `Ask`: `{challenge, host, ids: [string]}` for `navigator.credentials.get`. `Proof`: `{id, clientData, authData, signature}`; for a new key `{id, clientData, authData, publicKey}` with the public key as SPKI (ES256 or RS256).
 
@@ -45,6 +51,9 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `POST /me/passkeys` *confirm* | `{ticket, passkey: Proof}` → `{item, recoveryCodes: [string]}`; codes only with the first second step. 409 `passkey_known` |
 | `DELETE /me/passkeys/:id` *confirm* | → `{}`; 409 `last_way` for the only second step |
 | `POST /me/2fa/recovery` *confirm* | → `{recoveryCodes: [string]}` |
+| `GET /me/oidc` | → `{name, connected: bool, email, createdAt, lastUsedAt}`; `name` is `""` when the panel has no sign-in provider |
+| `POST /me/oidc/start` *confirm*, `POST /me/oidc` | connect the own account: as `/auth/oidc/start` and `/auth/oidc/finish`, but while signed in; `state` then starts with `link.`. 409 `other_identity`, `identity_taken` |
+| `DELETE /me/oidc` *confirm* | → `{}` |
 | `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
 | `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
 | `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, days}` (0 = never expires) → `{token, item}`; item `{id, name, readOnly, createdAt, lastUsedAt, expiresAt}` |
@@ -64,6 +73,8 @@ People and roles *(users.manage)*
 | `GET /roles/options` | → `{caps: [{id, name: Text, help: Text, risky: bool}], apps: [{id, name}], repos: [{id, fullName}]}` |
 | `GET /audit?before=<id>&limit=50` *(audit.view)* | → `{items: [{id, at, userEmail, ip, action, targetKind, targetId, detail}]}` newest first; kept for a year, at most the newest 20,000 per person. `detail.name` is the target's name at that time |
 | `GET /settings/security`, `PUT` *(settings.manage)* | `{requireTwoFactor: "off"\|"admins"\|"everyone", checkBreaches: bool, sessionDays: 1-90}` |
+| `GET /settings/oidc` *(settings.manage)* | → `{on: bool, issuer, clientId, hasSecret: bool, name, callback}`; `callback` is the redirect URI to register at the provider, for the address this request came in by |
+| `PUT /settings/oidc` *confirm*, `DELETE` *confirm* *(owner)* | `{issuer, clientId, clientSecret?, name}`; the provider is asked first (400 `provider_failed`). A missing `clientSecret` keeps the stored one while the issuer stays the same. Another issuer or client ID, or removing it, ends all connections |
 
 ## Drivers — `internal/runtime`
 
@@ -103,9 +114,12 @@ People and roles *(users.manage)*
 | `GET /apps` | → `{items: [AppView]}` |
 | `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
 | `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
-| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST` → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
+| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST`, `tags: [string]` (at most 10) and `noIndex: bool` (the proxy adds `X-Robots-Tag: noindex, nofollow`) → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
-| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. Without `items` 400 `missing_items`; `[]` removes everything. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine |
+| `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. `build: true` on a secret passes it to the build of a container too, as a BuildKit secret that leaves no trace in the image; without the field the stored choice stays. 409 `secrets_need_buildkit` in the deployment when Docker has no buildx. Without `items` 400 `missing_items`; `[]` removes everything. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine. `shared` names the shared variable that gives value and secrecy: only people with *settings.manage* may choose one (403 `share_right`); missing in PUT, it stays as long as the value does not change |
+| `GET /variables` *(settings.manage)* | shared variables → `{items: [{key, value ("" for a secret), secret, updatedAt, used: how many apps, apps: [{id, name}]}]}` |
+| `PUT /variables/:key` *(settings.manage)* | `{value, secret}` adds or changes one → `{item}`; `value: null` keeps the old one. Apps get the new value with their next version |
+| `DELETE /variables/:key` *(settings.manage)* | 409 `in_use` while an app uses it |
 | `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; without `items` 400 `missing_items`; needs *host.run* too for `driver: "process"` |
 | `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
@@ -118,6 +132,7 @@ People and roles *(users.manage)*
 | `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
 | `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps; `state: "deleted"` when one is gone |
 | `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
+| `POST /apps/:id/domains/ip` *(manage)* | `{address?}` gives the app a name that holds an IP address, e.g. `blog.203-0-113-7.sslip.io` → `{item, url}`; from then on a domain like others. Without `address` the public IPv4 address of the machine is used; 400 `address_unknown` when Gocker cannot see one, `bad_address` |
 | `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS and tries for a certificate again soon |
 | `POST /apps/:id/share` *(manage)* | asks for a temporary address on `trycloudflare.com` → `{share: Share}` at once; `GET /apps/:id` and `status` in `GET /events` tell how it goes on. Asking again keeps an address that is open and starts over after `failed`. 409 `not_web`, `not_deployed`, `too_many_shares` (at most 10) |
 | `DELETE /apps/:id/share` *(manage)* | closes it → `{}`. It also ends with the app, with its web page and when Gocker stops |
@@ -130,12 +145,12 @@ People and roles *(users.manage)*
 |---|---|
 | `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}` |
 | `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}`; with `app`, `memoryTotal` and `diskTotal` are 0 for people without *monitoring.view* |
-| `GET /metrics/apps` *(monitoring.view)* | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit}]}` only visible apps |
+| `GET /metrics/apps` | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit, netRx, netTx, diskRead, diskWrite}]}` only visible apps; the last four are bytes per second since the look before |
 | `GET /metrics/stream` *(monitoring.view)* | live: `sample` `Sample` every 2 seconds, sampled only while somebody watches |
 | `GET /alerts` *(monitoring.view)* | → `{rules: [{id, metric, threshold, forSeconds, appId, enabled, firing: bool, value}], history: [{ruleId, metric, appId, value, startedAt, resolvedAt}]}` |
 | `POST /alerts`, `PUT /alerts/:id`, `DELETE /alerts/:id` *(alerts.manage)* | `{metric: "cpu"\|"memory"\|"disk"\|"load", threshold, forSeconds, appId?, enabled}`; percent, `load` per core |
 
-`Sample`: `{at, cpu (0-100 of the whole machine), memUsed, diskUsed, netRx, netTx (bytes per second), load1}`; for apps `cpu` is 100 per core and `diskUsed`, `load1` are 0. `load1` is 0 on Windows.
+`Sample`: `{at, cpu (0-100 of the whole machine), memUsed, diskUsed, netRx, netTx, diskRead, diskWrite (bytes per second), load1}`; for apps `cpu` is 100 per core and `diskUsed`, `load1` are 0. `diskRead` and `diskWrite` count whole disks, and stay 0 where the system or the engine does not count them. `load1` is 0 on Windows.
 
 ## Security check — `internal/security`
 
@@ -162,6 +177,43 @@ People and roles *(users.manage)*
 | `POST /channels/:id/test` *(alerts.manage)* | → `{ok, message: Text}`; one per channel in 10 seconds (429) |
 
 A webhook channel sends `{id, event, severity, title, message, appId, link, at, panel}`. `X-Gocker-Signature: sha256=<hex>` is the HMAC-SHA256 of the exact body with the channel's secret. `id` and `at` are the same in every attempt, so ignore an `id` you have already seen. After a restart a message can arrive up to 24 hours after `at`.
+
+## Scheduled tasks — `internal/tasks`
+
+All need *manage* on the app. The commands run with `/bin/sh -c` inside its running container; apps with `driver: "process"` have none (409 `no_container`). Times are those of the machine's clock. What falls into a time when Gocker is off is not made up for, and a run is left out while the one before it still runs.
+
+| Route | Body → answer |
+|---|---|
+| `GET /apps/:id/tasks` | → `{items: [Task], possible: bool, time: "15:04 MST"}`; Task: `{id, name, command, schedule, timeout, enabled, createdAt, nextAt, last: Run\|null}` |
+| `POST /apps/:id/tasks`, `PUT /apps/:id/tasks/:task` | `{name?, command, schedule, timeout?: seconds, enabled?}` → `{item: Task}`; `schedule` has the five fields of cron, or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. 400 `bad_schedule`, `never`; 409 `too_many_tasks` (50 per app) |
+| `DELETE /apps/:id/tasks/:task` | also ends a run that is under way |
+| `POST /apps/:id/tasks/:task/run`, `…/stop` | `run` answers `{run: id}` at once; 409 `task_running` |
+| `GET /apps/:id/tasks/:task/runs` | → `{item: Task, runs: [Run]}`, the newest 30; Run: `{id, status: "running"\|"ok"\|"failed"\|"timeout"\|"stopped"\|"skipped"\|"interrupted", byHand, code, problem: Text, startedAt, endedAt}` |
+| `GET /apps/:id/tasks/:task/runs/:run` | → `{run: Run, output}`; the last 64 KB, without the app's secrets |
+
+## New versions — `internal/update`
+
+| Route | Body → answer |
+|---|---|
+| `GET /update` *(settings.manage)* | → `{version, daily: bool, latest: {version, notes, url, publishedAt} \| null, newer: bool, problem: Text \| null, last: {state, from, to, startedAt, log}}`. `latest` is what this panel saw since it started; reading asks nobody. `problem` says why this Gocker cannot replace itself. `last.state` is `""`, `"running"`, `"done"` or `"failed"` |
+| `POST /update/look` *(settings.manage)* | asks GitHub → the same answer. 503 `no_answer`, `not_public` |
+| `PUT /update` *(settings.manage)* | `{daily: bool}`: look once a day and tell about a new version once (`panel.update`) → the same answer |
+| `POST /update` *(\*)* *confirm* | `{version}`, the one in `latest` → `{}`; then the panel stops and comes back. 409 `by_hand`, `newest`, `own_build`, `update_running`, 503 `not_started` |
+
+The installer this program came with does the work, outside of the service: it compares the download with its checksum, copies the data, and puts the old program and its data back when the new one does not answer.
+
+## Files of an app — `internal/files`
+
+Both need *manage* on the app and *confirm*, and a running container (409 `no_container`, `not_running`).
+
+| Route | Body → answer |
+|---|---|
+| `GET /apps/:id/files?path=/` | → `{path, items: [{name, kind: "folder"\|"file"\|"link"\|"other", size, changedAt}], more: bool, kept: [path]}`; at most 2000 entries, `kept` are the folders that outlive a version. 400 `not_a_folder`; 409 `no_shell` when the image has no programs for it |
+| `GET /apps/:id/files/content?path=` | the file, or a folder as `.tar`; links are followed. 400 `no_file`, `not_a_file` |
+
+## AI assistants — `internal/mcp`
+
+`POST /mcp` speaks the Model Context Protocol (JSON-RPC 2.0, one message per request, no sessions) and needs an API token: `Authorization: Bearer gkr_…`. Every tool is a request to the routes in this document with that token, so a read-only token can only look. The passwords of databases and the values of secret variables are never returned, and nothing can be deleted. Assistants that start a program instead use `gocker mcp`, which passes the messages on with the sign-in of `gocker login`.
 
 ## Private access — `internal/tunnel`
 

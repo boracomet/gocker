@@ -166,9 +166,13 @@ func (s *Service) changePassword(ctx context.Context, tx *sql.Tx, userID, hash, 
 }
 
 // resetPassword is changePassword for somebody who could not sign in. That may be the end of a break-in,
-// so it also deletes their API tokens: whoever had the old password may have made one.
+// so it also deletes their API tokens and their connection with a sign-in provider: whoever had the old password may
+// have made one. A right connection comes back by itself at the next sign-in with the provider.
 func (s *Service) resetPassword(ctx context.Context, tx *sql.Tx, userID, hash string) (tokens int64, err error) {
 	if err := s.changePassword(ctx, tx, userID, hash, ""); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_identities WHERE user_id = ?`, userID); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID)

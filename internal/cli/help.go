@@ -95,13 +95,14 @@ func commands() []command {
 		},
 		{
 			name: "env", min: 1, max: -1, run: (*session).variables,
-			usage: core.T("env <app> [set KEY=VALUE … [--secret] | unset KEY …] [--json]", "env <uygulama> [set AD=DEĞER … [--secret] | unset AD …] [--json]"),
+			usage: core.T("env <app> [set KEY=VALUE … [--secret [--build]] | unset KEY …] [--json]", "env <uygulama> [set AD=DEĞER … [--secret [--build]] | unset AD …] [--json]"),
 			about: core.T("show or change the variables of an app", "bir uygulamanın değişkenlerini gösterir ya da değiştirir"),
 			more: core.T(
 				"“set KEY” without a value asks for it and does not show it while you type, or reads it from standard input. That is the better way for passwords: what you write in a command stays in your terminal's history. A value with several lines can be pasted there, or comes from a file: gocker env blog set CERT --secret < key.pem\nAn empty answer changes nothing; “set KEY=” stores an empty value.\nThe app uses the new values after the next deployment. Secret values are never shown.",
 				"“set AD” değer olmadan yazılırsa değeri sorar ve yazarken göstermez ya da standart girdiden okur. Parolalar için doğru yol budur: komuta yazdığınız her şey terminalinizin geçmişinde kalır. Birkaç satırlık bir değeri oraya yapıştırabilir ya da bir dosyadan verebilirsiniz: gocker env blog set CERT --secret < key.pem\nBoş bir yanıt hiçbir şeyi değiştirmez; “set AD=” boş bir değer kaydeder.\nUygulama yeni değerleri bir sonraki yayına almadan sonra kullanır. Gizli değerler hiçbir zaman gösterilmez."),
 			options: []option{
 				{"secret", "", core.T("never show these values again, not even in the panel", "bu değerleri panelde bile bir daha göstermez")},
+				{"build", "", core.T("the build needs the secret too, e.g. a key for private packages", "gizli değer hazırlama sırasında da gerekli, örneğin özel paketlerin anahtarı")},
 				asJSON,
 			},
 			example: "gocker env blog set DATABASE_PASSWORD --secret",
@@ -112,13 +113,21 @@ func commands() []command {
 			example: "gocker open blog",
 		},
 		{
-			name: "share", usage: core.T("share <app> [--stop]", "share <uygulama> [--stop]"), min: 1, max: 1, run: (*session).temporary,
+			name: "share", usage: core.T("share <app> [--stop | --sslip]", "share <uygulama> [--stop | --sslip]"), min: 1, max: 1, run: (*session).temporary,
 			about: core.T("give an app a temporary address on the internet, without a domain", "bir uygulamaya alan adı olmadan internette geçici bir adres verir"),
 			more: core.T(
-				"Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site.",
-				"Cloudflare, trycloudflare.com ile biten rastgele bir adres verir. Adresi bilen herkes uygulamayı açabilir. --stop ile ya da Gocker yeniden başlayınca biter, sonraki adres farklı olur. Denemek içindir, gerçek bir site için değil."),
-			options: []option{{"stop", "", core.T("close the temporary address", "geçici adresi kapatır")}},
+				"Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site. With --sslip the app gets a lasting name from sslip.io that holds the public IP address of the machine; it needs open ports, and you remove it in the panel.",
+				"Cloudflare, trycloudflare.com ile biten rastgele bir adres verir. Adresi bilen herkes uygulamayı açabilir. --stop ile ya da Gocker yeniden başlayınca biter, sonraki adres farklı olur. Denemek içindir, gerçek bir site için değil. --sslip ile uygulama, sslip.io üzerinden makinenin dış IP adresini içeren kalıcı bir ad alır; açık port gerektirir ve panelden kaldırılır."),
+			options: []option{{"stop", "", core.T("close the temporary address", "geçici adresi kapatır")}, {"sslip", "", core.T("a lasting name from the machine’s IP address instead", "bunun yerine makinenin IP adresinden kalıcı bir ad")}},
 			example: "gocker share blog",
+		},
+		{
+			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,
+			about: core.T("connect an AI assistant with the panel (Model Context Protocol)", "bir yapay zekâ asistanını panele bağlar (Model Context Protocol)"),
+			more: core.T(
+				"The assistant starts this command itself and then does what your key allows: list apps, read logs, publish. Sign in first with a key that may only look, if it should not change anything. With Claude Code: claude mcp add gocker -- gocker mcp",
+				"Asistan bu komutu kendisi başlatır ve anahtarınızın izin verdiklerini yapar: uygulamaları listeler, günlükleri okur, yayınlar. Hiçbir şeyi değiştirmesin istiyorsanız önce yalnızca bakabilen bir anahtarla giriş yapın. Claude Code ile: claude mcp add gocker -- gocker mcp"),
+			example: "gocker mcp",
 		},
 		{
 			name: "security", usage: core.T("security [--json]", "security [--json]"), options: []option{asJSON}, run: (*session).security,

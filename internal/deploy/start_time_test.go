@@ -36,9 +36,18 @@ func TestTemplateMayTakeLongerToStart(t *testing.T) {
 func TestVariablesOfTheBuild(t *testing.T) {
 	r := &rollout{app: core.App{Driver: core.DriverDocker}, env: []core.EnvVar{
 		{Key: "VITE_API_URL", Value: "https://api.example.com", Secret: true}, {Key: "DB_PASSWORD", Value: "x", Secret: true}, {Key: "MODE", Value: "a"},
+		{Key: "NPM_TOKEN", Value: "y", Secret: true, Build: true},
 	}}
-	if got := r.buildEnv(); len(got) != 2 || got["VITE_API_URL"] == "" || got["MODE"] != "a" {
+	got, secrets := r.buildEnv()
+	if len(got) != 2 || got["VITE_API_URL"] == "" || got["MODE"] != "a" {
 		t.Errorf("%v", got)
+	}
+	if len(secrets) != 1 || secrets["NPM_TOKEN"] != "y" {
+		t.Errorf("secrets %v", secrets)
+	}
+	r.app.Driver = core.DriverProcess // nothing is left behind there
+	if got, secrets = r.buildEnv(); len(got) != 4 || len(secrets) != 0 {
+		t.Errorf("without a container: %v %v", got, secrets)
 	}
 }
 

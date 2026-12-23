@@ -144,8 +144,14 @@ async function start() {
     return gate.show(root, needed ? 'setup' : 'login', '', new URLSearchParams(location.hash.split('?')[1] || ''), start);
   }
   if (state.me.locale !== lang()) await setLang(state.me.locale);
+  const connect = link;
+  link = null;
   if (/^#\/(login|setup|invite|reset|forgot)/.test(location.hash)) history.replaceState(null, '', '#/');
   frame();
+  if (connect) {
+    history.replaceState(null, '', '#/settings/profile');
+    try { await post('/me/oidc', connect); toast(t('Connected. You can now sign in this way.', 'Bağlandı. Artık bu yolla da girebilirsiniz.')); } catch (e) { toast(e.message, 'bad'); }
+  }
   route();
 }
 
@@ -190,7 +196,12 @@ configure({
 
 window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]:not([data-sticky])').forEach((d) => d.close()); route(); });
 // GitHub sends people back to the plain address of the panel. What it brings along goes to the page for repositories.
-const back = new URLSearchParams(location.search);
-if (['code', 'installation_id', 'setup_action'].some((k) => back.has(k))) history.replaceState(null, '', location.pathname + '#/repos?' + back);
+const query = new URLSearchParams(location.search);
+if (['code', 'installation_id', 'setup_action'].some((k) => query.has(k))) history.replaceState(null, '', location.pathname + '#/repos?' + query);
+// So does a sign-in provider, behind the #. What it brings along works once and must not stay in the address.
+const back = /^#\/oidc\?/.test(location.hash) ? Object.fromEntries(new URLSearchParams(location.hash.split('?')[1])) : null;
+if (back) history.replaceState(null, '', '#/');
+let link = back?.state?.startsWith('link.') ? back : null; // somebody signed in connects their account
 // Links from mails must reach their own page; everything else first asks who is signed in.
-if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else start();
+if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else if (back && !link) gate.show(root, 'oidc', back, new URLSearchParams(), start);
+else start();

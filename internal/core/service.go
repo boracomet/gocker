@@ -51,6 +51,11 @@ type BuildRequest struct {
 	Number       int
 	Dir          string            // checked-out source; the driver honours App.RootDir and must not leave it
 	Env          map[string]string // variables available while building
+
+	// Secrets are for the commands of the build only and never become part of what it makes. SecretsMark changes
+	// together with them and tells nothing about them, so that no step from before is used again.
+	Secrets     map[string]string
+	SecretsMark string
 }
 
 // InstanceSpec is the input of Driver.Start.
@@ -82,11 +87,13 @@ type LogOptions struct {
 
 // InstanceStats is a snapshot of what an instance uses.
 type InstanceStats struct {
-	CPUPercent  float64 `json:"cpuPercent"` // 100 = one core
-	MemoryBytes uint64  `json:"memoryBytes"`
-	MemoryLimit uint64  `json:"memoryLimit"` // 0 = none
-	NetRxBytes  uint64  `json:"netRxBytes"`
-	NetTxBytes  uint64  `json:"netTxBytes"`
+	CPUPercent     float64 `json:"cpuPercent"` // 100 = one core
+	MemoryBytes    uint64  `json:"memoryBytes"`
+	MemoryLimit    uint64  `json:"memoryLimit"` // 0 = none
+	NetRxBytes     uint64  `json:"netRxBytes"`
+	NetTxBytes     uint64  `json:"netTxBytes"`
+	DiskReadBytes  uint64  `json:"diskReadBytes"` // since the start, as the two above
+	DiskWriteBytes uint64  `json:"diskWriteBytes"`
 }
 
 // Deployer is what other modules use to move apps.
@@ -125,6 +132,7 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
+	NoIndex bool // ask search engines to leave the pages out
 
 	Redirect *Redirect // instead of an app
 }
@@ -163,6 +171,8 @@ const (
 	EventScanFound      = "security.scan"      // a new serious finding in an app's code
 	EventSiteDown       = "site.down"          // a checked address does not answer any more
 	EventSiteUp         = "site.up"
+	EventTaskFailed     = "task.failed" // a scheduled command; told once until it works again
+	EventUpdate         = "panel.update"
 )
 
 // Event is something worth telling people about.

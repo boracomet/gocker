@@ -74,7 +74,35 @@ CREATE TABLE check_history (
 CREATE TABLE check_incidents (
   id TEXT PRIMARY KEY, check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
   started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
-) STRICT;`
+) STRICT;` + version03More
+
+// version03More came with 0.3 too. It has its own block because it was written beside the one above.
+const version03More = `
+ALTER TABLE app_env ADD COLUMN build INTEGER NOT NULL DEFAULT 0; -- a secret the build needs too
+CREATE TABLE app_tasks (
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  command_enc TEXT NOT NULL, schedule TEXT NOT NULL, timeout INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX app_tasks_app ON app_tasks(app_id);
+CREATE TABLE task_runs (
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES app_tasks(id) ON DELETE CASCADE, status TEXT NOT NULL,
+  by_hand INTEGER NOT NULL DEFAULT 0, code INTEGER NOT NULL DEFAULT 0, problem TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '',
+  started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX task_runs_task ON task_runs(task_id, started_at);
+CREATE TABLE user_identities ( -- who somebody is at the sign-in provider
+  issuer TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (issuer, subject), UNIQUE (user_id, issuer)
+) STRICT;
+CREATE TABLE shared_env ( -- variables that several apps use
+  key TEXT PRIMARY KEY, value_enc TEXT NOT NULL, secret INTEGER NOT NULL, updated_at INTEGER NOT NULL
+) STRICT;
+ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in shared_env the value comes from
+ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
+ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

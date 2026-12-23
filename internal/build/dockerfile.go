@@ -23,6 +23,12 @@ const (
 	addUserAlp = "adduser -D -H -h /app -u 10001 gocker && " + appFolders
 )
 
+// written is how every Dockerfile of ours begins.
+const written = "# Written by Gocker for "
+
+// IsOurs tells whether Gocker wrote a Dockerfile.
+func IsOurs(dockerfile string) bool { return strings.HasPrefix(dockerfile, written) }
+
 var argName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 // Dockerfile writes a Dockerfile for the plan. The app's own commands and port win over the detected ones.
@@ -60,7 +66,7 @@ func (p Plan) Dockerfile(app core.App, buildArgs ...string) (string, error) {
 	}
 
 	var w writer
-	w.line("# Written by Gocker for %s", p.Label)
+	w.line("%s%s", written, p.Label)
 	if p.recipe.base != "" {
 		p.buildStage(&w, build, app.BuildCmd != "" && app.BuildCmd != p.build, buildArgs)
 	}
@@ -86,6 +92,56 @@ func DeclaredArgs(dockerfile string) []string {
 	}
 	return out
 }
+
+// WithSecrets returns the plan with secrets for its build. Every command that installs or builds finds them as
+// variables; Docker shows them only while that command runs and writes them nowhere. mark is a word that changes
+// together with the secrets: without it Docker would take the result of a step that ran with the old ones.
+func (p Plan) WithSecrets(mark string, names ...string) Plan {
+	p.mark, p.secrets = "", nil
+	for _, n := range names {
+		if argName.MatchString(n) && !slices.Contains(p.secrets, n) {
+			p.secrets = append(p.secrets, n)
+		}
+	}
+	slices.Sort(p.secrets)
+	if markWord.MatchString(mark) {
+		p.mark = mark
+	}
+	return p
+}
+
+var markWord = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
+
+// secretRun returns what stands between RUN and a command that may use the secrets, and what the command starts with.
+// They are read from files, because giving them as variables right away needs a newer Docker.
+func (p Plan) secretRun() (mounts, start string) {
+	if len(p.secrets) == 0 {
+		return "", ""
+	}
+	if p.mark != "" {
+		start = ": " + p.mark + "; "
+	}
+	start += "export"
+	for _, n := range p.secrets {
+		mounts += "--mount=type=secret,id=" + n + ",mode=0444 " // also when the build image has a user of its own
+		start += fmt.Sprintf(` %s="$(cat /run/secrets/%s)"`, n, n)
+	}
+	return mounts, start + "; "
+}
+
+// UsesSecret tells whether a Dockerfile asks for a secret.
+func UsesSecret(dockerfile, name string) bool {
+	for _, m := range secretMount.FindAllString(dockerfile, -1) {
+		for _, part := range strings.Split(m, ",") {
+			if v, ok := strings.CutPrefix(strings.TrimPrefix(part, "--mount="), "id="); ok && strings.Trim(v, `"'`) == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var secretMount = regexp.MustCompile(`--mount=\S*type=secret\S*`)
 
 type writer struct{ strings.Builder }
 
@@ -115,6 +171,12 @@ func (p Plan) buildStage(w *writer, build string, custom bool, buildArgs []strin
 		w.line("COPY --from=%s /opt/java/openjdk /usr/lib/jvm/extra", r.jdk)
 	}
 	w.runs(r.prepare)
+	mounts, start := p.secretRun()
+	runs := func(lines []string) {
+		for _, l := range lines {
+			w.line("RUN %s", mounts+start+l)
+		}
+	}
 	if len(r.manifests) > 0 {
 		files := slices.Clone(r.manifests)
 		for _, m := range r.manifests { // COPY takes a folder apart when it is named together with files
@@ -124,13 +186,13 @@ func (p Plan) buildStage(w *writer, build string, custom bool, buildArgs []strin
 			}
 		}
 		w.line("COPY %s", jsonList(append(files, "./")...))
-		w.runs(r.install)
+		runs(r.install)
 		w.line("COPY . .")
 	} else {
 		w.line("COPY . .")
-		w.runs(r.install)
+		runs(r.install)
 	}
-	w.runs(r.copied)
+	runs(r.copied)
 	args := slices.Clone(buildArgs)
 	slices.Sort(args) // a stable order keeps the build cache valid
 	for _, a := range slices.Compact(args) {
@@ -142,10 +204,10 @@ func (p Plan) buildStage(w *writer, build string, custom bool, buildArgs []strin
 		w.line("WORKDIR /app/%s", p.dir)
 	}
 	if build != "" {
-		w.line("RUN %s", shellForm(build))
+		w.line("RUN %s", mounts+shellForm(start+build))
 	}
 	if !custom {
-		w.runs(r.finish)
+		runs(r.finish)
 	}
 	w.line("")
 }

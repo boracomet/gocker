@@ -18,6 +18,9 @@ var (
 	errNeedsBuildKit = &core.Error{Status: 409, Code: "needs_buildkit", Message: core.T(
 		"This Dockerfile uses newer features that need Docker's buildx add-on. Install buildx on this machine and deploy again.",
 		"Bu Dockerfile, Docker'ın buildx eklentisini gerektiren yeni özellikler kullanıyor. Bu makineye buildx kurup yeniden dağıtın.")}
+	errSecretsNeedBuildKit = &core.Error{Status: 409, Code: "secrets_need_buildkit", Message: core.T(
+		"This app needs a secret while it is built. Only Docker with its buildx add-on can pass one on without leaving it in the image. Install buildx on this machine and deploy again, or turn off “While building too” in the app's variables.",
+		"Bu uygulama hazırlanırken gizli bir değere ihtiyaç duyuyor. Bunu imajda iz bırakmadan yalnızca buildx eklentisi olan Docker yapabilir. Bu makineye buildx kurup yeniden dağıtın ya da uygulamanın değişkenlerinde “Hazırlanırken de” seçeneğini kapatın.")}
 	errArtifactMissing = core.Conflict("artifact_missing", core.T(
 		"This version is no longer stored on this machine. Deploy the app again.",
 		"Bu sürüm artık bu makinede yok. Uygulamayı yeniden dağıtın."))

@@ -507,3 +507,19 @@ func TestVisitsAreCounted(t *testing.T) {
 		}
 	}
 }
+
+func TestPagesCanStayOutOfSearchEngines(t *testing.T) {
+	addr := backend(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("X-Robots-Tag", "all") }))
+	hidden, open := route("Hidden", addr, plain("hidden.example.com")), route("Open", addr, plain("open.example.com"))
+	hidden.NoIndex = true
+	p := New(Options{HTTPAddr: ":80"})
+	p.Apply([]core.Route{hidden, open})
+	for host, want := range map[string]string{"hidden.example.com": "noindex, nofollow", "open.example.com": "all"} {
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)
+		r.Host = host
+		p.ServeHTTP(w, r)
+		if got := w.Header().Values("X-Robots-Tag"); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %q", host, got)
+		}
+	}
+}

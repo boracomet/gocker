@@ -75,6 +75,9 @@ func (s *Service) createApp(c *gin.Context) {
 
 // draft checks who may create what, and every field.
 func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (draft, error) {
+	if err := s.fillShared(ctx, p, b.Env); err != nil {
+		return draft{}, err
+	}
 	now := core.Now()
 	d := draft{env: b.Env, vols: b.Volumes, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver,

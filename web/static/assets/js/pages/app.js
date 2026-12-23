@@ -4,11 +4,13 @@ import { t, tx, bytes, percent, clock, dateTime, around } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, confirm, tabs, toast, logView, empty, chart, copy, status, command, keepFocus } from '../ui.js';
 import { icon } from '../icons.js';
 import { can, go } from '../main.js';
-import { appState, deployState, deployTitle, deployMeta, isBusy, envEditor, publishError, noPort, publicOnly, readOnly, certTerms, portProblems } from '../parts.js';
+import { appState, deployState, deployTitle, deployMeta, isBusy, envEditor, publishError, noPort, publicOnly, readOnly, certTerms, portProblems, traffic } from '../parts.js';
 import { watchApps } from './home.js';
 import { codeScan } from './codescan.js';
 import { visits } from './visits.js';
 import { screen } from './terminal.js';
+import { tasks } from './tasks.js';
+import { files } from './files.js';
 
 const HERE = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const CHANGE = () => t('Saved. Publish again so the app uses it.', 'Kaydedildi. Uygulamanın kullanması için yeniden yayınlayın.');
@@ -40,7 +42,7 @@ export default async function app({ params, signal, refresh }) {
     a.share?.status === 'open' && h('div', { class: 'break' }, h('a', { href: a.share.url, target: '_blank', rel: 'noopener' }, a.share.url), ' ', h('span', { class: 'small muted' }, t('temporary', 'geçici'))),
     a.url && a.url === a.localUrl && [h('div', { class: 'small muted' }, onlyThere(), manage && h('a', { href: base + '/addresses' }, t('Add your own domain', 'Kendi alan adınızı ekleyin'))), elsewhere()]];
 
-  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && a.driver === 'docker' && ['terminal', t('Terminal', 'Terminal'), base + '/terminal'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
+  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && a.driver === 'docker' && ['terminal', t('Terminal', 'Terminal'), base + '/terminal'], manage && a.driver === 'docker' && ['files', t('Files', 'Dosyalar'), base + '/files'], manage && a.driver === 'docker' && ['tasks', t('Tasks', 'Görevler'), base + '/tasks'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
   let bar = strip();
   const top = [
     head(a.name, null, [
@@ -52,7 +54,7 @@ export default async function app({ params, signal, refresh }) {
   const needsPublish = (m) => { fill(m, note('info', CHANGE(), h('div', { style: 'margin-top:.5rem' }, btn(t('Publish now', 'Şimdi yayınla'), publish, { kind: 's primary' })))); m.scrollIntoView({ block: 'center' }); };
 
   if (tab === 'versions' && sub) return [...top, await version(sub)];
-  const page = { overview, versions, logs, variables, addresses, settings, scan: () => codeScan(a, signal), visits: () => visits(a, signal), terminal: () => manage && inside() }[tab];
+  const page = { overview, versions, logs, variables, addresses, settings, scan: () => codeScan(a, signal), visits: () => visits(a, signal), terminal: () => manage && inside(), tasks: () => tasks(a, sub, signal, refresh), files: () => files(a, signal) }[tab];
   if (!page) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
   return [...top, await page()];
 
@@ -71,6 +73,7 @@ export default async function app({ params, signal, refresh }) {
       if (m.points.length < 2) return;
       const o = { stepSeconds: m.stepSeconds, time: clock };
       box.append(card(t('Processor, last hour', 'İşlemci, son bir saat'), chart(m.points, [{ label: 'CPU', get: (p) => p.cpu }], { ...o, min: 5, format: percent, label: t('Processor use', 'İşlemci kullanımı') })), card(t('Memory, last hour', 'Bellek, son bir saat'), chart(m.points, [{ label: 'RAM', color: 2, get: (p) => p.memUsed }], { ...o, min: 1e7, format: bytes, label: t('Memory use', 'Bellek kullanımı') })));
+      box.append(...traffic(m.points, o, t('Network, last hour', 'Ağ, son bir saat'), t('Disk traffic, last hour', 'Disk trafiği, son bir saat')));
     }).catch(() => {});
     return h('div', { class: 'stack-l' },
       bad && note('bad', h('strong', null, tx(a.health) || publishError(a.latest) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad())),
@@ -124,12 +127,17 @@ export default async function app({ params, signal, refresh }) {
     if (!a.currentDeploymentId) return h('div', { class: 'card' }, empty(t('Nothing to show yet', 'Henüz gösterecek bir şey yok'), t('Publish the app first.', 'Önce uygulamayı yayınlayın.')));
     const msg = h('div');
     live(`/apps/${id}/logs?tail=300`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
-    return h('section', { class: 'stack-s' }, h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.')), msg, log.el);
+    const search = h('input', { class: 'input', type: 'search', style: 'max-width:300px', placeholder: t('Show only lines with…', 'Yalnızca şunu içeren satırlar…'), 'aria-label': t('Filter the output', 'Çıktıyı süz'), spellcheck: 'false', oninput: () => log.filter(search.value) });
+    return h('section', { class: 'stack-s' }, h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.')), search), msg, log.el);
   }
 
   async function variables() {
-    const { items } = await get(`/apps/${id}/env`, { signal }), editor = envEditor(items, true), msg = h('div');
-    return h('div', { class: 'stack' }, msg, h('section', { class: 'card' }, h('p', { class: 'muted', style: 'margin-bottom:1rem' }, t('Settings your app reads when it starts, such as passwords and keys. Stored encrypted; secret ones are never shown again.', 'Uygulamanızın başlarken okuduğu ayarlar: parolalar, anahtarlar gibi. Şifreli saklanır, gizli olanlar bir daha gösterilmez.')), 
+    const [{ items }, { items: shared }] = await Promise.all([get(`/apps/${id}/env`, { signal }), can('settings.manage') ? get('/variables', { signal }) : { items: [] }]), building = a.source === 'git' && a.driver === 'docker', editor = envEditor(items, true, building, shared), msg = h('div');
+    return h('div', { class: 'stack' }, msg, h('section', { class: 'card' }, h('p', { class: 'muted', style: 'margin-bottom:1rem' }, t('Settings your app reads when it starts, such as passwords and keys. Stored encrypted; secret ones are never shown again.', 'Uygulamanızın başlarken okuduğu ayarlar: parolalar, anahtarlar gibi. Şifreli saklanır, gizli olanlar bir daha gösterilmez.')),
+      building && h('details', { class: 'small', style: 'margin-bottom:1rem' }, h('summary', null, t('Does the build need a secret, such as a key for private packages?', 'Hazırlama sırasında gizli bir değer mi gerekiyor, örneğin özel paketlerin anahtarı?')), h('div', { class: 'stack-s muted' },
+        h('p', null, t('Choose “While building too” next to it. It is there while packages are installed and the app is built, and leaves no trace in the finished image. But the code that is built can read it, so choose only what is needed.', 'Yanındaki “Hazırlanırken de” seçeneğini işaretleyin. Değer, paketler kurulurken ve uygulama hazırlanırken kullanılır, bitmiş imajda iz bırakmaz. Ama hazırlanan kod onu okuyabilir; bu yüzden yalnızca gerekeni seçin.')),
+        h('p', null, t('With your own Dockerfile, write this where a command needs it:', 'Kendi Dockerfile’ınızı kullanıyorsanız, gereken komutta şunu yazın:')), h('code', { class: 'break' }, 'RUN --mount=type=secret,id=NPM_TOKEN NPM_TOKEN="$(cat /run/secrets/NPM_TOKEN)" npm ci'))),
+      
       locked ? h('div', { class: 'stack' }, readOnly(editor.el), lockedNote())
         : form({ onsubmit: async () => { const r = await put(`/apps/${id}/env`, { items: editor.get() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, editor.el)));
   }
@@ -145,7 +153,7 @@ export default async function app({ params, signal, refresh }) {
       return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
     };
     // Only the server knows the proxy's ports: a.url is right for the first name that works, and so for others of the same kind.
-    const href = (d) => { const first = a.domains.find((x) => x.status === 'active'); return d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
+    const href = (d) => { const first = a.domains.find((x) => x.status === 'active' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
     const answer = (d) => {
       const r = checked.get(d.id);
       if (!r || (d.lastError && d.lastError !== tx(r.message))) return d.lastError; // something newer happened
@@ -171,6 +179,14 @@ export default async function app({ params, signal, refresh }) {
           around(t('Using it accepts the {0}.', 'Kullanarak {0} kabul etmiş olursunuz.'), h('a', { href: 'https://www.cloudflare.com/website-terms/', target: '_blank', rel: 'noopener' }, t('terms of Cloudflare', 'Cloudflare koşullarını')))));
       refocus();
     };
+    // A name made from the machine's IP address by the public service sslip.io. It stays, unlike the temporary one.
+    const fromIP = () => {
+      const ip = proxy?.publicIps?.find((x) => !x.includes(':')) || '', example = ip || '203.0.113.10';
+      return card(t('Address from the IP address', 'IP adresinden adres'), form({ class: 'narrow', label: t('Create the address', 'Adresi oluştur'), onsubmit: async (v) => { const r = await post(`/apps/${id}/domains/ip`, { address: v.address }); toast(t('{0} is added', '{0} eklendi', r.item.host)); refresh(); } },
+        h('p', { class: 'muted' }, t('The other way without a domain: the free service sslip.io turns an IP address into a name. {0} leads to {1}. This address stays, and visitors come straight to this machine.', 'Alan adı olmadan ikinci yol: ücretsiz sslip.io hizmeti bir IP adresini ada çevirir. {0}, {1} adresine götürür. Bu adres kalıcıdır ve ziyaretçiler doğrudan bu makineye gelir.', `${a.slug}.${example.replaceAll('.', '-')}.sslip.io`, example)),
+        field('address', t('IP address of this machine', 'Bu makinenin IP adresi'), { mono: true, value: ip, placeholder: '203.0.113.10', required: false, help: t('Needs ports 80 and 443 open to the internet. An address in your own network, such as 192.168.1.20, works too, but only there and without https.', '80 ve 443 portlarının internete açık olması gerekir. 192.168.1.20 gibi kendi ağınızdaki bir adres de olur, ama yalnızca orada ve https olmadan çalışır.') }),
+        h('p', { class: 'small muted' }, t('For a real site use your own domain: this name changes when the machine gets another IP address, and it only works as long as sslip.io does.', 'Gerçek bir site için kendi alan adınızı kullanın: makinenin IP adresi değişirse bu ad da değişir ve yalnızca sslip.io çalıştığı sürece çalışır.'))));
+    };
     const draw = () => {
       if (manage) drawQuick();
       const refocus = keepFocus(list), blocked = portProblems(proxy?.httpProblem, a.domains.some((d) => d.https) && proxy?.httpsProblem);
@@ -182,7 +198,7 @@ export default async function app({ params, signal, refresh }) {
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again
     draw();
-    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), manage && card(t('Temporary address', 'Geçici adres'), quick), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { await post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https }); refresh(); } },
+    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), manage && card(t('Temporary address', 'Geçici adres'), quick), manage && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { await post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https }); refresh(); } },
       field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: 'blog.example.com', help: t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the public IP address of this machine (numbers like 203.0.113.10, your server provider shows them). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin dış IP adresini yazın (203.0.113.10 gibi sayılar, sunucu sağlayıcınız gösterir). Sonra alan adını buraya yazın.') }), check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, [t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet. ', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir. '), certTerms()]))));
   }
 
@@ -198,13 +214,14 @@ export default async function app({ params, signal, refresh }) {
     const tell = () => { if (proc) fill(where, folders().map((v) => h('div', { class: 'break' }, v.name, ' → ', h('code', null, 'GOCKER_VOLUME_' + v.name.toUpperCase().replaceAll('-', '_'))))); };
     tell();
     return h('div', { class: 'stack-l' }, msg,
-      h('section', { class: 'card' }, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, v); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
-        field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }),
+      h('section', { class: 'card' }, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, { ...v, tags: v.tags.split(',') }); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
+        h('div', { class: 'cols' }, field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }), field('tags', t('Tags', 'Etiketler'), { value: a.tags.join(', '), placeholder: t('shop, client A', 'mağaza, müşteri A'), help: t('For finding apps in the list. Separate them with commas.', 'Uygulamaları listede bulmak için. Virgülle ayırın.') })),
         git ? h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: a.branch, mono: true, disabled: locked }), field('rootDir', t('Folder', 'Klasör'), { value: a.rootDir, mono: true, disabled: locked, placeholder: t('top of the repository', 'deponun en üstü') })) : field('image', t('Image', 'İmaj'), { value: a.image, mono: true, help: a.source === 'image' && publicOnly() }),
         git && check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), a.autoDeploy),
         git && !proc && h('div', { class: 'cols' }, field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: a.buildMethod, options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }), field('dockerfile', 'Dockerfile', { value: a.dockerfile, mono: true })),
         git && field('buildCmd', t('Build command', 'Hazırlama komutu'), { value: a.buildCmd, mono: true, disabled: locked }), field('runCmd', t('Start command', 'Başlatma komutu'), { value: a.runCmd, mono: true, disabled: locked, help: t('Empty = the usual one.', 'Boş = olağan komut.') }),
         check('web', t('It is a web page or API', 'Bu bir web sayfası ya da API'), a.web, t('Gives it an address people can open.', 'İnsanların açabileceği bir adres verir.')),
+        a.web && check('noIndex', t('Keep it out of search engines', 'Arama motorlarından uzak tut'), a.noIndex, t('Asks Google and others not to list its pages. It is no lock: everybody with the address can still open it.', 'Google ve diğerlerinden sayfaları listelememesini ister. Bu bir kilit değildir: adresi bilen herkes yine açabilir.')),
         h('div', { class: 'cols' }, field('port', t('Port', 'Port'), { type: 'number', min: 0, max: 65535, value: a.port || '', help: noPort() }), field('healthPath', t('Health page', 'Sağlık sayfası'), { value: a.healthPath, mono: true, help: t('Leave it empty if unsure. A page inside your app, such as /healthz, that Gocker opens to see that a new version works.', 'Emin değilseniz boş bırakın. Yeni sürümün çalıştığını anlamak için Gocker’ın açtığı, uygulamanızın içindeki bir sayfa; örneğin /healthz.') })),
         !proc && h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })))),
       card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), locked ? h('div', { class: 'stack' }, h('div', null, vols, where), lockedNote()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),

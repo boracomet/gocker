@@ -99,6 +99,10 @@ type appItem struct {
 	CPUPercent  float64 `json:"cpuPercent"`
 	MemoryBytes uint64  `json:"memoryBytes"`
 	MemoryLimit uint64  `json:"memoryLimit"`
+	NetRx       uint64  `json:"netRx"` // bytes per second, as the next three
+	NetTx       uint64  `json:"netTx"`
+	DiskRead    uint64  `json:"diskRead"`
+	DiskWrite   uint64  `json:"diskWrite"`
 }
 
 func (s *Service) appList(c *gin.Context) {
@@ -125,7 +129,7 @@ func (s *Service) appList(c *gin.Context) {
 	items := []appItem{}
 	for _, a := range apps {
 		if u, ok := usage[a.ID]; ok && p.LevelOn(a) >= core.LevelView {
-			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit})
+			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit, u.NetRx, u.NetTx, u.DiskRead, u.DiskWrite})
 		}
 	}
 	httpx.OK(c, gin.H{"items": items})

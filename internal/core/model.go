@@ -1,5 +1,10 @@
 package core
 
+import (
+	"encoding/json"
+	"strings"
+)
+
 // App sources, drivers and states.
 const (
 	SourceGit      = "git"
@@ -39,7 +44,9 @@ type App struct {
 	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
 	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
-	Desired     string `json:"desired"`    // running or stopped
+	Tags        Tags   `json:"tags"`
+	NoIndex     bool   `json:"noIndex"` // ask search engines to leave its pages out
+	Desired     string `json:"desired"` // running or stopped
 	CurrentID   string `json:"currentDeploymentId"`
 	CreatedBy   string `json:"createdBy"`
 	CreatedAt   int64  `json:"createdAt"`
@@ -51,7 +58,23 @@ type EnvVar struct {
 	Key    string `json:"key"`
 	Value  string `json:"value"`
 	Secret bool   `json:"secret"` // the API never returns its value
+	Build  bool   `json:"build"`  // a secret the build needs too; others are always there while building
+	Shared string `json:"shared"` // the shared variable that gives value and secrecy, "" for one of its own
 }
+
+// Tags sort apps for people. They are kept with commas between them, so that an App can be compared with ==.
+type Tags string
+
+// List returns the single tags.
+func (t Tags) List() []string {
+	if t == "" {
+		return []string{}
+	}
+	return strings.Split(string(t), ",")
+}
+
+// MarshalJSON writes them as a list.
+func (t Tags) MarshalJSON() ([]byte, error) { return json.Marshal(t.List()) }
 
 // Volume is storage that survives deployments.
 type Volume struct {

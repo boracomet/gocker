@@ -29,6 +29,8 @@ type raw struct {
 	diskOK              bool
 	net                 map[string]netCount
 	netOK               bool
+	io                  map[string]netCount // bytes read and written, by disk
+	ioOK                bool
 	load1               float64
 	loadOK              bool
 	selfCPU             float64 // processor seconds of Gocker itself
@@ -93,6 +95,16 @@ func (h *hostSource) read(ctx context.Context) raw {
 				all[i.Name] = netCount{i.BytesRecv, i.BytesSent}
 			}
 			r.net, r.netOK = cards(all, isCard), true
+		}
+	})
+	h.part("disk traffic", func() {
+		if ds, err := disk.IOCountersWithContext(ctx); err == nil && len(ds) > 0 {
+			r.io, r.ioOK = map[string]netCount{}, true
+			for name, d := range ds {
+				if wholeDisk(name) {
+					r.io[name] = netCount{d.ReadBytes, d.WriteBytes}
+				}
+			}
 		}
 	})
 	if runtime.GOOS != "windows" {
@@ -175,6 +187,29 @@ func realInterface(name string) bool {
 	return true
 }
 
+// partition matches the names Linux gives to parts of a disk, whose bytes the disk itself counts too.
+var partition = regexp.MustCompile(`^((s|h|v|xv)d[a-z]+\d+|(nvme\d+n\d+|mmcblk\d+|nbd\d+)p\d+)$`)
+
+// wholeDisk leaves out everything that is built on another disk: partitions, volumes, RAID, files used as disks.
+func wholeDisk(name string) bool {
+	for _, p := range []string{"loop", "ram", "zram", "dm-", "md", "sr", "fd", "cd", "pass", "drbd", "bcache"} {
+		if strings.HasPrefix(name, p) {
+			return false
+		}
+	}
+	return !partition.MatchString(name)
+}
+
+// perSecond adds up what the counters gained. A new one or one that started again has no honest difference.
+func perSecond(prev, cur map[string]netCount, dt float64) (in, out uint64) {
+	for name, c := range cur {
+		if p, ok := prev[name]; ok && c.rx >= p.rx && c.tx >= p.tx {
+			in, out = in+c.rx-p.rx, out+c.tx-p.tx
+		}
+	}
+	return uint64(float64(in) / dt), uint64(float64(out) / dt)
+}
+
 // compute turns two readings into a sample.
 func compute(prev, cur raw) Reading {
 	r := Reading{Sample: Sample{At: cur.at.UnixMilli()}, Cores: runtime.NumCPU()}
@@ -188,16 +223,12 @@ func compute(prev, cur raw) Reading {
 		r.DiskUsed, r.DiskTotal, r.DiskOK = cur.diskUsed, cur.diskTotal, true
 	}
 	if dt := cur.at.Sub(prev.at).Seconds(); prev.netOK && cur.netOK && dt > 0 {
-		var rx, tx uint64
-		for name, c := range cur.net {
-			p, ok := prev.net[name]
-			// A new interface or a counter that started again has no honest difference.
-			if !ok || c.rx < p.rx || c.tx < p.tx {
-				continue
-			}
-			rx, tx = rx+c.rx-p.rx, tx+c.tx-p.tx
-		}
-		r.NetRx, r.NetTx, r.NetOK = uint64(float64(rx)/dt), uint64(float64(tx)/dt), true
+		r.NetRx, r.NetTx = perSecond(prev.net, cur.net, dt)
+		r.NetOK = true
+	}
+	if dt := cur.at.Sub(prev.at).Seconds(); prev.ioOK && cur.ioOK && dt > 0 {
+		r.DiskRead, r.DiskWrite = perSecond(prev.io, cur.io, dt)
+		r.IOOK = true
 	}
 	if cur.loadOK {
 		r.Load1, r.LoadOK = cur.load1, true

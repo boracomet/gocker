@@ -23,9 +23,11 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/deploy"
 	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/files"
 	"github.com/boracomet/gocker/internal/gitsrc"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/mail"
+	"github.com/boracomet/gocker/internal/mcp"
 	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/notify"
 	"github.com/boracomet/gocker/internal/proxy"
@@ -36,10 +38,13 @@ import (
 	"github.com/boracomet/gocker/internal/security"
 	"github.com/boracomet/gocker/internal/share"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/tasks"
 	"github.com/boracomet/gocker/internal/terminal"
 	"github.com/boracomet/gocker/internal/traffic"
 	"github.com/boracomet/gocker/internal/tunnel"
+	"github.com/boracomet/gocker/internal/update"
 	"github.com/boracomet/gocker/internal/uptime"
+	"github.com/boracomet/gocker/scripts"
 	"github.com/boracomet/gocker/web"
 )
 
@@ -170,11 +175,21 @@ func serve(ctx context.Context, cfg config.Config) error {
 	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
+	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
+	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
 
+	fresh := update.New(update.Options{
+		Store: st, Notify: notes, Audit: st, DataDir: cfg.DataDir, Version: version, Confirm: auth.RequireConfirm(),
+		Ready: func(context.Context) error { return canReplaceItself(cfg) },
+		Launch: func(ctx context.Context, script []byte, env []string, log string) error {
+			return launchInstaller(ctx, cfg, script, env, log)
+		},
+	}, scripts.Installer)
+	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, jobs, inside, assistants, fresh},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -204,7 +219,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, jobs.Run, fresh.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

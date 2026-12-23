@@ -2,18 +2,21 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 
@@ -61,8 +64,8 @@ func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 // CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
 func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, desired, current_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt)
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, desired, current_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt)
 		if err != nil {
 			return err
 		}
@@ -75,8 +78,8 @@ func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vo
 
 // UpdateApp saves the settings a person can change. State columns (desired, current_id) are left alone.
 func (s *Store) UpdateApp(ctx context.Context, a core.App) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, updated_at=? WHERE id=?`,
-		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, core.Now(), a.ID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, updated_at=? WHERE id=?`,
+		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, core.Now(), a.ID)
 	return err
 }
 
@@ -113,15 +116,40 @@ func envScope(appID, key string) string { return "app_env:" + appID + ":" + key 
 
 // Env returns the variables of an app with their plain values, sorted by key.
 func (s *Store) Env(ctx context.Context, appID string) ([]core.EnvVar, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT key, value_enc, secret FROM app_env WHERE app_id=? ORDER BY key`, appID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.key, e.value_enc, e.secret, e.build, e.shared, COALESCE(g.value_enc,''), COALESCE(g.secret,0)
+		FROM app_env e LEFT JOIN shared_env g ON g.key = e.shared WHERE e.app_id=? ORDER BY e.key`, appID)
 	return collect(rows, err, func(r scanner) (v core.EnvVar, err error) {
-		var sealed string
-		if err = r.Scan(&v.Key, &sealed, &v.Secret); err != nil {
+		var own, shared string
+		var secret bool
+		if err = r.Scan(&v.Key, &own, &v.Secret, &v.Build, &v.Shared, &shared, &secret); err != nil {
 			return v, err
 		}
-		v.Value, err = s.Box.Open(envScope(appID, v.Key), sealed)
+		if v.Shared == "" {
+			v.Value, err = s.Box.Open(envScope(appID, v.Key), own)
+			return v, err
+		}
+		v.Secret = secret
+		if shared != "" {
+			v.Value, err = s.Box.Open(sharedScope(v.Shared), shared)
+		}
 		return v, err
 	})
+}
+
+// BuildSecretsMark changes whenever the variables of an app were saved. It is made from the sealed values, which are
+// different every time, so it says nothing about the secrets themselves.
+func (s *Store) BuildSecretsMark(ctx context.Context, appID string) (string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.key, COALESCE(g.value_enc, e.value_enc) FROM app_env e LEFT JOIN shared_env g ON g.key = e.shared WHERE e.app_id=? AND e.build=1 ORDER BY e.key`, appID)
+	list, err := collect(rows, err, func(r scanner) (line string, err error) {
+		var key, sealed string
+		err = r.Scan(&key, &sealed)
+		return key + "=" + sealed, err
+	})
+	if err != nil || len(list) == 0 {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(strings.Join(list, "\n")))
+	return hex.EncodeToString(sum[:8]), nil
 }
 
 // SetEnv replaces all variables of an app.
@@ -134,11 +162,67 @@ func (s *Store) putEnv(ctx context.Context, tx *sql.Tx, appID string, env []core
 		return err
 	}
 	for _, v := range env {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO app_env (app_id, key, value_enc, secret) VALUES (?,?,?,?)`, appID, v.Key, s.Box.Seal(envScope(appID, v.Key), v.Value), v.Secret); err != nil {
+		value := v.Value
+		if v.Shared != "" {
+			value = "" // it is kept once, with the shared variable
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO app_env (app_id, key, value_enc, secret, build, shared) VALUES (?,?,?,?,?,?)`,
+			appID, v.Key, s.Box.Seal(envScope(appID, v.Key), value), v.Secret, v.Secret && v.Build, v.Shared); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func sharedScope(key string) string { return "shared_env:" + key }
+
+// SharedVar is a variable several apps can use.
+type SharedVar struct {
+	core.EnvVar
+	UpdatedAt int64
+	Apps      []string // the IDs of the apps that use it
+}
+
+// SharedEnv returns the shared variables with their values.
+func (s *Store) SharedEnv(ctx context.Context) ([]SharedVar, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, value_enc, secret, updated_at FROM shared_env ORDER BY key`)
+	list, err := collect(rows, err, func(r scanner) (v SharedVar, err error) {
+		var sealed string
+		if err = r.Scan(&v.Key, &sealed, &v.Secret, &v.UpdatedAt); err != nil {
+			return v, err
+		}
+		v.Value, err = s.Box.Open(sharedScope(v.Key), sealed)
+		return v, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	at := map[string]int{}
+	for i, v := range list {
+		at[v.Key] = i
+	}
+	rows, err = s.DB.QueryContext(ctx, `SELECT DISTINCT shared, app_id FROM app_env WHERE shared != '' ORDER BY shared, app_id`)
+	uses, err := collect(rows, err, func(r scanner) (u [2]string, err error) { return u, r.Scan(&u[0], &u[1]) })
+	for _, u := range uses {
+		if i, ok := at[u[0]]; ok {
+			list[i].Apps = append(list[i].Apps, u[1])
+		}
+	}
+	return list, err
+}
+
+// SetSharedVar adds a shared variable or replaces its value.
+func (s *Store) SetSharedVar(ctx context.Context, v core.EnvVar) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO shared_env (key, value_enc, secret, updated_at) VALUES (?,?,?,?)
+		ON CONFLICT (key) DO UPDATE SET value_enc=excluded.value_enc, secret=excluded.secret, updated_at=excluded.updated_at`,
+		v.Key, s.Box.Seal(sharedScope(v.Key), v.Value), v.Secret, core.Now())
+	return err
+}
+
+// DeleteSharedVar removes a shared variable. An app that uses it would lose the value, so the caller checks first.
+func (s *Store) DeleteSharedVar(ctx context.Context, key string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM shared_env WHERE key=?`, key)
+	return err
 }
 
 // Volumes returns the storage of an app.
