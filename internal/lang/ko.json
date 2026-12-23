@@ -320,7 +320,7 @@
 "Close the ports again (Terminal as administrator)": "포트 다시 닫기 (터미널을 관리자로)",
 "Close the temporary address?": "임시 주소를 닫을까요?",
 "Cloudflare did not give out an address. Please try again in a few minutes.": "Cloudflare가 주소를 내주지 않았어요. 몇 분 뒤에 다시 시도하세요.",
-"Cloudflare gave out an address, but it did not start to work. That is a problem on Cloudflare's side; please try again later.": "Cloudflare가 주소를 내줬지만 작동하지 않았어요. Cloudflare 쪽 문제이니 나중에 다시 시도하세요.",
+"Cloudflare gave out an address, but it did not start to work. The cause is usually on Cloudflare's side; please try again later.": "Cloudflare가 주소를 내줬지만 작동하지 않았어요. 원인은 대개 Cloudflare 쪽에 있으니 나중에 다시 시도하세요.",
 "Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site.": "Cloudflare가 trycloudflare.com으로 끝나는 무작위 주소를 내줘요. 주소를 아는 사람은 누구나 앱을 열 수 있어요. --stop을 쓰거나 Gocker가 다시 시작하면 끝나고, 다음 주소는 달라요. 시험용이며 실제 사이트에는 맞지 않아요.",
 "Cloudflare gives out only a few addresses in a short time, and that limit is reached. Please try again in a few minutes.": "Cloudflare는 짧은 시간에 주소를 몇 개만 내주는데, 그 한도에 도달했어요. 몇 분 뒤에 다시 시도하세요.",
 "Cloudflare gives {0} a random address. Everybody who knows it can open the app, until you close it or Gocker restarts. The first time Gocker may have to fetch the program cloudflared.": "Cloudflare가 {0}에 무작위 주소를 내줘요. 닫거나 Gocker가 다시 시작할 때까지 주소를 아는 사람은 누구나 앱을 열 수 있어요. 처음에는 Gocker가 cloudflared 프로그램을 받아야 할 수 있어요.",

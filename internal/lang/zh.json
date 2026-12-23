@@ -320,7 +320,7 @@
 "Close the ports again (Terminal as administrator)": "重新关闭端口（以管理员身份运行终端）",
 "Close the temporary address?": "关闭临时地址吗？",
 "Cloudflare did not give out an address. Please try again in a few minutes.": "Cloudflare 没有分配地址。请过几分钟再试。",
-"Cloudflare gave out an address, but it did not start to work. That is a problem on Cloudflare's side; please try again later.": "Cloudflare 分配了地址，但它一直没有生效。这是 Cloudflare 那边的问题，请稍后再试。",
+"Cloudflare gave out an address, but it did not start to work. The cause is usually on Cloudflare's side; please try again later.": "Cloudflare 分配了地址，但它一直没有生效。原因通常在 Cloudflare 那边，请稍后再试。",
 "Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site.": "Cloudflare 会分配一个以 trycloudflare.com 结尾的随机地址。知道这个地址的人都能打开应用。使用 --stop 或 Gocker 重启后它就会失效，下一个地址会不同。它用于试用，不适合正式网站。",
 "Cloudflare gives out only a few addresses in a short time, and that limit is reached. Please try again in a few minutes.": "Cloudflare 在短时间内只分配少量地址，现在已达到上限。请过几分钟再试。",
 "Cloudflare gives {0} a random address. Everybody who knows it can open the app, until you close it or Gocker restarts. The first time Gocker may have to fetch the program cloudflared.": "Cloudflare 会给 {0} 一个随机地址。在您关闭它或 Gocker 重启之前，知道这个地址的人都能打开应用。第一次使用时，Gocker 可能需要先获取 cloudflared 程序。",

@@ -320,7 +320,7 @@
 "Close the ports again (Terminal as administrator)": "ポートをもう一度閉じる（管理者としてターミナル）",
 "Close the temporary address?": "一時アドレスを閉じますか？",
 "Cloudflare did not give out an address. Please try again in a few minutes.": "Cloudflareからアドレスが発行されませんでした。数分後にもう一度お試しください。",
-"Cloudflare gave out an address, but it did not start to work. That is a problem on Cloudflare's side; please try again later.": "Cloudflareからアドレスは発行されましたが、使えるようになりませんでした。Cloudflare側の問題です。あとでもう一度お試しください。",
+"Cloudflare gave out an address, but it did not start to work. The cause is usually on Cloudflare's side; please try again later.": "Cloudflareからアドレスは発行されましたが、使えるようになりませんでした。多くの場合、原因はCloudflare側にあります。あとでもう一度お試しください。",
 "Cloudflare gives out a random address that ends in trycloudflare.com. Everybody who knows it can open the app. It ends with --stop or when Gocker restarts, and the next one is different. It is for trying things out, not for a real site.": "Cloudflareが、trycloudflare.comで終わるランダムなアドレスを発行します。アドレスを知っている人は誰でもアプリを開けます。--stopを使うかGockerが再起動すると終わり、次は別のアドレスになります。お試し用で、本番のサイトには向きません。",
 "Cloudflare gives out only a few addresses in a short time, and that limit is reached. Please try again in a few minutes.": "Cloudflareが短時間に発行するアドレスの数には限りがあり、その上限に達しました。数分後にもう一度お試しください。",
 "Cloudflare gives {0} a random address. Everybody who knows it can open the app, until you close it or Gocker restarts. The first time Gocker may have to fetch the program cloudflared.": "Cloudflareが{0}にランダムなアドレスを発行します。閉じるかGockerが再起動するまで、アドレスを知っている人は誰でもアプリを開けます。初回はGockerがcloudflaredというプログラムを取得する場合があります。",

@@ -210,8 +210,8 @@ var (
 		"Cloudflare kısa sürede yalnızca birkaç adres verir ve bu sınıra ulaşıldı. Lütfen birkaç dakika sonra tekrar deneyin.")
 	errNoConnection = problem("no_connection", "This machine could not connect to Cloudflare. Its network or firewall must allow outgoing connections to port 7844.",
 		"Bu makine Cloudflare'e bağlanamadı. Ağın ya da güvenlik duvarının 7844 numaralı porta giden bağlantılara izin vermesi gerekir.")
-	errNotReachable = problem("not_reachable", "Cloudflare gave out an address, but it did not start to work. That is a problem on Cloudflare's side; please try again later.",
-		"Cloudflare bir adres verdi ama adres çalışmaya başlamadı. Bu, Cloudflare tarafındaki bir sorun; lütfen daha sonra tekrar deneyin.")
+	errNotReachable = problem("not_reachable", "Cloudflare gave out an address, but it did not start to work. The cause is usually on Cloudflare's side; please try again later.",
+		"Cloudflare bir adres verdi ama adres çalışmaya başlamadı. Sebep genellikle Cloudflare tarafındadır; lütfen daha sonra tekrar deneyin.")
 	errLost = problem("lost", "The connection to Cloudflare was gone for too long, so the address no longer exists. You can get a new one.",
 		"Cloudflare bağlantısı çok uzun süre kesildi, bu yüzden adres artık yok. Yeni bir adres alabilirsiniz.")
 	errEnded = problem("ended", "The program behind the address ended by itself, so the address no longer exists. You can get a new one.",
