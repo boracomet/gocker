@@ -13,8 +13,15 @@ const (
 	maxTickets  = 1000
 )
 
-// ticket stands between the right password and the 2FA code. It is good for nothing else.
+// What a ticket is good for. One for the first purpose does not work for another.
+const (
+	forSignIn = "sign-in" // between the right password and the second step
+	forNewKey = "new-key" // to add a passkey
+	forProof  = "proof"   // to prove the second step again while signed in
+)
+
 type ticket struct {
+	purpose   string
 	userID    string
 	changedAt int64 // users.password_changed_at when the password was checked
 	expires   time.Time
@@ -31,24 +38,24 @@ func newTicketBox(now func() time.Time) *ticketBox {
 	return &ticketBox{now: now, m: map[string]*ticket{}}
 }
 
-func (b *ticketBox) issue(userID string, changedAt int64) string {
+func (b *ticketBox) issue(purpose, userID string, changedAt int64) string {
 	raw := core.NewSecret(32)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.m) >= maxTickets {
 		b.dropOld()
 	}
-	b.m[hashToken(raw)] = &ticket{userID: userID, changedAt: changedAt, expires: b.now().Add(ticketLife)}
+	b.m[hashToken(raw)] = &ticket{purpose: purpose, userID: userID, changedAt: changedAt, expires: b.now().Add(ticketLife)}
 	return raw
 }
 
 // use counts one try and returns the ticket while it is still good.
-func (b *ticketBox) use(raw string) (ticket, bool) {
+func (b *ticketBox) use(purpose, raw string) (ticket, bool) {
 	k := hashToken(raw)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t := b.m[k]
-	if t == nil {
+	if t == nil || t.purpose != purpose {
 		return ticket{}, false
 	}
 	if t.tries >= ticketTries || !t.expires.After(b.now()) {

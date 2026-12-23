@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 const backupFresh = 7 * 24 * time.Hour
@@ -38,7 +39,7 @@ func unreadableDB(title core.Text) *Check {
 }
 
 func (s *Service) twoFactor(ctx context.Context, _ *env) *Check {
-	n, ok := s.count(ctx, `SELECT COUNT(*) FROM users WHERE role_id IN ('owner','admin') AND disabled = 0 AND totp_on = 0`)
+	n, ok := s.count(ctx, `SELECT COUNT(*) FROM users u WHERE u.role_id IN ('owner','admin') AND u.disabled = 0 AND NOT `+store.TwoFactorOn)
 	switch {
 	case !ok:
 		return unreadableDB(core.T("Two-step sign-in", "İki adımlı giriş"))

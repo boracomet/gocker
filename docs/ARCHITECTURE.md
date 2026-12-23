@@ -20,10 +20,10 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/store` | SQLite, schema, shared queries |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
 | `internal/events` | live messages for browsers |
-| `internal/auth` | first-run setup, sign-in, 2FA, password rules, sessions, people, roles, invitations, API tokens, audit list |
+| `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
 | `internal/runtime` | the two drivers: `docker` (Docker or Podman, through the Engine API) and `process` (no containers) |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
-| `internal/gitsrc` | GitHub accounts, repositories, checkout, webhooks, branch checks |
+| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks |
 | `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates |

@@ -17,6 +17,9 @@ func totpScope(userID string) string { return "users:" + userID + ":totp_enc" }
 func (s *Service) useCode(ctx context.Context, p person, code string) (how string, err error) {
 	code = cleanCode(code)
 	if len(code) == 6 {
+		if !p.appOn {
+			return "", errCode // they pass with a passkey, and a code nobody set up proves nothing
+		}
 		secret, err := s.store.Box.Open(totpScope(p.id), p.totpEnc)
 		if err != nil {
 			return "", errCodeKey.With(err)
@@ -89,7 +92,7 @@ func (s *Service) postTwoFactorEnable(c *gin.Context) {
 		return
 	}
 	u, ctx := httpx.User(c), context.WithoutCancel(c.Request.Context())
-	codes := newRecoveryCodes()
+	codes := []string{}
 	if !s.ownCode(c, func() error {
 		// Reading and changing in one write transaction: a start in another tab cannot slip a secret nobody proved in between.
 		return s.store.Tx(ctx, func(tx *sql.Tx) error {
@@ -100,7 +103,7 @@ func (s *Service) postTwoFactorEnable(c *gin.Context) {
 			if err != nil {
 				return err
 			}
-			if p.twoFactor {
+			if p.appOn {
 				return errTwoFactorOn
 			}
 			if p.totpEnc == "" {
@@ -117,21 +120,31 @@ func (s *Service) postTwoFactorEnable(c *gin.Context) {
 			if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_on = 1, totp_last_step = ? WHERE id = ?`, step, p.id); err != nil {
 				return err
 			}
+			if p.twoFactor {
+				return nil // a passkey was there first, and the recovery codes made with it stay good
+			}
+			codes = newRecoveryCodes()
 			return replaceRecoveryCodes(ctx, tx, p.id, codes)
 		})
 	}) {
 		return
 	}
 	s.recordOwn(ctx, u, "auth.2fa_enable", nil)
-	s.tellAccount(ctx, u.UserID, core.T("Two-step sign-in is on", "İki adımlı giriş açıldı"),
-		core.T("From now on signing in to your Gocker account also needs a code from your phone. Keep your recovery codes in a safe place.",
-			"Bundan sonra Gocker hesabınıza girerken telefonunuzdaki kod da istenecek. Kurtarma kodlarınızı güvenli bir yerde saklayın."))
+	if len(codes) > 0 {
+		s.tellTwoFactorOn(ctx, u.UserID)
+	} else {
+		s.tellWayAdded(ctx, u.UserID)
+	}
 	httpx.OK(c, gin.H{"recoveryCodes": codes})
 }
 
 func (s *Service) postTwoFactorDisable(c *gin.Context) {
-	code, ok := bindCode(c)
-	if !ok {
+	var in struct {
+		Code    string `json:"code"`
+		Ticket  string `json:"ticket"`
+		Passkey *proof `json:"passkey"` // instead of a code, with the ticket of /me/2fa/ask
+	}
+	if !httpx.Bind(c, &in) {
 		return
 	}
 	u, ctx := httpx.User(c), context.WithoutCancel(c.Request.Context())
@@ -143,7 +156,15 @@ func (s *Service) postTwoFactorDisable(c *gin.Context) {
 		if !p.twoFactor {
 			return errTwoFactorOff
 		}
-		if _, err := s.useCode(ctx, p, code); err != nil {
+		if in.Passkey != nil {
+			if t, ok := s.tickets.use(forProof, in.Ticket); !ok || t.userID != p.id || !s.tickets.redeem(in.Ticket) {
+				return errPasskeyLate
+			}
+			err = s.usePasskey(ctx, p, asked(c, in.Ticket), *in.Passkey)
+		} else {
+			_, err = s.useCode(ctx, p, in.Code)
+		}
+		if err != nil {
 			return err
 		}
 		return s.store.Tx(ctx, func(tx *sql.Tx) error {
@@ -210,6 +231,9 @@ func replaceRecoveryCodes(ctx context.Context, tx *sql.Tx, userID string, codes 
 func clearTwoFactor(ctx context.Context, tx *sql.Tx, userID string) error {
 	res, err := tx.ExecContext(ctx, `UPDATE users SET totp_on = 0, totp_enc = '' WHERE id = ?`, userID)
 	if err := affected(res, err, core.ErrNotFound); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id = ?`, userID); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, userID)

@@ -42,7 +42,7 @@ func TestGitHubErrors(t *testing.T) {
 		{"down", 502, h(), `<html>`, needContents, "github_unreachable", "", 0},
 	}
 	for _, c := range cases {
-		err := githubError(c.status, c.h, []byte(c.body), c.need, false, now)
+		err := githubError(c.status, c.h, []byte(c.body), c.need, testToken, now)
 		text := asText(err)
 		if code(err) != c.want || !strings.Contains(text.EN, c.says) || text.TR == "" || apiStatus(err) != c.status {
 			t.Errorf("%s: %v", c.name, err)

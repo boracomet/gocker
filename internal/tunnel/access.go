@@ -14,6 +14,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 const (
@@ -220,7 +221,7 @@ func (s *Service) checkNames(ctx context.Context, a accessSettings) error {
 }
 
 func (s *Service) hasTwoFactor(ctx context.Context, userID string) (on bool, err error) {
-	err = s.o.Store.DB.QueryRowContext(ctx, `SELECT totp_on FROM users WHERE id = ?`, userID).Scan(&on)
+	err = s.o.Store.DB.QueryRowContext(ctx, `SELECT `+store.TwoFactorOn+` FROM users u WHERE u.id = ?`, userID).Scan(&on)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

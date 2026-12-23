@@ -23,9 +23,29 @@ import (
 //go:embed schema.sql
 var schema string
 
+// passkeys came with 0.3: a fingerprint or a security key as the second step.
+const passkeys = `
+CREATE TABLE passkeys (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0,
+  host TEXT NOT NULL, -- the name of the panel it works under
+  name TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX passkeys_user ON passkeys(user_id);`
+
+// githubApps came with 0.3: GitHub accounts that were approved on GitHub. token_enc then holds the key of the app.
+const githubApps = `
+ALTER TABLE git_accounts ADD COLUMN app_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE git_accounts ADD COLUMN app_slug TEXT NOT NULL DEFAULT '';
+ALTER TABLE git_accounts ADD COLUMN installation_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE git_accounts ADD COLUMN manage_url TEXT NOT NULL DEFAULT '';`
+
+// TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
+const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
+
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema}
+var migrations = []string{schema, passkeys, githubApps}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

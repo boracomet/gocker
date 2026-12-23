@@ -65,7 +65,15 @@ func (s *Service) postLogin(c *gin.Context) {
 		s.rehash(ctx, p, in.Password)
 	}
 	if p.twoFactor {
-		httpx.OK(c, gin.H{"twoFactor": true, "ticket": s.tickets.issue(p.id, p.changedAt)})
+		w, err := s.waysFor(c, p, forSignIn)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		httpx.OK(c, struct {
+			TwoFactor bool `json:"twoFactor"`
+			ways
+		}{true, w})
 		return
 	}
 	s.limit.reset(limits.account, account)
@@ -85,13 +93,14 @@ func (s *Service) rehash(ctx context.Context, p person, password string) {
 
 func (s *Service) postLoginTwoFactor(c *gin.Context) {
 	var in struct {
-		Ticket string `json:"ticket"`
-		Code   string `json:"code"`
+		Ticket  string `json:"ticket"`
+		Code    string `json:"code"`
+		Passkey *proof `json:"passkey"` // instead of a code
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	t, ok := s.tickets.use(in.Ticket)
+	t, ok := s.tickets.use(forSignIn, in.Ticket)
 	if !ok {
 		// Guessing tickets is hopeless, but it should not be free either.
 		if _, ok := s.allow(c, guardCode, ""); ok {
@@ -115,8 +124,15 @@ func (s *Service) postLoginTwoFactor(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	how, err := s.useCode(ctx, p, in.Code)
+	how := byPasskey
+	if in.Passkey != nil {
+		err = s.usePasskey(ctx, p, asked(c, in.Ticket), *in.Passkey)
+	} else {
+		how, err = s.useCode(ctx, p, in.Code)
+	}
 	switch {
+	case errors.Is(err, errPasskey):
+		s.wrongKey(ctx, p.principal(c.RemoteIP()), err)
 	case errors.Is(err, errCode):
 		s.wrongCode(ctx, p.principal(c.RemoteIP()))
 	case errors.Is(err, errCodeKey):

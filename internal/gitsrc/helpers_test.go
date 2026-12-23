@@ -76,6 +76,7 @@ type fakeGitHub struct {
 	calls    []string
 	n304     int
 	fileAuth []string
+	access   map[string]bool // tokens of apps that work now
 	override func(w http.ResponseWriter, r *http.Request) bool
 }
 
@@ -104,7 +105,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(v)
 	}
-	if a := r.Header.Get("Authorization"); a != "" && a != "Bearer "+testToken {
+	if a := r.Header.Get("Authorization"); a != "" && a != "Bearer "+testToken && !f.access[strings.TrimPrefix(a, "Bearer ")] {
 		reply(401, gin.H{"message": "Bad credentials"})
 		return
 	}

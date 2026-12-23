@@ -187,5 +187,8 @@ configure({
 });
 
 window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]:not([data-sticky])').forEach((d) => d.close()); route(); });
+// GitHub sends people back to the plain address of the panel. What it brings along goes to the page for repositories.
+const back = new URLSearchParams(location.search);
+if (['code', 'installation_id', 'setup_action'].some((k) => back.has(k))) history.replaceState(null, '', location.pathname + '#/repos?' + back);
 // Links from mails must reach their own page; everything else first asks who is signed in.
 if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else start();

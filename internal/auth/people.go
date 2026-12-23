@@ -9,6 +9,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 func (s *Service) getUsers(c *gin.Context) {
@@ -23,7 +24,7 @@ func (s *Service) getUsers(c *gin.Context) {
 		CreatedAt   int64  `json:"createdAt"`
 		LastLoginAt int64  `json:"lastLoginAt"`
 	}
-	rows, err := s.store.DB.QueryContext(c.Request.Context(), `SELECT u.id, u.email, u.name, u.role_id, r.name, u.totp_on, u.disabled, u.created_at, u.last_login_at
+	rows, err := s.store.DB.QueryContext(c.Request.Context(), `SELECT u.id, u.email, u.name, u.role_id, r.name, `+store.TwoFactorOn+`, u.disabled, u.created_at, u.last_login_at
 		FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.created_at, u.id`)
 	items, err := collect(rows, err, func(r *sql.Rows) (i item, err error) {
 		return i, r.Scan(&i.ID, &i.Email, &i.Name, &i.RoleID, &i.RoleName, &i.TwoFactor, &i.Disabled, &i.CreatedAt, &i.LastLoginAt)

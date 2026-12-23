@@ -101,22 +101,22 @@ func TestLimiterCountsParallelAttempts(t *testing.T) {
 func TestTicket(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1e9, 0)}
 	b := newTicketBox(clock.now)
-	raw := b.issue("u", 7)
+	raw := b.issue(forSignIn, "u", 7)
 	for i := range ticketTries {
-		if tk, ok := b.use(raw); !ok || tk.userID != "u" || tk.changedAt != 7 {
+		if tk, ok := b.use(forSignIn, raw); !ok || tk.userID != "u" || tk.changedAt != 7 {
 			t.Fatalf("try %d refused", i)
 		}
 	}
-	if _, ok := b.use(raw); ok {
+	if _, ok := b.use(forSignIn, raw); ok {
 		t.Error("a sixth try was allowed")
 	}
-	raw = b.issue("u", 7)
+	raw = b.issue(forSignIn, "u", 7)
 	clock.add(ticketLife)
-	if _, ok := b.use(raw); ok {
+	if _, ok := b.use(forSignIn, raw); ok {
 		t.Error("an expired ticket worked")
 	}
 	for range maxTickets + 10 {
-		raw = b.issue("u", 7)
+		raw = b.issue(forSignIn, "u", 7)
 	}
 	if len(b.m) > maxTickets {
 		t.Errorf("%d tickets kept", len(b.m))

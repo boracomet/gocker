@@ -61,6 +61,8 @@ type Service struct {
 	mu       sync.Mutex
 	deployer core.Deployer
 	states   map[string]*repoState
+	starts   map[string]appStart // by the random word GitHub gives back
+	tokens   map[string]appToken // by account
 }
 
 var (
@@ -75,6 +77,8 @@ func New(o Options) *Service {
 		jobs:      make(chan pushJob, hookQueue),
 		inspector: make(chan struct{}, 2),
 		states:    map[string]*repoState{},
+		starts:    map[string]appStart{},
+		tokens:    map[string]appToken{},
 	}
 	if o.DataDir != "" {
 		s.inspectDir = filepath.Join(o.DataDir, "inspect")
@@ -119,6 +123,10 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	acc.POST("", s.addAccount)
 	acc.DELETE("/:id", s.deleteAccount)
 	acc.GET("/:id/repos", s.accountRepos)
+	app := api.Group("/git/github", httpx.Need(core.CapReposManage))
+	app.POST("/start", s.startApp)
+	app.POST("/finish", s.finishApp)
+	app.POST("/refresh", s.refreshApps)
 
 	api.GET("/repos", s.listRepos)
 	api.POST("/repos", httpx.Need(core.CapReposManage), s.addRepo)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,11 @@ func (g *github) pausedFor(token string) error {
 func (g *github) pauseUntil(token string, until time.Time, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	for k, p := range g.paused { // the access of an app changes every hour
+		if !p.until.After(g.now()) {
+			delete(g.paused, k)
+		}
+	}
 	if key := sha256.Sum256([]byte(token)); until.IsZero() {
 		delete(g.paused, key)
 	} else {
@@ -167,7 +173,7 @@ func (g *github) do(ctx context.Context, c call) (int, http.Header, error) {
 
 func (g *github) refused(resp *http.Response, n need, token string) error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	err := githubError(resp.StatusCode, resp.Header, b, n, token == "", g.now())
+	err := githubError(resp.StatusCode, resp.Header, b, n, token, g.now())
 	if until := retryAfter(err); !until.IsZero() {
 		g.pauseUntil(token, until, err)
 	}
@@ -215,6 +221,9 @@ func (g *github) repo(ctx context.Context, token, full string) (ghRepo, error) {
 
 // repos lists what the token can see, newest push first. next is the page to continue with, 0 at the end.
 func (g *github) repos(ctx context.Context, token string, page int) (list []ghRepo, next int, err error) {
+	if isAppToken(token) {
+		return g.chosenRepos(ctx, token, page)
+	}
 	q := url.Values{"sort": {"pushed"}, "per_page": {itoa(pageSize)}, "page": {itoa(page)}}
 	_, h, err := g.do(ctx, call{path: "/user/repos?" + q.Encode(), token: token, out: &list})
 	if err != nil {
@@ -224,6 +233,22 @@ func (g *github) repos(ctx context.Context, token string, page int) (list []ghRe
 		next = page + 1
 	}
 	return list, next, nil
+}
+
+// chosenRepos lists what the person chose for our app. GitHub cannot sort this list, so only each page is in order.
+func (g *github) chosenRepos(ctx context.Context, token string, page int) (list []ghRepo, next int, err error) {
+	var out struct {
+		Repositories []ghRepo `json:"repositories"`
+	}
+	_, h, err := g.do(ctx, call{path: "/installation/repositories?per_page=" + itoa(pageSize) + "&page=" + itoa(page), token: token, out: &out})
+	if err != nil {
+		return nil, 0, err
+	}
+	slices.SortStableFunc(out.Repositories, func(a, b ghRepo) int { return b.PushedAt.Compare(a.PushedAt) })
+	if hasNext(h) {
+		next = page + 1
+	}
+	return out.Repositories, next, nil
 }
 
 func hasNext(h http.Header) bool { return strings.Contains(h.Get("Link"), `rel="next"`) }
@@ -385,19 +410,19 @@ func (g *github) createHook(ctx context.Context, token, full, target, secret str
 	var out ghHook
 	_, _, err := g.do(ctx, call{method: http.MethodPost, path: repoPath(full, "/hooks"), token: token, need: needWebhooks, in: in, out: &out})
 	if apiStatus(err) != http.StatusUnprocessableEntity {
-		return itoa(out.ID), hookError(err)
+		return itoa(out.ID), hookError(err, token)
 	}
 	// 422: a hook with this address is there already, left from an attempt whose answer got lost. Take it over.
 	var list []ghHook
 	if _, _, lerr := g.do(ctx, call{path: repoPath(full, "/hooks?per_page=100"), token: token, need: needWebhooks, out: &list}); lerr != nil {
-		return "", hookError(lerr)
+		return "", hookError(lerr, token)
 	}
 	for _, h := range list {
 		if h.Config.URL == target {
 			id := itoa(h.ID)
 			delete(in, "name")
 			_, _, perr := g.do(ctx, call{method: http.MethodPatch, path: repoPath(full, "/hooks/"+id), token: token, need: needWebhooks, in: in})
-			return id, hookError(perr)
+			return id, hookError(perr, token)
 		}
 	}
 	return "", core.Conflict("webhook_refused", core.T(
@@ -412,13 +437,13 @@ func (g *github) deleteHook(ctx context.Context, token, full, id string) error {
 	}
 	// Either somebody deleted it on GitHub already, or the token may not see it. Being able to list hooks tells which.
 	_, _, err = g.do(ctx, call{path: repoPath(full, "/hooks?per_page=1"), token: token, need: needWebhooks})
-	return hookError(err)
+	return hookError(err, token)
 }
 
 // hookError: GitHub hides hooks behind a 404 when the token may not manage them.
-func hookError(err error) error {
+func hookError(err error, token string) error {
 	if apiStatus(err) == http.StatusNotFound {
-		return core.Conflict("github_permission", permissionText(needWebhooks)).With(err)
+		return core.Conflict("github_permission", permissionText(needWebhooks, token)).With(err)
 	}
 	return err
 }

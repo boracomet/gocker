@@ -26,13 +26,21 @@ type account struct {
 	CreatedAt int64  `json:"createdAt"`
 	LastOKAt  int64  `json:"lastOkAt"`
 	LastError string `json:"lastError"`
+
+	App       bool   `json:"app"`       // approved on GitHub, not with a token
+	Installed bool   `json:"installed"` // the repositories were chosen
+	ManageURL string `json:"manageUrl"` // where they are chosen
 }
 
-const accountCols = `id, provider, name, login, created_at, last_ok_at, last_error`
+const accountCols = `id, provider, name, login, created_at, last_ok_at, last_error, app_id, app_slug, installation_id, manage_url`
 
 func scanAccount(row interface{ Scan(...any) error }, locale string) (a account, err error) {
-	err = row.Scan(&a.ID, &a.Provider, &a.Name, &a.Login, &a.CreatedAt, &a.LastOKAt, &a.LastError)
+	var app, slug, installation string
+	err = row.Scan(&a.ID, &a.Provider, &a.Name, &a.Login, &a.CreatedAt, &a.LastOKAt, &a.LastError, &app, &slug, &installation, &a.ManageURL)
 	a.LastError = unpackText(a.LastError).In(locale)
+	if a.App, a.Installed = app != "", installation != ""; a.App && a.ManageURL == "" {
+		a.ManageURL = installURL(slug)
+	}
 	return a, err
 }
 
@@ -122,7 +130,7 @@ func (s *Service) saveAccount(ctx context.Context, u ghUser, token, id string) (
 		var err error
 		if id != "" {
 			var login string
-			if err := tx.QueryRowContext(ctx, `SELECT login FROM git_accounts WHERE id=?`, id).Scan(&login); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT login FROM git_accounts WHERE id=? AND app_id=''`, id).Scan(&login); err != nil {
 				return store.NotFound(err)
 			}
 			if !strings.EqualFold(login, a.Login) {
@@ -132,7 +140,7 @@ func (s *Service) saveAccount(ctx context.Context, u ghUser, token, id string) (
 			}
 			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE id=?`, id).Scan(&a.ID, &a.CreatedAt)
 		} else {
-			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE provider=? AND login=? COLLATE NOCASE AND last_error<>'' ORDER BY created_at LIMIT 1`, a.Provider, a.Login).Scan(&a.ID, &a.CreatedAt)
+			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE provider=? AND login=? COLLATE NOCASE AND app_id='' AND last_error<>'' ORDER BY created_at LIMIT 1`, a.Provider, a.Login).Scan(&a.ID, &a.CreatedAt)
 		}
 		if renewed = err == nil; renewed {
 			_, err = tx.ExecContext(ctx, `UPDATE git_accounts SET name=?, token_enc=?, last_ok_at=?, last_error='' WHERE id=?`, a.Name, s.store.Box.Seal(tokenScope(a.ID), token), now, a.ID)
@@ -185,9 +193,10 @@ func tokenWarnings(h http.Header, now time.Time) []core.Text {
 func (s *Service) deleteAccount(c *gin.Context) {
 	id := c.Param("id")
 	ctx := context.WithoutCancel(c.Request.Context())
-	var login string
+	var login, slug, manage string
+	app, keyErr := s.ghApp(ctx, id) // an account whose key cannot be opened can still be removed
 	err := s.store.Tx(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT login FROM git_accounts WHERE id=?`, id).Scan(&login); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT login, app_slug, manage_url FROM git_accounts WHERE id=?`, id).Scan(&login, &slug, &manage); err != nil {
 			return store.NotFound(err)
 		}
 		// Private repositories stop working now; say so at once instead of at the next check.
@@ -202,7 +211,15 @@ func (s *Service) deleteAccount(c *gin.Context) {
 		return
 	}
 	s.audit.Record(ctx, httpx.User(c), "git.account.delete", "git_account", id, map[string]any{"name": login})
-	httpx.OK(c, nil)
+	s.dropToken(id)
+	left := ""
+	if slug != "" {
+		if keyErr != nil {
+			app.installation = ""
+		}
+		left = s.removeApp(ctx, app, slug, manage)
+	}
+	httpx.OK(c, gin.H{"left": left})
 }
 
 type remoteRepo struct {

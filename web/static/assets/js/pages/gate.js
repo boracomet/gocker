@@ -1,7 +1,8 @@
 // Everything before the panel: first setup, sign-in, forgotten password, invitations.
 import { get, post } from '../api.js';
 import { t, tx, lang, setLang, LANGS } from '../i18n.js';
-import { h, fill, btn, form, field, note, themeToggle } from '../ui.js';
+import { h, fill, btn, form, field, note, themeToggle, run } from '../ui.js';
+import { possible, use } from '../passkey.js';
 
 export function show(root, kind, token, query, done) {
   const box = h('div', { class: 'gate-box' }), again = () => show(root, kind, token, query, done);
@@ -65,16 +66,30 @@ async function setup(box, { query, done }) {
 async function login(box, { swap, done }) {
   fill(box, title(t('Sign in', 'Giriş yapın')), form({ label: t('Sign in', 'Giriş yap'), extra: h('a', { href: '#/forgot', onclick: (e) => { e.preventDefault(); swap('forgot'); } }, t('I forgot my password', 'Parolamı unuttum')), onsubmit: async (v) => {
     const r = await post('/auth/login', v, { quiet: true });
-    if (r.twoFactor) second(box, r.ticket, done, swap); else done();
+    if (r.twoFactor) second(box, r, done, swap); else done();
   } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' }), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' })));
   box.querySelector('input').focus();
 }
 
-function second(box, ticket, done, swap) {
-  const f = form({ label: t('Continue', 'Devam'), extra: btn(t('Start over', 'Baştan başla'), () => swap('login'), { kind: 'quiet' }), onsubmit: async (v) => { await post('/auth/login/2fa', { ticket, code: v.code.trim() }, { quiet: true }); done(); } },
-    h('div', { class: 'code-inputs' }, field('code', t('Code', 'Kod'), { autocomplete: 'one-time-code', inputmode: 'text', maxlength: 24, help: t('Lost your phone? Type one of your recovery codes instead.', 'Telefonunuz yanınızda değil mi? Kurtarma kodlarınızdan birini yazın.'), oninput: (e) => { if (/^\d{6}$/.test(e.target.value)) f.requestSubmit(); } })));
-  fill(box, title(t('One more step', 'Bir adım daha'), t('Open your authenticator app and type the 6-digit code.', 'Doğrulama uygulamanızı açıp 6 haneli kodu yazın.')), f);
-  box.querySelector('input').focus();
+// second asks for the other half of two-step sign-in. w tells which ways this person has here.
+function second(box, w, done, swap) {
+  const key = w.passkey && possible() && w.passkey;
+  let stop = new AbortController();
+  const over = () => btn(t('Start over', 'Baştan başla'), () => { stop.abort(); swap('login'); }, { kind: 'quiet' });
+  const f = form({ label: t('Continue', 'Devam'), extra: !key && over(), onsubmit: async (v) => { stop.abort(); await post('/auth/login/2fa', { ticket: w.ticket, code: v.code.trim() }, { quiet: true }); done(); } },
+    h('div', { class: 'code-inputs' }, field('code', w.app ? t('Code', 'Kod') : t('Recovery code', 'Kurtarma kodu'), { autocomplete: 'one-time-code', inputmode: 'text', maxlength: 24, help: w.app && t('Lost your phone? Type one of your recovery codes instead.', 'Telefonunuz yanınızda değil mi? Kurtarma kodlarınızdan birini yazın.'), oninput: (e) => { if (/^\d{6}$/.test(e.target.value)) f.requestSubmit(); } })));
+  const away = !key && w.elsewhere?.length > 0 && note('info', t('Your fingerprint only works where you added it: {0}', 'Parmak iziniz yalnızca eklediğiniz adreste çalışır: {0}', w.elsewhere.join(', ')));
+  if (!key) {
+    fill(box, title(t('One more step', 'Bir adım daha'), w.app ? t('Open your authenticator app and type the 6-digit code.', 'Doğrulama uygulamanızı açıp 6 haneli kodu yazın.') : t('Type one of your recovery codes.', 'Kurtarma kodlarınızdan birini yazın.')), away, f);
+    box.querySelector('input').focus();
+    return;
+  }
+  const enter = async () => { stop.abort(); stop = new AbortController(); await post('/auth/login/2fa', { ticket: w.ticket, passkey: await use(key, stop.signal) }, { quiet: true }); done(); };
+  const b = btn(t('Use my fingerprint', 'Parmak izimi kullan'), enter, { kind: 'primary', icon: 'finger' });
+  fill(box, title(t('One more step', 'Bir adım daha'), t('Confirm with your fingerprint, your face or your security key.', 'Parmak iziniz, yüzünüz ya da güvenlik anahtarınızla onaylayın.')), h('div', { class: 'row' }, b, over()),
+    h('details', null, h('summary', null, w.app ? t('Type a code instead', 'Bunun yerine kod yaz') : t('Use a recovery code instead', 'Bunun yerine kurtarma kodu kullan')), f));
+  b.focus();
+  run(b, () => enter().catch((e) => { if (e.status) throw e; })); // asked right away; when the browser does not want that, the button is there
 }
 
 async function forgot(box, { swap }) {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 const (
@@ -37,6 +38,7 @@ const (
 const (
 	byPassword = "password"
 	byCode     = "2fa"
+	byPasskey  = "passkey"
 	byRecovery = "recovery"
 	bySetup    = "setup"
 	byInvite   = "invite"
@@ -44,7 +46,8 @@ const (
 
 // pathsWithout2FA are the only ones open to somebody who still has to turn on 2FA.
 var pathsWithout2FA = []string{
-	"/me", "/me/password", "/me/2fa/start", "/me/2fa/enable", "/me/2fa/disable", "/me/2fa/recovery", "/auth/confirm", "/auth/logout",
+	"/me", "/me/password", "/me/2fa/start", "/me/2fa/enable", "/me/2fa/disable", "/me/2fa/recovery", "/me/2fa/ask", "/me/passkeys", "/me/passkeys/start",
+	"/auth/confirm", "/auth/logout",
 }
 
 // without2FAKey marks the context of a request to one of them.
@@ -86,7 +89,7 @@ type access struct {
 }
 
 const (
-	principalCols = `u.id, u.email, u.name, u.locale, u.role_id, u.totp_on, r.caps`
+	principalCols = `u.id, u.email, u.name, u.locale, u.role_id, ` + store.TwoFactorOn + `, r.caps`
 	sessionSelect = `SELECT s.last_seen_at, s.expires_at, s.confirmed_at, ` + principalCols + `
 		FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.id = u.role_id WHERE u.disabled = 0 AND s.id_hash = ?`
 	tokenSelect = `SELECT t.id, t.read_only, t.last_used_at, t.expires_at, ` + principalCols + `

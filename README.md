@@ -16,7 +16,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
-- **Two-step sign-in, password check, activity list, API keys.**
+- **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app. Password check, activity list, API keys.
 - **Resources, warnings and a security check** in plain words, with the command to copy for every fix.
 - **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
@@ -47,6 +47,8 @@ What this does not say: these are empty panels, before the first account. Your a
 ## What you can do with it
 
 ### 1. Put a website from GitHub online
+
+Press **Connect GitHub**, confirm on GitHub and choose there which repositories Gocker may read. There is no key to copy: the connection belongs to your account, may only read the code, and you can end it on GitHub at any time.
 
 Your repository holds a Node shop, a Go API or just a folder of HTML. Open **Apps → New app**, choose the repository and press the button. Gocker recognises the language, builds it, starts it and shows every step while it happens.
 

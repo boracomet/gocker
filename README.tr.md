@@ -4,14 +4,14 @@
 
 Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. Linux, macOS, Windows ve FreeBSD için tek ve küçük bir Go programı. [English](README.md)
 
-- **Kodunuz kendiliğinden yayında.** GitHub'ı bağlayın, bir depo seçin, bu kadar. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
+- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin, bu kadar; kopyalanacak anahtar yok. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
 - **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
-- **İki adımlı giriş, parola kontrolü, hareket listesi, API anahtarları.**
+- **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur. Parola kontrolü, hareket listesi, API anahtarları.
 - **Kaynak takibi, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla.
 - **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.

@@ -149,6 +149,7 @@ type client struct {
 	bearer string
 	ip     string
 	agent  string
+	host   string // the name the panel is opened by
 	tls    bool
 }
 
@@ -186,6 +187,9 @@ func (c *client) held(method, path string, body any, meanwhile func()) reply {
 	r.RemoteAddr = "192.0.2.1:5000"
 	if c.ip != "" {
 		r.RemoteAddr = c.ip + ":5000"
+	}
+	if c.host != "" {
+		r.Host = c.host
 	}
 	r.Header.Set("X-Gocker", "1")
 	r.Header.Set("User-Agent", c.agent)

@@ -81,6 +81,8 @@ func TestEveryAuditEntryHasAName(t *testing.T) {
 	e.enroll(c)
 	owner.want(200, "", "POST", "/users/can/reset-2fa", nil)
 	e.enroll(c)
+	c.at(webHost).addFinger(newFinger(t, nil))
+	c.want(200, "", "DELETE", "/me/passkeys/"+c.want(200, "", "GET", "/me/passkeys", nil).items()[0].(obj)["id"].(string), nil)
 	if err := e.s.DisableTwoFactor(ctx, p.email); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestEveryAuditEntryHasAName(t *testing.T) {
 	owner.want(200, "", "DELETE", "/users/can", nil)
 
 	want := []string{"auth.2fa_disable", "auth.2fa_enable", "auth.2fa_recovery", "auth.confirm_failed", "auth.login", "auth.login_failed", "auth.logout",
-		"auth.password_change", "auth.password_reset", "invite.accept", "invite.create", "invite.delete", "role.create", "role.delete", "role.update",
+		"auth.passkey_add", "auth.passkey_delete", "auth.password_change", "auth.password_reset", "invite.accept", "invite.create", "invite.delete", "role.create", "role.delete", "role.update",
 		"session.end", "session.end_others", "settings.security", "setup.complete", "token.create", "token.delete", "user.delete", "user.reset_2fa", "user.update"}
 	if got := e.actions("1"); !slices.Equal(got, want) {
 		t.Errorf("this test should see every action:\n%v\n%v", got, want)

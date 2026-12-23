@@ -140,7 +140,7 @@ func TestFailingChecksBackOff(t *testing.T) {
 		t.Errorf("the pause grew only to %v", last)
 	}
 	var problem string
-	if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem).EN != permissionText(needContents).EN {
+	if b.scan(&problem, `SELECT last_error FROM repos`); unpackText(problem).EN != permissionText(needContents, testToken).EN {
 		t.Errorf("last_error %q", problem)
 	}
 	// GitHub's own waiting time counts more than ours.

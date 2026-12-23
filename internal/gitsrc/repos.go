@@ -167,8 +167,19 @@ func tokenScope(accountID string) string { return "git_accounts:" + accountID + 
 
 // accountToken opens the token of an account. Call it right before the token is used.
 func (s *Service) accountToken(ctx context.Context, accountID string) (string, error) {
+	a := ghApp{account: accountID}
+	key, err := s.openKey(ctx, accountID, &a)
+	if err != nil || a.id == "" {
+		return key, err
+	}
+	a.key = key
+	return s.appToken(ctx, a)
+}
+
+// openKey opens what an account keeps: a token, or the private key of its app. Then it also fills in a.
+func (s *Service) openKey(ctx context.Context, accountID string, a *ghApp) (string, error) {
 	var sealed string
-	if err := s.store.DB.QueryRowContext(ctx, `SELECT token_enc FROM git_accounts WHERE id=?`, accountID).Scan(&sealed); err != nil {
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT token_enc, app_id, installation_id FROM git_accounts WHERE id=?`, accountID).Scan(&sealed, &a.id, &a.installation); err != nil {
 		return "", store.NotFound(err)
 	}
 	t, err := s.store.Box.Open(tokenScope(accountID), sealed)
@@ -204,7 +215,8 @@ func (s *Service) noteAccount(ctx context.Context, accountID string, err error) 
 	switch {
 	case err == nil:
 		_, werr = s.store.DB.ExecContext(ctx, `UPDATE git_accounts SET last_ok_at=?, last_error='' WHERE id=? AND (last_error<>'' OR last_ok_at<?)`, now, accountID, now-3600_000)
-	case errors.Is(err, errTokenRejected) || errors.Is(err, errTokenUnreadable):
+	case errors.Is(err, errTokenRejected) || errors.Is(err, errTokenUnreadable) || errors.Is(err, errAppRemoved):
+		s.dropToken(accountID)
 		_, werr = s.store.DB.ExecContext(ctx, `UPDATE git_accounts SET last_error=? WHERE id=?`, packText(asText(err)), accountID)
 	}
 	if werr != nil {

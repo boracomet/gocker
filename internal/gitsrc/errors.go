@@ -56,14 +56,20 @@ var (
 		"The GitHub account of this private repository was removed. Connect the account again, then connect this repository again.",
 		"Bu özel deponun GitHub hesabı kaldırılmış. Hesabı yeniden bağlayın, sonra bu depoyu yeniden bağlayın."))
 	errTokenUnreadable = core.Conflict("git_token_unreadable", core.T(
-		"Gocker cannot open the stored GitHub token any more. Connect the GitHub account again with a new token.",
-		"Gocker kayıtlı GitHub anahtarını artık açamıyor. GitHub hesabını yeni bir anahtarla yeniden bağlayın."))
+		"Gocker cannot open the stored key of this GitHub account any more. Disconnect the account and connect GitHub again.",
+		"Gocker bu GitHub hesabının kayıtlı anahtarını artık açamıyor. Hesabın bağlantısını kesip GitHub'ı yeniden bağlayın."))
 	errTokenRejected = core.Conflict("github_token_rejected", core.T(
 		"GitHub does not accept this token. It may have expired or been deleted. Create a new token on GitHub and connect the account again.",
 		"GitHub bu anahtarı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. GitHub'da yeni bir anahtar oluşturup hesabı yeniden bağlayın."))
 	errGitHubNotFound = core.Conflict("github_not_found", core.T(
 		"GitHub cannot find this repository, or the token is not allowed to see it. Check the name, and that the token includes this repository. If it belongs to an organisation, one of its owners may still have to approve the token.",
 		"GitHub bu depoyu bulamıyor ya da anahtarın onu görme izni yok. Adı ve anahtarın bu depoyu kapsadığını kontrol edin. Depo bir kuruluşa aitse, kuruluşun bir sahibinin anahtarı onaylaması gerekiyor olabilir."))
+	errAppTokenRejected = core.Conflict("github_token_rejected", core.T(
+		"GitHub did not accept Gocker's access just now. Please try again in a minute.",
+		"GitHub şu anda Gocker'ın erişimini kabul etmedi. Lütfen bir dakika sonra yeniden deneyin."))
+	errAppNotFound = core.Conflict("github_not_found", core.T(
+		"GitHub cannot find this repository, or you have not allowed Gocker to read it. Check the name, and add the repository with “Choose on GitHub” next to your account.",
+		"GitHub bu depoyu bulamıyor ya da Gocker'a onu okuma izni vermediniz. Adı kontrol edin ve hesabınızın yanındaki “GitHub'da seç” ile bu depoyu ekleyin."))
 	errGitHubDown = core.Unavailable("github_unreachable", core.T(
 		"We could not reach GitHub. Check the internet connection of this machine and try again in a few minutes.",
 		"GitHub'a ulaşamadık. Bu makinenin internet bağlantısını kontrol edip birkaç dakika sonra tekrar deneyin."))
@@ -96,7 +102,15 @@ func errCommitGone(sha, branch string) *core.Error {
 		"%s sürümü artık “%s” dalında yok. Bunun yerine en yeni sürümü yayınlayın.", short(sha), branch))
 }
 
-func permissionText(n need) core.Text {
+func permissionText(n need, token string) core.Text {
+	if isAppToken(token) {
+		if n == needWebhooks {
+			return core.T(
+				"This connection may not set up webhooks, because GitHub could not reach your panel when you made it. Gocker still checks the branch by itself. If you want webhooks, disconnect the account and connect GitHub again.",
+				"Bu bağlantının webhook kurma izni yok, çünkü siz bağlarken GitHub panelinize ulaşamıyordu. Gocker dalı yine kendisi kontrol eder. Webhook istiyorsanız hesabın bağlantısını kesip GitHub'ı yeniden bağlayın.")
+		}
+		return errAppNotFound.Message
+	}
 	switch n {
 	case needContents:
 		return core.T(
@@ -112,8 +126,8 @@ func permissionText(n need) core.Text {
 		"GitHub anahtarının bunu görme izni yok. GitHub'da anahtarı açıp Repository permissions → Metadata iznini “Read-only” yapın.")
 }
 
-// githubError explains a refused request. anonymous means that no token was sent.
-func githubError(status int, h http.Header, body []byte, n need, anonymous bool, now time.Time) error {
+// githubError explains a refused request.
+func githubError(status int, h http.Header, body []byte, n need, token string, now time.Time) error {
 	var b struct {
 		Message string `json:"message"`
 	}
@@ -124,7 +138,7 @@ func githubError(status int, h http.Header, body []byte, n need, anonymous bool,
 		msg := core.T(
 			"GitHub asks us to wait: there were too many requests.",
 			"GitHub beklememizi istiyor: çok fazla istek yapıldı.")
-		if anonymous {
+		if token == "" {
 			msg = core.T(
 				"GitHub allows only a few requests per hour without an account. Connecting a GitHub account removes this limit.",
 				"GitHub hesap bağlamadan saatte yalnızca birkaç isteğe izin veriyor. Bir GitHub hesabı bağlamak bu sınırı kaldırır.")
@@ -137,6 +151,8 @@ func githubError(status int, h http.Header, body []byte, n need, anonymous bool,
 		return (&core.Error{Status: http.StatusTooManyRequests, Code: "github_rate_limited", Message: msg}).With(cause)
 	}
 	switch {
+	case status == http.StatusUnauthorized && isAppToken(token):
+		return errAppTokenRejected.With(cause)
 	case status == http.StatusUnauthorized:
 		return errTokenRejected.With(cause)
 	case status == http.StatusForbidden && h.Get("X-GitHub-SSO") != "":
@@ -148,7 +164,9 @@ func githubError(status int, h http.Header, body []byte, n need, anonymous bool,
 			"The organisation of this repository does not allow this token. GitHub says: “%s”. Create a token that follows its rules, for example one that ends within a year.",
 			"Bu deponun kuruluşu bu anahtara izin vermiyor. GitHub'ın açıklaması: “%s”. Kuruluşun kurallarına uyan bir anahtar oluşturun; örneğin süresi bir yıldan kısa olsun.", cause.Message)).With(cause)
 	case status == http.StatusForbidden:
-		return core.Conflict("github_permission", permissionText(n)).With(cause)
+		return core.Conflict("github_permission", permissionText(n, token)).With(cause)
+	case status == http.StatusNotFound && isAppToken(token):
+		return errAppNotFound.With(cause)
 	case status == http.StatusNotFound:
 		return errGitHubNotFound.With(cause)
 	case status == http.StatusConflict && n == needContents:

@@ -18,8 +18,8 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `GET /setup` *open* | → `{needed: bool}` |
 | `POST /setup` *open* | `{token, name, email, password, locale}` → `{user: Me}` and the session cookie. `token` is the one-time setup token printed in the terminal. 409 `already_set_up` |
 | `POST /auth/password-check` *open* | `{password, email, name}` → `{score: 0-4, ok: bool, problems: [Text], tips: [Text]}` |
-| `POST /auth/login` *open* | `{email, password}` → `{user: Me}` or `{twoFactor: true, ticket}` |
-| `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) → `{user: Me}`; 503 `code_unreadable` when the panel's encryption key has changed (recovery codes still work) |
+| `POST /auth/login` *open* | `{email, password}` → `{user: Me}` or `{twoFactor: true, ticket, app: bool, passkey: Ask \| null, elsewhere: [host]}`. `app` tells whether codes from an authenticator app work, `elsewhere` lists other addresses this person has passkeys for |
+| `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) or `{ticket, passkey: Proof}` → `{user: Me}`; 400 `passkey_refused`, 503 `code_unreadable` when the panel's encryption key has changed (recovery codes still work) |
 | `POST /auth/logout` | → `{}` |
 | `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
 | `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person and deletes their API tokens |
@@ -27,7 +27,9 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `POST /auth/invite/:token` *open* | `{name, password, locale}` → `{user: Me}` |
 | `POST /auth/confirm` | `{password}` → `{}` |
 
-`Me`: `{id, email, name, locale, roleId, roleName, caps: [string], twoFactor: bool, mustEnableTwoFactor: bool, createdAt}`. `caps` is `["*"]` for owner and admin.
+`Me`: `{id, email, name, locale, roleId, roleName, caps: [string], twoFactor: bool, twoFactorApp: bool, mustEnableTwoFactor: bool, createdAt}`. `caps` is `["*"]` for owner and admin. `twoFactor` is true with an authenticator app or at least one passkey, `twoFactorApp` only with the app.
+
+Passkeys (fingerprint, face, security key) are a second step after the password, by WebAuthn with user verification. A passkey works only at the host name it was made for; browsers refuse addresses made of numbers and, except on localhost, plain http. All binary parts are base64url text without padding. `Ask`: `{challenge, host, ids: [string]}` for `navigator.credentials.get`. `Proof`: `{id, clientData, authData, signature}`; for a new key `{id, clientData, authData, publicKey}` with the public key as SPKI (ES256 or RS256).
 
 | Route | Body → answer |
 |---|---|
@@ -35,8 +37,13 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `PATCH /me` | `{name?, locale?}` → `{user: Me}` |
 | `POST /me/password` | `{current, password}` → `{}`; ends the other sessions. API tokens keep working and are named in the message to the person |
 | `POST /me/2fa/start` *confirm* | → `{secret, uri, qr}`; `qr` is a `data:image/svg+xml` or PNG URI |
-| `POST /me/2fa/enable` *confirm* | `{code}` → `{recoveryCodes: [string]}` (10, shown once) |
-| `POST /me/2fa/disable` *confirm* | `{code}` → `{}` |
+| `POST /me/2fa/enable` *confirm* | `{code}` → `{recoveryCodes: [string]}` (10, shown once; empty when another second step was already set up, the old codes stay) |
+| `POST /me/2fa/ask` | → `{ticket, app, passkey, elsewhere}` as in the answer of the sign-in, for `/me/2fa/disable` |
+| `POST /me/2fa/disable` *confirm* | `{code}` or `{ticket, passkey: Proof}` → `{}`; removes the authenticator app, every passkey and the recovery codes |
+| `GET /me/passkeys` | → `{items: [{id, name, host, createdAt, lastUsedAt}]}`; `name` is e.g. "Chrome · macOS" |
+| `POST /me/passkeys/start` *confirm* | → `{ticket, challenge, host, user: {id, name, displayName}, ids}` for `navigator.credentials.create`; the ticket works once, for five minutes. 409 `passkey_address`, 409 `too_many_passkeys` (10) |
+| `POST /me/passkeys` *confirm* | `{ticket, passkey: Proof}` → `{item, recoveryCodes: [string]}`; codes only with the first second step. 409 `passkey_known` |
+| `DELETE /me/passkeys/:id` *confirm* | → `{}`; 409 `last_way` for the only second step |
 | `POST /me/2fa/recovery` *confirm* | → `{recoveryCodes: [string]}` |
 | `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
 | `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
@@ -66,9 +73,12 @@ People and roles *(users.manage)*
 
 | Route | Body → answer |
 |---|---|
-| `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider, name, login, createdAt, lastOkAt, lastError}]}` |
-| `POST /git/accounts` *(repos.manage)* | `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself |
-| `DELETE /git/accounts/:id` *(repos.manage)* | → `{}` |
+| `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider, name, login, createdAt, lastOkAt, lastError, app: bool, installed: bool, manageUrl}]}`. `app`: approved on GitHub, not with a token. `installed`: the repositories were chosen. `manageUrl`: where they are chosen |
+| `POST /git/github/start` *(repos.manage)* | `{organisation?}` → `{action, manifest}`. The browser sends the field `manifest` to `action` as a form (POST); the person creates a private GitHub App there that may only read the chosen code. Works for an hour and only for whoever asked. `repository_hooks: write` is added when GitHub can reach the panel |
+| `POST /git/github/finish` *(repos.manage)* | `{code, state}` as GitHub sent them back to the panel's address → `{item}`; continue at `item.manageUrl`. 400 `github_start_unknown`: too old, used already, or somebody else's |
+| `POST /git/github/refresh` *(repos.manage)* | `{installationId?}` → `{connected}`: asks GitHub where the apps are installed. `connected` is the account with that installation, or `""` |
+| `POST /git/accounts` *(repos.manage)* | the way with a token, for scripts and for accounts from before 0.3: `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself |
+| `DELETE /git/accounts/:id` *(repos.manage)* | → `{left}`: also ends the access on GitHub. `left` is the page where the person can delete the empty app, `""` for a token |
 | `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}`; `connectedId` is empty for a connected repository that has no working account, so that it can be added again with this one |
 | `GET /repos` | → `{items: [Repo + {level, apps: n}]}` only what the role may see |
 | `POST /repos` *(repos.manage)* | `{accountId, fullName}` or `{cloneUrl}` for a public https address → `{item}` |
