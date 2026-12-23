@@ -108,7 +108,7 @@ func TestEveryAuditEntryHasAName(t *testing.T) {
 	want := []string{"auth.2fa_disable", "auth.2fa_enable", "auth.2fa_recovery", "auth.confirm_failed", "auth.login", "auth.login_failed", "auth.logout",
 		"auth.passkey_add", "auth.passkey_delete", "auth.password_change", "auth.password_reset", "invite.accept", "invite.create", "invite.delete", "role.create", "role.delete", "role.update",
 		"session.end", "session.end_others", "settings.security", "setup.complete", "token.create", "token.delete", "user.delete", "user.reset_2fa", "user.update"}
-	if got := e.actions("1"); !slices.Equal(got, want) {
+	if got := e.actions("1 = 1"); !slices.Equal(got, want) {
 		t.Errorf("this test should see every action:\n%v\n%v", got, want)
 	}
 	if got := e.actions(`COALESCE(json_extract(detail, '$.name'), '') = '' AND target_kind <> 'settings'`); len(got) > 0 {

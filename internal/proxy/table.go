@@ -19,9 +19,12 @@ type place struct {
 	app   *app
 	https bool
 	local bool // a name that only means something on this machine
+
+	redirect *core.Redirect // instead of app
 }
 
 type app struct {
+	id      string
 	name    string
 	target  string // host:port, "" while the app is stopped
 	forward *httputil.ReverseProxy
@@ -30,18 +33,20 @@ type app struct {
 func (p *Proxy) build(routes []core.Route) *table {
 	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
-		a := &app{name: r.AppName, target: r.Target}
+		a := &app{id: r.AppID, name: r.AppName, target: r.Target}
 		if a.target != "" {
 			a.forward = p.forwarder(a.name, a.target)
 		}
-		t.apps[r.AppID] = a
+		if r.Redirect == nil {
+			t.apps[r.AppID] = a
+		}
 		for _, h := range r.Hosts {
 			host := cleanHost(h.Host)
 			if _, taken := t.hosts[host]; host == "" || taken {
 				continue // the first app keeps the name
 			}
 			local := host == "localhost" || strings.HasSuffix(host, ".localhost")
-			t.hosts[host] = &place{app: a, https: h.HTTPS && !local, local: local}
+			t.hosts[host] = &place{app: a, https: h.HTTPS && !local, local: local, redirect: r.Redirect}
 		}
 	}
 	return t

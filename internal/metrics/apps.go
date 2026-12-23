@@ -28,12 +28,34 @@ func (s *Service) runApps(ctx context.Context) {
 			cleaned = s.now()
 		}
 		s.sampleApps(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+		for wait := true; wait; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				wait = false
+			case <-s.look:
+				s.lookAtApps(ctx)
+			}
 		}
 	}
+}
+
+// lookAtApps measures between two minutes, because somebody has the apps in front of them. The history stays as it is.
+func (s *Service) lookAtApps(ctx context.Context) {
+	found, now := s.collect(ctx), s.now().UnixMilli()
+	list := make([]AppUsage, 0, len(found))
+	for _, u := range found {
+		u.At = now
+		list = append(list, u)
+	}
+	slices.SortFunc(list, func(a, b AppUsage) int { return strings.Compare(a.AppID, b.AppID) })
+	if ctx.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	s.apps = list
+	s.mu.Unlock()
 }
 
 // collect asks the drivers what every running instance uses and adds them up per app.

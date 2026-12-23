@@ -7,6 +7,7 @@ import { appState, appIcon, deployState, deployTitle, deployMeta } from '../part
 
 export default async function home({ signal, refresh }) {
   watchApps(signal, refresh, 1200);
+  watchUsage(signal);
   const quiet = (p) => p.catch((e) => { if (e.name === 'AbortError' || e.status === 401) throw e; return null; });
   // The check can take many seconds when it has to look again. The page waits for it only a moment and fills it in later.
   const safety = can('security.view') && quiet(get('/security', { signal }));
@@ -65,7 +66,40 @@ export function watchApps(signal, refresh, ms, appId) {
 
 const gauge = (label, value, text) => h('div', { class: 'stack-s' }, h('div', { class: 'between small' }, h('span', null, label), h('span', { class: 'num muted' }, text)), meter(value, label));
 
-export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))));
+// usageRow is the processor and memory an app uses right now. It is empty while the app does not run.
+let figures = new Map();
+function usageRow(id) {
+  const row = h('div', { class: 'use small', 'data-use': id });
+  drawUsage(row);
+  return row;
+}
+function drawUsage(row) {
+  const u = figures.get(row.dataset.use);
+  row.hidden = !u;
+  if (!u) return row.replaceChildren();
+  const part = u.memoryLimit ? u.memoryBytes / u.memoryLimit * 100 : 0;
+  fill(row, h('span', null, h('span', { class: 'faint' }, t('Processor', 'İşlemci')), h('strong', { class: 'num' }, percent(u.cpuPercent))),
+    h('span', null, h('span', { class: 'faint' }, t('Memory', 'Bellek')), h('strong', { class: 'num' }, bytes(u.memoryBytes)), u.memoryLimit > 0 && h('span', { class: 'faint num' }, '/ ' + bytes(u.memoryLimit))),
+    u.memoryLimit > 0 && meter(part, t('Memory', 'Bellek')));
+}
+
+// watchUsage keeps the figures on all cards of the page fresh, for as long as somebody can see them.
+export function watchUsage(signal) {
+  let timer;
+  const look = async () => {
+    clearTimeout(timer);
+    const r = document.hidden ? null : await get('/metrics/apps', { signal, quiet: true }).catch(() => null);
+    if (signal.aborted) return;
+    if (r) { figures = new Map(r.items.map((u) => [u.appId, u])); document.querySelectorAll('[data-use]').forEach(drawUsage); }
+    timer = setTimeout(look, 10000);
+  };
+  const back = () => { if (!document.hidden) look(); };
+  document.addEventListener('visibilitychange', back, { signal });
+  signal.addEventListener('abort', () => clearTimeout(timer));
+  look();
+}
+
+export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))), usageRow(a.id));
 
 // Keeping "Only this machine" is a choice too. The access page remembers here that it was made.
 const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };

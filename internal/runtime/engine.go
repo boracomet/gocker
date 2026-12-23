@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -176,6 +177,10 @@ func apiNumber(v string) (n [2]int) {
 
 // do sends one request. The caller closes the body. An answer of 400 or more becomes an *apiError.
 func (e *engine) do(ctx context.Context, method, path string, q url.Values, body io.Reader, contentType string) (*http.Response, error) {
+	return e.send(ctx, method, path, q, body, contentType, nil)
+}
+
+func (e *engine) send(ctx context.Context, method, path string, q url.Values, body io.Reader, contentType string, extra http.Header) (*http.Response, error) {
 	if e.api != "" {
 		path = "/v" + e.api + path
 	}
@@ -187,6 +192,7 @@ func (e *engine) do(ctx context.Context, method, path string, q url.Values, body
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	maps.Copy(req.Header, extra)
 	res, err := e.http.Do(req)
 	if err != nil {
 		// url.Error repeats the address, and a build's address holds variables. Keep only the cause.

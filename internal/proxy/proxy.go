@@ -44,6 +44,8 @@ type Options struct {
 	Hooks     http.Handler
 	OnCert    func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
 
+	Seen func(Visit) // called after every request that went to an app; must be quick
+
 	ACME *acme.Client // directory address and HTTP client to use; nil = Let's Encrypt
 }
 
@@ -187,6 +189,8 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		showPage(w, r, pageStarting()) // a 404 would tell search engines that the site is gone
 	case to == nil:
 		showPage(w, r, pageUnknown())
+	case to.redirect != nil:
+		sendOn(w, r, to.redirect)
 	case to.app.target == "":
 		showPage(w, r, pageStopped(to.app.name))
 	default:
@@ -210,7 +214,44 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 		}
 	}
 	_ = w.ctl.EnableFullDuplex() // an app may answer while the upload still runs
+	if p.o.Seen != nil {
+		path, begin := r.URL.Path, time.Now()
+		defer func() {
+			took := time.Since(begin)
+			if w.taken { // an open connection says nothing about how fast the app is
+				took = 0
+			}
+			p.o.Seen(Visit{AppID: to.id, Path: path, Status: w.status, Bytes: w.sent, Took: took})
+		}()
+	}
 	to.forward.ServeHTTP(w, r)
+}
+
+// Visit is one request that an app answered.
+type Visit struct {
+	AppID  string
+	Path   string
+	Status int // 0 when the visitor left before an answer
+	Bytes  int64
+	Took   time.Duration // 0 for connections that stay open, such as WebSockets
+}
+
+// sendOn leads a visitor to another address. The host comes from the owner alone: a path begins with a slash.
+func sendOn(w http.ResponseWriter, r *http.Request, to *core.Redirect) {
+	u := to.Target
+	if to.KeepPath {
+		u = strings.TrimSuffix(u, "/") + r.URL.EscapedPath()
+		if r.URL.RawQuery != "" {
+			u += "?" + r.URL.RawQuery
+		}
+	}
+	code := http.StatusFound
+	w.Header().Set("Cache-Control", "no-store")
+	if to.Permanent {
+		code = http.StatusMovedPermanently
+		w.Header().Set("Cache-Control", "max-age=3600") // browsers may keep a 301 for ever, but the owner can change it
+	}
+	http.Redirect(w, r, u, code)
 }
 
 // toHTTPS sends a visitor to the same page over a secure connection. host is one of our own names,

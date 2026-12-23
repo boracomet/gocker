@@ -57,6 +57,13 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, error) {
 			routes[i].Hosts = append(routes[i].Hosts, core.RouteHost{Host: d.Host, HTTPS: d.HTTPS})
 		}
 	}
+	redirects, err := s.redirects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range redirects {
+		routes = append(routes, core.Route{Hosts: []core.RouteHost{{Host: r.Host, HTTPS: r.HTTPS}}, Redirect: &core.Redirect{Target: r.Target, KeepPath: r.KeepPath, Permanent: r.Permanent}})
+	}
 	return routes, nil
 }
 

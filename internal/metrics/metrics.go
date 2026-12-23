@@ -15,6 +15,7 @@ const (
 	idleEvery    = 10 * time.Second // nobody is watching
 	watchedEvery = 2 * time.Second  // somebody has the live view open
 	appsEvery    = time.Minute
+	appsFresh    = 8 * time.Second // while somebody looks at them
 	primeGap     = 500 * time.Millisecond // between the two readings behind the first CPU figure
 	maxWatchers  = 64
 	maxPerPerson = 8 // so one person or token cannot take the live view from everybody else
@@ -65,6 +66,7 @@ type Service struct {
 	now     func() time.Time
 	prime   time.Duration
 	wake    chan struct{} // a new watcher wants the faster pace
+	look    chan struct{} // somebody looks at the apps and wants newer figures
 
 	mu       sync.Mutex
 	latest   Reading
@@ -94,6 +96,7 @@ func New(o Options) *Service {
 		st: o.Store, drivers: o.Drivers, dataDir: dir,
 		src: &hostSource{dir: dir}, now: time.Now, prime: primeGap,
 		wake:     make(chan struct{}, 1),
+		look:     make(chan struct{}, 1),
 		watchers: map[chan events.Message]string{},
 		ring:     ring{size: int(time.Hour / idleEvery)},
 		fine:     bucket{width: idleEvery.Milliseconds()},

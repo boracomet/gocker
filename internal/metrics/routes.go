@@ -19,7 +19,7 @@ import (
 func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/system", httpx.Need(core.CapMonitoring), s.system)
 	api.GET("/metrics", s.metrics) // the needed right depends on ?app=
-	api.GET("/metrics/apps", httpx.Need(core.CapMonitoring), s.appList)
+	api.GET("/metrics/apps", s.appList) // only what the person may see
 	api.GET("/metrics/stream", httpx.Need(core.CapMonitoring), s.stream)
 }
 
@@ -108,10 +108,17 @@ func (s *Service) appList(c *gin.Context) {
 		return
 	}
 	usage := map[string]AppUsage{}
-	oldest := s.now().Add(-3 * appsEvery).UnixMilli()
+	oldest, newest := s.now().Add(-3*appsEvery).UnixMilli(), int64(0)
 	for _, u := range s.AppUsage() {
+		newest = max(newest, u.At)
 		if u.At >= oldest {
 			usage[u.AppID] = u
+		}
+	}
+	if newest < s.now().Add(-appsFresh).UnixMilli() {
+		select {
+		case s.look <- struct{}{}: // for the next request; nobody waits for the drivers
+		default:
 		}
 	}
 	p := httpx.User(c)

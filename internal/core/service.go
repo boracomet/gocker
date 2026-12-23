@@ -125,6 +125,15 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
+
+	Redirect *Redirect // instead of an app
+}
+
+// Redirect sends the visitors of a host to another address.
+type Redirect struct {
+	Target    string // "https://example.com" or with a path
+	KeepPath  bool   // add the path and query the visitor asked for
+	Permanent bool
 }
 
 // RouteHost is one host name of a Route.

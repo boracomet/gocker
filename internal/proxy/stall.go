@@ -23,6 +23,9 @@ type answer struct {
 	ctl   *http.ResponseController
 	stall time.Duration
 	taken bool // by a WebSocket; its connection has its own rules
+
+	status int   // that was sent
+	sent   int64 // bytes of the body
 }
 
 func newAnswer(w http.ResponseWriter, stall time.Duration) *answer {
@@ -39,8 +42,19 @@ func (a *answer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return c, rw, err
 }
 
+func (a *answer) WriteHeader(code int) {
+	if a.status == 0 && code >= 200 {
+		a.status = code
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
 func (a *answer) Write(b []byte) (n int, err error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
 	err = a.timed(func() error { n, err = a.ResponseWriter.Write(b); return err })
+	a.sent += int64(n)
 	return n, err
 }
 

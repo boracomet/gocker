@@ -22,6 +22,8 @@ type DockerOptions struct {
 	// Dir keeps the random name of this panel, which marks its containers. Without it every panel
 	// on the same engine shares one name.
 	Dir string
+	// Logins returns the sign-ins for registries with private images; nil when there are none.
+	Logins func(ctx context.Context) []Login
 }
 
 // Docker runs apps in containers, with Docker or anything that speaks its API.

@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,6 +115,18 @@ func (s *Service) addDomain(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": domainFor(p, d)})
 }
 
+func errTaken() *core.Error {
+	e := core.Conflict("domain_taken", core.T("This name is already in use here. A name can only lead to one place.", "Bu ad burada zaten kullanılıyor. Bir ad yalnızca tek bir yere götürebilir."))
+	e.Field = "host"
+	return e
+}
+
+func (s *Service) panelName(host string) bool {
+	return s.o.PanelNames != nil && slices.ContainsFunc(s.o.PanelNames(), func(n string) bool {
+		return strings.EqualFold(strings.TrimSuffix(n, "."), host)
+	})
+}
+
 func (s *Service) newDomain(ctx context.Context, app core.App, host string, https bool) (core.Domain, error) {
 	var d core.Domain
 	if !app.Web || app.Port == 0 {
@@ -123,16 +136,14 @@ func (s *Service) newDomain(ctx context.Context, app core.App, host string, http
 	if err != nil {
 		return d, err
 	}
-	taken := core.Conflict("domain_taken", core.T("This name is already in use here. A name can only lead to one place.", "Bu ad burada zaten kullanılıyor. Bir ad yalnızca tek bir yere götürebilir."))
-	taken.Field = "host"
+	taken := errTaken()
 	// Browsers send a cookie to every port of a name, so an app under a name of the panel would get its sessions.
-	isPanel := func() bool {
-		return s.o.PanelNames != nil && slices.ContainsFunc(s.o.PanelNames(), func(n string) bool {
-			return strings.EqualFold(strings.TrimSuffix(n, "."), host)
-		})
-	}
+	isPanel := func() bool { return s.panelName(host) }
 	if isPanel() {
 		return d, taken
+	}
+	if leads, err := s.isRedirect(ctx, host); err != nil || leads {
+		return d, cmp.Or(err, error(taken))
 	}
 	have, err := s.st.Domains(ctx, app.ID)
 	if err != nil {

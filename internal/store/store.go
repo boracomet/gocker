@@ -38,14 +38,42 @@ ALTER TABLE git_accounts ADD COLUMN app_slug TEXT NOT NULL DEFAULT '';
 ALTER TABLE git_accounts ADD COLUMN installation_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE git_accounts ADD COLUMN manage_url TEXT NOT NULL DEFAULT '';`
 
-// remoteCopies came with 0.3: backups in a storage somewhere else. A row outlives the file on this machine.
-const remoteCopies = `
-CREATE TABLE remote_copies (
+// version03 is what came with 0.3.
+const version03 = `
+CREATE TABLE remote_copies ( -- backups in a storage somewhere else; a row outlives the file on this machine
   id TEXT PRIMARY KEY, -- of the backup
   kind TEXT NOT NULL, app_id TEXT NOT NULL DEFAULT '', app_name TEXT NOT NULL DEFAULT '', file TEXT NOT NULL,
   size INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
   attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
   auto INTEGER NOT NULL DEFAULT 0 -- made by the schedule
+) STRICT;
+CREATE TABLE registries ( -- where private images come from
+  id TEXT PRIMARY KEY, host TEXT NOT NULL UNIQUE, username TEXT NOT NULL, secret_enc TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE redirects ( -- names that lead to another address
+  id TEXT PRIMARY KEY, host TEXT NOT NULL UNIQUE COLLATE NOCASE, target TEXT NOT NULL, https INTEGER NOT NULL DEFAULT 1,
+  keep_path INTEGER NOT NULL DEFAULT 1, permanent INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE traffic ( -- what visitors asked of an app within a few minutes
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, at INTEGER NOT NULL,
+  requests INTEGER NOT NULL, refused INTEGER NOT NULL, failed INTEGER NOT NULL, bytes INTEGER NOT NULL, times TEXT NOT NULL,
+  PRIMARY KEY (app_id, at)
+) STRICT;
+CREATE INDEX traffic_at ON traffic(at);
+CREATE TABLE checks ( -- addresses that are asked again and again
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, method TEXT NOT NULL, every INTEGER NOT NULL, timeout INTEGER NOT NULL,
+  expect INTEGER NOT NULL DEFAULT 0, keyword TEXT NOT NULL DEFAULT '', fails INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'new', since INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
+  last_at INTEGER NOT NULL DEFAULT 0, last_ms INTEGER NOT NULL DEFAULT 0, cert_until INTEGER NOT NULL DEFAULT 0, cert_told INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE check_history (
+  check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE, at INTEGER NOT NULL,
+  total INTEGER NOT NULL, bad INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (check_id, at)
+) STRICT;
+CREATE TABLE check_incidents (
+  id TEXT PRIMARY KEY, check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
 ) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
@@ -53,7 +81,7 @@ const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, remoteCopies}
+var migrations = []string{schema, passkeys, githubApps, version03}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

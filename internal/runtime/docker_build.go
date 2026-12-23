@@ -62,6 +62,7 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		tag:    imagePrefix + r.App.Slug + ":" + strconv.Itoa(r.Number) + "-" + core.NewSecret(10),
 		labels: labels{labelImagePanel: panel, labelImageApp: r.App.ID, labelImageDeployment: r.DeploymentID},
 		args:   args,
+		logins: d.logins(ctx),
 	}
 	docker := ""
 	if !e.podman { // Podman builds modern Dockerfiles through the API
@@ -175,6 +176,7 @@ type buildJob struct {
 	tag    string
 	labels labels
 	args   map[string]string
+	logins []Login
 }
 
 // build uses the engine's own builder.
@@ -191,7 +193,7 @@ func (e *engine) build(ctx context.Context, j buildJob, source io.Reader, log io
 		"t": {j.tag}, "dockerfile": {dockerfileName}, "rm": {"1"}, "forcerm": {"1"},
 		"buildargs": {string(args)}, "labels": {string(labels)},
 	}
-	res, err := e.do(ctx, http.MethodPost, "/build", q, source, "application/x-tar")
+	res, err := e.send(ctx, http.MethodPost, "/build", q, source, "application/x-tar", buildLogins(j.logins))
 	if err != nil {
 		return err
 	}
@@ -210,8 +212,16 @@ func needsBuildKit(err error) bool {
 
 // buildWithCLI runs "docker build" with BuildKit. The source arrives on its standard input.
 func buildWithCLI(ctx context.Context, docker, host string, j buildJob, source io.Reader, log io.Writer) error {
+	conf, remove, err := cliConfig(j.logins)
+	if err != nil {
+		return err
+	}
+	defer remove()
 	cmd := exec.Command(docker, cliArgs(j)...)
 	cmd.Env = cliEnv(host, j.args)
+	if conf != "" {
+		cmd.Env = append(cmd.Env, "DOCKER_CONFIG="+conf) // the last one counts
+	}
 	cmd.Dir = filepath.Dir(docker) // not a folder where others can leave files
 	cmd.Stdin = source
 	return runToEnd(ctx, cmd, log)

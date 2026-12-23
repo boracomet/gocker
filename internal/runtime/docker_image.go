@@ -174,7 +174,7 @@ func (d *Docker) pullImage(ctx context.Context, e *engine, ref string, log io.Wr
 		log = io.Discard
 	}
 	name, tag := splitImage(ref)
-	res, err := e.do(ctx, http.MethodPost, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, nil, "")
+	res, err := e.post(ctx, "/images/create", url.Values{"fromImage": {name}, "tag": {tag}}, d.withLogin(ctx, name))
 	if err == nil {
 		err = progress(res.Body, log)
 		res.Body.Close()

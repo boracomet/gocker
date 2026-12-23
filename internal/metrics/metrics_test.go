@@ -208,7 +208,7 @@ func TestAppsAndAccess(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
 		return w.Code, w.Body.String()
 	}
-	for url, want := range map[string]int{"/metrics?app=a": 200, "/metrics?app=b": 404, "/metrics?app=nope": 404, "/metrics": 403, "/system": 403, "/metrics/apps": 403, "/metrics/stream": 403} {
+	for url, want := range map[string]int{"/metrics?app=a": 200, "/metrics?app=b": 404, "/metrics?app=nope": 404, "/metrics": 403, "/system": 403, "/metrics/apps": 200, "/metrics/stream": 403} {
 		if code, _ := get(viewA, url); code != want {
 			t.Errorf("%s: %d, want %d", url, code, want)
 		}
