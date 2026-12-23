@@ -22,8 +22,9 @@ const keptSuffix = ".before-restore"
 // PutPanelBack puts a panel backup into a data folder. It refuses while a panel works with that folder.
 // Everything is unpacked beside the old files and checked before any of them is touched; the old ones are
 // kept as *.before-restore. The archive is not trusted: it may come from anywhere. note is what the person
-// has to know although it worked, usually nothing.
-func PutPanelBack(archivePath, dataDir string) (note core.Text, err error) {
+// has to know although it worked, usually nothing. source is what store.Open gets: with PostgreSQL its content is
+// replaced, and kept as a file like the others.
+func PutPanelBack(archivePath, dataDir, source string) (note core.Text, err error) {
 	release, err := Lock(dataDir)
 	if err != nil {
 		return note, err
@@ -68,15 +69,41 @@ func PutPanelBack(archivePath, dataDir string) (note core.Text, err error) {
 	if err := checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
 		return note, errNewerPanel.With(err)
 	}
+	var fill func() error
+	if store.IsPostgres(source) {
+		db, err := store.Open(source, nil)
+		if err != nil {
+			return note, err
+		}
+		defer db.Close()
+		alone, err := db.Alone(ctx)
+		if err != nil {
+			return note, err
+		}
+		defer alone()
+		if err := s.need(dataDir, 2*m.size()); err != nil {
+			return note, err
+		}
+		if err := createFile(filepath.Join(tmp, replacedName), func(io.Writer) error { return nil }); err != nil {
+			return note, err
+		}
+		if err := db.Snapshot(ctx, filepath.Join(tmp, replacedName)); err != nil {
+			return note, err
+		}
+		fill = func() error { return db.Fill(ctx, filepath.Join(tmp, dbName)) }
+	}
 	keepEngine, note, err := s.whoseEngine(ctx, tmp, dataDir)
 	if err != nil {
 		return core.Text{}, err
 	}
-	if err := swap(m, tmp, dataDir, keepEngine); err != nil {
+	if err := swap(m, tmp, dataDir, keepEngine, fill); err != nil {
 		return core.Text{}, errNotReplaced.With(err)
 	}
 	return note, nil
 }
+
+// replacedName is a copy of the database that is being replaced.
+const replacedName = "replaced.db"
 
 // whoseEngine decides whether docker.json of this machine stays. The Docker driver finds the containers and volumes
 // of a panel with it. A panel that was only just installed has its own, but no apps: keeping that one would hide the
@@ -113,7 +140,10 @@ func (s *Service) whoseEngine(ctx context.Context, tmp, dataDir string) (stay bo
 
 // dockerAppsHere looks into a copy of the database that will be replaced: opening it would already change it.
 func (s *Service) dockerAppsHere(ctx context.Context, tmp, dataDir string) (bool, error) {
-	const old = "replaced.db"
+	const old = replacedName
+	if exists(filepath.Join(tmp, old)) { // from PostgreSQL
+		return hasDockerApps(ctx, filepath.Join(tmp, old))
+	}
 	for _, end := range []string{"", "-wal"} {
 		from, err := os.Open(filepath.Join(dataDir, dbName+end))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -211,8 +241,9 @@ func checkDatabase(ctx context.Context, name string) error {
 	return nil
 }
 
-// swap moves the old files aside and the new ones in. When one step fails all are taken back.
-func swap(m *manifest, from, dataDir string, keepEngine bool) (err error) {
+// swap moves the old files aside and the new ones in. When one step fails all are taken back. fill is not nil when the
+// database is no file here: it puts the new content in place, as the last step.
+func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error) (err error) {
 	old := []string{dbName, dbName + "-wal", dbName + "-shm", keyName}
 	if !keepEngine {
 		old = append(old, engineName)
@@ -243,16 +274,24 @@ func swap(m *manifest, from, dataDir string, keepEngine bool) (err error) {
 			return err
 		}
 	}
+	if fill != nil {
+		if err := move(filepath.Join(from, replacedName), filepath.Join(dataDir, dbName+suffix)); err != nil {
+			return err
+		}
+	}
 	for _, f := range m.Files {
 		to := filepath.Join(dataDir, f.Name)
-		if f.Name == engineName && keepEngine {
+		if f.Name == engineName && keepEngine || f.Name == dbName && fill != nil {
 			continue
 		}
 		if err := move(filepath.Join(from, f.Name), to); err != nil {
 			return err
 		}
 	}
-	return syncDir(dataDir)
+	if err := syncDir(dataDir); err != nil || fill == nil {
+		return err
+	}
+	return fill()
 }
 
 func exists(name string) bool {

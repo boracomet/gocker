@@ -196,6 +196,10 @@ func (s *Service) full(ctx context.Context, kind, appID string) error {
 // durably runs one statement whose result survives a power cut as soon as it returns. The database normally
 // gives that up for speed, but here files are deleted or overwritten right afterwards because of what it says.
 func (s *Service) durably(ctx context.Context, query string, args ...any) error {
+	if s.st.Postgres() { // it always waits for the disk
+		_, err := s.st.DB.ExecContext(ctx, query, args...)
+		return err
+	}
 	c, err := s.st.DB.Conn(ctx)
 	if err != nil {
 		return err

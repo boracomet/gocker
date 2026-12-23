@@ -1,4 +1,4 @@
-// Package store opens the SQLite database and holds the queries that several modules share.
+// Package store opens the database, a SQLite file or PostgreSQL, and holds the queries that several modules share.
 // A module that is the only user of a table keeps its own SQL.
 package store
 
@@ -13,8 +13,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"modernc.org/sqlite"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/secret"
@@ -51,11 +49,18 @@ var migrations = []string{schema, passkeys, githubApps}
 type Store struct {
 	DB  *sql.DB
 	Box *secret.Box
+
+	pg bool
 }
 
-// Open opens (or creates) the database file and brings its schema up to date. It refuses a box whose key does not
-// fit (ErrWrongKey); with a nil box no secret can be read and the key is not checked.
-func Open(path string, box *secret.Box) (*Store, error) {
+// Open opens (or creates) the database and brings its schema up to date. source is a file, or the address of a
+// PostgreSQL database (IsPostgres). It refuses a box whose key does not fit (ErrWrongKey); with a nil box no secret can
+// be read and the key is not checked.
+func Open(source string, box *secret.Box) (*Store, error) {
+	if IsPostgres(source) {
+		return openPostgres(source, box)
+	}
+	path := source
 	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err != nil {
 		return nil, err
 	} else if err := f.Close(); err != nil {
@@ -88,7 +93,11 @@ func (s *Store) Close() error { return s.DB.Close() }
 
 // prepare may run again after it failed halfway.
 func (s *Store) prepare(ctx context.Context) error {
-	if err := s.migrate(ctx); err != nil || s.Box == nil {
+	migrate := s.migrate
+	if s.pg {
+		migrate = s.migratePostgres
+	}
+	if err := migrate(ctx); err != nil || s.Box == nil {
 		return err
 	}
 	return s.ensureKey(ctx)
@@ -101,7 +110,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 		if v > len(migrations) {
-			return fmt.Errorf("it was written by a newer Gocker (schema %d, this one knows %d)", v, len(migrations))
+			return errNewer(v)
 		}
 		if v == len(migrations) {
 			return nil
@@ -127,6 +136,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
+}
+
+func errNewer(v int) error {
+	return fmt.Errorf("it was written by a newer Gocker (schema %d, this one knows %d)", v, len(migrations))
 }
 
 func seedRoles(ctx context.Context, tx *sql.Tx) error {
@@ -181,21 +194,18 @@ func NotFound(err error) error {
 	return err
 }
 
-func isBusy(err error) bool {
-	var e *sqlite.Error
-	return errors.As(err, &e) && e.Code()&0xff == 5
-}
+func isBusy(err error) bool { return liteCode(err)&0xff == 5 }
 
 // IsUnique reports whether err is a broken UNIQUE or PRIMARY KEY rule.
 func IsUnique(err error) bool {
-	var e *sqlite.Error
-	return errors.As(err, &e) && (e.Code() == 2067 || e.Code() == 1555)
+	c := liteCode(err)
+	return c == 2067 || c == 1555 || pgCode(err) == "23505"
 }
 
 // IsForeignKey reports whether err is a broken FOREIGN KEY rule.
 func IsForeignKey(err error) bool {
-	var e *sqlite.Error
-	return errors.As(err, &e) && (e.Code() == 787 || e.Code() == 1811)
+	c, p := liteCode(err), pgCode(err)
+	return c == 787 || c == 1811 || p == "23503" || p == "23001"
 }
 
 // Setting reads a JSON setting into v and reports whether it was set.

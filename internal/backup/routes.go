@@ -74,7 +74,7 @@ func (s *Service) find(c *gin.Context) (r record, app core.App, ok bool) {
 func (s *Service) list(c *gin.Context) {
 	ctx, p := c.Request.Context(), httpx.User(c)
 	// Limited for each app alone, so one with many backups never hides those of another.
-	all, err := s.records(ctx, `WHERE rowid IN (SELECT n FROM (SELECT rowid AS n, ROW_NUMBER() OVER (PARTITION BY kind, app_id ORDER BY rowid DESC) AS place FROM backups) WHERE place<=?)
+	all, err := s.records(ctx, `WHERE rowid IN (SELECT n FROM (SELECT rowid AS n, ROW_NUMBER() OVER (PARTITION BY kind, app_id ORDER BY rowid DESC) AS place FROM backups) numbered WHERE place<=?)
 		ORDER BY created_at DESC, rowid DESC`, maxListed)
 	if err != nil {
 		httpx.Fail(c, err)

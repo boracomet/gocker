@@ -51,7 +51,7 @@ func (s *Store) ensureKey(ctx context.Context) error {
 		return err
 	}
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		if err := tryKey(ctx, tx, s.Box); err != nil {
+		if err := s.tryKey(ctx, tx, s.Box); err != nil {
 			return err
 		}
 		word, err := json.Marshal(s.Box.Seal("setting:"+keyWordSetting, keyWord))
@@ -81,7 +81,10 @@ UNION ALL SELECT 'setting:' || key, value ->> '$' FROM settings WHERE value LIKE
 UNION ALL SELECT 'settings:mail.settings:passwordEnc', value ->> '$.passwordEnc' FROM settings WHERE key = 'mail.settings' AND value ->> '$.passwordEnc' != ''`
 
 // tryKey answers ErrWrongKey when there are sealed values and box opens none of them.
-func tryKey(ctx context.Context, tx *sql.Tx, box *secret.Box) error {
+func (s *Store) tryKey(ctx context.Context, tx *sql.Tx, box *secret.Box) error {
+	if s.pg { // had the word from its first day
+		return nil
+	}
 	rows, err := tx.QueryContext(ctx, sealedValues)
 	if err != nil {
 		return err

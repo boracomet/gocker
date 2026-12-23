@@ -16,6 +16,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 const goodPassword = "mor-Zürafa 81 kaşık"
@@ -84,7 +85,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(dir+"/gocker.db", box)
+	st, err := store.Open(storetest.Source(t, dir+"/gocker.db"), box)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func (s *Service) seed(ctx context.Context) error {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO settings (key, value) VALUES (?, 'true')`, seededKey)
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, 'true') ON CONFLICT (key) DO UPDATE SET value = excluded.value`, seededKey)
 		return err
 	})
 }

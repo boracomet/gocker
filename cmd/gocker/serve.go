@@ -47,7 +47,34 @@ func openStore(cfg config.Config) (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return store.Open(cfg.Path("gocker.db"), box)
+	return store.Open(cfg.Source(), box)
+}
+
+// movedSuffix marks the file whose content now lives in PostgreSQL.
+const movedSuffix = ".moved-to-postgres"
+
+// moveIn takes everything along when a panel that used the file is given a PostgreSQL database for the first time.
+func moveIn(ctx context.Context, cfg config.Config, st *store.Store) error {
+	file := cfg.Path(config.DatabaseFile)
+	if !st.Postgres() || !exists(file) {
+		return nil
+	}
+	if empty, err := st.Empty(ctx); err != nil {
+		return err
+	} else if !empty {
+		slog.Warn("the PostgreSQL database is in use, so the file beside it is ignored", "file", file)
+		return nil
+	}
+	if err := st.Fill(ctx, file); err != nil {
+		return err
+	}
+	slog.Info("everything was moved to PostgreSQL; the file stays as a copy", "file", file+movedSuffix)
+	for _, end := range []string{"-wal", "-shm", ""} { // it was closed, so usually only the last one exists
+		if err := os.Rename(file+end, file+movedSuffix+end); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("the old file keeps its name", "err", err)
+		}
+	}
+	return nil
 }
 
 // serve runs everything until ctx ends.
@@ -66,6 +93,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer st.Close()
+	release, err := st.Alone(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := moveIn(ctx, cfg, st); err != nil {
+		return err
+	}
 
 	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm()})
 	if err != nil {

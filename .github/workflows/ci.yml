@@ -46,6 +46,37 @@ jobs:
           GOCKER_NET_TEST: "1"
         run: go test -race -timeout 10m ./...
 
+  postgres:
+    name: Tests with PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      new:
+        image: postgres:18-alpine
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5418:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+      old:
+        image: postgres:14-alpine
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5414:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Every module with version 18
+        env:
+          GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5418/postgres
+        run: go test -p 2 -timeout 10m ./internal/... ./cmd/...
+      - name: The database layer with version 14
+        env:
+          GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5414/postgres
+        run: go test -count=1 -timeout 5m ./internal/store/
+
   build:
     name: Builds for ${{ matrix.system }}
     strategy:

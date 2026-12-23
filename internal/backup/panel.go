@@ -64,11 +64,11 @@ func (s *Service) keyFile(ctx context.Context) ([]byte, error) {
 
 // writePanel reports whether the archive contains the encryption key.
 func (s *Service) writePanel(ctx context.Context, w io.Writer, work string) (hasKey bool, err error) {
-	var pages, pageSize uint64
-	if err := s.st.DB.QueryRowContext(ctx, `SELECT page_count, page_size FROM pragma_page_count, pragma_page_size`).Scan(&pages, &pageSize); err != nil {
+	size, err := s.st.Size(ctx)
+	if err != nil {
 		return false, err
 	}
-	if err := s.need(s.folder, 2*pages*pageSize); err != nil { // the snapshot and the archive
+	if err := s.need(s.folder, 2*size); err != nil { // the snapshot and the archive
 		return false, err
 	}
 	m := newManifest(kindPanel, s.now())
@@ -124,7 +124,7 @@ func (s *Service) snapshot(ctx context.Context, name string) error {
 	if err := createFile(name, func(io.Writer) error { return nil }); err != nil { // SQLite would let others read it
 		return err
 	}
-	if _, err := s.st.DB.ExecContext(ctx, `VACUUM INTO ?`, name); err != nil {
+	if err := s.st.Snapshot(ctx, name); err != nil {
 		return err
 	}
 	db, err := openDB(name, "rw")

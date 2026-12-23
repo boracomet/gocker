@@ -21,6 +21,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // fake describes a machine: files and command output keyed by "name arg arg".
@@ -299,7 +300,7 @@ func newService(t *testing.T) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // smtpd is a small mail server for tests.
@@ -206,7 +207,7 @@ func newStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "gocker.db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "gocker.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

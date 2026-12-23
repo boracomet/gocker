@@ -25,7 +25,7 @@ import (
 // new, empty panel in their own folder and wonder where everything went.
 func installed(cfg config.Config) (config.Config, error) {
 	has := func(dir string) bool {
-		return exists(filepath.Join(dir, "gocker.db")) || exists(filepath.Join(dir, config.ServiceFile))
+		return exists(filepath.Join(dir, config.DatabaseFile)) || exists(filepath.Join(dir, "secret.key")) || exists(filepath.Join(dir, config.ServiceFile))
 	}
 	system := config.SystemDataDir()
 	if os.Getenv("GOCKER_DATA") == "" && system != "" && cfg.DataDir != system {
@@ -49,7 +49,14 @@ func existing(cfg config.Config) (config.Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	if _, err := os.Stat(cfg.Path("gocker.db")); err != nil {
+	there := exists(cfg.Path(config.DatabaseFile))
+	if cfg.Database != "" {
+		if there {
+			return cfg, errors.New(say("GOCKER_DB is set, but the data is still in the file. Start Gocker once: it moves everything to PostgreSQL by itself", "GOCKER_DB ayarlı ama veriler hâlâ dosyada. Gocker'ı bir kez başlatın: her şeyi PostgreSQL'e kendisi taşır"))
+		}
+		there = cfg.Secret != "" || exists(cfg.Path("secret.key"))
+	}
+	if !there {
 		return cfg, fmt.Errorf(say("there is no Gocker data in %s yet. Start Gocker first, or set GOCKER_DATA to its folder", "%s klasöründe henüz Gocker verisi yok. Önce Gocker'ı başlatın ya da GOCKER_DATA ile klasörünü belirtin"), cfg.DataDir)
 	}
 	return cfg, nil
@@ -228,7 +235,7 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}
-	note, err := backup.PutPanelBack(file, cfg.DataDir)
+	note, err := backup.PutPanelBack(file, cfg.DataDir, cfg.Source())
 	if err != nil {
 		return err
 	}

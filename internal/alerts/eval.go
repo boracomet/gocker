@@ -186,11 +186,7 @@ func (s *Service) step(ctx context.Context, r rule, st *state, v float64, now ti
 // writeEvent stores the row of an alert that has started; it is tried again on every check until it works.
 func (s *Service) writeEvent(ctx context.Context, r rule, st *state) error {
 	// People were told, so the row must follow even while Gocker stops: the next start looks for it.
-	res, err := s.st.DB.ExecContext(context.WithoutCancel(ctx), `INSERT INTO alert_events (rule_id, value, started_at) VALUES (?,?,?)`, r.ID, st.peak, st.started)
-	if err == nil {
-		st.event, err = res.LastInsertId()
-	}
-	return err
+	return s.st.DB.QueryRowContext(context.WithoutCancel(ctx), `INSERT INTO alert_events (rule_id, value, started_at) VALUES (?,?,?) RETURNING id`, r.ID, st.peak, st.started).Scan(&st.event)
 }
 
 func (s *Service) tell(ctx context.Context, r rule, v float64, firing bool) {

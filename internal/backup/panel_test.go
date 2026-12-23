@@ -23,6 +23,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 func TestMain(m *testing.M) {
@@ -125,11 +126,11 @@ func TestPanelRoundTrip(t *testing.T) {
 
 	release, err := Lock(dir)
 	must(t, err)
-	if err := putBackPanel(archive, dir); !errors.Is(err, errRunning) {
+	if err := putBackPanel(t, archive, dir); !errors.Is(err, errRunning) {
 		t.Fatalf("while the panel runs: %v", err)
 	}
 	release()
-	must(t, putBackPanel(archive, dir))
+	must(t, putBackPanel(t, archive, dir))
 
 	if readFile(t, dir, keyName) != readFile(t, from, keyName) || readFile(t, dir, keyName+keptSuffix) != oldKey {
 		t.Error("the key was not replaced, or the old one not kept")
@@ -160,7 +161,7 @@ func TestPanelRoundTrip(t *testing.T) {
 
 	// A second restore keeps what the first one kept, and this machine's docker.json.
 	must(t, os.WriteFile(filepath.Join(dir, engineName), []byte(`{"panel":"pnl_here"}`), 0o600))
-	must(t, putBackPanel(archive, dir))
+	must(t, putBackPanel(t, archive, dir))
 	if readFile(t, dir, keyName+keptSuffix) != oldKey || readFile(t, dir, engineName) != `{"panel":"pnl_here"}` {
 		t.Error("the second restore lost something")
 	}
@@ -186,12 +187,12 @@ func TestPanelKeyFromEnvironment(t *testing.T) {
 	archive, dir := writeArchive(t, raw), t.TempDir()
 	for _, wrong := range []string{"", "wrong"} {
 		t.Setenv("GOCKER_SECRET", wrong)
-		if err := putBackPanel(archive, dir); !errors.Is(err, errNeedsPassphrase) {
+		if err := putBackPanel(t, archive, dir); !errors.Is(err, errNeedsPassphrase) {
 			t.Errorf("with %q: %v", wrong, err)
 		}
 	}
 	t.Setenv("GOCKER_SECRET", "correct horse")
-	must(t, putBackPanel(archive, dir))
+	must(t, putBackPanel(t, archive, dir))
 	env, err := openStore(t, dir, "correct horse").Env(t.Context(), "app_a")
 	if err != nil || len(env) != 1 || env[0].Value != "şifre" {
 		t.Fatalf("%v, %v", env, err)
@@ -199,7 +200,7 @@ func TestPanelKeyFromEnvironment(t *testing.T) {
 
 	// The other way round: a backup with a key would be useless to a panel that is given a passphrase.
 	_, raw = panelBackup(t, "")
-	if err := putBackPanel(writeArchive(t, raw), t.TempDir()); !errors.Is(err, errUnwantedPassphrase) {
+	if err := putBackPanel(t, writeArchive(t, raw), t.TempDir()); !errors.Is(err, errUnwantedPassphrase) {
 		t.Errorf("a passphrase that does not fit: %v", err)
 	}
 }
@@ -346,7 +347,7 @@ func TestRestorePanelRefuses(t *testing.T) {
 			for _, name := range []string{dbName, keyName} {
 				must(t, os.WriteFile(filepath.Join(dir, name), []byte("mine"), 0o600))
 			}
-			if err := putBackPanel(writeArchive(t, raw), dir); !errors.Is(err, c.want) {
+			if err := putBackPanel(t, writeArchive(t, raw), dir); !errors.Is(err, c.want) {
 				t.Errorf("got %v, want %v", err, c.want)
 			}
 			entries, err := os.ReadDir(dir)
@@ -375,7 +376,7 @@ func TestSwapTakesEverythingBack(t *testing.T) {
 	}
 	must(t, os.WriteFile(filepath.Join(from, dbName), []byte("new"), 0o600))
 	m := &manifest{Files: []manifestFile{{Name: dbName}, {Name: keyName}}} // the key is not there
-	if err := swap(m, from, dir, true); err == nil {
+	if err := swap(m, from, dir, true, nil); err == nil {
 		t.Fatal("a missing file must be an error")
 	}
 	entries, _ := os.ReadDir(dir)
@@ -403,9 +404,9 @@ func TestSnapshotWhileWriting(t *testing.T) {
 			default:
 				// Both rows or none: that is what "consistent" means.
 				_ = st.Tx(t.Context(), func(tx *sql.Tx) error {
-					_, err := tx.Exec(`INSERT INTO settings VALUES (?, 1)`, "a"+core.NewID("x"))
+					_, err := tx.Exec(`INSERT INTO settings VALUES (?, '1')`, "a"+core.NewID("x"))
 					if err == nil {
-						_, err = tx.Exec(`INSERT INTO settings VALUES (?, 1)`, "b"+core.NewID("x"))
+						_, err = tx.Exec(`INSERT INTO settings VALUES (?, '1')`, "b"+core.NewID("x"))
 					}
 					return err
 				})
@@ -417,11 +418,11 @@ func TestSnapshotWhileWriting(t *testing.T) {
 		var b bytes.Buffer
 		must(t, s.WriteBackup(t.Context(), &b))
 		to := t.TempDir()
-		must(t, putBackPanel(writeArchive(t, b.Bytes()), to))
-		copied, err := store.Open(filepath.Join(to, dbName), nil)
+		must(t, putBackPanel(t, writeArchive(t, b.Bytes()), to))
+		copied, err := store.Open(storetest.Source(t, filepath.Join(to, dbName)), nil)
 		must(t, err)
 		var a, bb int
-		must(t, copied.DB.QueryRow(`SELECT SUM(key LIKE 'a%'), SUM(key LIKE 'b%') FROM (SELECT key FROM settings UNION ALL SELECT 'c')`).Scan(&a, &bb))
+		must(t, copied.DB.QueryRow(`SELECT COUNT(*) FILTER (WHERE key LIKE 'a%'), COUNT(*) FILTER (WHERE key LIKE 'b%') FROM settings`).Scan(&a, &bb))
 		must(t, copied.Close())
 		if a != bb {
 			t.Fatalf("half a change was copied: %d and %d", a, bb)
@@ -431,7 +432,7 @@ func TestSnapshotWhileWriting(t *testing.T) {
 	<-done
 }
 
-func putBackPanel(archive, dir string) error {
-	_, err := PutPanelBack(archive, dir)
+func putBackPanel(t *testing.T, archive, dir string) error {
+	_, err := PutPanelBack(archive, dir, storetest.Source(t, filepath.Join(dir, dbName)))
 	return err
 }

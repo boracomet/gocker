@@ -122,13 +122,13 @@ func (s *Service) setIgnored(ctx context.Context, appID, key string, on bool) er
 func (s *Service) unscanned(ctx context.Context, failedToo bool) ([]string, error) {
 	return s.ids(ctx, `SELECT a.id FROM apps a JOIN deployments d ON d.id = a.current_id LEFT JOIN scans s ON s.app_id = a.id
 		WHERE a.source = 'git' AND a.repo_id IS NOT NULL AND d.commit_sha <> '' AND COALESCE(s.status, '') <> 'running'
-		AND (COALESCE(s.commit_sha, '') <> d.commit_sha OR ?1 AND s.status = 'failed') ORDER BY a.created_at`, failedToo)
+		AND (COALESCE(s.commit_sha, '') <> d.commit_sha OR ?1 = 1 AND s.status = 'failed') ORDER BY a.created_at`, failedToo)
 }
 
 // outdated finds the reports with packages whose last complete answer is older than before.
 func (s *Service) outdated(ctx context.Context, before int64) ([]string, error) {
 	return s.ids(ctx, `SELECT app_id FROM scans WHERE report <> '' AND status <> 'running'
-		AND json_extract(report, '$.packages') > 0 AND json_extract(report, '$.checkedAt') < ?`, before)
+		AND CAST(json_extract(report, '$.packages') AS BIGINT) > 0 AND CAST(json_extract(report, '$.checkedAt') AS BIGINT) < ?`, before)
 }
 
 func (s *Service) ids(ctx context.Context, query string, args ...any) ([]string, error) {
@@ -157,10 +157,17 @@ type summary struct {
 
 // summaries counts inside the database, so the reports themselves are not copied for a list.
 func (s *Service) summaries(ctx context.Context) (map[string]*summary, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT s.app_id, s.status, s.finished_at, COALESCE(json_extract(f.value, '$.severity'), ''), COUNT(f.value)
+	q := `SELECT s.app_id, s.status, s.finished_at, COALESCE(json_extract(f.value, '$.severity'), ''), COUNT(f.value)
 		FROM scans s LEFT JOIN json_each(CASE s.report WHEN '' THEN '{}' ELSE s.report END, '$.findings') f
 			ON json_extract(f.value, '$.key') NOT IN (SELECT finding_key FROM scan_ignored i WHERE i.app_id = s.app_id)
-		GROUP BY 1, 4`)
+		GROUP BY 1, 4`
+	if s.st.Postgres() {
+		q = `SELECT s.app_id, s.status, s.finished_at, COALESCE(f.value ->> 'severity', ''), COUNT(f.value)
+			FROM scans s LEFT JOIN LATERAL jsonb_array_elements(CASE s.report WHEN '' THEN '[]' ELSE COALESCE(NULLIF(s.report::jsonb -> 'findings', 'null'), '[]') END) f
+				ON f.value ->> 'key' NOT IN (SELECT finding_key FROM scan_ignored i WHERE i.app_id = s.app_id)
+			GROUP BY 1, 2, 3, 4`
+	}
+	rows, err := s.st.DB.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
 	}

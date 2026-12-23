@@ -11,10 +11,11 @@ import (
 )
 
 // ServiceFile keeps the settings that "gocker service install" was given. Every command typed later reads it, so
-// it means the same panel as the service. A variable that is set wins.
+// it means the same panel as the service. A variable that is set wins. GOCKER_DB is only written here, where nobody else
+// can read its password, and not into the definition of the service.
 const ServiceFile = "service.env"
 
-var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"}
+var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DB", "DOCKER_HOST"}
 
 func readServiceFile() error {
 	dir, err := defaultDataDir()

@@ -13,6 +13,7 @@ func TestServiceFile(t *testing.T) {
 	data := filepath.Join(home, "my data")
 	t.Setenv("GOCKER_DATA", data)
 	t.Setenv("GOCKER_ADDR", "127.0.0.1:9000")
+	t.Setenv("GOCKER_DB", "postgres://g:p%3D1@db/gocker?sslmode=require")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +23,8 @@ func TestServiceFile(t *testing.T) {
 	}
 	t.Setenv("GOCKER_DATA", "")
 	t.Setenv("GOCKER_ADDR", "")
-	if c, err = Load(); err != nil || c.DataDir != data || c.PanelAddr != "127.0.0.1:9000" {
+	t.Setenv("GOCKER_DB", "")
+	if c, err = Load(); err != nil || c.DataDir != data || c.PanelAddr != "127.0.0.1:9000" || c.Source() != "postgres://g:p%3D1@db/gocker?sslmode=require" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for range 2 {

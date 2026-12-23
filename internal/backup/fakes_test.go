@@ -25,6 +25,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // world is a panel with one Docker and one deployer that only exist in memory. The volumes of an app are
@@ -49,7 +50,7 @@ func openStore(t *testing.T, dir, passphrase string) *store.Store {
 	t.Helper()
 	box, err := secret.Open(dir, passphrase)
 	must(t, err)
-	st, err := store.Open(filepath.Join(dir, dbName), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, dbName)), box)
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return st

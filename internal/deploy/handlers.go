@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -217,16 +216,12 @@ func (s *Service) recentDeployments(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	appIDs, appNames := make([]string, len(apps)), map[string]string{}
+	appIDs, appNames := make([]any, len(apps)), map[string]string{}
 	for i, a := range apps {
 		appIDs[i], appNames[a.ID] = a.ID, a.Name
 	}
-	list, err := json.Marshal(appIDs)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	ids, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, number DESC LIMIT ?`, string(list), limit)
+	// One place for every app; "" is none, so that the list is never empty.
+	ids, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id IN (''`+strings.Repeat(",?", len(appIDs))+`) ORDER BY created_at DESC, number DESC LIMIT ?`, append(appIDs, limit)...)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

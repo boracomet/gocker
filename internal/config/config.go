@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -13,6 +14,9 @@ import (
 	"strings"
 )
 
+// DatabaseFile is the name of the SQLite database in the data folder.
+const DatabaseFile = "gocker.db"
+
 // Config is read from the environment.
 type Config struct {
 	DataDir   string         // GOCKER_DATA
@@ -22,6 +26,7 @@ type Config struct {
 	HTTPSPort string         // GOCKER_HTTPS_PORT, the port visitors use for https when it is not 443
 	Front     []netip.Prefix // GOCKER_FRONT, web servers in front of Gocker, e.g. "127.0.0.1, 10.0.0.0/8"
 	Secret    string         // GOCKER_SECRET, optional passphrase instead of the key file
+	Database  string         // GOCKER_DB, a PostgreSQL address; "" keeps everything in a file in DataDir
 	Dev       bool           // GOCKER_DEV=1 serves web/ from disk and logs requests
 }
 
@@ -36,6 +41,7 @@ func Load() (Config, error) {
 		HTTPAddr:  os.Getenv("GOCKER_HTTP"),
 		HTTPSAddr: os.Getenv("GOCKER_HTTPS"),
 		Secret:    os.Getenv("GOCKER_SECRET"),
+		Database:  strings.TrimSpace(os.Getenv("GOCKER_DB")),
 		Dev:       os.Getenv("GOCKER_DEV") == "1",
 	}
 	if c.DataDir == "" {
@@ -44,6 +50,9 @@ func Load() (Config, error) {
 			return c, err
 		}
 		c.DataDir = d
+	}
+	if d := c.Database; d != "" && !strings.HasPrefix(d, "postgres://") && !strings.HasPrefix(d, "postgresql://") {
+		return c, errors.New("GOCKER_DB: it must look like postgres://name:password@host:5432/database; leave it empty to use a file")
 	}
 	abs, err := filepath.Abs(c.DataDir)
 	if err != nil {
@@ -92,6 +101,14 @@ func Load() (Config, error) {
 		c.Front = append(c.Front, p)
 	}
 	return c, nil
+}
+
+// Source is what the store opens: the PostgreSQL address or the file.
+func (c Config) Source() string {
+	if c.Database != "" {
+		return c.Database
+	}
+	return c.Path(DatabaseFile)
 }
 
 // Path joins parts under the data folder.

@@ -18,6 +18,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 type obj = map[string]any
@@ -54,7 +55,7 @@ func newPanel(t *testing.T, addr string) *panel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "gocker.db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "gocker.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

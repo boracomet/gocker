@@ -22,6 +22,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 type post struct {
@@ -84,7 +85,7 @@ func newService(t *testing.T) (*Service, *post) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "gocker.db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "gocker.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

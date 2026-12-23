@@ -16,6 +16,7 @@ import (
 	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 type fakeUsage struct {
@@ -45,7 +46,7 @@ func setup(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

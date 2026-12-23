@@ -97,7 +97,8 @@ func (s *Service) shutdown(ctx context.Context) {
 }
 
 func (s *Service) save(ctx context.Context, appID string, res int, p Sample) {
-	_, err := s.st.DB.ExecContext(ctx, `INSERT OR REPLACE INTO metrics (app_id, res, at, cpu, mem, disk, net_rx, net_tx, load1) VALUES (?,?,?,?,?,?,?,?,?)`,
+	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO metrics (app_id, res, at, cpu, mem, disk, net_rx, net_tx, load1) VALUES (?,?,?,?,?,?,?,?,?)
+		ON CONFLICT (app_id, res, at) DO UPDATE SET cpu=excluded.cpu, mem=excluded.mem, disk=excluded.disk, net_rx=excluded.net_rx, net_tx=excluded.net_tx, load1=excluded.load1`,
 		appID, res, p.At, p.CPU, int64(p.MemUsed), int64(p.DiskUsed), int64(p.NetRx), int64(p.NetTx), p.Load1)
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("usage history not saved", "err", err)

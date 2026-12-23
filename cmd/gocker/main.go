@@ -37,7 +37,8 @@ const (
   gocker version
 
 Settings come from the environment: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
-GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET.
+GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET,
+GOCKER_DB (postgres://name:password@host/database instead of a file).
 See the README.
 
 With a panel, here or on a server (gocker help <command> tells more):
@@ -57,7 +58,8 @@ With a panel, here or on a server (gocker help <command> tells more):
   gocker version
 
 Ayarlar ortam değişkenlerinden okunur: GOCKER_DATA, GOCKER_ADDR (127.0.0.1:7878),
-GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET.
+GOCKER_HTTP, GOCKER_HTTPS, GOCKER_HTTPS_PORT, GOCKER_FRONT, GOCKER_SECRET,
+GOCKER_DB (dosya yerine postgres://ad:parola@sunucu/veritabanı).
 Ayrıntılar README dosyasında.
 
 Buradaki ya da bir sunucudaki panelle (ayrıntı için: gocker help <komut>):

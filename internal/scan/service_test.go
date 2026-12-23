@@ -23,6 +23,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // bench is a panel with only this module: a real database, invented repositories and a fake osv.dev.
@@ -99,7 +100,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "test.db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "test.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

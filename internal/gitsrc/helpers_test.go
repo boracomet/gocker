@@ -24,6 +24,7 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 const testToken = "github_pat_TESTTOKEN1234567890"
@@ -231,7 +232,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(dir, "g.db"), box)
+	db, err := store.Open(storetest.Source(t, filepath.Join(dir, "g.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

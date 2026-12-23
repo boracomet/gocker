@@ -50,7 +50,7 @@ func (s *Service) drop(ctx context.Context, key string) error {
 
 // pausedApps returns what jobs left behind, by app.
 func (s *Service) pausedApps(ctx context.Context) (map[string]paused, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT key, value FROM settings WHERE key GLOB ?`, settingPaused+"*")
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT key, value FROM settings WHERE key LIKE ? || '%'`, settingPaused)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func (s *Service) pausedApps(ctx context.Context) (map[string]paused, error) {
 // forgetDeleted removes the notes about apps that no longer exist.
 func (s *Service) forgetDeleted(ctx context.Context) error {
 	for _, key := range []string{settingPaused, settingHalf, settingRoom} {
-		_, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key GLOB ?1||'*' AND substr(key, length(?1)+1) NOT IN (SELECT id FROM apps)`, key)
+		_, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key LIKE ?1 || '%' AND substr(key, length(?1)+1) NOT IN (SELECT id FROM apps)`, key)
 		if err != nil {
 			return err
 		}

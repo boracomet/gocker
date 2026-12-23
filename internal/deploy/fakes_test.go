@@ -18,6 +18,7 @@ import (
 	"github.com/boracomet/gocker/internal/events"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // fakeDriver keeps instances in memory and writes down what it was asked to do.
@@ -335,7 +336,7 @@ func testStore(t *testing.T) (*store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(filepath.Join(dir, "t.db"), box)
+	st, err := store.Open(storetest.Source(t, filepath.Join(dir, "t.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}

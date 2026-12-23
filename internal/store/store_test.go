@@ -10,6 +10,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 func open(t *testing.T) *Store {
@@ -22,7 +23,7 @@ func open(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(filepath.Join(dir, "gocker.db"), box)
+	s, err := Open(storetest.Source(t, filepath.Join(dir, "gocker.db")), box)
 	if err != nil {
 		t.Fatal(err)
 	}
