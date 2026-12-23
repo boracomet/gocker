@@ -259,6 +259,11 @@ func (r *fakeRouter) Apply(routes []core.Route) {
 	}
 }
 func (r *fakeRouter) LocalURL(slug string) string { return "http://" + slug + ".localhost:8080" }
+func (r *fakeRouter) all() []core.Route {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.routes)
+}
 func (r *fakeRouter) target(appID string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

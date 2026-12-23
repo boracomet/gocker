@@ -136,8 +136,12 @@ func (s *Service) read(c *gin.Context) (rule, bool) {
 func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error {
 	switch r.Metric {
 	case metricCPU, metricMemory, metricDisk, metricLoad:
+	case metricErrors, metricSlow:
+		if r.AppID == "" {
+			return core.Bad("appId", "app_needed", core.T("Choose the app whose visitors this is about.", "Bunun hangi uygulamanın ziyaretçileriyle ilgili olduğunu seçin."))
+		}
 	default:
-		return core.Bad("metric", "bad_metric", core.T("Choose processor, memory, disk or load.", "İşlemci, bellek, disk veya yük seçin."))
+		return core.Bad("metric", "bad_metric", core.T("Choose one of the listed values.", "Listedeki değerlerden birini seçin."))
 	}
 	if r.AppID != "" {
 		a, err := s.st.App(ctx, r.AppID)
@@ -147,8 +151,8 @@ func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error
 		if p.LevelOn(a) < core.LevelView {
 			return core.ErrNotFound
 		}
-		if r.Metric != metricCPU && r.Metric != metricMemory {
-			return core.Bad("metric", "bad_metric", core.T("For one app you can watch only processor and memory.", "Tek bir uygulama için yalnızca işlemci ve bellek izlenebilir."))
+		if r.Metric == metricDisk || r.Metric == metricLoad {
+			return core.Bad("metric", "bad_metric", core.T("This is only measured for the whole machine.", "Bu yalnızca makinenin tamamı için ölçülür."))
 		}
 	}
 	top := 100.0
@@ -157,6 +161,8 @@ func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error
 		top = 100 * float64(runtime.NumCPU()) // 100 is one core for apps
 	case r.Metric == metricLoad:
 		top = 100
+	case r.Metric == metricSlow:
+		top = 30000
 	}
 	if math.IsNaN(r.Threshold) || r.Threshold < 0.1 || r.Threshold > top {
 		return core.Bad("threshold", "bad_threshold", core.Tf("Enter a number between 0.1 and %.0f.", "0,1 ile %.0f arasında bir sayı girin.", top))

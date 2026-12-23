@@ -63,6 +63,20 @@ func observed(r rule, now time.Time, m metrics.Reading, ok bool, apps []metrics.
 	return 0, false
 }
 
+func aboutVisitors(metric string) bool { return metric == metricErrors || metric == metricSlow }
+
+// visitors is the value of a rule about what the visitors of an app got. With hardly any visitors there is none.
+func (s *Service) visitors(r rule) (float64, bool) {
+	if s.visits == nil || !aboutVisitors(r.Metric) {
+		return 0, false
+	}
+	failed, slow, ok := s.visits(r.AppID)
+	if r.Metric == metricErrors {
+		return failed, ok
+	}
+	return slow, ok
+}
+
 // check looks at every rule once.
 func (s *Service) check(ctx context.Context) error {
 	s.mu.Lock()
@@ -92,7 +106,10 @@ func (s *Service) check(ctx context.Context) error {
 			st = &state{}
 			s.state[r.ID] = st
 		}
-		v, have := observed(r, now, m, ok, apps)
+		v, have := s.visitors(r)
+		if !aboutVisitors(r.Metric) {
+			v, have = observed(r, now, m, ok, apps)
+		}
 		if have {
 			err = s.step(ctx, r, st, v, now)
 		} else {

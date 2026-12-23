@@ -3,7 +3,7 @@ import { t, bytes, percent, num, clock, dateTime, ago, duration } from '../i18n.
 import { h, fill, btn, card, head, note, meter, form, field, check, dialog, status, chart, skeleton, toast, command } from '../ui.js';
 import { can } from '../main.js';
 
-export const metricName = (m) => ({ cpu: t('Processor', 'İşlemci'), memory: t('Memory', 'Bellek'), disk: t('Disk', 'Disk'), load: t('Load per core', 'Çekirdek başına yük') })[m] || m;
+export const metricName = (m) => ({ cpu: t('Processor', 'İşlemci'), memory: t('Memory', 'Bellek'), disk: t('Disk', 'Disk'), load: t('Load per core', 'Çekirdek başına yük'), errors: t('Errors for visitors', 'Ziyaretçilere giden hatalar'), slow: t('Answer time', 'Yanıt süresi') })[m] || m;
 
 export default async function monitoring({ signal, refresh }) {
   const [sys, usage, alerts, apps] = await Promise.all([get('/system', { signal }), get('/metrics/apps', { signal }), get('/alerts', { signal }), get('/apps', { signal })]);
@@ -50,13 +50,15 @@ export default async function monitoring({ signal, refresh }) {
 
   const manage = can('alerts.manage'), appName = (id) => apps.items.find((a) => a.id === id)?.name || id;
   const sentence = (r) => {
-    const what = metricName(r.metric) + (r.appId ? ' · ' + appName(r.appId) : ''), limit = r.metric === 'load' ? num(r.threshold, 1) : percent(r.threshold), min = num(r.forSeconds / 60);
+    const what = metricName(r.metric) + (r.appId ? ' · ' + appName(r.appId) : ''), limit = r.metric === 'load' ? num(r.threshold, 1) : r.metric === 'slow' ? t('{0} ms', '{0} ms', num(r.threshold)) : percent(r.threshold), min = num(r.forSeconds / 60);
     return t('{0}: above {1} for {2} min', '{0}: {2} dakika boyunca {1} üstünde', what, limit, min);
   };
   const wholeOnly = (metric) => ['disk', 'load'].includes(metric); // not measured per app
-  const limitLabel = (metric) => metric === 'load' ? t('Warn above (waiting jobs per core)', 'Şunun üstünde uyar (çekirdek başına bekleyen iş)') : t('Warn above (%)', 'Şunun üstünde uyar (%)');
+  const oneOnly = (metric) => ['errors', 'slow'].includes(metric); // only an app has visitors
+  const start = { load: 2, errors: 5, slow: 2000 }, web = apps.items.filter((a) => a.web);
+  const limitLabel = (metric) => metric === 'load' ? t('Warn above (waiting jobs per core)', 'Şunun üstünde uyar (çekirdek başına bekleyen iş)') : metric === 'slow' ? t('Warn above (ms, 95 of 100 answers)', "Şunun üstünde uyar (ms, yanıtların 100'de 95'i)") : t('Warn above (%)', 'Şunun üstünde uyar (%)');
   const edit = (r) => dialog(r ? t('Change warning', 'Uyarıyı değiştir') : t('New warning', 'Yeni uyarı'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const b = { metric: v.metric, threshold: v.threshold, forSeconds: v.minutes * 60, appId: v.appId, enabled: v.enabled }; await (r ? put('/alerts/' + r.id, b) : post('/alerts', b)); close(); refresh(); } },
-    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load'].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = e.target.value === 'load' ? 2 : 90; const of = e.target.form.elements.appId; of.disabled = wholeOnly(e.target.value); if (of.disabled) of.value = ''; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', disabled: wholeOnly(r?.metric), options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
+    field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load', ...(web.length ? ['errors', 'slow'] : [])].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = start[e.target.value] || 90; const of = e.target.form.elements.appId; of.disabled = wholeOnly(e.target.value); if (of.disabled) of.value = ''; else if (oneOnly(e.target.value) && !web.some((a) => a.id === of.value)) of.value = web[0].id; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', disabled: wholeOnly(r?.metric), options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
     h('div', { class: 'cols' }, field('threshold', limitLabel(r?.metric), { type: 'number', min: 0.1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
 
   return [

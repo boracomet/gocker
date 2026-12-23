@@ -15,7 +15,7 @@ const (
 	idleEvery    = 10 * time.Second // nobody is watching
 	watchedEvery = 2 * time.Second  // somebody has the live view open
 	appsEvery    = time.Minute
-	appsFresh    = 8 * time.Second // while somebody looks at them
+	appsFresh    = 8 * time.Second        // while somebody looks at them
 	primeGap     = 500 * time.Millisecond // between the two readings behind the first CPU figure
 	maxWatchers  = 64
 	maxPerPerson = 8 // so one person or token cannot take the live view from everybody else

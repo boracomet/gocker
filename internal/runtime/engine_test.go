@@ -22,6 +22,7 @@ type fakeEngine struct {
 
 	mu              sync.Mutex
 	calls           []string // "METHOD /path", without the version
+	headers         map[string]http.Header
 	queries         map[string]string
 	api, minAPI, os string
 	component       string
@@ -82,7 +83,7 @@ type fakeContainer struct {
 
 func newFakeEngine(t *testing.T) *fakeEngine {
 	f := &fakeEngine{t: t, api: "1.51", minAPI: "1.24", os: "linux", component: "Engine", containers: map[string]*fakeContainer{},
-		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, queries: map[string]string{},
+		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, queries: map[string]string{}, headers: map[string]http.Header{},
 		networks: map[string]bool{}, pullID: "sha256:new", pullSum: strings.Repeat("ab", 32)}
 	f.srv = httptest.NewServer(f)
 	t.Cleanup(f.srv.Close)
@@ -140,6 +141,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.calls = append(f.calls, r.Method+" "+path)
 	f.queries[r.Method+" "+path] = r.URL.RawQuery
+	f.headers[r.Method+" "+path] = r.Header
 	reply := func(status int, v any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -205,6 +207,14 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(200, out)
+	case path == "/auth":
+		var l map[string]string
+		_ = json.Unmarshal(body, &l)
+		if l["password"] != "right" {
+			reply(401, map[string]string{"message": "unauthorized: incorrect username or password"})
+			return
+		}
+		reply(200, map[string]string{"Status": "Login Succeeded"})
 	case path == "/images/create":
 		if strings.HasPrefix(f.pullStream, "{") {
 			io.WriteString(w, f.pullStream)

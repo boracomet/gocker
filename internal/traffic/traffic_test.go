@@ -1,0 +1,88 @@
+package traffic
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/proxy"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
+)
+
+func TestTraffic(t *testing.T) {
+	box, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CreateApp(t.Context(), core.App{ID: "a", Slug: "a", Name: "A", Source: core.SourceImage, Driver: core.DriverDocker}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st)
+	now := time.Date(2026, 12, 24, 10, 1, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	see := func(n int, path string, status int, took time.Duration) {
+		for range n {
+			s.Seen(proxy.Visit{AppID: "a", Path: path, Status: status, Bytes: 10, Took: took})
+		}
+	}
+	see(90, "/posts/17", 200, 8*time.Millisecond)
+	see(5, "/slow", 500, 1200*time.Millisecond)
+	see(5, "/nothing", 404, time.Millisecond)
+	s.Seen(proxy.Visit{AppID: "gone", Path: "/", Status: 200, Took: 1})
+	if failed, slow, ok := s.Recent("a"); !ok || failed != 5 || slow < 5 || slow > 1500 {
+		t.Errorf("recent: %v %v %v", failed, slow, ok)
+	}
+	s.flush(t.Context())
+	see(1, "/posts/18", 200, 0) // the same five minutes again, over a connection that stays open
+
+	p := &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, p) }))
+	ask := func(url string, out any) int {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+		_ = json.Unmarshal(w.Body.Bytes(), out)
+		return w.Code
+	}
+	var a struct {
+		Points []point
+		Total  point
+		Paths  []pathItem
+	}
+	for _, rng := range []string{"1h", "24h", "7d", "30d"} {
+		if code := ask("/apps/a/traffic?range="+rng, &a); code != 200 || a.Total.Requests != 101 || a.Total.Failed != 5 || a.Total.Refused != 5 || a.Total.Bytes != 1010 || a.Total.P50 > 10 || a.Total.P99 < 1000 {
+			t.Errorf("%s: %d %+v", rng, code, a.Total)
+		}
+		if last := a.Points[len(a.Points)-1]; last.Requests != 101 || len(a.Points) > 60 {
+			t.Errorf("%s: %d points, the last is %+v", rng, len(a.Points), last)
+		}
+	}
+	if len(a.Paths) != 3 || a.Paths[0].Path != "/slow" || a.Paths[1].Path != "/posts/*" || a.Paths[1].Requests != 91 {
+		t.Errorf("%+v", a.Paths)
+	}
+	now = now.Add(time.Hour)
+	if _, _, ok := s.Recent("a"); ok {
+		t.Error("an hour ago is not recent")
+	}
+	if code := ask("/apps/a/traffic?range=2y", &a); code != 400 {
+		t.Error(code)
+	}
+	p.Caps = nil
+	if code := ask("/apps/a/traffic", &a); code != 404 {
+		t.Errorf("somebody else sees it: %d", code)
+	}
+}

@@ -4,8 +4,11 @@ import "github.com/boracomet/gocker/internal/core"
 
 // amount writes a value the way each language does: "91%" and "%91"; load has no percent sign.
 func amount(metric string, v float64) core.Text {
-	if metric == metricLoad {
+	switch metric {
+	case metricLoad:
 		return core.Number(v, 1)
+	case metricSlow:
+		return core.Tf("%.0f ms", "%.0f ms", v)
 	}
 	return core.Tf("%.0f%%", "%%%.0f", v)
 }
@@ -18,6 +21,14 @@ func firingText(r rule, app string, v float64) (title, body core.Text) {
 		title = core.Tf("%s is running out of memory", "%s uygulamasının belleği tükeniyor", app)
 		what = core.T("The app uses almost all the memory it may have, so it can stop unexpectedly.", "Uygulama kullanabileceği belleğin neredeyse tamamını kullanıyor; bu yüzden beklenmedik şekilde durabilir.")
 		do = core.T("Open the app and raise its memory limit, or restart it.", "Uygulamayı açıp bellek sınırını yükseltin ya da uygulamayı yeniden başlatın.")
+	case r.Metric == metricErrors:
+		title = core.Tf("%s answers many visitors with an error", "%s birçok ziyaretçiye hata veriyor", app)
+		what = core.T("These are errors of the app itself, not mistyped addresses.", "Bunlar yanlış yazılmış adresler değil, uygulamanın kendi hataları.")
+		do = core.T("Open the app and look at its logs. If it began with the last version, go back to the one before.", "Uygulamayı açıp günlüklerine bakın. Son sürümle başladıysa bir öncekine dönün.")
+	case r.Metric == metricSlow:
+		title = core.Tf("%s answers slowly", "%s yavaş yanıt veriyor", app)
+		what = core.T("Five of 100 visitors wait even longer than this.", "Her 100 ziyaretçiden beşi bundan da uzun bekliyor.")
+		do = core.T("Open the app: under Visits you see which pages take longest.", "Uygulamayı açın: Ziyaretler bölümünde hangi sayfaların en uzun sürdüğünü görürsünüz.")
 	case app != "":
 		title = core.Tf("%s is very busy", "%s çok yoğun çalışıyor", app)
 		what = core.T("The app uses a lot of processor power and may answer slowly.", "Uygulama çok fazla işlemci gücü kullanıyor ve yavaş yanıt verebilir.")
@@ -59,6 +70,8 @@ func resolvedText(r rule, app string, v float64) (title, body core.Text) {
 		metricMemory: core.T("memory use", "bellek kullanımı"),
 		metricDisk:   core.T("disk use", "disk kullanımı"),
 		metricLoad:   core.T("waiting work", "bekleyen iş"),
+		metricErrors: core.T("share of errors", "hata oranı"),
+		metricSlow:   core.T("answer time", "yanıt süresi"),
 	}
 	n, now := names[r.Metric], amount(r.Metric, v)
 	title = core.Tf("Back to normal: %s", "Normale döndü: %s", n)

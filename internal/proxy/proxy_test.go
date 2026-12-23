@@ -451,3 +451,59 @@ func TestListenProblemsAreExplained(t *testing.T) {
 		seen[x.EN] = true
 	}
 }
+
+func TestNamesThatLeadElsewhere(t *testing.T) {
+	p := New(Options{HTTPAddr: ":80"})
+	to := func(host string, r core.Redirect) core.Route {
+		return core.Route{Hosts: []core.RouteHost{plain(host)}, Redirect: &r}
+	}
+	p.Apply([]core.Route{
+		to("www.example.com", core.Redirect{Target: "https://example.com", KeepPath: true, Permanent: true}),
+		to("old.example.com", core.Redirect{Target: "https://example.com/new/", KeepPath: true}),
+		to("shop.example.com", core.Redirect{Target: "https://shop.example.net/start?from=old"}),
+	})
+	for _, c := range []struct {
+		host, path, want string
+		status           int
+	}{
+		{"www.example.com", "/blog/a%20b?x=1&y=2", "https://example.com/blog/a%20b?x=1&y=2", 301},
+		{"www.example.com", "/", "https://example.com/", 301},
+		{"www.example.com", "//evil.example.net/x", "https://example.com//evil.example.net/x", 301},
+		{"old.example.com", "/a", "https://example.com/new/a", 302},
+		{"shop.example.com", "/a?b=c", "https://shop.example.net/start?from=old", 302},
+	} {
+		w := ask(p, "GET", "http://x/", func(r *http.Request) {
+			r.Host = c.host
+			path, query, _ := strings.Cut(c.path, "?")
+			r.URL.RawPath, r.URL.RawQuery = path, query
+			r.URL.Path = strings.ReplaceAll(path, "%20", " ")
+		})
+		if got := w.Header().Get("Location"); w.Code != c.status || got != c.want {
+			t.Errorf("%s%s: %d %q, want %d %q", c.host, c.path, w.Code, got, c.status, c.want)
+		}
+	}
+}
+
+func TestVisitsAreCounted(t *testing.T) {
+	target := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad" {
+			w.WriteHeader(500)
+		}
+		_, _ = io.WriteString(w, "12345")
+	})
+	var seen []Visit
+	p := New(Options{HTTPAddr: ":80", Seen: func(v Visit) { seen = append(seen, v) }})
+	p.Apply([]core.Route{route("Blog", target, plain("blog.example.com"))})
+	for _, path := range []string{"/", "/bad?secret=1"} {
+		ask(p, "GET", path, func(r *http.Request) { r.Host = "blog.example.com" })
+	}
+	ask(p, "GET", "/", func(r *http.Request) { r.Host = "unknown.example.com" })
+	if len(seen) != 2 {
+		t.Fatalf("%+v", seen)
+	}
+	for i, want := range []Visit{{AppID: "app_Blog", Path: "/", Status: 200, Bytes: 5}, {AppID: "app_Blog", Path: "/bad", Status: 500, Bytes: 5}} {
+		if got := seen[i]; got.Took <= 0 || got.AppID != want.AppID || got.Path != want.Path || got.Status != want.Status || got.Bytes != want.Bytes {
+			t.Errorf("%+v, want %+v", got, want)
+		}
+	}
+}

@@ -24,8 +24,10 @@ var offered = []struct {
 	{core.EventAlertFiring, core.T("A warning started", "Bir uyarı başladı")},
 	{core.EventAlertResolved, core.T("A warning ended", "Bir uyarı sona erdi")},
 	{core.EventSignIn, core.T("Sign-in from a new device or address", "Yeni bir cihazdan ya da adresten giriş")},
+	{core.EventSiteDown, core.T("A checked site cannot be reached", "Kontrol edilen bir site açılmıyor")},
+	{core.EventSiteUp, core.T("A checked site works again", "Kontrol edilen bir site yeniden çalışıyor")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
-	{core.EventCertificate, core.T("A certificate could not be renewed", "Bir sertifika yenilenemedi")},
+	{core.EventCertificate, core.T("A certificate could not be renewed or ends soon", "Bir sertifika yenilenemedi ya da süresi yakında doluyor")},
 	{core.EventScanFound, core.T("A serious problem was found in an app's code", "Bir uygulamanın kodunda ciddi bir sorun bulundu")},
 }
 

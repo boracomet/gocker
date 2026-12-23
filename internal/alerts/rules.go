@@ -13,6 +13,8 @@ const (
 	metricMemory = "memory"
 	metricDisk   = "disk"
 	metricLoad   = "load"
+	metricErrors = "errors" // percent of the answers to visitors, for one app
+	metricSlow   = "slow"   // milliseconds within which 95 of 100 answers are given, for one app
 
 	seededKey = "alerts.seeded"
 )

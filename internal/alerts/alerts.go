@@ -32,6 +32,7 @@ type usage interface {
 type Options struct {
 	Store   *store.Store
 	Metrics *metrics.Service
+	Visits  func(appID string) (failed, slow float64, ok bool) // of the last minutes
 	Notify  core.Notifier
 	Audit   core.Auditor
 }
@@ -40,6 +41,7 @@ type Options struct {
 type Service struct {
 	st     *store.Store
 	usage  usage
+	visits func(string) (float64, float64, bool)
 	notify core.Notifier
 	audit  core.Auditor
 	now    func() time.Time
@@ -51,7 +53,7 @@ type Service struct {
 
 // New returns the service. Run must be called for rules to be checked.
 func New(o Options) *Service {
-	return &Service{st: o.Store, usage: o.Metrics, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[string]*state{}}
+	return &Service{st: o.Store, usage: o.Metrics, visits: o.Visits, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[string]*state{}}
 }
 
 // Run checks the rules until ctx ends.

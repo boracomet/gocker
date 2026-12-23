@@ -161,6 +161,8 @@ const (
 	EventBackupFailed   = "backup.failed"
 	EventCertificate    = "certificate.failed" // visitors rely on it, and it could not be renewed
 	EventScanFound      = "security.scan"      // a new serious finding in an app's code
+	EventSiteDown       = "site.down"          // a checked address does not answer any more
+	EventSiteUp         = "site.up"
 )
 
 // Event is something worth telling people about.

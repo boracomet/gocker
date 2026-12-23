@@ -1,0 +1,386 @@
+// Package traffic counts what visitors ask of the apps: how much, how fast and how often it goes wrong.
+// It keeps numbers only, never who asked.
+package traffic
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/proxy"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+const (
+	width     = 5 * time.Minute
+	keep      = 30 * 24 * time.Hour
+	maxPaths  = 300 // per app and hour; scanners invent endless ones
+	showPaths = 10
+)
+
+// bounds are the upper ends, in milliseconds, of the classes answer times are counted in. One more takes the rest.
+var bounds = [...]int64{5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 30000}
+
+type times [len(bounds) + 1]int64
+
+func (t *times) add(d time.Duration) {
+	i, _ := slices.BinarySearch(bounds[:], d.Milliseconds())
+	t[i]++
+}
+
+func (t *times) merge(o times) {
+	for i, n := range o {
+		t[i] += n
+	}
+}
+
+// at estimates how many milliseconds the given part of all answers took at most.
+func (t *times) at(part float64) int64 {
+	var all int64
+	for _, n := range t {
+		all += n
+	}
+	if all == 0 {
+		return 0
+	}
+	want, seen := part*float64(all), 0.0
+	for i, n := range t {
+		if n == 0 || seen+float64(n) < want {
+			seen += float64(n)
+			continue
+		}
+		if i == len(bounds) {
+			return bounds[i-1]
+		}
+		low := int64(0)
+		if i > 0 {
+			low = bounds[i-1]
+		}
+		return low + int64(float64(bounds[i]-low)*(want-seen)/float64(n))
+	}
+	return bounds[len(bounds)-1]
+}
+
+func (t times) String() string {
+	parts := make([]string, len(t))
+	for i, n := range t {
+		parts[i] = strconv.FormatInt(n, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+func parseTimes(s string) (t times) {
+	for i, p := range strings.Split(s, ",") {
+		if i < len(t) {
+			t[i], _ = strconv.ParseInt(p, 10, 64)
+		}
+	}
+	return t
+}
+
+// sum is what happened within some time. Refused are answers of 400 to 499, failed those from 500 on.
+type sum struct {
+	Requests, Refused, Failed, Bytes int64
+	Times                            times
+}
+
+func (s *sum) add(v proxy.Visit) {
+	s.Requests++
+	switch {
+	case v.Status >= 500:
+		s.Failed++
+	case v.Status >= 400:
+		s.Refused++
+	}
+	s.Bytes += v.Bytes
+	if v.Took > 0 {
+		s.Times.add(v.Took)
+	}
+}
+
+func (s *sum) merge(o sum) {
+	s.Requests += o.Requests
+	s.Refused += o.Refused
+	s.Failed += o.Failed
+	s.Bytes += o.Bytes
+	s.Times.merge(o.Times)
+}
+
+// live is what is not in the database yet, and what never goes there.
+type live struct {
+	waiting map[int64]*sum // by the start of their five minutes
+	minutes [6]struct {
+		at int64
+		sum
+	}
+	paths, before map[string]*sum // of this hour and the one before
+	hour          int64
+}
+
+// Service implements httpx.Module.
+type Service struct {
+	st  *store.Store
+	now func() time.Time
+
+	mu   sync.Mutex
+	apps map[string]*live
+}
+
+func New(st *store.Store) *Service {
+	return &Service{st: st, now: time.Now, apps: map[string]*live{}}
+}
+
+// Seen counts one visit. The proxy calls it after every request, so it only touches memory.
+func (s *Service) Seen(v proxy.Visit) {
+	now := s.now()
+	minute, hour, slot := now.Unix()/60, now.Unix()/3600, now.Truncate(width).UnixMilli()
+	path := plain(v.Path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.apps[v.AppID]
+	if l == nil {
+		l = &live{waiting: map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
+		s.apps[v.AppID] = l
+	}
+	w := l.waiting[slot]
+	if w == nil {
+		w = &sum{}
+		l.waiting[slot] = w
+	}
+	w.add(v)
+	m := &l.minutes[minute%int64(len(l.minutes))]
+	if m.at != minute {
+		m.at, m.sum = minute, sum{}
+	}
+	m.add(v)
+	if l.hour != hour {
+		l.before, l.paths, l.hour = l.paths, map[string]*sum{}, hour
+	}
+	p := l.paths[path]
+	if p == nil && len(l.paths) < maxPaths {
+		p = &sum{}
+		l.paths[path] = p
+	}
+	if p != nil {
+		p.add(v)
+	}
+}
+
+var changing = regexp.MustCompile(`^(\d+|[0-9a-fA-F-]{16,}|.{41,})$`)
+
+// plain leaves out what differs from visit to visit, so that /posts/17 and /posts/18 are counted together.
+func plain(path string) string {
+	parts := strings.Split(path, "/")
+	if len(parts) > 6 {
+		parts = append(parts[:6], "…")
+	}
+	for i, p := range parts {
+		if changing.MatchString(p) {
+			parts[i] = "*"
+		}
+	}
+	return strings.ToValidUTF8(strings.Join(parts, "/"), "?")
+}
+
+// Recent tells how an app did in the last five minutes: the share of failed answers in percent and the time in
+// milliseconds within which 95 of 100 were given. ok is false when too few visitors came to say anything.
+func (s *Service) Recent(appID string) (failed, slow float64, ok bool) {
+	minute := s.now().Unix() / 60
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.apps[appID]
+	if l == nil {
+		return 0, 0, false
+	}
+	var all sum
+	for _, m := range l.minutes {
+		if minute-m.at <= 5 {
+			all.merge(m.sum)
+		}
+	}
+	if all.Requests < 20 {
+		return 0, 0, false
+	}
+	return 100 * float64(all.Failed) / float64(all.Requests), float64(all.Times.at(0.95)), true
+}
+
+// Run writes the numbers down once a minute.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	var cleaned time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			s.flush(last)
+			return
+		case <-t.C:
+		}
+		s.flush(ctx)
+		if s.now().Sub(cleaned) >= time.Hour {
+			cleaned = s.now()
+			if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM traffic WHERE at < ?`, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
+				slog.Warn("old visits not removed", "err", err)
+			}
+		}
+	}
+}
+
+func (s *Service) flush(ctx context.Context) {
+	s.mu.Lock()
+	waiting := map[string]map[int64]*sum{}
+	for id, l := range s.apps {
+		if len(l.waiting) > 0 {
+			waiting[id], l.waiting = l.waiting, map[int64]*sum{}
+		}
+	}
+	s.mu.Unlock()
+	for id, slots := range waiting {
+		for at, v := range slots {
+			if err := s.save(ctx, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
+				slog.Warn("visits not saved", "app", id, "err", err)
+			}
+		}
+	}
+}
+
+func (s *Service) save(ctx context.Context, appID string, at int64, v sum) error {
+	var old string
+	err := s.st.DB.QueryRowContext(ctx, `SELECT times FROM traffic WHERE app_id=? AND at=?`, appID, at).Scan(&old)
+	if err == nil {
+		v.Times.merge(parseTimes(old))
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO traffic (app_id, at, requests, refused, failed, bytes, times) VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT (app_id, at) DO UPDATE SET requests=traffic.requests+excluded.requests, refused=traffic.refused+excluded.refused,
+		failed=traffic.failed+excluded.failed, bytes=traffic.bytes+excluded.bytes, times=excluded.times`,
+		appID, at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.String())
+	return err
+}
+
+func (s *Service) Routes(_, api *gin.RouterGroup) { api.GET("/apps/:id/traffic", s.get) }
+
+type point struct {
+	At       int64 `json:"at"`
+	Requests int64 `json:"requests"`
+	Refused  int64 `json:"refused"`
+	Failed   int64 `json:"failed"`
+	Bytes    int64 `json:"bytes"`
+	P50      int64 `json:"p50"`
+	P95      int64 `json:"p95"`
+	P99      int64 `json:"p99"`
+}
+
+func (v sum) point(at int64) point {
+	return point{at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.at(.5), v.Times.at(.95), v.Times.at(.99)}
+}
+
+type pathItem struct {
+	Path string `json:"path"`
+	point
+}
+
+var ranges = map[string]struct{ span, step time.Duration }{
+	"1h": {time.Hour, width}, "24h": {24 * time.Hour, 30 * time.Minute}, "7d": {7 * 24 * time.Hour, 3 * time.Hour}, "30d": {keep, 12 * time.Hour},
+}
+
+func (s *Service) get(c *gin.Context) {
+	ctx, id := c.Request.Context(), c.Param("id")
+	a, err := s.st.App(ctx, id)
+	if err == nil && httpx.User(c).LevelOn(a) < core.LevelView {
+		err = core.ErrNotFound
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	r, ok := ranges[c.DefaultQuery("range", "24h")]
+	if !ok {
+		httpx.Fail(c, core.Bad("range", "bad_range", core.T("Choose 1 hour, 24 hours, 7 days or 30 days.", "1 saat, 24 saat, 7 gün veya 30 gün seçin.")))
+		return
+	}
+	s.flush(ctx)
+	step := r.step.Milliseconds()
+	last := s.now().UnixMilli() / step * step
+	first := last - r.span.Milliseconds() + step
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT at, requests, refused, failed, bytes, times FROM traffic WHERE app_id=? AND at>=?`, id, first)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	defer rows.Close()
+	slots, all := map[int64]*sum{}, sum{}
+	for rows.Next() {
+		var at int64
+		var v sum
+		var t string
+		if err := rows.Scan(&at, &v.Requests, &v.Refused, &v.Failed, &v.Bytes, &t); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		v.Times = parseTimes(t)
+		all.merge(v)
+		at = at / step * step
+		if slots[at] == nil {
+			slots[at] = &sum{}
+		}
+		slots[at].merge(v)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	points := []point{}
+	for at := first; at <= last; at += step {
+		if v := slots[at]; v != nil {
+			points = append(points, v.point(at))
+		} else {
+			points = append(points, point{At: at})
+		}
+	}
+	httpx.OK(c, gin.H{"stepSeconds": step / 1000, "points": points, "total": all.point(first), "paths": s.slowest(id)})
+}
+
+// slowest lists the parts of an app that kept visitors waiting longest within the last one or two hours.
+func (s *Service) slowest(appID string) []pathItem {
+	hour := s.now().Unix() / 3600
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []pathItem{}
+	l := s.apps[appID]
+	if l == nil || hour-l.hour > 1 {
+		return out
+	}
+	all := map[string]sum{}
+	for _, m := range []map[string]*sum{l.paths, l.before} {
+		for p, v := range m {
+			w := all[p]
+			w.merge(*v)
+			all[p] = w
+		}
+	}
+	for p, v := range all {
+		out = append(out, pathItem{p, v.point(0)})
+	}
+	slices.SortFunc(out, func(a, b pathItem) int {
+		if a.P95 != b.P95 {
+			return int(b.P95 - a.P95)
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	return out[:min(len(out), showPaths)]
+}

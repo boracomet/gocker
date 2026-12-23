@@ -178,6 +178,8 @@ func TestRoutes(t *testing.T) {
 		{admin, `{"metric":"disk","threshold":80,"forSeconds":60,"appId":"a","enabled":true}`, 400},
 		{admin, `{"metric":"cpu","threshold":101,"forSeconds":60,"enabled":true}`, 400},
 		{admin, `{"metric":"cpu","threshold":50,"forSeconds":5,"enabled":true}`, 400},
+		{admin, `{"metric":"errors","threshold":5,"forSeconds":60,"enabled":true}`, 400}, // of which app?
+		{admin, `{"metric":"slow","threshold":1500,"forSeconds":60,"appId":"a","enabled":true}`, 200},
 		{admin, `{"metric":"gpu","threshold":50,"forSeconds":60,"enabled":true}`, 400},
 	} {
 		if code, body := do(c.p, http.MethodPost, "/alerts", c.body); code != c.want {
@@ -193,6 +195,12 @@ func TestRoutes(t *testing.T) {
 	}
 	if code, _ := do(admin, http.MethodDelete, "/alerts/"+rules[0].ID, ""); code != 200 {
 		t.Error("delete failed")
+	}
+	w.s.visits = func(string) (float64, float64, bool) { return 7, 2500, true }
+	for metric, want := range map[string]float64{metricErrors: 7, metricSlow: 2500} {
+		if v, ok := w.s.visitors(rule{Metric: metric, AppID: "a"}); v != want || !ok {
+			t.Errorf("%s: %v %v", metric, v, ok)
+		}
 	}
 }
 

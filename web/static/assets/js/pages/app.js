@@ -7,6 +7,7 @@ import { can, go } from '../main.js';
 import { appState, deployState, deployTitle, deployMeta, isBusy, envEditor, publishError, noPort, publicOnly, readOnly, certTerms, portProblems } from '../parts.js';
 import { watchApps } from './home.js';
 import { codeScan } from './codescan.js';
+import { visits } from './visits.js';
 
 const HERE = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const CHANGE = () => t('Saved. Publish again so the app uses it.', 'Kaydedildi. Uygulamanın kullanması için yeniden yayınlayın.');
@@ -38,7 +39,7 @@ export default async function app({ params, signal, refresh }) {
     a.share?.status === 'open' && h('div', { class: 'break' }, h('a', { href: a.share.url, target: '_blank', rel: 'noopener' }, a.share.url), ' ', h('span', { class: 'small muted' }, t('temporary', 'geçici'))),
     a.url && a.url === a.localUrl && [h('div', { class: 'small muted' }, onlyThere(), manage && h('a', { href: base + '/addresses' }, t('Add your own domain', 'Kendi alan adınızı ekleyin'))), elsewhere()]];
 
-  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
+  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], a.web && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
   let bar = strip();
   const top = [
     head(a.name, null, [
@@ -50,7 +51,7 @@ export default async function app({ params, signal, refresh }) {
   const needsPublish = (m) => { fill(m, note('info', CHANGE(), h('div', { style: 'margin-top:.5rem' }, btn(t('Publish now', 'Şimdi yayınla'), publish, { kind: 's primary' })))); m.scrollIntoView({ block: 'center' }); };
 
   if (tab === 'versions' && sub) return [...top, await version(sub)];
-  const page = { overview, versions, logs, variables, addresses, settings, scan: () => codeScan(a, signal) }[tab];
+  const page = { overview, versions, logs, variables, addresses, settings, scan: () => codeScan(a, signal), visits: () => visits(a, signal) }[tab];
   if (!page) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
   return [...top, await page()];
 

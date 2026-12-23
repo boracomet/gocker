@@ -20,7 +20,7 @@ export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
 
-export const publicOnly = () => t('Only public images, without a sign-in, for now.', 'Şimdilik yalnızca giriş istemeyen, herkese açık imajlar.');
+export const publicOnly = () => t('For a private image, an administrator adds its registry under Settings → Private images first.', 'Özel bir imaj için bir yönetici önce deposunu Ayarlar → Özel imajlar bölümünden ekler.');
 
 export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
 

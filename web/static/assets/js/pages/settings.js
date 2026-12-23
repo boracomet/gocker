@@ -12,8 +12,19 @@ const RELEASES = 'https://github.com/boracomet/gocker/releases';
 
 export default async function settings({ params, signal, refresh }) {
   const tab = params.tab || 'profile', panel = can('settings.manage');
-  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel']], tab, t('Settings', 'Ayarlar')),
-    await ({ profile, sessions, panel: panelTab }[tab] || profile)()];
+  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries']], tab, t('Settings', 'Ayarlar')),
+    await ({ profile, sessions, panel: panelTab, registries }[tab] || profile)()];
+
+  // Sign-ins for places with private images. The password only goes in, never out again.
+  async function registries() {
+    const { items } = await get('/registries', { signal }), name = (host) => host === 'docker.io' ? 'Docker Hub' : host;
+    const edit = (r) => dialog(r ? name(r.host) : t('Add a registry', 'Depo ekle'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await put('/registries', { host: r?.host || v.host, username: v.username, password: v.password }); close(); toast(t('Saved. The sign-in works.', 'Kaydedildi. Giriş çalışıyor.')); refresh(); } },
+      !r && field('host', t('Address', 'Adres'), { required: true, placeholder: 'ghcr.io', autocapitalize: 'none', help: t('Docker Hub: docker.io · GitHub: ghcr.io · GitLab: registry.gitlab.com', 'Docker Hub: docker.io · GitHub: ghcr.io · GitLab: registry.gitlab.com') }),
+      field('username', t('User name', 'Kullanıcı adı'), { required: true, value: r?.username || '', autocomplete: 'off', autocapitalize: 'none' }), field('password', t('Access token or password', 'Erişim anahtarı ya da parola'), { type: 'password', required: true, autocomplete: 'off', help: t('A token that may only read is enough.', 'Yalnızca okuma izni olan bir anahtar yeterlidir.') })));
+    const remove = async (r) => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', name(r.host)), t('Apps that run keep running, but their private images can no longer be downloaded.', 'Çalışan uygulamalar çalışmaya devam eder ama özel imajları artık indirilemez.'), t('Delete', 'Sil'), { danger: true })) { await del('/registries/' + r.id); refresh(); } };
+    return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Private images', 'Özel imajlar')), btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })), h('p', { class: 'muted', style: 'padding:0 1.25rem .8rem' }, t('Gocker signs in here when an app uses a private image. The password is kept encrypted and only goes to this registry.', 'Bir uygulama özel bir imaj kullandığında Gocker buraya giriş yapar. Parola şifreli saklanır ve yalnızca bu depoya gönderilir.')),
+      h('div', { class: 'list' }, items.map((r) => h('div', null, icon('box'), h('div', { class: 'grow' }, h('strong', null, name(r.host)), h('div', { class: 'small muted break' }, r.username)), btn(t('Change', 'Değiştir'), () => edit(r), { kind: 's quiet' }), btn('', () => remove(r), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))));
+  }
 
   async function profile() {
     const me = state.me, keys = me.twoFactor ? (await get('/me/passkeys', { signal })).items : [];
