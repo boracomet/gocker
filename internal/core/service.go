@@ -72,6 +72,7 @@ type InstanceSpec struct {
 	Artifact     string
 	Env          []EnvVar
 	Volumes      []Volume
+	Files        []ConfigFile
 }
 
 // Instance is one running (or stopped) copy of an app.

@@ -40,6 +40,7 @@ func TestRealDumps(t *testing.T) {
 		env                []core.EnvVar
 		ready, fill, spoil string
 		look, want         string
+		tables             string
 	}{
 		{
 			engine: "postgresql", env: []core.EnvVar{{Key: "POSTGRES_DB", Value: "app"}, {Key: "POSTGRES_USER", Value: "app"}, {Key: "POSTGRES_PASSWORD", Value: pass}},
@@ -48,16 +49,16 @@ func TestRealDumps(t *testing.T) {
 				" && " + `psql -U app -d app -Xq -c 'CREATE ROLE reader LOGIN'`,
 			spoil: pg("app", `DELETE FROM t; DROP ROLE reader`) + " && " + pg("app", `CREATE DATABASE later`),
 			look:  pg("app", `SELECT (SELECT count(*) FROM t) || ' ' || (SELECT string_agg(datname, ',' ORDER BY datname) FROM pg_database WHERE NOT datistemplate) || ' ' || (SELECT count(*) FROM pg_roles WHERE rolname = 'reader')`),
-			want:  "20000 Odd a=b,app,later,postgres 1",
+			want:  "20000 Odd a=b,app,later,postgres 1", tables: "1",
 		},
 		{engine: "mysql", env: myEnv("MYSQL"), ready: mySQL("SELECT 1"),
 			fill:  mySQL("CREATE TABLE app.t (a text); INSERT INTO app.t VALUES ('çok'),('x'); CREATE DATABASE other_one; CREATE TABLE other_one.u (b blob); INSERT INTO other_one.u VALUES (x'00ff27')"),
 			spoil: mySQL("DROP TABLE app.t; DELETE FROM other_one.u"),
-			look:  mySQL("SELECT CONCAT((SELECT COUNT(*) FROM app.t), ' ', (SELECT HEX(b) FROM other_one.u))"), want: "2 00FF27"},
+			look:  mySQL("SELECT CONCAT((SELECT COUNT(*) FROM app.t), ' ', (SELECT HEX(b) FROM other_one.u))"), want: "2 00FF27", tables: "2"},
 		{engine: "mariadb", env: myEnv("MARIADB"), ready: mySQL("SELECT 1"),
 			fill:  mySQL("CREATE TABLE app.t (a text); INSERT INTO app.t VALUES ('çok'),('x'); CREATE DATABASE other_one; CREATE TABLE other_one.u (b blob); INSERT INTO other_one.u VALUES (x'00ff27')"),
 			spoil: mySQL("DROP TABLE app.t; DELETE FROM other_one.u"),
-			look:  mySQL("SELECT CONCAT((SELECT COUNT(*) FROM app.t), ' ', (SELECT HEX(b) FROM other_one.u))"), want: "2 00FF27"},
+			look:  mySQL("SELECT CONCAT((SELECT COUNT(*) FROM app.t), ' ', (SELECT HEX(b) FROM other_one.u))"), want: "2 00FF27", tables: "2"},
 		{engine: "mongodb", env: []core.EnvVar{{Key: "MONGO_INITDB_ROOT_USERNAME", Value: "root"}, {Key: "MONGO_INITDB_ROOT_PASSWORD", Value: pass}},
 			ready: mongo(`db.runCommand({ping: 1}).ok`),
 			fill:  mongo(`db.getSiblingDB("app").t.insertMany([{a: 1}, {a: 2}])`),
@@ -88,7 +89,8 @@ func TestRealDumps(t *testing.T) {
 				}
 			})
 			w.s.o.Drivers.Set(core.DriverDocker, drv)
-			w.s.tm.stall = time.Minute
+			w.s.tm.stall, w.s.tm.wake, w.s.tm.look = time.Minute, 3*time.Minute, time.Second
+			w.dep.spare = core.InstanceSpec{App: app, DeploymentID: app.CurrentID, Artifact: image, Env: c.env}
 			do := func(script string) (string, int) {
 				var out bytes.Buffer
 				code, err := drv.Exec(t.Context(), in.ID, core.ExecSpec{Cmd: []string{"sh", "-c", script}, Stdout: &out, Stderr: &out})
@@ -115,6 +117,9 @@ func TestRealDumps(t *testing.T) {
 			made := w.make(`{"kind":"app","appId":"app_` + c.engine + `"}`)
 			if made.Status != statusDone || strings.Contains(w.dep.did(), "stop") {
 				t.Fatalf("%+v", made)
+			}
+			if got := w.tries(made.ID); !got.OK || c.tables != "" && !strings.HasSuffix(got.Text, "Tablo: "+c.tables+".") {
+				t.Errorf("a second database says: %+v", got)
 			}
 			sure(c.spoil)
 			w.ok("POST", "/backups/"+made.ID+"/restore", `{}`, nil)

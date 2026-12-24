@@ -26,7 +26,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **A command line in the browser**, the files inside an app, commands at fixed times, and logs and the activity list sent on to Loki, syslog or another service. Prometheus and Grafana can read what Gocker measures.
 - **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
-- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage.
+- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage. Gocker can open the newest one once a week, and tells you when it does not work.
 - **Small or shared database.** Everything sits in one SQLite file; one setting puts it into PostgreSQL instead.
 - **New versions of Gocker** come from the releases on GitHub and install themselves. If one does not start, the one from before comes back.
 - **Nine languages**: English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Light and dark.
@@ -50,7 +50,7 @@ Measured on 22 December 2026 with version 0.1 on identical fresh Linux machines 
 | Memory (the number Activity Monitor shows) | **18 MB** | made for Linux servers, do not run directly on macOS |
 | Processor, percent of one core | **under 0.1 %** | |
 
-What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then and was not measured again yet. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then: measured again on 24 December, what is on the way to 0.3 needs **43 MB** (15.5 MB as `docker stats` counts it) and 42 MB on the disk. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you can do with it
 

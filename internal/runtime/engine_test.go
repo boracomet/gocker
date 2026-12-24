@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,8 @@ type fakeEngine struct {
 	archives        map[string][]byte // what GET archive returns, by path
 	pathStats       map[string]string // what HEAD archive tells, by path
 	put             map[string][]byte // what PUT archive received, by container
+	configs         map[string]string // files put there one by one: "0644 /path" and their content
+	putError        string
 	pullStream      string
 	buildReply      string
 	built           []byte
@@ -85,7 +88,7 @@ type fakeContainer struct {
 
 func newFakeEngine(t *testing.T) *fakeEngine {
 	f := &fakeEngine{t: t, api: "1.51", minAPI: "1.24", os: "linux", component: "Engine", containers: map[string]*fakeContainer{},
-		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, queries: map[string]string{}, headers: map[string]http.Header{},
+		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, configs: map[string]string{}, queries: map[string]string{}, headers: map[string]http.Header{},
 		networks: map[string]bool{}, pullID: "sha256:new", pullSum: strings.Repeat("ab", 32)}
 	f.srv = httptest.NewServer(f)
 	t.Cleanup(f.srv.Close)
@@ -373,7 +376,22 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 	case action == "wait":
 		reply(200, map[string]int{"StatusCode": f.waitCode})
 	case action == "archive" && r.Method == "PUT":
-		f.put[id] = body
+		if f.putError != "" {
+			reply(400, map[string]string{"message": f.putError})
+			return
+		}
+		if r.URL.Query().Get("noOverwriteDirNonDir") == "1" {
+			if c.running {
+				f.t.Error("a file came after the start")
+			}
+			tr := tar.NewReader(bytes.NewReader(body))
+			for h, err := tr.Next(); err == nil; h, err = tr.Next() {
+				text, _ := io.ReadAll(tr)
+				f.configs[fmt.Sprintf("%04o %s", h.Mode, path.Join(r.URL.Query().Get("path"), h.Name))] = string(text)
+			}
+		} else {
+			f.put[id] = body
+		}
 		reply(200, nil)
 	case action == "archive" && r.Method == "HEAD":
 		s, ok := f.pathStats[r.URL.Query().Get("path")]

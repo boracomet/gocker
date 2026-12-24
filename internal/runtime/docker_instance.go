@@ -23,10 +23,12 @@ const (
 	labelApp        = "dev.gocker.app"
 	labelDeployment = "dev.gocker.deployment"
 	labelVolume     = "dev.gocker.volume"
-	labelHelper     = "dev.gocker.helper"  // short-lived containers that read or write a volume
+	labelHelper     = "dev.gocker.helper"  // short-lived containers that read or write a volume, and the like
 	labelFront      = "dev.gocker.front"   // receives the visitors of a server
 	labelService    = "dev.gocker.service" // of a compose app: which part of it this is
 	labelFiles      = "dev.gocker.files"   // and what the files looked like that it sees
+
+	helperSandbox = "sandbox" // a copy of an app for a trial: it has storage without a name
 
 	stopTimeout = 30 * time.Second // on top of the grace time, for the engine's own work
 )
@@ -182,7 +184,16 @@ func (d *Docker) here(in core.Instance) core.Instance {
 
 // remove deletes a container. Volumes always stay, also nameless ones: nobody was asked about that data.
 func (e *engine) remove(ctx context.Context, id string) error {
-	err := e.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}}, nil, nil)
+	return e.removeWith(ctx, id, url.Values{"force": {"1"}})
+}
+
+// removeWhole also deletes the volumes without a name that belong to the container.
+func (e *engine) removeWhole(ctx context.Context, id string) error {
+	return e.removeWith(ctx, id, url.Values{"force": {"1"}, "v": {"1"}})
+}
+
+func (e *engine) removeWith(ctx context.Context, id string, how url.Values) error {
+	err := e.call(ctx, http.MethodDelete, "/containers/"+id, how, nil, nil)
 	if hasStatus(err, http.StatusNotFound) || hasStatus(err, http.StatusConflict) { // gone, or being removed already
 		return nil
 	}
@@ -245,7 +256,11 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 			// Left behind when the panel ended in the middle of a backup. One that is only just being created is not
 			// in our list yet, hence the minute.
 			if !d.helping(f.Id) && time.Since(time.Unix(f.Created, 0)) > time.Minute {
-				if err := e.remove(ctx, f.Id); err != nil {
+				remove := e.remove
+				if f.Labels[labelHelper] == helperSandbox {
+					remove = e.removeWhole
+				}
+				if err := remove(ctx, f.Id); err != nil {
 					slog.Warn("docker: could not remove an old helper container", "err", err)
 				}
 			}

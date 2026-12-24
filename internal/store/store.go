@@ -149,6 +149,10 @@ CREATE TABLE uploads ( -- code that people sent themselves; the files are in the
   name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX uploads_app ON uploads(app_id);
+CREATE TABLE app_files ( -- files that people wrote in the panel for an app
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, path TEXT NOT NULL, content_enc TEXT NOT NULL, secret INTEGER NOT NULL,
+  PRIMARY KEY (app_id, path)
+) STRICT;
 CREATE TABLE app_guards ( -- who may open an app; no row = everybody
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, lock_enc TEXT NOT NULL DEFAULT '', -- core.Lock as JSON, '' = no password
   sources TEXT NOT NULL DEFAULT '', both_needed INTEGER NOT NULL DEFAULT 0, blocked TEXT NOT NULL DEFAULT '',

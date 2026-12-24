@@ -40,6 +40,7 @@ type record struct {
 	Note                  core.Text // why it failed, or what to know about a finished one
 	CreatedBy             string    // a person, "" for the schedule, or foundBy
 	CreatedAt             int64
+	Tried                 trial // when somebody last opened it to see whether it works
 }
 
 // safety tells that this copy was made by itself before a restore.
@@ -50,8 +51,9 @@ func (r record) safety() bool {
 
 // sentences is what the column "error" holds.
 type sentences struct {
-	Note core.Text `json:"note,omitzero"`
-	From core.Text `json:"from,omitzero"`
+	Note  core.Text `json:"note,omitzero"`
+	From  core.Text `json:"from,omitzero"`
+	Tried trial     `json:"tried,omitzero"`
 }
 
 const recordCols = `id, kind, app_id, file, size, sha256, status, error, created_by, created_at`
@@ -63,15 +65,15 @@ func scanRecord(scan func(...any) error) (r record, err error) {
 	}
 	var t sentences
 	err = json.Unmarshal([]byte(raw), &t)
-	r.Note, r.From = t.Note, t.From
+	r.Note, r.From, r.Tried = t.Note, t.From, t.Tried
 	return r, err
 }
 
 func (r record) sentences() (string, error) {
-	if r.Note.IsZero() && r.From.IsZero() {
+	if r.Note.IsZero() && r.From.IsZero() && r.Tried.At == 0 {
 		return "", nil
 	}
-	raw, err := json.Marshal(sentences{r.Note, r.From})
+	raw, err := json.Marshal(sentences{r.Note, r.From, r.Tried})
 	return string(raw), err
 }
 

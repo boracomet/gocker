@@ -255,7 +255,7 @@ func TestOldRemoteCopiesGo(t *testing.T) {
 	app, err := w.st.App(t.Context(), "app_a")
 	must(t, err)
 	for i := range 4 {
-		w.s.daily(context.Background(), kindApp, app, 1)
+		w.s.daily(context.Background(), kindApp, app, schedule{Keep: 1})
 		w.copies(func(all []copyView) bool { return allSent(min(i+1, 2))(all) })
 	}
 	if n := len(fake.Files()); n != 2 {

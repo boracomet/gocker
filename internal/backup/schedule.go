@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -21,6 +22,7 @@ type schedule struct {
 	Apps  []string `json:"apps"`
 	Hour  int      `json:"hour"` // of the local time
 	Keep  int      `json:"keep"` // newest backups per target that were made by itself
+	Try   bool     `json:"try"`  // open the newest one now and then
 }
 
 // savedSchedule remembers when it was set: turning it on at noon must not stop an app at noon because
@@ -31,7 +33,7 @@ type savedSchedule struct {
 }
 
 func (s *Service) schedule(ctx context.Context) (savedSchedule, error) {
-	v := savedSchedule{schedule: schedule{Hour: 3, Keep: 7}}
+	v := savedSchedule{schedule: schedule{Hour: 3, Keep: 7, Try: true}}
 	_, err := s.st.Setting(ctx, settingSchedule, &v)
 	if v.Apps == nil {
 		v.Apps = []string{}
@@ -128,14 +130,14 @@ func (s *Service) tick(ctx context.Context) {
 			return
 		}
 		if next == kindPanel && plan.Panel {
-			s.daily(ctx, kindPanel, core.App{}, plan.Keep)
+			s.daily(ctx, kindPanel, core.App{}, plan.schedule)
 		} else if slices.Contains(plan.Apps, next) {
-			s.dailyApp(ctx, next, plan.Keep)
+			s.dailyApp(ctx, next, plan.schedule)
 		}
 	}
 }
 
-func (s *Service) dailyApp(ctx context.Context, id string, keep int) {
+func (s *Service) dailyApp(ctx context.Context, id string, plan schedule) {
 	app, err := s.st.App(ctx, id)
 	if err != nil {
 		return // deleted since; the page no longer shows it either
@@ -146,22 +148,25 @@ func (s *Service) dailyApp(ctx context.Context, id string, keep int) {
 		return
 	}
 	if len(vols) > 0 && app.CurrentID != "" { // otherwise there is nothing to copy
-		s.daily(ctx, kindApp, app, keep)
+		s.daily(ctx, kindApp, app, plan)
 	}
 }
 
 // daily makes one backup of the schedule. Old ones are only deleted after a new one worked.
-func (s *Service) daily(ctx context.Context, kind string, app core.App, keep int) {
+func (s *Service) daily(ctx context.Context, kind string, app core.App, plan schedule) {
 	r, end, err := s.begin(ctx, kind, app, "", markDaily)
 	if err != nil {
 		logIf("backup not started", err, "kind", kind, "app", app.ID)
 		s.tellFailed(ctx, kind, app, messageOf(err), false)
 		return
 	}
-	err = s.runBackup(ctx, r, app, s.tm.stopLimit)
-	end()
-	if err == nil {
-		logIf("old backups not removed", s.prune(ctx, kind, app.ID, keep), "kind", kind, "app", app.ID)
+	defer end()
+	if err := s.runBackup(ctx, r, app, s.tm.stopLimit); err != nil {
+		return
+	}
+	logIf("old backups not removed", s.prune(ctx, kind, app.ID, plan.Keep), "kind", kind, "app", app.ID)
+	if plan.Try && s.trialDue(ctx, cmp.Or(app.ID, kindPanel)) {
+		s.runTrial(ctx, *r, app)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -186,6 +187,68 @@ func (d *Docker) Prepare(ctx context.Context, s core.InstanceSpec, cmd string, o
 	return end.StatusCode, d.engineError(err)
 }
 
+// Sandbox starts a container like those of the app that has no network and none of the app's storage. What the image
+// itself wants to keep goes into volumes without a name, which are deleted with the container.
+func (d *Docker) Sandbox(ctx context.Context, s core.InstanceSpec) (string, func(), error) {
+	s.Volumes = nil
+	if err := checkSpec(s); err != nil {
+		return "", nil, err
+	}
+	if !imagePattern.MatchString(s.Artifact) {
+		return "", nil, errArtifactMissing
+	}
+	e, panel, err := d.connect(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	img, err := d.artifact(ctx, e, panel, s)
+	if err != nil {
+		return "", nil, err
+	}
+	r := d.createRequest(e, panel, s, e.cores(ctx, s.App), nil)
+	r.Labels = panelLabels(panel, labels{labelHelper: helperSandbox})
+	r.HostConfig.NetworkMode = "none"
+	r.ExposedPorts, r.HostConfig.PortBindings, r.HostConfig.RestartPolicy, r.NetworkingConfig = nil, nil, nil, nil
+	id, err := e.create(ctx, "gocker-"+s.App.Slug+"-"+core.NewSecret(5), r)
+	if err != nil {
+		return "", nil, d.startError(err)
+	}
+	d.mu.Lock()
+	d.helpers[id] = true // so that nobody takes it for one that was left behind
+	d.mu.Unlock()
+	drop := sync.OnceFunc(func() {
+		d.mu.Lock()
+		delete(d.helpers, id)
+		d.mu.Unlock()
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+		defer cancel()
+		if err := e.removeWhole(bg, id); err != nil {
+			slog.Warn("docker: could not remove a container that was started for a trial", "err", err)
+		}
+	})
+	err = e.putConfigs(ctx, id, img.Config.WorkingDir, s.Files)
+	if err == nil {
+		err = e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
+	}
+	if err != nil {
+		drop()
+		return "", nil, d.startError(err)
+	}
+	return id, drop, nil
+}
+
+// cores tells how many the machine has when an app may only use some: the engine refuses more than there are.
+func (e *engine) cores(ctx context.Context, app core.App) int {
+	if app.CPUMilli == 0 {
+		return 0
+	}
+	var info struct{ NCPU int }
+	if err := e.call(ctx, http.MethodGet, "/info", nil, nil, &info); err != nil {
+		return 0
+	}
+	return info.NCPU
+}
+
 // assembled is a container that was created with everything it needs and does not run yet.
 type assembled struct {
 	e       *engine
@@ -215,13 +278,7 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 	if err := d.ensureNetwork(ctx, e, panel); err != nil {
 		return m, d.engineError(err)
 	}
-	cores := 0
-	if s.App.CPUMilli > 0 {
-		var info struct{ NCPU int }
-		if err := e.call(ctx, http.MethodGet, "/info", nil, nil, &info); err == nil {
-			cores = info.NCPU
-		}
-	}
+	cores := e.cores(ctx, s.App)
 
 	// From here on things are created. Cleaning up must work even when the person has cancelled.
 	var fresh, empty []core.Volume // created a moment ago; those without content still belong to root
@@ -282,6 +339,9 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 		return m, d.startError(err)
 	}
 	if err := e.giveVolumes(ctx, id, empty); err != nil {
+		return m, d.startError(err)
+	}
+	if err := e.putConfigs(ctx, id, img.Config.WorkingDir, s.Files); err != nil {
 		return m, d.startError(err)
 	}
 	return assembled{e: e, panel: panel, id: id, folders: folders, undo: undo}, nil

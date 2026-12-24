@@ -10,6 +10,22 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
+// Spare describes the live version of an app, so that a copy of it can be started beside it. Its storage is left out.
+func (s *Service) Spare(ctx context.Context, app core.App) (core.InstanceSpec, error) {
+	if app.CurrentID == "" {
+		return core.InstanceSpec{}, errNotDeployed
+	}
+	cur, err := s.st.Deployment(ctx, app.CurrentID)
+	if err != nil {
+		return core.InstanceSpec{}, err
+	}
+	env, err := s.st.Env(ctx, app.ID)
+	if err != nil {
+		return core.InstanceSpec{}, err
+	}
+	return s.withFiles(ctx, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env})
+}
+
 // change runs fn while nothing else can touch the app's instances. It refuses while a deployment is on its way.
 func (s *Service) change(ctx context.Context, appID string, fn func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error) error {
 	if _, err := s.st.App(ctx, appID); err != nil {
@@ -216,6 +232,10 @@ func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.Insta
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	spec, err := s.withFiles(ctx, spec)
+	if err != nil {
+		return core.Instance{}, err
+	}
 	if t, ok := drv.(teller); ok && log != nil {
 		return t.StartLogged(ctx, spec, log)
 	}

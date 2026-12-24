@@ -21,7 +21,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri, isterseniz hareket kaydını da Loki, syslog ya da başka bir hizmete gönderme. Gocker'ın ölçtüklerini Prometheus ve Grafana okuyabilir.
 - **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
-- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider.
+- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir.
 - **SQLite ya da PostgreSQL.** Her şey tek bir SQLite dosyasında durur; tek bir ayarla PostgreSQL'e geçer.
 - **Gocker'ın yeni sürümleri** GitHub'dan gelir ve kendiliğinden kurulur. Yeni sürüm açılmazsa önceki geri gelir.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
@@ -41,7 +41,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 | İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
 | Kurulumdan sonra disk | **34 MB** | 2,1 GB | 1,8 GB |
 
-Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi ve henüz yeniden ölçülmedi. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
+Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi: 24 Aralık'ta yeniden ölçüldü, 0.3 olmaya hazırlanan hâli **43 MB** bellek (`docker stats` ölçüsüyle 15,5 MB) ve diskte 42 MB yer ister. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
 
 ## Kurulum
 

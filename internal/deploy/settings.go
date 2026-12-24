@@ -370,6 +370,15 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 	} else if len(now) > 0 && app.Copies > 1 {
 		return false, errDataCopies
 	}
+	files, err := s.st.ConfigFiles(ctx, appID)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if err := apart(nil, now, f.Path); err != nil {
+			return false, err
+		}
+	}
 	if err := s.notePastVolumes(ctx, appID, old); err != nil {
 		return false, err
 	}

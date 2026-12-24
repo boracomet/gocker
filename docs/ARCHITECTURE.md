@@ -43,7 +43,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
-| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; moving the whole panel to another computer |
+| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |
@@ -68,7 +68,7 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 
 1. A request is queued. One deployment per app runs at a time, at most 2 builds overall (1 on machines with less than 2 GB of memory). A newer request replaces one that is still waiting.
 2. The code is checked out into `<data>/work/<deployment>` and built into an artifact (an image, or a release folder for the process driver).
-3. An app may have a command that comes before a new version (`beforeCmd`). It runs once with the new artifact, the app's variables and its volumes: next to the old instance when the app has no volumes, after the old one was stopped when it has. If it ends with an error, nothing else happens and the old version stays (or is started again).
+3. An app may have a command that comes before a new version (`beforeCmd`). It runs once with the new artifact, the app's variables, config files and volumes: next to the old instance when the app has no volumes, after the old one was stopped when it has. If it ends with an error, nothing else happens and the old version stays (or is started again).
 4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
 5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
 6. The newest 5 artifacts of an app are kept for rollbacks.

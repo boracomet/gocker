@@ -168,6 +168,7 @@ type Host struct {
 	Run    string `json:"run"`
 	Static string `json:"static"` // folder that only has to be served, when there is no program
 	Enter  string `json:"enter"`  // goes before the person's own commands, so that they run in the app's folder
+	Dir    string `json:"dir"`    // that folder inside the release, "" = the release itself
 
 	// The usual commands inside a container. The panel fills its form with them, so on an app they mean "the usual way".
 	ContainerBuild string `json:"containerBuild"`
@@ -176,7 +177,7 @@ type Host struct {
 
 // OnHost returns the commands for running without a container on goos.
 func (p Plan) OnHost(goos string) Host {
-	h := Host{Static: p.StaticDir, Enter: enterFolder(goos, p.dir), ContainerBuild: p.build, ContainerRun: p.run}
+	h := Host{Static: p.StaticDir, Enter: enterFolder(goos, p.dir), Dir: p.dir, ContainerBuild: p.build, ContainerRun: p.run}
 	if h.Static != "" {
 		h.Static = path.Join(p.dir, h.Static)
 	}

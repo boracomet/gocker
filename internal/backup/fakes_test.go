@@ -45,7 +45,7 @@ type world struct {
 	stop   context.CancelFunc
 }
 
-var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond}
+var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond, wake: 50 * time.Millisecond}
 
 func openStore(t *testing.T, dir, passphrase string) *store.Store {
 	t.Helper()
@@ -267,6 +267,7 @@ type fakeDeployer struct {
 	calls    []string
 	stopErr  []error // the next answers; when they are used up it works
 	startErr []error
+	spare    core.InstanceSpec // the live version of any app
 }
 
 func (d *fakeDeployer) next(list *[]error) error {
