@@ -98,15 +98,15 @@ type view struct {
 }
 
 func (s *Service) look(ctx context.Context) view {
-	st := s.o.Driver.Status(ctx)
-	v := view{Available: st.Available, Choices: []choice{}}
-	if !st.Available {
-		v.Choices = append(v.Choices, s.choices(st.State)...)
-	}
+	v := view{Choices: []choice{}}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.job != nil {
+	if s.job != nil { // before the engine is asked: work that has ended well must not stand beside an engine that is missing
 		v.Job = s.job.view()
+	}
+	s.mu.Unlock()
+	st := s.o.Driver.Status(ctx)
+	if v.Available = st.Available; !v.Available {
+		v.Choices = append(v.Choices, s.choices(st.State)...)
 	}
 	return v
 }
