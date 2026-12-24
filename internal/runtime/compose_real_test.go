@@ -403,6 +403,16 @@ func TestRealAdopt(t *testing.T) {
 	run("exec", name+"-box", "sh", "-c", "echo data > /keep/file")
 
 	d := NewDocker(DockerOptions{Dir: t.TempDir()})
+	e, panel, err := d.connect(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // after the project is gone
+		if err := e.call(bg, "DELETE", "/networks/"+networkFor(panel), nil, nil, nil); err != nil && !hasStatus(err, 404) {
+			t.Errorf("the network stays: %v", err)
+		}
+	})
+	t.Cleanup(func() { run("compose", "-p", name, "down", "-v") })
 	st := &oneApp{apps: map[string]core.App{}}
 	c := NewCompose(ComposeOptions{Docker: d, Dir: t.TempDir(), Store: st})
 	list, err := c.Found(bg)
