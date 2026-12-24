@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -159,6 +161,29 @@ func TestConversionStopsCopiesAndStartsInOrder(t *testing.T) {
 		t.Errorf("the database should run from now on: %s", db.Desired)
 	}
 }
+
+func TestAnAddressThatLeadsNowhereIsNotFine(t *testing.T) {
+	c := newConversion(t)
+	c.run()
+	web := httptest.NewServer(http.NotFoundHandler()) // like our page for a name that nobody uses, or an app without a start page
+	t.Cleanup(web.Close)
+	c.o.Proxy = visited{ports{town: c.town}, web.Listener.Addr().String()}
+	i := c.taken.state.Items[1]
+	c.must(c.st.AddDomain(context.Background(), core.Domain{ID: "dom_1", AppID: i.AppID, Host: "shop.example.com"}))
+	i.Domains = []takeDomain{{Host: "shop.example.com"}, {Host: "lost.example.com"}}
+	c.reachable(context.Background(), c.taken.state.Items)
+	if d := i.Domains; d[0].OK == nil || !*d[0].OK || d[1].OK == nil || *d[1].OK {
+		t.Errorf("shop has to be fine and lost not: %v %v", d[0].OK, d[1].OK)
+	}
+}
+
+// visited is a web server that listens.
+type visited struct {
+	ports
+	addr string
+}
+
+func (v visited) Status() ProxyStatus { return ProxyStatus{HTTP: v.addr, HTTPS: "off"} }
 
 func TestConversionGoesBackWhenDataCannotBeCopied(t *testing.T) {
 	c := newConversion(t)

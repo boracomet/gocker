@@ -376,12 +376,24 @@ func (s *Service) reachable(ctx context.Context, items []*takeItem) {
 	for end := time.Now().Add(portTime); !s.o.Proxy.Listening() && time.Now().Before(end) && ctx.Err() == nil; {
 		time.Sleep(200 * time.Millisecond)
 	}
+	// A name that leads to no app gets an answer, too: our page that says so.
+	leads := map[string]string{}
+	routes, _, err := s.routes(ctx)
+	if err != nil {
+		slog.Warn("a conversion cannot see which names lead where", "err", err)
+		return
+	}
+	for _, r := range routes {
+		for _, h := range r.Hosts {
+			leads[h.Host] = r.AppID
+		}
+	}
 	_ = each(items, func(i *takeItem) error {
 		for n := range i.Domains {
 			s.taken.mu.Lock()
 			live, d := i.Status == itemLive, i.Domains[n]
 			s.taken.mu.Unlock()
-			ok := live && s.answers(ctx, d)
+			ok := live && leads[d.Host] == i.AppID && s.answers(ctx, d)
 			if ctx.Err() != nil {
 				return nil
 			}
