@@ -60,7 +60,7 @@
   <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/" aria-current="page">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>An app that is built from your code can bring some of its settings along. Put a file named <code>gocker.yaml</code> (or <code>gocker.yml</code>) into the folder of the app: the top of the repository, or the folder you chose for the app in the panel. The file is optional, and so is every line in it.</p>
-<div class="code"><pre tabindex="0"><code>build: npm ci &amp;&amp; npm run build   # how it is built
+<div class="code copyable"><pre tabindex="0"><code>build: npm ci &amp;&amp; npm run build   # how it is built
 before: npm run migrate          # once in every new version, before visitors get it
 start: node server.js            # how it is started
 port: 3000                       # where it listens
@@ -96,6 +96,6 @@ volumes:                         # storage that stays: name: folder
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>

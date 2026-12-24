@@ -115,7 +115,7 @@ class Page:
                 i += 1
             elif line.startswith("```"):
                 end = next(k for k in range(i + 1, len(lines)) if lines[k].startswith("```"))
-                out.append('<div class="code"><pre tabindex="0"><code>' + html.escape("\n".join(lines[i + 1:end]), quote=False) + "</code></pre></div>")
+                out.append('<div class="code copyable"><pre tabindex="0"><code>' + html.escape("\n".join(lines[i + 1:end]), quote=False) + "</code></pre></div>")
                 i = end + 1
             elif m := re.match(r"(#{2,4}) (.+)", line):
                 level, name = len(m[1]), slug(m[2])
@@ -247,7 +247,7 @@ FOOT = """<footer>
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>
 """

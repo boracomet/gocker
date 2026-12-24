@@ -121,8 +121,8 @@ th:nth-child(2), td:nth-child(2) { color: #ffc48a; font-weight: 700; }
 
 /* kum */
 .bed { background: var(--bed); padding-bottom: var(--gap); } .bed .lead, .bed .pair p { color: var(--bed-ink-2); } .bed section + section { margin-top: var(--gap); }
-.private { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.250fr); gap: clamp(2.500rem, 6vw, 5rem); align-items: center; padding-top: clamp(3rem, 6vw, 5rem); }
-.tunnel { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; row-gap: 1.800rem; }
+.private { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.700fr); gap: clamp(2rem, 4vw, 3.500rem); align-items: center; padding-top: clamp(3rem, 6vw, 5rem); }
+.tunnel { aspect-ratio: 1.6; align-content: center; display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; row-gap: 1.800rem; }
 .ends { display: grid; grid-template-columns: auto auto; justify-content: center; gap: .6rem; min-width: 134px; } .ends b, .target b { grid-column: 1 / -1; text-align: center; font: 600 1.100rem/1.3 var(--display); }
 .ends span { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 18px; background: #35558c; color: #fff; } .ends.out { grid-template-columns: auto; } .ends.out span { justify-self: center; background: var(--bed-2); color: var(--bed-ink-2); }
 .tunnel svg, .more svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.800; stroke-linecap: round; stroke-linejoin: round; }
@@ -132,6 +132,7 @@ th:nth-child(2), td:nth-child(2) { color: #ffc48a; font-weight: 700; }
 .target { grid-row: 1 / 3; grid-column: 3; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; padding: 1.400rem clamp(1rem, 2.500vw, 2rem); border-radius: 22px; background: var(--card); }
 .cut { position: relative; height: 34px; margin-bottom: 2.050rem; } .cut::before { content: ""; position: absolute; inset: 50% 0 auto .8rem; border-top: 4px dashed var(--bed-2); }
 .cut span { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #c4431f; color: #fff; }
+.tunnel.live { display: block; position: relative; } .tunnel.live > :not(.stage) { display: none; } .stage { position: absolute; inset: 0; } .stage canvas { display: block; width: 100%; height: 100%; } .stage b { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 clamp(.98rem, 1.5vw, 1.2rem)/1.3 var(--display); }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2.500rem, 5vw, 4.500rem); } .pair > div { display: flex; flex-direction: column; } .pair p { margin: 1rem 0 1.700rem; max-width: 54ch; } .pair h2 { font-size: clamp(1.700rem, 2.600vw, 2.150rem); }
 .pair .panel { box-shadow: none; flex: 1; } .row + .vers { border-top: 1px solid var(--line); padding-block: .3rem; }
 .row, summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.400rem; } .row { border-top: 1px solid var(--line); } .row b, summary b { font-weight: 600; } .off b { color: var(--card-ink-2); font-weight: 500; }
@@ -146,7 +147,8 @@ summary { cursor: pointer; list-style: none; } summary::-webkit-details-marker {
 .os { margin-top: 1.800rem; } .os input { position: absolute; opacity: 0; } .os label { display: inline-block; padding: .65rem 1.200rem; border-radius: 12px 12px 0 0; font: 600 1.100rem/1.3 var(--display); cursor: pointer; }
 .os input:checked + label { background: var(--night); color: #fff; } .os input:focus-visible + label { outline: 3px solid #16233d; outline-offset: 3px; }
 .os-body { display: none; } #os-unix:checked ~ .unix, #os-win:checked ~ .win { display: block; }
-.os .cmd { padding: 1.500rem 1.600rem; border-radius: 0 16px 16px 16px; font-size: clamp(.95rem, 1.350vw, 1.120rem); } .os p { margin-top: .9rem; }
+.copyable { position: relative; } .copy { position: absolute; min-height: 36px; min-width: 4.6rem; padding: .3rem .8rem; border: 0; border-radius: 9px; background: #2a3a58; color: #fff; font: 600 .95rem/1 var(--display); cursor: pointer; } .copy:hover { background: #3a4e74; }
+.os .copy { right: 1rem; top: 50%; translate: 0 -50%; min-height: 44px; min-width: 6rem; background: var(--apricot); color: #16233d; font-size: 1.08rem; } .os .copy:hover { background: #f6cf9d; } .os .cmd { padding: 1.500rem 1.600rem; border-radius: 0 16px 16px 16px; font-size: clamp(.95rem, 1.350vw, 1.120rem); } .os .copyable:has(.copy) .cmd { padding-right: 8.2rem; } .os p { margin-top: .9rem; }
 .steps { counter-reset: s; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.800rem clamp(2rem, 4vw, 3.500rem); margin-top: clamp(2.500rem, 5vw, 3.500rem); }
 .steps li { counter-increment: s; position: relative; padding-left: 3.600rem; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 2.600rem; height: 2.600rem; display: grid; place-items: center; border-radius: 50%; background: #16233d; color: #fff; font: 800 1.300rem/1 var(--display); } .steps b { display: block; font: 600 1.300rem/1.3 var(--display); }
 .need { margin-top: 2.400rem; font-weight: 560; }
@@ -166,9 +168,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: .4rem 1.600rem; } footer nav a
   .depth { --mb: .62px; padding-left: 3.300rem; gap: .5rem; } .crate { padding-inline: .2rem; font-size: .95rem; }
   .stack li { padding: 1.150rem .9rem; font-size: 1.100rem; }
   th, td { padding-inline: .3rem; } table { font-size: .95rem; }
-  .ends { min-width: 0; grid-template-columns: auto; } .ends span { width: 50px; height: 50px; justify-self: center; } .ends b { font-size: 1rem; }
+  .tunnel { aspect-ratio: 1.25; } .ends { min-width: 0; grid-template-columns: auto; } .ends span { width: 50px; height: 50px; justify-self: center; } .ends b { font-size: 1rem; }
   .target { padding: 1rem .8rem; } .target img { width: 56px; height: 56px; }
-  .os label { padding-inline: .8rem; font-size: 1rem; } .os .cmd { padding: 1.100rem; }
+  .os label { padding-inline: .8rem; font-size: 1rem; } .os .cmd, .os .copyable:has(.copy) .cmd { padding: 1.100rem; } .os .copyable:has(.copy) .cmd { padding-bottom: 4.700rem; } .os .copy { top: auto; bottom: .9rem; right: 1.1rem; translate: none; }
   .panel-head, .stages, .vers { padding-inline: 1.100rem; } .log { margin-inline: 1.100rem; }
   .row, summary { padding-inline: 1.100rem; gap: .7rem; } details .cmd { margin-inline: 1.100rem; }
 }

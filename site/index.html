@@ -333,11 +333,11 @@
       <input type="radio" name="os" id="os-unix" checked><label for="os-unix">Linux, macOS, FreeBSD</label>
       <input type="radio" name="os" id="os-win"><label for="os-win">Windows</label>
       <div class="os-body unix">
-        <code class="cmd">curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh</code>
+        <div class="copyable"><code class="cmd">curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh</code></div>
         <p>It runs as a system service. On your own computer leave out <code>sudo</code>, then it runs only for you.</p>
       </div>
       <div class="os-body win">
-        <code class="cmd">irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex</code>
+        <div class="copyable"><code class="cmd">irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex</code></div>
         <p>Open PowerShell as administrator and paste it.</p>
       </div>
     </div>
@@ -364,5 +364,6 @@
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
+<script src="/site.js" defer></script>
 </body>
 </html>

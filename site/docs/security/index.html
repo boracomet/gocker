@@ -69,12 +69,12 @@
 <p><b>Attacks.</b> Gocker learns how many visitors are normal for each site. Whoever looks for holes, guesses passwords or sends far too many requests is shut out for a while, longer each time. This is on from the start, and you yourself are never blocked while you are signed in.</p>
 <p><b>Countries.</b> Close a site for some countries, or open it only to some. Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.</p>
 <p><b>Ports.</b> On Linux, Gocker can close the ports nobody needs. New rules are tried for one minute first. If you do not confirm them, the earlier ones come back, so you cannot lock yourself out. Should it happen anyway, run this on the machine:</p>
-<div class="code"><pre tabindex="0"><code>sudo gocker firewall off</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>sudo gocker firewall off</code></pre></div>
 <aside class="note"><p>An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider. The protection does not yet cover apps on other servers.</p></aside>
 <h2 id="security-scan">Security scan</h2>
 <p>After every new version Gocker looks for passwords left in the code and for risky lines in a Dockerfile. One switch also compares the packages in your code and your images with the public list of known holes at osv.dev. Only names and versions are sent, never your code.</p>
 <p>You can scan any folder without a panel, for example in a pipeline:</p>
-<div class="code"><pre tabindex="0"><code>gocker scan . --online</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>gocker scan . --online</code></pre></div>
 <p>The exit code is 1 when something serious was found.</p>
 <h2 id="secrets">Secrets</h2>
 <ul><li>Write passwords and keys under <b>Variables</b> and mark them as secret. They are stored encrypted and never shown again.</li><li>A company can leave its secrets in HashiCorp Vault or OpenBao. Gocker reads them again for every new version.</li></ul>
@@ -98,6 +98,6 @@
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>

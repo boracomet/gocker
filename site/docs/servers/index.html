@@ -75,12 +75,12 @@
 <p>A second Gocker can wait for the panel's machine to fail and take over with your people, settings and keys.</p>
 <ol><li>Add the second machine under <b>Servers</b>.</li><li>Install Gocker on it, but do not create an account there.</li><li>In the first panel open <b>Settings → Panel</b> and choose <b>Set up a standby panel</b>.</li><li>Choose how long the silence has to last before it takes over, or that only you decide.</li></ol>
 <p>To make it take over now, run this on the standby:</p>
-<div class="code"><pre tabindex="0"><code>sudo gocker takeover</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>sudo gocker takeover</code></pre></div>
 <aside class="note"><p>The standby holds the panel, not the data of your apps. An app that ran only on the failed machine waits for it to come back. Whoever is root on the standby can read the secrets of the panel.</p></aside>
 <h2 id="move-the-panel-to-another-computer">Move the panel to another computer</h2>
 <p>You tried Gocker at home and now you want a real server. Open <b>Settings → Panel → Move the panel to another computer</b>. Gocker packs the panel, your apps and their data into one encrypted file.</p>
 <p>On the new computer install Gocker, choose <b>I am moving from another computer</b> and give it the file. The old panel rests from then on. If you change your mind, this wakes it up:</p>
-<div class="code"><pre tabindex="0"><code>sudo gocker wake</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>sudo gocker wake</code></pre></div>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/servers.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/backups/"><span>Before</span>Backups</a><a rel="next" href="/docs/private-access/"><span>Next</span>Private access and people</a></nav>
   </article>
@@ -99,6 +99,6 @@
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>

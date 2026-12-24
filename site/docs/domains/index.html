@@ -68,7 +68,7 @@
 <p>An app can also answer under <code>*.example.com</code>, so every customer can have a name of their own.</p>
 <h2 id="a-temporary-address-without-a-domain">A temporary address, without a domain</h2>
 <p>Your app runs on the laptop in front of you, and a friend should see it. Press <b>Get a temporary address</b>, or type:</p>
-<div class="code"><pre tabindex="0"><code>gocker share blog</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>gocker share blog</code></pre></div>
 <p>Cloudflare gives out a random address that ends in <code>trycloudflare.com</code>. You need no account, no open port and no router settings.</p>
 <ul><li>Everybody who knows the address can open this app, but never the panel.</li><li>It ends when you close it or when Gocker restarts, and the next one is different.</li><li>Gocker shows it only after checking that it works. Sometimes Cloudflare needs many minutes for a new address.</li></ul>
 <aside class="note"><p>This is for trying things out, not for a real site. Cloudflare promises no uptime and allows 200 requests at the same time.</p></aside>
@@ -77,13 +77,13 @@
 <ul><li>create the DNS record when you give an app a domain, and remove it again,</li><li>open a permanent tunnel, so apps at home are online without an open port,</li><li>get certificates for names nobody can reach from the internet, such as a private panel.</li></ul>
 <h2 id="decide-who-can-open-an-app">Decide who can open an app</h2>
 <p>Under <b>Who can open it</b> you choose between everybody, people who know a password, and certain addresses. Your code does not change.</p>
-<div class="code"><pre tabindex="0"><code>gocker access blog --password
+<div class="code copyable"><pre tabindex="0"><code>gocker access blog --password
 gocker access blog --from 198.51.100.7
 gocker access blog --limit 300</code></pre></div>
 <p>The last line allows one visitor 300 requests per minute. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
 <h2 id="a-maintenance-page">A maintenance page</h2>
 <p>While you work on an app, visitors can read a page in your own words. The app keeps running behind it, and addresses you name still get in.</p>
-<div class="code"><pre tabindex="0"><code>gocker maintenance blog --on
+<div class="code copyable"><pre tabindex="0"><code>gocker maintenance blog --on
 gocker maintenance blog --off</code></pre></div>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/domains.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/versions/"><span>Before</span>Versions, previews and going back</a><a rel="next" href="/docs/backups/"><span>Next</span>Backups</a></nav>
@@ -103,6 +103,6 @@ gocker maintenance blog --off</code></pre></div>
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>

@@ -72,7 +72,7 @@
 <h2 id="bring-data-back">Bring data back</h2>
 <p>Choose a backup in the list and press <b>Restore</b>. Gocker saves the present data first, so you can change your mind.</p>
 <p>To bring back a whole panel on a new machine, install Gocker there, stop it and restore the file:</p>
-<div class="code"><pre tabindex="0"><code>sudo gocker service stop
+<div class="code copyable"><pre tabindex="0"><code>sudo gocker service stop
 sudo gocker restore panel-backup.tar.gz
 sudo gocker service start</code></pre></div>
 <p>For an encrypted backup, set its passphrase in <code>GOCKER_BACKUP_PASSPHRASE</code>. Code that you sent as a folder is not part of the panel's backup, so keep that folder.</p>
@@ -97,6 +97,6 @@ sudo gocker service start</code></pre></div>
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
-<script src="/docs.js" defer></script>
+<script src="/site.js" defer></script>
 </body>
 </html>
