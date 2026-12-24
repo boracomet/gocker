@@ -33,6 +33,8 @@ type recipe struct {
 	dump   func(name string) string
 	load   func(name string) string
 	finish string // runs after everything is loaded
+	ready  string // ends well when the database takes commands from everybody, and not only from its own set-up
+	count  string // prints how many tables a dump brought, "" when that takes too much memory to find out
 }
 
 const (
@@ -69,6 +71,8 @@ exec "$dump" -uroot --single-transaction --quick --routines --events --triggers 
 quote() { printf %s "$1" | sed "s/[\\\\']/\\\\&/g"; }
 ` + strings.TrimSpace(myNames) + ` | while IFS= read -r name; do
 printf 'GRANT ALL ON ` + "`%s`" + `.* TO '"'%s'@'%%'"';\n' "$(printf %s "$name" | sed 's/` + "`/``" + `/g; s/[_%]/\\&/g')" "$(quote "$user")"; done | "$sql" -uroot`,
+	ready: mySetup + `"$sql" -h127.0.0.1 -uroot -N -B -e "SELECT 1"`,
+	count: mySetup + `"$sql" -uroot -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('mysql','information_schema','performance_schema','sys')"`,
 }
 
 var engines = map[string]recipe{ // by the template of the catalogue
@@ -124,6 +128,10 @@ trap - EXIT
 DROP DATABASE :"old" WITH (FORCE);
 S`
 		},
+		ready: `pg_isready -q -h 127.0.0.1 -U "${POSTGRES_USER:-postgres}"`,
+		count: pgSetup + `export PGDATABASE="$GOCKER_DB"; q <<'S'
+SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%';
+S`,
 	},
 	"mysql": mysql, "mariadb": mysql,
 	"mongodb": {
@@ -131,6 +139,7 @@ S`
 		load: func(string) string {
 			return mongoSetup + feed + `login mongorestore --quiet --archive --gzip --drop --nsExclude 'admin.*' --nsExclude 'config.*'`
 		},
+		ready: mongoSetup + `login mongodump --quiet --archive --db admin --collection system.version >/dev/null`,
 	},
 }
 

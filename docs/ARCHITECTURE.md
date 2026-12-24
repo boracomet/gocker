@@ -33,7 +33,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
-| `internal/backup` | backups of the panel and of app storage |
+| `internal/backup` | backups of the panel and of app storage; opens them now and then to see whether they work |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |

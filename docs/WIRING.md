@@ -59,6 +59,7 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 
 - `core.Principal.LevelOn(app)` decides what somebody may do with an app. No package keeps its own copy of the rule.
 - `tunnel.Service.PanelNames() []string` returns every name under which the panel is opened (`hosts` and `panelHost`). `deploy.Options.PanelNames func() []string` takes the place of `PanelHost`; no app may take one of these names.
+- `core.Sandboxer` is a driver that can start a throwaway copy of an app: no network, no storage of the app, no port. `backup` lets it read a database backup, with what `(*deploy.Service).Spare(ctx, app)` says about the live version. A driver without it only gets the file checked.
 - `mail.Options`, `tunnel.Options` and `backup.Options` have `Confirm gin.HandlerFunc` (from `auth.RequireConfirm()`). When it is nil, the routes marked *confirm* refuse.
 - `auth.Options.Public func() bool` tells whether the panel is open to the internet. Then everybody with `*` needs the two-step sign-in, whatever the setting says.
 - The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.

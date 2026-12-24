@@ -130,7 +130,7 @@ func TestDumpScriptsAreShell(t *testing.T) {
 		t.Skip("no shell here")
 	}
 	for engine, r := range engines {
-		for name, script := range map[string]string{"names": r.names, "dump": r.dump("x"), "roles": r.dump(pgRoles), "load": r.load("x"), "load roles": r.load(pgRoles), "finish": r.finish} {
+		for name, script := range map[string]string{"names": r.names, "dump": r.dump("x"), "roles": r.dump(pgRoles), "load": r.load("x"), "load roles": r.load(pgRoles), "finish": r.finish, "ready": r.ready, "count": r.count} {
 			if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
 				t.Errorf("%s, %s: %v %s\n%s", engine, name, err, out, script)
 			}

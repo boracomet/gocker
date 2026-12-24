@@ -24,6 +24,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	s.moveRoutes(open, g)
 	g.GET("/:id/download", s.o.Confirm, s.download)
 	g.POST("/:id/restore", s.o.Confirm, s.restore)
+	g.POST("/:id/try", s.tryOut)
 	g.DELETE("/:id", s.o.Confirm, s.remove)
 }
 
@@ -38,12 +39,24 @@ type view struct {
 	Error     string `json:"error"` // in the language of the person who asks; also a note on a finished one
 	CreatedAt int64  `json:"createdAt"`
 	Remote    string `json:"remote"` // "waiting", "done" or "failed" when there is a copy in a storage
+	Tried     *tried `json:"tried"`  // null when nobody has opened it yet
+}
+
+// tried is a trial as people read it.
+type tried struct {
+	At   int64  `json:"at"`
+	OK   bool   `json:"ok"`
+	Bad  bool   `json:"bad"` // the backup does not work. Neither ok nor bad: it could not be tried
+	Text string `json:"text"`
 }
 
 func (s *Service) view(r record, app core.App, p *core.Principal) view {
 	v := view{ID: r.ID, Kind: r.Kind, AppID: r.AppID, AppName: app.Name, Size: r.Size, SHA256: r.SHA256, Status: r.Status, Error: join(r.From, r.Note).In(p.Locale), CreatedAt: r.CreatedAt}
 	if s.isRestoring(r.ID) {
 		v.Status = statusRunning // the page then shows that something is going on and keeps looking
+	}
+	if r.Tried.At > 0 {
+		v.Tried = &tried{r.Tried.At, r.Tried.OK, r.Tried.Bad, r.Tried.Text.In(p.Locale)}
 	}
 	return v
 }
@@ -250,6 +263,7 @@ func (s *Service) putSchedule(c *gin.Context) {
 		Apps  []string `json:"apps"`
 		Hour  *int     `json:"hour"`
 		Keep  int      `json:"keep"`
+		Try   *bool    `json:"try"` // left out: as it was
 	}
 	if !httpx.Bind(c, &in) {
 		return
@@ -270,8 +284,11 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	// These three concern every app and the panel itself.
-	if !p.Can(core.CapAll) && (in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep) {
+	if in.Try == nil {
+		in.Try = &old.Try
+	}
+	// These four concern every app and the panel itself.
+	if !p.Can(core.CapAll) && (in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep || *in.Try != old.Try) {
 		httpx.Fail(c, errNotYourSchedule)
 		return
 	}
@@ -285,7 +302,7 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, Hour: *in.Hour, Keep: in.Keep}, old.Since}
+	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, Hour: *in.Hour, Keep: in.Keep, Try: *in.Try}, old.Since}
 	if old.empty() || old.Hour != next.Hour {
 		next.Since = s.now().UnixMilli()
 	}
@@ -293,7 +310,7 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "hour": next.Hour, "keep": next.Keep})
+	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "hour": next.Hour, "keep": next.Keep, "try": next.Try})
 	httpx.OK(c, next.seenBy(p, apps))
 }
 
@@ -376,22 +393,54 @@ func (s *Service) restore(c *gin.Context) {
 		httpx.Fail(c, errBusy)
 		return
 	}
-	end := s.hold(r.ID)
-	s.setRestoring(r.ID)
+	if !s.workOn(r.ID, func(ctx context.Context) { s.runRestore(ctx, r, app, p.UserID) }) {
+		httpx.Fail(c, errClosing)
+		return
+	}
+	s.audit(ctx, p, "backup.restore", r.ID, map[string]any{"app": app.Name, "from": r.CreatedAt})
+	httpx.OK(c, nil)
+}
+
+// workOn does something with a backup in the background, for whoever has taken the slot. It gives the slot back.
+func (s *Service) workOn(id string, job func(ctx context.Context)) bool {
+	end := s.hold(id)
+	s.setRestoring(id)
 	done := func() {
 		s.setRestoring("")
 		end()
 		s.give()
 	}
-	if !s.launch(func(ctx context.Context) {
+	started := s.launch(func(ctx context.Context) {
 		defer done()
-		s.runRestore(ctx, r, app, p.UserID)
-	}) {
+		job(ctx)
+	})
+	if !started {
 		done()
+	}
+	return started
+}
+
+// tryOut opens a backup to see whether it works. Nothing that is in use changes, so nobody has to confirm it.
+func (s *Service) tryOut(c *gin.Context) {
+	r, app, ok := s.find(c)
+	if !ok {
+		return
+	}
+	f, err := s.openBackup(r) // what can be known at once is answered at once
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	f.Close()
+	if !s.tryTake() {
+		httpx.Fail(c, errBusy)
+		return
+	}
+	if !s.workOn(r.ID, func(ctx context.Context) { s.runTrial(ctx, r, app) }) {
 		httpx.Fail(c, errClosing)
 		return
 	}
-	s.audit(ctx, p, "backup.restore", r.ID, map[string]any{"app": app.Name, "from": r.CreatedAt})
+	s.audit(context.WithoutCancel(c.Request.Context()), httpx.User(c), "backup.try", r.ID, map[string]any{"kind": r.Kind, "app": app.Name})
 	httpx.OK(c, nil)
 }
 

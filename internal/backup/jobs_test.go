@@ -416,7 +416,7 @@ func TestSchedule(t *testing.T) {
 func TestTextsAreComplete(t *testing.T) {
 	for _, err := range []error{errConfirm, errBusy, errInUse, errClosing, errBadKind, errNoStorage, errNothingStored, errNoDriver, errNotReady, errFileMissing, errNotDeleted, errPanelRestore,
 		errAppGone, errDeploying, errNotStopped, errDisturbed, errStalled, errDamaged, errOtherKind, errNewerFormat, errHalfBack, errRunning, errNotAFile, errNewerPanel, errNeedsPassphrase,
-		errUnwantedPassphrase, errNotReplaced, errNoSpace(1, 2), errVolumeMissing([]string{"x"}, nil), errVolumeMissing(nil, []string{"x"}), errNeeded, errTooMany, errNotYourSchedule, errUploadStopped, errTooBig("x")} {
+		errUnwantedPassphrase, errNotReplaced, errNoSpace(1, 2), errVolumeMissing([]string{"x"}, nil), errVolumeMissing(nil, []string{"x"}), errNeeded, errTooMany, errNotYourSchedule, errUploadStopped, errTooBig("x"), errBroken, errRefused, errNotAwake, errNoTrial} {
 		var e *core.Error
 		if !errors.As(err, &e) || e.Message.EN == "" || e.Message.TR == "" || e.Status < 400 || e.Code == "" {
 			t.Errorf("%v", err)

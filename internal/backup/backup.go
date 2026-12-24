@@ -61,7 +61,7 @@ type Service struct {
 	mu        sync.Mutex
 	closed    bool
 	inUse     map[string]bool // backups whose files a job is working with
-	restoring string          // the backup that is being put back
+	restoring string          // the backup that is being put back or tried
 
 	leaving     *leaving  // a move to another computer that was begun
 	moveProblem core.Text // why the last one did not get far
@@ -83,7 +83,8 @@ type timings struct {
 	silence    time.Duration // the same for a file that somebody sends
 	retry      time.Duration // the shortest wait before the storage is asked again
 	leave      time.Duration // so long the last answer has to go out before the panel ends
-	look       time.Duration // between two looks at a version that is on its way
+	look       time.Duration // between two looks at something that is starting
+	wake       time.Duration // how long a database that was started for a trial may take
 }
 
 // New prepares the module and changes nothing: the command line uses it beside a running panel.
@@ -97,7 +98,7 @@ func New(o Options) *Service {
 		tm: timings{
 			again: 5 * time.Second, stopLimit: 30 * time.Minute, startLimit: 2 * time.Hour,
 			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute, retry: 2 * time.Second,
-			leave: 500 * time.Millisecond, look: time.Second,
+			leave: 500 * time.Millisecond, look: time.Second, wake: 5 * time.Minute,
 		},
 		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), inUse: map[string]bool{},
 	}

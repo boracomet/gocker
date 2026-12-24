@@ -32,6 +32,13 @@ type Preparer interface {
 	Prepare(ctx context.Context, s InstanceSpec, cmd string, out io.Writer) (code int, err error)
 }
 
+// Sandboxer is a Driver that can start a copy of an app beside the real one, which does not notice it: without a
+// network and with empty storage of its own.
+type Sandboxer interface {
+	// Sandbox returns the ID of the copy for Exec. drop removes it with everything in it, and can be called twice.
+	Sandbox(ctx context.Context, s InstanceSpec) (id string, drop func(), err error)
+}
+
 // TermSize is the size of a terminal in characters.
 type TermSize struct {
 	Rows uint `json:"rows"`
