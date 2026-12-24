@@ -379,12 +379,12 @@ All *(`*`)*, because the panel's own backup goes there with every secret in it. 
 
 | Route | Body → answer |
 |---|---|
-| `GET /move` *(`*`)* | → `{step, apps: [name], stay: [name], far: n, possible: bool, app?, part?, of?, since?, size?, problem?, arrival?}`; `step` is `""`, `"stop"`, `"data"`, `"pack"` or `"ready"`. `stay` cannot come along, `far` run on other servers and go on all the time |
-| `POST /move` *(`*`)* *confirm* | `{passphrase}` (12 characters or more) stops the apps of this computer and packs everything into one encrypted file |
-| `GET /move/file` *(`*`)* *confirm* | the file, once `step` is `"ready"` |
-| `DELETE /move` *(`*`)* | calls it off; the apps start again |
-| `POST /move/rest` *(`*`)* *confirm* | puts this panel to rest: it looks after nothing until `gocker wake` |
-| `POST /move/arrival`, `DELETE /move/arrival` *(`*`)* | on the new computer: try the apps again that did not start, or take the note off the page |
+| `GET /backups/move` *(`*`)* | → `{step, apps: [name], stay: [name], far: n, possible: bool, app?, part?, of?, since?, size?, problem?, arrival?}`; `step` is `""`, `"stop"`, `"data"`, `"pack"` or `"ready"`. `stay` cannot come along, `far` run on other servers and go on all the time |
+| `POST /backups/move` *(`*`)* *confirm* | `{passphrase}` (12 characters or more) stops the apps of this computer and packs everything into one encrypted file |
+| `GET /backups/move/file` *(`*`)* *confirm* | the file, once `step` is `"ready"` |
+| `DELETE /backups/move` *(`*`)* | calls it off; the apps start again |
+| `POST /backups/move/rest` *(`*`)* *confirm* | puts this panel to rest: it looks after nothing until `gocker wake` |
+| `POST /backups/move/arrival`, `DELETE /backups/move/arrival` *(`*`)* | on the new computer: try the apps again that did not start, or take the note off the page |
 | `GET /setup/move` *open* | → `{possible: bool, waiting: bytes, problem?: Text}`; only while the panel has no owner |
 | `POST /setup/move` *open* | the file as the request's body, with the setup code in `X-Setup-Token` |
 | `POST /setup/move/open` *open* | `{token, passphrase}` → `{from, apps: n}`; then the panel starts again with everything in it |

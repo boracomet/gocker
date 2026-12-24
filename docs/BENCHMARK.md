@@ -1,6 +1,6 @@
 # What the panel itself costs
 
-A panel runs all day, also when nobody looks at it. This compares what Gocker, Dokploy and Coolify need in that time. Measured on 22 December 2026.
+A panel runs all day, also when nobody looks at it. This compares what Gocker, Dokploy and Coolify need in that time. Measured on 22 December 2026 with Gocker 0.1; [what Gocker needs today](#gocker-today) is below, measured on 24 December.
 
 ## Linux with Docker
 
@@ -21,6 +21,22 @@ Two fresh machines per product: GitHub's `ubuntu-24.04` runners with 2 processor
 - **Gocker**: one program, 33.3 MB. The web server for your apps and the database are part of it.
 - **Dokploy**: `dokploy` 181 MB, `traefik` 112 MB, `postgres` 59 MB.
 - **Coolify**: `coolify` 460 MB, `traefik` 114 MB, `postgres` 49 MB, `sentinel` 14 MB, `redis` 12 MB, an error page server 1 MB.
+
+### Gocker today
+
+Servers, moving, Compose, Git servers, checks, PostgreSQL and much more came after version 0.1, and they cost something. Gocker alone was measured again on 24 December 2026 (commit 8ffd410, not released yet), the same way on two fresh machines:
+
+| | 0.1 | now | |
+|---|---:|---:|---:|
+| Machine | 1 | 1 | 2 |
+| Memory of all processes, PSS (MB) | 33.3 | 42.8 | 42.8 |
+| Memory as `docker stats` counts it (MB) | 10.5 | 15.5 | 15.5 |
+| Highest sample of that (MB) | 10.8 | 15.9 | 15.8 |
+| Processor, percent of one core | 0.02 | 0.03 | 0.03 |
+| Disk after the installation (MB) | 33.5 | 42.1 | 42.0 |
+| The Docker engine at the same time (MB) | 142 | 146 | 142 |
+
+GitHub gave larger machines this time, with 4 processors and 15 GB of memory instead of 2 and 7.7 GB, so a part of the difference may come from there. Dokploy and Coolify were not measured again; their numbers above are from 22 December.
 
 ### Two ways to count memory
 
