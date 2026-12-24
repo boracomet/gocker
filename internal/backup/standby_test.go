@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -138,7 +141,7 @@ func watching(t *testing.T, to *world, way *street) (*Watch, *httptest.Server) {
 	w, err := OpenWatch(to.dir, storetest.Source(t, filepath.Join(to.dir, dbName)), "1.2.3")
 	must(t, err)
 	w.tick, w.pause, w.keys, w.s.tm = time.Millisecond, time.Millisecond, nil, quick
-	w.dial = func(context.Context, string) error { return errors.New("silence") }
+	w.dial = func(context.Context, string, bool) error { return errors.New("silence") }
 	srv := httptest.NewServer(w.Handler())
 	t.Cleanup(srv.Close)
 	way.lead(srv)
@@ -203,8 +206,8 @@ func TestStandby(t *testing.T) {
 		w.mu.Lock()
 		w.silent, w.why = d, core.Text{}
 		w.mu.Unlock()
-		w.dial = func(_ context.Context, addr string) error {
-			if slices.Contains(answers, addr) {
+		w.dial = func(_ context.Context, addr string, answer bool) error {
+			if slices.Contains(answers, addr) && answer == slices.Contains(w.k.Signs, addr) {
 				return nil
 			}
 			return errors.New("silence")
@@ -233,7 +236,10 @@ func TestStandby(t *testing.T) {
 	silent(8*time.Minute, "203.0.113.9:443")
 	var asked atomic.Int64
 	answer := w.dial
-	w.dial = func(ctx context.Context, addr string) error { asked.Add(1); return answer(ctx, addr) }
+	w.dial = func(ctx context.Context, addr string, reply bool) error {
+		asked.Add(1)
+		return answer(ctx, addr, reply)
+	}
 	w.pause = time.Hour
 	soon, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	must(t, w.Run(soon))
@@ -423,7 +429,7 @@ func TestStandbyByHand(t *testing.T) {
 	w.mu.Lock()
 	w.silent = 100 * time.Hour
 	w.mu.Unlock()
-	w.dial = func(context.Context, string) error { return nil }
+	w.dial = func(context.Context, string, bool) error { return nil }
 	if w.due(t.Context()) {
 		t.Fatal("it would take over by itself")
 	}
@@ -434,5 +440,58 @@ func TestStandbyByHand(t *testing.T) {
 	from.s.tellStandby(t.Context())
 	if _, yes := Resting(from.dir); !yes || fromEnds.Load() != 1 {
 		t.Errorf("the old panel goes on: %+v", from.beside())
+	}
+}
+
+// The system of a frozen machine still opens the door. Only a word counts, or a door that is shut again.
+func TestKnock(t *testing.T) {
+	t.Parallel()
+	door := func(open func(net.Conn)) string {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		must(t, err)
+		t.Cleanup(func() { _ = l.Close() })
+		if open != nil {
+			go func() {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					go open(c)
+				}
+			}()
+		}
+		return l.Addr().String()
+	}
+	web := httptest.NewServer(http.NotFoundHandler())
+	defer web.Close()
+	safe := httptest.NewUnstartedServer(http.NotFoundHandler())
+	safe.Config.ErrorLog = log.New(io.Discard, "", 0)
+	safe.StartTLS()
+	defer safe.Close()
+	gone, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	must(t, gone.Close())
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for name, c := range map[string]struct {
+		addr         string
+		opens, talks bool
+	}{
+		"frozen": {door(nil), true, false},
+		"ssh":    {door(func(c net.Conn) { _, _ = io.WriteString(c, "SSH-2.0-test\r\n") }), true, true},
+		"shut":   {door(func(c net.Conn) { _ = c.Close() }), true, true},
+		"web":    {web.Listener.Addr().String(), true, true},
+		"https":  {safe.Listener.Addr().String(), true, true},
+		"gone":   {gone.Addr().String(), false, false},
+	} {
+		wg.Go(func() {
+			if err := knock(t.Context(), c.addr, false); (err == nil) != c.opens {
+				t.Errorf("%s opens: %v", name, err)
+			}
+			if err := knock(t.Context(), c.addr, true); (err == nil) != c.talks {
+				t.Errorf("%s talks: %v", name, err)
+			}
+		})
 	}
 }

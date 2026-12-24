@@ -99,7 +99,7 @@ type Watch struct {
 
 	tick  time.Duration
 	pause time.Duration // between two questions whether the panel really is away, and after a failure
-	dial  func(ctx context.Context, addr string) error
+	dial  func(ctx context.Context, addr string, answer bool) error
 
 	mu      sync.Mutex
 	k       kept
@@ -119,15 +119,7 @@ type Watch struct {
 
 // OpenWatch reads what a standby wrote down.
 func OpenWatch(dataDir, source, version string) (*Watch, error) {
-	w := &Watch{s: New(Options{DataDir: dataDir, Version: version}), source: source, keys: ownKeys(), tick: 2 * time.Second, pause: 20 * time.Second, over: make(chan struct{}), dial: func(ctx context.Context, addr string) error {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-		if err == nil {
-			_ = conn.Close()
-		}
-		return err
-	}}
+	w := &Watch{s: New(Options{DataDir: dataDir, Version: version}), source: source, keys: ownKeys(), tick: 2 * time.Second, pause: 20 * time.Second, over: make(chan struct{}), dial: knock}
 	w.s.folder = dataDir // there is none for backups yet, and the room on the disk is looked up there
 	raw, err := os.ReadFile(watchPath(dataDir, watchState))
 	if err != nil {
@@ -201,13 +193,13 @@ func (w *Watch) due(ctx context.Context) bool {
 		if i > 0 && !sleep(ctx, w.pause/2) {
 			return false
 		}
-		if w.anyOf(ctx, k.Signs) {
+		if w.anyOf(ctx, k.Signs, true) {
 			w.say(core.T("The panel does not write any more, but its machine still answers its visitors. So this one waits.",
 				"Panel artık yazmıyor ama makinesi ziyaretçilere hâlâ yanıt veriyor. Bu yüzden bu makine bekliyor."))
 			return false
 		}
 	}
-	if !w.anyOf(ctx, append(slices.Clone(k.Others), publicDoors...)) {
+	if !w.anyOf(ctx, append(slices.Clone(k.Others), publicDoors...), false) {
 		w.say(core.T("This machine itself seems to be offline, so it waits.", "Bu makinenin kendisi çevrimdışı görünüyor, bu yüzden bekliyor."))
 		return false
 	}
@@ -220,12 +212,36 @@ func (w *Watch) due(ctx context.Context) bool {
 	return true
 }
 
-func (w *Watch) anyOf(ctx context.Context, addrs []string) bool {
+// knock tells whether a machine lets us in at addr and, with answer, whether somebody is at home there: the system of a
+// machine still opens the door when every program on it is frozen, but then nobody says a word.
+func knock(ctx context.Context, addr string, answer bool) error {
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if !answer {
+		return nil
+	}
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+	for i, wait := range []time.Duration{3 * time.Second, 10 * time.Second} { // SSH speaks first, a web server is asked
+		_ = conn.SetDeadline(time.Now().Add(wait))
+		if i > 0 {
+			_, _ = io.WriteString(conn, "HEAD / HTTP/1.0\r\n\r\n")
+		}
+		if _, err = conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+			return ctx.Err() // a word, or the door shut in our face: both take somebody
+		}
+	}
+	return err
+}
+
+func (w *Watch) anyOf(ctx context.Context, addrs []string, answer bool) bool {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	found := make(chan bool, len(addrs))
 	for _, a := range addrs {
-		go func() { found <- w.dial(ctx, a) == nil }()
+		go func() { found <- w.dial(ctx, a, answer) == nil }()
 	}
 	for range addrs {
 		if <-found {
