@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -195,9 +197,9 @@ func TestRealServer(t *testing.T) {
 	w.s, err = New(w.s.o)
 	must(t, err)
 	v = w.s.get(id)
-	apps = deploy.New(deploy.Options{Store: w.st, Drivers: drivers, Fronts: w.s, Router: routes, Proxy: quietProxy{}, Bus: events.New(), Notify: w.notes, Audit: w.st, DataDir: w.dir,
+	apps = deploy.New(deploy.Options{Store: w.st, Drivers: drivers, Fronts: w.s, Bridges: w.s, Router: routes, Proxy: quietProxy{}, Bus: events.New(), Notify: w.notes, Audit: w.st, DataDir: w.dir,
 		PublicIPs: func(context.Context) []string { return nil }})
-	w.s.Changed = apps.Reroute
+	w.s.Changed, w.s.Where = apps.Reroute, apps.Where
 	again, stop := context.WithCancel(t.Context())
 	var wg2 sync.WaitGroup
 	wg2.Go(func() { w.s.Run(again) })
@@ -217,6 +219,102 @@ func TestRealServer(t *testing.T) {
 			t.Error(place, err)
 		}
 	}
+	// An app that keeps nothing runs on both machines, and apps find each other by name from one to the other.
+	add := func(slug, server, also string, env ...core.EnvVar) core.App {
+		a := core.App{ID: core.NewID("app"), Slug: slug, Name: slug, Source: core.SourceImage, Driver: core.DriverDocker, Image: "nginx:alpine", Port: 80, Web: true, Desired: core.StateRunning,
+			ServerID: server, AlsoOn: core.Tags(also), CreatedBy: "u", CreatedAt: core.Now(), UpdatedAt: core.Now()}
+		must(t, w.st.CreateApp(t.Context(), a, env, nil))
+		wait(apps.Deploy(t.Context(), core.DeployRequest{AppID: a.ID, Trigger: core.TriggerManual}))
+		return a
+	}
+	running := func(place, appID string) string {
+		t.Helper()
+		list, err := drivers.Get(place).List(t.Context())
+		must(t, err)
+		for _, in := range list {
+			if in.AppID == appID && in.Running {
+				return in.ID
+			}
+		}
+		return ""
+	}
+	both := add("both", "", id)
+	until("a copy on each machine", func() bool { return running(here, both.ID) != "" && running(there, both.ID) != "" })
+	for place, says := range map[string]string{here: "here", there: "there"} {
+		inside(place, running(place, both.ID), "echo "+says+" > /usr/share/nginx/html/index.html")
+	}
+	answers := func() string {
+		routes.mu.Lock()
+		var at []string
+		for _, r := range routes.routes {
+			if r.AppID == both.ID && r.Target != "" {
+				at = append([]string{r.Target}, r.Also...)
+			}
+		}
+		routes.mu.Unlock()
+		quick, said := http.Client{Timeout: 5 * time.Second}, []string{}
+		for _, a := range at {
+			if res, err := quick.Get("http://" + a + "/"); err == nil {
+				raw, _ := io.ReadAll(res.Body)
+				_ = res.Body.Close()
+				said = append(said, strings.TrimSpace(string(raw)))
+			}
+		}
+		slices.Sort(said)
+		return strings.Join(said, " ")
+	}
+	until("both to answer", func() bool { return answers() == "here there" })
+
+	near := add("near", "", "")
+	far := add("far", id, "", core.EnvVar{Key: "NEAR", Value: "http://near:80"})
+	asks := add("asks", "", "", core.EnvVar{Key: "FAR", Value: "http://far:80"})
+	inside(here, running(here, near.ID), `echo "I am near" > /usr/share/nginx/html/index.html`)
+	inside(there, running(there, far.ID), `echo "I am far" > /usr/share/nginx/html/index.html`)
+	if got := inside(here, running(here, asks.ID), `wget -T 20 -qO- "$FAR"`); got != "I am far\n" {
+		t.Errorf("from the panel's machine to the server: %q", got)
+	}
+	if got := inside(there, running(there, far.ID), `wget -T 20 -qO- "$NEAR"`); got != "I am near\n" {
+		t.Errorf("from the server to the panel's machine: %q", got)
+	}
+
+	// The other machine freezes: its connections do not break, they only say nothing any more.
+	if box := os.Getenv("GOCKER_SERVER_CONTAINER"); box != "" {
+		docker := func(what string) {
+			t.Helper()
+			if out, err := exec.Command("docker", what, box).CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, out)
+			}
+		}
+		docker("pause")
+		thaw := sync.OnceFunc(func() { docker("unpause") })
+		defer thaw()
+		began := time.Now()
+		until("visitors to be kept from the frozen machine", func() bool {
+			routes.mu.Lock()
+			defer routes.mu.Unlock()
+			return slices.ContainsFunc(routes.routes, func(r core.Route) bool { return r.AppID == both.ID && r.Target != "" && len(r.Also) == 0 })
+		})
+		t.Logf("nobody is sent to the frozen machine after %s", time.Since(began).Round(time.Second))
+		if got := answers(); got != "here" {
+			t.Errorf("while the other machine is frozen: %q", got)
+		}
+		thaw()
+		until("the frozen machine to be back", func() bool { return answers() == "here there" })
+		until("the way there to be back", func() bool {
+			var out bytes.Buffer
+			code, err := drivers.Get(here).(core.Execer).Exec(t.Context(), running(here, asks.ID), core.ExecSpec{Cmd: []string{"sh", "-c", `wget -T 5 -qO- "$FAR"`}, Stdout: &out, Stderr: io.Discard})
+			return err == nil && code == 0 && out.String() == "I am far\n"
+		})
+	}
+	for _, a := range []core.App{both, near, far, asks} {
+		a, err := w.st.App(t.Context(), a.ID)
+		must(t, err)
+		must(t, apps.Delete(t.Context(), a, true))
+	}
+	if left := running(there, both.ID); left != "" {
+		t.Errorf("a deleted app still runs on the server: %s", left)
+	}
+
 	_, err = w.st.DB.Exec(`DELETE FROM apps`)
 	must(t, err)
 	w.open()

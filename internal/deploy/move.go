@@ -33,6 +33,7 @@ type mover interface {
 	core.Driver
 	Machine(ctx context.Context) (runtime.Machine, error)
 	StoredVolumes(ctx context.Context, appID string) ([]string, error)
+	HasImage(ctx context.Context, artifact string) (bool, error)
 	SaveImage(ctx context.Context, artifact string) (io.ReadCloser, error)
 	LoadImage(ctx context.Context, artifact string, r io.Reader) error
 }
@@ -125,6 +126,19 @@ func (r *rollout) bring(ctx context.Context) error {
 	dst, ok2 := r.drv.(mover)
 	if !ok || !ok2 {
 		return errOnlyContainers
+	}
+	if r.lost {
+		r.say(core.T("Its machine does not answer. The copy on the other one takes over.", "Uygulamanın makinesi yanıt vermiyor. Yerini öteki makinedeki kopya alıyor."))
+		cur, err := r.s.st.Deployment(ctx, r.app.CurrentID)
+		if err != nil {
+			return err
+		}
+		r.d.Artifact = cur.Artifact
+		text, err := r.s.st.VersionSettings(ctx, cur.ID)
+		if err != nil {
+			return err
+		}
+		return r.follow(ctx, text)
 	}
 	here, err := src.Machine(ctx)
 	if err != nil {
@@ -388,6 +402,9 @@ func (r *rollout) leave(ctx context.Context) {
 		r.say(join(core.T("The old data is still on:", "Eski veriler hâlâ şurada:"), r.s.whereText(from)))
 	}
 	r.app.ServerID = r.d.ServerID
+	if _, err := r.s.st.DB.ExecContext(ctx, `UPDATE apps SET also_on=? WHERE id=?`, alsoOn(r.app.Others()), app); err != nil {
+		slog.Error("list of machines not tidied", "app", app, "err", err)
+	}
 	r.s.leadAgain(r.app)
 	r.s.spawn(func() { // the old version still finishes its last requests
 		t := time.NewTimer(r.s.tm.drain + r.s.tm.grace + r.s.tm.settle)
@@ -577,7 +594,11 @@ func (s *Service) deleteLeft(c *gin.Context) {
 }
 
 // direct tells whether visitors of an app reach its server without passing through this machine.
-func (s *Service) direct(app core.App) bool {
+// Those of an app on several machines always pass through here, because only this machine reaches all of them.
+func (s *Service) direct(app core.App) bool { return len(app.Others()) == 0 && s.fronted(app) }
+
+// fronted tells whether the server of an app receives visitors itself.
+func (s *Service) fronted(app core.App) bool {
 	return app.ServerID != "" && s.o.Fronts != nil && s.o.Fronts.Direct(app.ServerID)
 }
 

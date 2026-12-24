@@ -129,7 +129,10 @@ type BuildsOn struct {
 	On string `json:"on"`
 }
 
-const BuildsOnPanel = "panel"
+const BuildsOnPanel = OnPanel
+
+// OnPanel names the panel's own machine where "" would say something else.
+const OnPanel = "panel"
 
 // DeployRequest asks for a new deployment.
 type DeployRequest struct {
@@ -222,6 +225,22 @@ type Fronts interface {
 	Addresses(server string) []string
 	// Name is what people call a server.
 	Name(server string) string
+}
+
+// Bridge lets the apps of one machine reach an app of another one by its short name.
+type Bridge struct {
+	Server string // where the name is needed, "" = this machine
+	AppID  string // the app it leads to
+	Slug   string
+	Port   int
+}
+
+// Bridges is implemented by what knows the servers.
+type Bridges interface {
+	// Bridge says which are needed from now on. It does not wait for them.
+	Bridge(all []Bridge)
+	// Cross waits for those that an app needs on a server before it starts there.
+	Cross(ctx context.Context, server string, need []Bridge) error
 }
 
 // Redirect sends the visitors of a host to another address.

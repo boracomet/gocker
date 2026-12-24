@@ -103,12 +103,12 @@ func (d *sshd) drop() {
 }
 
 func (d *sshd) serve(c net.Conn, conf *ssh.ServerConfig) {
-	_, chans, reqs, err := ssh.NewServerConn(c, conf)
+	conn, chans, reqs, err := ssh.NewServerConn(c, conf)
 	if err != nil {
 		_ = c.Close()
 		return
 	}
-	go ssh.DiscardRequests(reqs)
+	go d.listen(conn, reqs)
 	for n := range chans {
 		switch n.ChannelType() {
 		case "session":
@@ -118,6 +118,56 @@ func (d *sshd) serve(c net.Conn, conf *ssh.ServerConfig) {
 		default:
 			_ = n.Reject(ssh.UnknownChannelType, "")
 		}
+	}
+}
+
+// listen opens sockets here whose visitors go to the other end.
+func (d *sshd) listen(conn *ssh.ServerConn, reqs <-chan *ssh.Request) {
+	open := map[string]net.Listener{}
+	for r := range reqs {
+		switch r.Type {
+		case "streamlocal-forward@openssh.com":
+			at, _ := text(r.Payload)
+			var l net.Listener
+			err := errors.New("forbidden")
+			if !d.forbid {
+				l, err = net.Listen("unix", at)
+			}
+			_ = r.Reply(err == nil, nil)
+			if err != nil {
+				continue
+			}
+			open[at] = l
+			go func() {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						defer c.Close()
+						ch, reqs, err := conn.OpenChannel("forwarded-streamlocal@openssh.com", ssh.Marshal(struct{ Path, Reserved string }{at, ""}))
+						if err != nil {
+							return
+						}
+						go ssh.DiscardRequests(reqs)
+						go func() { _, _ = io.Copy(ch, c); _ = ch.CloseWrite() }()
+						_, _ = io.Copy(c, ch)
+					}()
+				}
+			}()
+		case "cancel-streamlocal-forward@openssh.com":
+			at, _ := text(r.Payload)
+			if l := open[at]; l != nil {
+				_ = l.Close()
+			}
+			_ = r.Reply(true, nil)
+		default:
+			_ = r.Reply(false, nil)
+		}
+	}
+	for _, l := range open {
+		_ = l.Close()
 	}
 }
 

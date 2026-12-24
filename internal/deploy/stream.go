@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -130,12 +131,7 @@ func (s *Service) appLogs(c *gin.Context) {
 			httpx.Fail(c, err)
 			return
 		}
-		drv, err := s.driver(ctx, app.Place())
-		if err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-		id := cur.InstanceID
+		id, place := cur.InstanceID, app.Place()
 		if part := c.Query("service"); part != "" && app.Driver == core.DriverCompose {
 			if !compose.ServiceName.MatchString(part) {
 				httpx.Fail(c, core.ErrNotFound)
@@ -143,10 +139,28 @@ func (s *Service) appLogs(c *gin.Context) {
 			}
 			id += "/" + part
 		}
-		if n, ok := number(c, "copy", 1, 1, maxCopies); !ok {
+		n, ok := number(c, "copy", 1, 1, maxCopies)
+		if !ok {
 			return
-		} else if beside := s.copiesOf(app.ID); n > 1 && n-2 < len(beside) { // the first one is the instance itself
-			id = beside[n-2].ID
+		}
+		on := cmp.Or(c.Query("server"), app.ServerID)
+		if on == core.OnPanel {
+			on = ""
+		}
+		if on == app.ServerID {
+			n-- // the first one there is the instance itself
+		}
+		for _, one := range s.besides(app) {
+			if one.server == on {
+				if n--; n == 0 {
+					id, place = one.ID, core.Place(app.Driver, on)
+				}
+			}
+		}
+		drv, err := s.driver(ctx, place)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
 		}
 		if logs, err = drv.Logs(ctx, id, core.LogOptions{Tail: tail, Follow: true}); err != nil {
 			httpx.Fail(c, plain(err, "logs_unavailable", core.T(

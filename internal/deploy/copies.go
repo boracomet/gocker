@@ -33,6 +33,9 @@ var (
 	errDataCopies = core.Conflict("has_copies", core.T(
 		"This app runs several times at once, and several copies must not write to the same folder. Set the number of copies to 1 first.",
 		"Bu uygulama aynı anda birden çok kez çalışıyor ve birkaç kopya aynı klasöre yazmamalı. Önce kopya sayısını 1 yapın."))
+	errDataSpread = core.Conflict("has_copies", core.T(
+		"This app runs on several machines, and each would have its own data. Take it off the other machines first.",
+		"Bu uygulama birkaç makinede çalışıyor ve her birinin verisi ayrı olurdu. Önce onu öteki makinelerden kaldırın."))
 
 	textOneCopy = core.T("This version stores data in its own folders, so only one copy of it runs.",
 		"Bu sürüm kendi klasörlerinde veri saklıyor, bu yüzden yalnızca bir kopyası çalışacak.")
@@ -42,22 +45,25 @@ var (
 
 // checkCopies tells whether an app may run as many times as its settings say.
 func (s *Service) checkCopies(ctx context.Context, a core.App) error {
+	spread := len(a.Others()) > 0
 	switch {
 	case a.Copies < 1 || a.Copies > maxCopies:
 		return errCopies
-	case a.Copies == 1:
+	case a.Copies == 1 && !spread:
 		return nil
+	case a.Driver == core.DriverProcess && spread:
+		return errOnlyContainers
 	case a.Driver == core.DriverCompose:
-		return errCopiesCompose
+		return either(spread, errSpreadCompose, errCopiesCompose)
 	case !a.Web || a.Port == 0:
-		return errCopiesPages
+		return either(spread, errSpreadPages, errCopiesPages)
 	}
 	vols, err := s.st.Volumes(ctx, a.ID)
 	if err != nil {
 		return err
 	}
 	if len(vols) > 0 {
-		return errCopiesData
+		return either(spread, errSpreadData, errCopiesData)
 	}
 	if a.CurrentID == "" {
 		return nil // looked at again before the copies start
@@ -67,34 +73,44 @@ func (s *Service) checkCopies(ctx context.Context, a core.App) error {
 		return err
 	}
 	if drv, err := s.driver(ctx, a.Place()); err == nil && s.keepsData(ctx, drv, cur.Artifact, nil) {
-		return errCopiesData
+		return either(spread, errSpreadData, errCopiesData)
 	}
 	return nil
 }
 
-// besideOf is how many copies should run next to the instance of an app.
-func besideOf(a core.App) int {
+func either(first bool, a, b error) error {
+	if first {
+		return a
+	}
+	return b
+}
+
+// onEach is how many copies should run on each machine of an app, the instance itself included.
+func onEach(a core.App) int {
 	if !a.Web || a.Port == 0 || a.Driver == core.DriverCompose || a.CurrentID == "" || a.Desired != core.StateRunning {
 		return 0
 	}
-	return min(a.Copies, maxCopies) - 1
+	return min(a.Copies, maxCopies)
 }
 
-// copies is what a lane knows about them. Guarded by Service.mu.
+// besideOf is how many copies should run next to the instance of an app.
+func besideOf(a core.App) int { return max(onEach(a)-1, 0) }
+
+// copies is what a lane knows about those on one machine. Guarded by Service.mu.
 type copies struct {
 	run    []core.Instance // those that get visitors, never changed, only replaced
 	single string          // a version that must run only once, because it stores data
 	next   time.Time       // the earliest moment to start another one
 	pause  time.Duration
 	yield  context.CancelFunc // stops a start that others wait for
+	coming bool               // the version is on its way to this machine
 }
 
 func sameCopy(a, b core.Instance) bool { return a.ID == b.ID && a.Addr == b.Addr }
 
 // sortOut finds the copies among the instances of an app. rest are those it says nothing about, surplus are running
 // copies nobody wants any more, missing is how many to start now.
-func (c *copies) sortOut(now time.Time, steady time.Duration, app core.App, version string, found []core.Instance) (rest []core.Instance, surplus []string, missing int, changed bool) {
-	want := besideOf(app)
+func (c *copies) sortOut(now time.Time, steady time.Duration, want int, version string, found []core.Instance) (rest []core.Instance, surplus []string, missing int, changed bool) {
 	if version == "" || c.single == version {
 		want = 0
 	}
@@ -141,15 +157,6 @@ func (s *Service) setCopies(appID string, run []core.Instance) (old []core.Insta
 	return old
 }
 
-func (s *Service) copiesOf(appID string) []core.Instance {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if l := s.lanes[appID]; l != nil {
-		return l.copies.run
-	}
-	return nil
-}
-
 // startCopy runs a version once more and waits until it works. When it does not, nothing of it is left.
 func (s *Service) startCopy(ctx context.Context, drv core.Driver, spec core.InstanceSpec, log io.Writer) (core.Instance, error) {
 	inst, err := s.launchTo(ctx, drv, spec, log)
@@ -175,17 +182,37 @@ func (r *rollout) addCopies(ctx context.Context) {
 	}
 	for n := range want {
 		r.say(core.Tf("Starting copy %d of %d", "%d. kopya başlatılıyor (toplam %d)", n+2, want+1))
-		inst, err := r.s.startCopy(ctx, r.drv, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols}, r.log)
-		if ctx.Err() != nil {
-			return // canceled: going live is what notices it
-		}
-		if err != nil {
-			slog.Warn("copy not started", "app", r.app.ID, "err", r.hide(err.Error()))
-			r.say(textCopyFailed)
-			return
+		inst, ok := r.oneMore(ctx, r.drv)
+		if !ok {
+			break
 		}
 		r.copies = append(r.copies, inst)
 	}
+	for _, server := range r.sent {
+		r.say(join(core.T("Starting it on:", "Başlatıldığı makine:"), r.s.whereText(server)))
+		for range onEach(app) {
+			inst, ok := r.oneMore(ctx, r.s.o.Drivers.Get(core.Place(app.Driver, server)))
+			if !ok {
+				break
+			}
+			if r.away == nil {
+				r.away = map[string][]core.Instance{}
+			}
+			r.away[server] = append(r.away[server], inst)
+		}
+	}
+}
+
+func (r *rollout) oneMore(ctx context.Context, drv core.Driver) (core.Instance, bool) {
+	if drv == nil || ctx.Err() != nil { // canceled: going live is what notices it
+		return core.Instance{}, false
+	}
+	inst, err := r.s.startCopy(ctx, drv, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols}, r.log)
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("copy not started", "app", r.app.ID, "err", r.hide(err.Error()))
+		r.say(textCopyFailed)
+	}
+	return inst, err == nil
 }
 
 // mendCopies starts the copies that are missing. The lane must be held; whoever wants it ends this early.
@@ -193,56 +220,84 @@ func (s *Service) mendCopies(ctx context.Context, r *repair) {
 	for _, id := range r.surplus {
 		s.retire(r.drv, id)
 	}
-	if r.copies == 0 {
+	places := []team{{r.app.ServerID, r.drv, r.copies}}
+	for _, a := range r.away {
+		s.tidyAway(ctx, r.app, a)
+		places = append(places, a.team)
+	}
+	places = slices.DeleteFunc(places, func(t team) bool { return t.missing == 0 })
+	if len(places) == 0 {
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.mu.Lock()
-	c := &s.laneLocked(r.app.ID).copies
-	c.begin(s.now())
-	c.yield = cancel
+	l := s.laneLocked(r.app.ID)
+	for _, t := range places {
+		l.copiesOn(r.app, t.server).begin(s.now())
+	}
+	l.copies.yield = cancel
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		c.yield = nil
+		l.copies.yield = nil
 		s.mu.Unlock()
 	}()
-	err := s.fillCopies(ctx, r)
-	if err != nil && ctx.Err() == nil {
-		slog.Warn("copy not started, trying again later", "app", r.app.ID, "err", err)
+	for _, t := range places {
+		if err := s.fillCopies(ctx, r.app, t); err != nil && ctx.Err() == nil {
+			slog.Warn("copy not started, trying again later", "app", r.app.ID, "server", t.server, "err", err)
+		}
 	}
 }
 
-func (s *Service) fillCopies(ctx context.Context, r *repair) error {
-	cur, err := s.st.Deployment(ctx, r.app.CurrentID)
+// team is what is missing on one machine.
+type team struct {
+	server  string
+	drv     core.Driver
+	missing int
+}
+
+func (s *Service) fillCopies(ctx context.Context, app core.App, t team) error {
+	cur, err := s.st.Deployment(ctx, app.CurrentID)
 	if err != nil {
 		return err
 	}
-	vols, err := s.st.Volumes(ctx, r.app.ID)
+	vols, err := s.st.Volumes(ctx, app.ID)
 	if err != nil {
 		return err
 	}
-	if cur.Artifact == "" || s.keepsData(ctx, r.drv, cur.Artifact, vols) {
+	if cur.Artifact != "" && t.server != app.ServerID {
+		m, ok := t.drv.(mover)
+		if !ok {
+			return errOnlyContainers
+		}
+		if has, err := m.HasImage(ctx, cur.Artifact); err != nil {
+			return err
+		} else if !has {
+			s.bringSoon(app, cur.Artifact, t)
+			return nil
+		}
+	}
+	if cur.Artifact == "" || s.keepsData(ctx, t.drv, cur.Artifact, vols) {
 		s.mu.Lock()
-		s.laneLocked(r.app.ID).copies.single = cur.ID
+		s.laneLocked(app.ID).copiesOn(app, t.server).single = cur.ID
 		s.mu.Unlock()
 		return nil
 	}
-	env, err := s.st.StartEnv(ctx, r.app)
+	env, err := s.st.StartEnv(ctx, app)
 	if err == nil {
-		err = s.addLiveSecrets(ctx, r.app.ID, env)
+		err = s.addLiveSecrets(ctx, app.ID, env)
 	}
 	if err != nil {
 		return err
 	}
-	for range r.copies {
-		inst, err := s.startCopy(ctx, r.drv, core.InstanceSpec{App: r.app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}, nil)
+	for range t.missing {
+		inst, err := s.startCopy(ctx, t.drv, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}, nil)
 		if err != nil {
 			return err
 		}
 		s.mu.Lock()
-		c := &s.laneLocked(r.app.ID).copies
+		c := s.laneLocked(app.ID).copiesOn(app, t.server)
 		c.run = append(slices.Clone(c.run), inst)
 		s.mu.Unlock()
 		s.applyRoutes(ctx)
@@ -261,7 +316,7 @@ func (s *Service) makeWay(l *lane) {
 
 // renewCopies replaces the copies after the app itself was started again: it has to answer first, then the old ones go.
 func (s *Service) renewCopies(ctx context.Context, drv core.Driver, app core.App, inst core.Instance) {
-	if len(s.copiesOf(app.ID)) == 0 {
+	if len(s.besides(app)) == 0 {
 		return
 	}
 	look, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -269,11 +324,12 @@ func (s *Service) renewCopies(ctx context.Context, drv core.Driver, app core.App
 	if _, err := s.waitHealthy(look, drv, app, s.hostOf(ctx, app), inst); err != nil {
 		return // the old copies are all that answers
 	}
-	old := s.setCopies(app.ID, nil)
+	old, away := s.setCopies(app.ID, nil), s.setAway(app.ID, nil)
 	s.applyRoutes(ctx)
 	for _, in := range old {
 		s.retire(drv, in.ID)
 	}
+	s.retireAway(app, away)
 }
 
 // endCopies ends the copies of an app that was stopped.

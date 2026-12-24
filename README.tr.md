@@ -10,7 +10,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız, yapıştırdığınız bir `docker run` komutu ve özel imaj depolarındaki imajlar da çalışır.
 - **Coolify'den ya da Dokploy'dan taşınma.** Eski panelin adresini ve bir anahtarını verirsiniz; Gocker oradaki uygulamaları, veritabanlarını, değişkenleri ve adresleri okur, neleri getirebileceğini gösterir. Eski panelde hiçbir şey değişmez; veriler için kopyalanacak komutları verir.
 - **Birden çok makine, tek panel.** Sunucuyu adresi ve parolasıyla ekleyin; orada yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır, panelin kendisi de başka bir bilgisayara taşınabilir. İsterseniz yeni sürümleri güçlü makine hazırlar, küçük sunucu yalnızca çalıştırır.
-- **Bir uygulamanın birkaç kopyası** ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
+- **Bir uygulamanın birkaç kopyası**, tek makinede ya da birkaç makinede, ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
 - **Birbirine ait uygulamalar için projeler.** Projenin Canlı ve Test gibi ortamları olur; uygulamaları değişkenleri paylaşır, bir rolü tek bir ortama verebilirsiniz. Bir uygulamanın kopyasında, yayındakine dokunmadan deneme yaparsınız. Birkaç uygulama için bunların hiçbiri gerekmez.
 - **Bir değeri bir kez yazın**, birden çok uygulamada kullanın; örneğin posta sunucunuzun adresini. Şirketler onu HashiCorp Vault'ta ya da OpenBao'da bırakabilir; Gocker her yeni sürümde yeniden okur.
 - **İsterseniz önce biri baksın.** Bir sürüm onay bekleyebilir, isterseniz ikinci bir kişiden; seçtiğiniz akşamlarda ve tatillerde hiçbir şey yayına girmez. Geri dönmek her zaman mümkündür.
@@ -133,7 +133,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 ## Bilmeniz iyi olur
 
 - Desteklenmeyen: posta kutusu barındırma (Gocker posta gönderir, almaz).
-- Bir uygulamanın kopyaları tek bir makinede çalışır, makinelere yayılmaz; uygulama kendi klasörlerinde veri saklıyorsa tek kopya çalışır. Compose projeleri bir kez çalışır.
+- Bir uygulama, kendi klasörlerinde veri saklıyorsa tek kopya ve tek makinede çalışır. Birkaç makinede çalışan uygulamanın ziyaretçileri de panelin makinesinden geçer, bu yüzden o makine açık kalmalıdır. Compose projeleri bir kez çalışır.
 - Verisi olan bir uygulama başka bir makineye taşınırken durur; panel taşınırken de o bilgisayardaki uygulamalar durur.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.

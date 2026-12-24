@@ -33,12 +33,13 @@ func (r *rollout) first(ctx context.Context) error {
 		return errors.New("deploy: this driver runs no command before a version")
 	}
 	r.say(core.Tf("Running first: %s", "Önce çalıştırılıyor: %s", cmd))
-	limited, cancel := context.WithTimeoutCause(ctx, r.s.tm.before, errTooLong)
-	defer cancel()
 	spec, err := r.s.complete(ctx, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols})
 	if err != nil {
 		return err
 	}
+	r.s.cross(ctx, r.drv, spec, r.log)
+	limited, cancel := context.WithTimeoutCause(ctx, r.s.tm.before, errTooLong)
+	defer cancel()
 	code, err := p.Prepare(limited, spec, cmd, r.log)
 	switch {
 	case err != nil && errors.Is(context.Cause(limited), errTooLong):

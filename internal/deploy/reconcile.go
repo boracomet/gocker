@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,10 +64,11 @@ type repair struct {
 	second    secondRepair // for the version on trial
 	surplus   []string     // copies nobody wants any more
 	copies    int          // how many to start
+	away      []awayRepair // the same on other machines
 }
 
 func (r *repair) needed() bool {
-	return len(r.leftovers) > 0 || r.start || len(r.stop) > 0 || r.moved != nil || r.second != (secondRepair{}) || len(r.surplus) > 0 || r.copies > 0
+	return len(r.leftovers) > 0 || r.start || len(r.stop) > 0 || r.moved != nil || r.second != (secondRepair{}) || len(r.surplus) > 0 || r.copies > 0 || len(r.away) > 0
 }
 
 // reconcile compares what runs with what should run, with one question per driver, and corrects the difference
@@ -89,9 +91,9 @@ func (s *Service) reconcile(ctx context.Context) {
 		}
 		return
 	}
-	byDriver := map[string][]core.App{}
-	for _, a := range apps {
-		byDriver[a.Place()] = append(byDriver[a.Place()], a)
+	gone, err := s.goneApps(ctx)
+	if err != nil {
+		slog.Error("copies of deleted apps not looked up", "err", err)
 	}
 	type answer struct {
 		drv   core.Driver
@@ -100,25 +102,36 @@ func (s *Service) reconcile(ctx context.Context) {
 	}
 	answers := map[string]*answer{}
 	var asking sync.WaitGroup
-	for name := range byDriver { // all at once: a server that is away must not hold up the others
+	for name := range s.toAsk(apps, gone) { // all at once: a server that is away must not hold up the others
 		a := &answer{drv: s.o.Drivers.Get(name)}
 		answers[name] = a
 		asking.Go(func() { a.found, a.ok = s.look(ctx, name, a.drv) })
 	}
 	asking.Wait()
 	var repairs []*repair
-	changed := false
-	for name, group := range byDriver {
-		drv, found := answers[name].drv, answers[name].found
-		if !answers[name].ok {
+	changed := s.silence()
+	for _, a := range apps {
+		home, away := answers[a.Place()], map[string]seenOn{}
+		for name, other := range answers {
+			server := core.ServerOf(name)
+			if a.Driver == core.DriverDocker && other.ok && server != a.ServerID && name == core.Place(core.DriverDocker, server) {
+				away[server] = seenOn{other.drv, other.found[a.ID]}
+			}
+		}
+		if !home.ok && len(a.Others()) == 0 {
 			continue // not reachable: we know nothing, so we change nothing
 		}
-		for _, a := range group {
-			r, moved := s.compare(a, places[a.ID], trials[a.ID], found[a.ID], gens[a.ID])
-			changed = changed || moved
-			if r != nil {
-				r.drv = drv
-				repairs = append(repairs, r)
+		r, moved := s.compare(a, places[a.ID], trials[a.ID], home.found[a.ID], home.ok, away, gens[a.ID])
+		changed = changed || moved
+		if r != nil {
+			r.drv = home.drv
+			repairs = append(repairs, r)
+		}
+	}
+	for server, list := range gone {
+		if from := answers[core.Place(core.DriverDocker, server)]; from != nil && from.ok {
+			for _, id := range list {
+				s.endGone(ctx, from.drv, id, server, from.found[id])
 			}
 		}
 	}
@@ -127,6 +140,9 @@ func (s *Service) reconcile(ctx context.Context) {
 	s.routeMu.Unlock()
 	if changed || stale {
 		s.applyRoutes(ctx)
+	} else if now := s.now(); now.Sub(s.bridged).Abs() >= roamTime {
+		s.bridged = now
+		s.bridge(ctx)
 	}
 	for _, r := range repairs {
 		if !r.needed() || !s.fixSoon(r) {
@@ -203,8 +219,51 @@ func (s *Service) setDown(name string, why core.Text) {
 	}
 }
 
+// toAsk lists the places to look at: where apps run, and now and then every other machine too. An app can have been
+// taken off a machine while that was away.
+func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bool {
+	ask := map[string]bool{}
+	for _, a := range apps {
+		ask[a.Place()] = true
+		for _, server := range a.Others() {
+			ask[core.Place(a.Driver, server)] = true
+		}
+	}
+	for server := range gone {
+		ask[core.Place(core.DriverDocker, server)] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.lanes {
+		for server := range l.away {
+			ask[core.Place(core.DriverDocker, server)] = true
+		}
+	}
+	now := s.now()
+	for place := range s.o.Drivers.All() {
+		if server := core.ServerOf(place); place == core.Place(core.DriverDocker, server) && now.Sub(s.roamed).Abs() >= roamTime {
+			ask[place] = true
+		}
+	}
+	if now.Sub(s.roamed).Abs() >= roamTime {
+		s.roamed = now
+	}
+	return ask
+}
+
+// silence tells that other machines than at the last look do not answer.
+func (s *Service) silence() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := strings.Join(slices.Sorted(maps.Keys(s.down)), " ")
+	changed := now != s.silent
+	s.silent = now
+	return changed
+}
+
 // compare decides what one app needs and notes what it saw. moved tells that its traffic goes somewhere else now.
-func (s *Service) compare(app core.App, at, try place, found []core.Instance, gen int) (r *repair, moved bool) {
+// answered is false when its own machine did not: then only its copies elsewhere are looked after.
+func (s *Service) compare(app core.App, at, try place, found []core.Instance, answered bool, away map[string]seenOn, gen int) (r *repair, moved bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	l := s.laneLocked(app.ID)
@@ -212,6 +271,25 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, ge
 		return nil, false // our picture is old
 	}
 	r = &repair{app: app, gen: gen}
+	var home map[string]bool
+	if answered {
+		home = make(map[string]bool, len(found))
+		for _, in := range found {
+			home[in.ID] = true
+		}
+		moved = s.compareHome(l, r, at, try, found)
+	}
+	var elsewhere bool
+	r.away, elsewhere = s.compareAway(l, app, at.id, home, away)
+	moved = moved || elsewhere
+	if !r.needed() && r.news == (news{}) {
+		return nil, moved
+	}
+	return r, moved
+}
+
+func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.Instance) (moved bool) {
+	app := r.app
 	live, beside := at.find(found), try.find(found)
 	var more []core.Instance
 	for i := range found {
@@ -219,7 +297,7 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, ge
 			more = append(more, found[i])
 		}
 	}
-	more, r.surplus, r.copies, moved = l.copies.sortOut(s.now(), s.tm.steady, app, at.id, more)
+	more, r.surplus, r.copies, moved = l.copies.sortOut(s.now(), s.tm.steady, besideOf(app), at.id, more)
 	for _, i := range more {
 		r.leftovers = append(r.leftovers, i.ID)
 	}
@@ -283,10 +361,7 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, ge
 	}
 	moved = moved || l.target != target || !maps.Equal(l.ports, ports) || l.second != second
 	l.target, l.ports, l.second = target, ports, second
-	if !r.needed() && r.news == (news{}) {
-		return nil, moved
-	}
-	return r, moved
+	return moved
 }
 
 // fixSoon repairs an app in the background. It returns false when an earlier repair of the app has not ended yet.
@@ -415,11 +490,14 @@ type target struct {
 
 	second string // the same as addr for the version on trial
 
-	copies []core.Instance // those beside it
+	copies []core.Instance            // those beside it
+	away   map[string][]core.Instance // and on other machines, by server
+
+	silent map[string]bool // the servers that do not answer
 }
 
-// everywhere lists all addresses where the live version answers.
-func (t target) everywhere() []string {
+// home lists the addresses where the live version answers on its own machine.
+func (t target) home() []string {
 	var out []string
 	if t.addr != "" {
 		out = append(out, t.addr)
@@ -430,12 +508,40 @@ func (t target) everywhere() []string {
 	return out
 }
 
+// everywhere lists all of them, the instance itself first. A machine that does not answer is left out as long as
+// another one does.
+func (t target) everywhere(app core.App) []string {
+	open, shut := t.home(), []string(nil)
+	if t.silent[app.ServerID] {
+		open, shut = nil, open
+	}
+	for _, server := range app.Others() {
+		for _, c := range t.away[server] {
+			if t.silent[server] {
+				shut = append(shut, c.Addr)
+			} else {
+				open = append(open, c.Addr)
+			}
+		}
+	}
+	if len(open) == 0 {
+		return shut
+	}
+	return open
+}
+
 func (s *Service) snapshotTargets() map[string]target {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	silent := map[string]bool{}
+	for place := range s.down {
+		if server := core.ServerOf(place); place == core.Place(core.DriverDocker, server) { // only its apps have copies
+			silent[server] = true
+		}
+	}
 	out := make(map[string]target, len(s.lanes))
 	for id, l := range s.lanes {
-		out[id] = target{l.target, l.ports, l.seen, l.second, l.copies.run} // ports and copies are never changed, only replaced
+		out[id] = target{l.target, l.ports, l.seen, l.second, l.copies.run, l.awayNow(), silent} // ports and copies are never changed, only replaced
 	}
 	return out
 }

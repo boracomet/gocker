@@ -57,7 +57,8 @@ type App struct {
 	ProjectID     string  `json:"projectId"`     // the project of that environment
 	FromFile      Covered `json:"fromFile"`      // the settings that the live version takes from gocker.yaml in its code
 	NoIndex       bool    `json:"noIndex"`       // ask search engines to leave its pages out
-	Copies        int     `json:"copies"`        // how many times it runs, at least 1
+	Copies        int     `json:"copies"`        // how many times it runs on each of its machines, at least 1
+	AlsoOn        Tags    `json:"alsoOn"`        // the servers where it runs besides ServerID, OnPanel for the panel's machine
 	Desired       string  `json:"desired"`       // running or stopped
 	CurrentID     string  `json:"currentDeploymentId"`
 	CreatedBy     string  `json:"createdBy"`
@@ -92,6 +93,20 @@ type Compose struct {
 	Folder  string `json:"folder"`  // and the folder on the machine in which its files lie
 
 	Text string `json:"-"` // the file itself when no repository holds it; stored apart because it can hold passwords
+}
+
+// Others lists the machines where the app runs besides its own, "" for the panel's.
+func (a App) Others() []string {
+	var out []string
+	for _, id := range a.AlsoOn.List() {
+		if id == OnPanel {
+			id = ""
+		}
+		if id != a.ServerID && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // OnMachine tells that the app can do more on the machine than run in containers of its own.

@@ -15,23 +15,24 @@ import (
 
 // patchBody holds what can be changed later. Source, driver and repository stay as they were.
 type patchBody struct {
-	Name        *string `json:"name"`
-	Branch      *string `json:"branch"`
-	RootDir     *string `json:"rootDir"`
-	BuildMethod *string `json:"buildMethod"`
-	Dockerfile  *string `json:"dockerfile"`
-	BuildCmd    *string `json:"buildCmd"`
-	RunCmd      *string `json:"runCmd"`
-	BeforeCmd   *string `json:"beforeCmd"`
-	Image       *string `json:"image"`
-	Port        *int    `json:"port"`
-	Web         *bool   `json:"web"`
-	HealthPath  *string `json:"healthPath"`
-	AutoDeploy  *bool   `json:"autoDeploy"`
-	MemoryMB    *int    `json:"memoryMb"`
-	CPUMilli    *int    `json:"cpuMilli"`
-	NoIndex     *bool   `json:"noIndex"`
-	Copies      *int    `json:"copies"`
+	Name        *string   `json:"name"`
+	Branch      *string   `json:"branch"`
+	RootDir     *string   `json:"rootDir"`
+	BuildMethod *string   `json:"buildMethod"`
+	Dockerfile  *string   `json:"dockerfile"`
+	BuildCmd    *string   `json:"buildCmd"`
+	RunCmd      *string   `json:"runCmd"`
+	BeforeCmd   *string   `json:"beforeCmd"`
+	Image       *string   `json:"image"`
+	Port        *int      `json:"port"`
+	Web         *bool     `json:"web"`
+	HealthPath  *string   `json:"healthPath"`
+	AutoDeploy  *bool     `json:"autoDeploy"`
+	MemoryMB    *int      `json:"memoryMb"`
+	CPUMilli    *int      `json:"cpuMilli"`
+	NoIndex     *bool     `json:"noIndex"`
+	Copies      *int      `json:"copies"`
+	AlsoOn      *[]string `json:"alsoOn"`
 	Compose     struct {
 		File    *string `json:"file"`
 		Service *string `json:"service"`
@@ -69,6 +70,9 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.CPUMilli, b.CPUMilli)
 	set(&a.NoIndex, b.NoIndex)
 	set(&a.Copies, b.Copies)
+	if b.AlsoOn != nil {
+		a.AlsoOn = alsoOn(*b.AlsoOn)
+	}
 	if a.Driver == core.DriverCompose {
 		set(&a.Compose.File, b.Compose.File)
 		set(&a.Compose.Service, b.Compose.Service)
@@ -102,6 +106,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},
 		{"copies", old.Copies != now.Copies, false},
+		{"alsoOn", old.AlsoOn != now.AlsoOn, false},
 		{"tags", old.Tags != now.Tags, false},
 		{"composeFile", old.Compose.File != now.Compose.File, true},
 		{"composeService", old.Compose.Service != now.Compose.Service, true},
@@ -180,6 +185,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 	if err := s.checkCopies(ctx, app); err != nil {
 		return app, false, err
 	}
+	if err := s.checkSpread(ctx, p, old, &app); err != nil {
+		return app, false, err
+	}
 	fields, needsDeploy := changes(old, app)
 	if b.EnvironmentID != nil {
 		other, err := s.replace(ctx, p, &app, *b.EnvironmentID)
@@ -202,8 +210,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 		s.o.Audit.Record(ctx, p, "app.update", "app", app.ID, map[string]any{"name": app.Name, "fields": fields})
 		s.applyRoutes(ctx)
-		if app.Copies != old.Copies {
+		if app.Copies != old.Copies || app.AlsoOn != old.AlsoOn {
 			s.checkSoon()
+		}
+		if s.direct(app) != s.direct(old) {
+			s.leadAgain(app)
 		}
 	}
 	app, err = s.st.App(ctx, id)
@@ -417,6 +428,8 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 		return false, inAppFile("volumes")
 	} else if len(now) > 0 && app.Copies > 1 {
 		return false, errDataCopies
+	} else if len(now) > 0 && len(app.Others()) > 0 {
+		return false, errDataSpread
 	}
 	files, err := s.st.ConfigFiles(ctx, appID)
 	if err != nil {

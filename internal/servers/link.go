@@ -37,6 +37,7 @@ type link struct {
 	failedAt time.Time
 	making   chan struct{} // holds one token
 	socket   string        // of the engine there, once known
+	doors    string        // the folder with the sockets of bridges there, once known
 	ports    map[int]*forward
 	closed   bool
 	turn     int   // of this panel, see core.SettingTurn
@@ -212,6 +213,7 @@ func (l *link) reset(t target) {
 	l.mu.Lock()
 	c := l.client
 	l.at, l.client, l.failure, l.socket = t, nil, nil, ""
+	l.doors = ""
 	l.mu.Unlock()
 	if c != nil {
 		_ = c.Close()
@@ -276,9 +278,7 @@ func (l *link) dialEngine(ctx context.Context) (net.Conn, error) {
 		if errors.As(err, &refused) {
 			l.learned("") // look again next time: Docker may have been installed or stopped
 			if refused.Reason == ssh.Prohibited {
-				return nil, offline("server_no_forwarding", core.Tf(
-					"The SSH settings of the server %s forbid forwarding. Set AllowTcpForwarding and AllowStreamLocalForwarding to yes in /etc/ssh/sshd_config there.",
-					"%s sunucusunun SSH ayarları yönlendirmeye izin vermiyor. Orada /etc/ssh/sshd_config dosyasında AllowTcpForwarding ve AllowStreamLocalForwarding ayarlarını yes yapın.", l.name())).With(err)
+				return nil, l.forbids(err)
 			}
 			return nil, offline("server_engine_down", core.Tf(
 				"Docker does not answer on the server %s. Check that it is running there.",
@@ -287,6 +287,12 @@ func (l *link) dialEngine(ctx context.Context) (net.Conn, error) {
 		return nil, explain(err, l.name(), l.target())
 	}
 	return conn, nil
+}
+
+func (l *link) forbids(err error) error {
+	return offline("server_no_forwarding", core.Tf(
+		"The SSH settings of the server %s forbid forwarding. Set AllowTcpForwarding and AllowStreamLocalForwarding to yes in /etc/ssh/sshd_config there.",
+		"%s sunucusunun SSH ayarları yönlendirmeye izin vermiyor. Orada /etc/ssh/sshd_config dosyasında AllowTcpForwarding ve AllowStreamLocalForwarding ayarlarını yes yapın.", l.name())).With(err)
 }
 
 func (l *link) target() target {

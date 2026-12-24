@@ -246,7 +246,7 @@ func (s *Service) OpenTrial(ctx context.Context, appID string) (d core.Deploymen
 		l := s.laneLocked(app.ID)
 		l.w, l.w2, l.second = l.w2, watch{}, ""
 		s.mu.Unlock()
-		copies := s.setCopies(app.ID, nil) // those of the new version follow at once
+		copies, away := s.setCopies(app.ID, nil), s.setAway(app.ID, nil) // those of the new version follow at once
 		s.point(ctx, app.ID, inst)
 		if old.InstanceID != "" {
 			s.retire(drv, old.InstanceID)
@@ -254,7 +254,8 @@ func (s *Service) OpenTrial(ctx context.Context, appID string) (d core.Deploymen
 		for _, c := range copies {
 			s.retire(drv, c.ID)
 		}
-		if app.Copies > 1 {
+		s.retireAway(app, away)
+		if app.Copies > 1 || len(app.Others()) > 0 {
 			defer s.checkSoon()
 		}
 		return nil

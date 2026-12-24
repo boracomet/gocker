@@ -34,9 +34,12 @@ type rollout struct {
 	wrote  bool        // a move has begun to write data on the new machine
 	from   core.Driver // runs the old version: another one than drv when the app moves to another machine
 	log    *deployLog
-	old    *core.Deployment // what is live now, nil the first time
-	copies []core.Instance  // more of the new version, already running
-	free   func()           // gives the build slot back
+	old    *core.Deployment           // what is live now, nil the first time
+	copies []core.Instance            // more of the new version, already running
+	sent   []string                   // other machines that have the new version
+	away   map[string][]core.Instance // and what already runs of it there
+	lost   bool                       // the app moves away from a machine that does not answer
+	free   func()                     // gives the build slot back
 }
 
 // run carries out one deployment and returns it with its final status, and the driver when one was used.
@@ -118,6 +121,7 @@ func (r *rollout) do(ctx context.Context) error {
 			return err
 		}
 	}
+	r.send(ctx)
 	if err := r.enter(ctx); err != nil {
 		return err
 	}
@@ -183,11 +187,31 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	r.drv, r.from = drv, drv
 	if r.moving() {
 		if r.from, err = s.driver(ctx, r.app.Place()); err != nil {
-			return err
+			if !r.standsIn(ctx) {
+				return err
+			}
+			r.from, r.lost = s.o.Drivers.Get(r.app.Place()), true
 		}
 		return nil // the wish of a person
 	}
 	return r.wanted()
+}
+
+// standsIn tells whether the machine an app moves to runs a copy of it already.
+func (r *rollout) standsIn(ctx context.Context) bool {
+	if !slices.Contains(r.app.Others(), r.d.ServerID) {
+		return false
+	}
+	cur, err := r.s.st.Deployment(ctx, r.app.CurrentID)
+	if err != nil || cur.Artifact == "" {
+		return false
+	}
+	m, ok := r.drv.(mover)
+	if !ok {
+		return false
+	}
+	has, err := m.HasImage(ctx, cur.Artifact)
+	return err == nil && has
 }
 
 // enter takes the lane: from here on nobody else touches the app's instances. What is live is read only now,
@@ -568,6 +592,7 @@ func (r *rollout) discard(ctx context.Context, id string) {
 	for _, c := range r.copies {
 		ids = append(ids, c.ID)
 	}
+	r.s.endAway(ctx, r.app, r.away)
 	for _, id := range ids {
 		if r.data {
 			_ = r.s.halt(ctx, r.drv, id, r.s.tm.dataGrace) // let it close its files; it is removed either way
@@ -608,11 +633,12 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 	r.lane.seen = true
 	r.lane.second, r.lane.w2 = "", watch{}
 	r.s.mu.Unlock()
-	before := r.s.setCopies(r.app.ID, r.copies)
+	before, away := r.s.setCopies(r.app.ID, r.copies), r.s.setAway(r.app.ID, r.away)
 	r.s.point(ctx, r.app.ID, inst)
 	for _, c := range before {
 		r.s.retire(r.from, c.ID)
 	}
+	r.s.retireAway(r.app, away)
 	if tried != nil && tried.InstanceID != "" {
 		r.s.retire(r.from, tried.InstanceID)
 	}

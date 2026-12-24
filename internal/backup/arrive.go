@@ -442,6 +442,17 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 				return nil
 			}
 			a.Front = true
+			if err := each(`SELECT id, also_on FROM apps WHERE also_on<>''`, func(app, on string) error {
+				list := core.Tags(on).List()
+				for i := range list {
+					if list[i] == id {
+						list[i] = core.OnPanel
+					}
+				}
+				return do(`UPDATE apps SET also_on=? WHERE id=?`, strings.Join(list, ","), app)
+			}); err != nil {
+				return err
+			}
 			for _, table := range []string{"apps", "deployments", "left_behind"} {
 				if err := do(`UPDATE `+table+` SET server_id='' WHERE server_id=?`, id); err != nil {
 					return err

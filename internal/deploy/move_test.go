@@ -24,6 +24,7 @@ type farDriver struct {
 	volumes map[string]map[string]string // app/volume → file → content
 	spoil   func(file, content string) string
 	failing error // of WriteVolume
+	offline bool  // it cannot pull a version by its content
 }
 
 func newFar(good, id string) *farDriver {
@@ -41,6 +42,24 @@ func (f *farDriver) StoredVolumes(_ context.Context, app string) (out []string, 
 	}
 	slices.Sort(out)
 	return out, nil
+}
+func (f *farDriver) Pull(ctx context.Context, image string, log io.Writer) (string, error) {
+	if !strings.HasSuffix(image, "@pinned") {
+		return f.fakeDriver.Pull(ctx, image, log)
+	}
+	if f.offline {
+		return "", errors.New("no way to the internet")
+	}
+	f.with(func() { f.note("pull"); f.artifacts[image] = true })
+	return image, nil
+}
+func (f *farDriver) HasImage(_ context.Context, a string) (has bool, err error) {
+	f.with(func() {
+		if has = f.artifacts[a]; f.down {
+			err = errDown
+		}
+	})
+	return has, err
 }
 func (f *farDriver) SaveImage(_ context.Context, a string) (io.ReadCloser, error) {
 	f.with(func() { f.note("save %s", a) })
@@ -176,7 +195,7 @@ func TestMoveWithData(t *testing.T) {
 	}
 	// Its visitors go to the server, and to the container by its name there.
 	r := fronts.of("srv_far")
-	if len(r) != 1 || r[0].Inside != "0123456789ab:80" || len(r[0].Hosts) != 1 || r[0].Hosts[0].Host != "blog.example.com" || slices.Contains(b.router.hosts(app.ID), "blog.example.com") {
+	if len(r) != 1 || r[0].Inside != "0123456789ab:80" || len(r[0].Hosts) != 1 || r[0].Hosts[0].Host != "blog.example.com" || slices.Contains(b.router.hosts(app.ID), "blog.example.com:true") {
 		t.Errorf("%+v, here %v", r, b.router.hosts(app.ID))
 	}
 	left, err := b.leftBehind(ctx, app.ID)
