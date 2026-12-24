@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -35,8 +36,8 @@ func TestCopies(t *testing.T) {
 	}
 	who := func() []string { // the containers that answer visitors
 		seen := map[string]bool{}
-		for range 30 {
-			code, body := s.visit()
+		for n := range 30 {
+			code, body := s.visitWith(fmt.Sprint("Browser ", n))
 			_, name, _ := strings.Cut(body, "Hostname: ")
 			name, _, _ = strings.Cut(name, "\n")
 			if code != http.StatusOK || name == "" {
@@ -56,6 +57,9 @@ func TestCopies(t *testing.T) {
 			names = who()
 			return len(names) == 3
 		})
+		if again := who(); !slices.Equal(again, names) {
+			t.Errorf("the same visitors came to %v and then to %v", names, again)
+		}
 		return names
 	}
 	b.call("PATCH", "/apps/"+s.id, m{"copies": 3}, nil, 200)
@@ -72,8 +76,7 @@ func TestCopies(t *testing.T) {
 				return
 			case <-time.After(20 * time.Millisecond):
 			}
-			visits.Add(1)
-			if code, body := s.visit(); code != http.StatusOK {
+			if code, body := s.visitWith(fmt.Sprint("Browser ", visits.Add(1)%50)); code != http.StatusOK {
 				errors.Add(1)
 				example.Store(body)
 			}
@@ -84,9 +87,7 @@ func TestCopies(t *testing.T) {
 		if out, err := exec.Command("docker", "kill", name).CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
-		if now := three("another copy in the place of " + name); slices.Contains(now, name) {
-			t.Errorf("%s was killed and still answers: %v", name, now)
-		}
+		three("three copies after " + name + " was killed") // the instance itself starts again, a copy beside it is replaced
 	}
 	before := who()
 	b.call("POST", "/apps/"+s.id+"/deploy", nil, nil, 200)

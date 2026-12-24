@@ -253,12 +253,18 @@ func (s site) view() (a appAnswer) { s.b.call("GET", "/apps/"+s.id, nil, &a, 200
 
 // visit opens the first page. It follows an app that sends visitors to another page of its own, by hand, because
 // the address in such an answer has no port and the proxy of a test does not listen on port 80.
-func (s site) visit() (int, string) {
+func (s site) visit() (int, string) { return s.visitWith("") }
+
+// visitWith comes with a certain browser. Gocker takes the same one to the same copy of an app every time.
+func (s site) visitWith(browser string) (int, string) {
 	host, path := s.slug+".localhost", "/"
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for hop := 0; ; hop++ {
 		req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+path, nil)
 		req.Host = host
+		if browser != "" {
+			req.Header.Set("User-Agent", browser)
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			return 0, err.Error()
