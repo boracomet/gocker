@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -183,8 +184,8 @@ func (f *fakeDriver) List(ctx context.Context) ([]core.Instance, error) {
 		return nil, errDown
 	}
 	var out []core.Instance
-	for _, i := range f.inst {
-		out = append(out, *i)
+	for _, id := range slices.Sorted(maps.Keys(f.inst)) { // always in the same order
+		out = append(out, *f.inst[id])
 	}
 	return out, nil
 }
