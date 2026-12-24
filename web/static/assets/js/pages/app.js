@@ -193,9 +193,10 @@ export default async function app({ params, signal, refresh }) {
     // Two versions write at the same time; the reader chooses one.
     const box = h('div');
     let stop;
-    const show = (version) => { stop?.abort(); stop = new AbortController(); fill(box, output('', AbortSignal.any([signal, stop.signal]), '1', version)); };
-    show('');
-    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '', options: [['', `#${a.current.number} · ` + t('live', 'yayında')], ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
+    const show = (which) => { stop?.abort(); stop = new AbortController(); const s = AbortSignal.any([signal, stop.signal]); fill(box, which === 'trial' ? output('', s, '1', 'trial') : output('', s, which)); };
+    show('1');
+    const lives = Array.from({ length: Math.max(1, a.copiesUp) }, (_, i) => [String(i + 1), `#${a.current.number} · ` + t('live', 'yayında') + (a.copiesUp > 1 ? ' · ' + t('Copy {0}', '{0}. kopya', i + 1) : '')]);
+    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '1', options: [...lives, ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
   }
   function output(service, signal, copy = '1', version = '') {
     const log = logView(t('What the app prints', 'Uygulamanın yazdıkları')), msg = h('div');

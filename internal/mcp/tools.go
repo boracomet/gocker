@@ -68,9 +68,22 @@ type input struct {
 	Port     int               `json:"port"`
 	Web      *bool             `json:"web"`
 	Env      map[string]string `json:"env"`
+
+	About  string          `json:"about"`
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
 }
 
 var appArg = arg{"app", "string", "id, short name or name of the app", true, nil}
+
+func init() { // here, because they look at the list themselves
+	tools = append(tools,
+		tool{name: "panel_guide", title: "Read how the panel's API works", looks: true, about: "Everything the panel can do is a request to its API. Without arguments this lists the chapters; with about it returns the parts that match. Read the part before you use panel_request.",
+			args: []arg{{"about", "string", "a chapter or a word, for example firewall, backups, domains", false, nil}}, call: with(guide)},
+		tool{name: "panel_request", title: "Do anything else in the panel", breaks: true, about: "Sends one request to the panel's API, for everything the other tools do not cover: servers, firewall, backups, files, databases, mail, settings and more. It can do what the key can do; a key with full rights can also remove things for good. Ask the user before you remove something, restore a backup or close ports. Changing ports has to be confirmed within a minute with POST /firewall/ports/keep.",
+			args: []arg{{"method", "string", "", true, []string{"GET", "POST", "PUT", "PATCH", "DELETE"}}, {"path", "string", "path below /api/v1 with its query, for example /apps or /firewall", true, nil}, {"body", "object", "fields to send", false, nil}}, call: with(request)})
+}
 
 // tools in the order an assistant reads them.
 var tools = []tool{

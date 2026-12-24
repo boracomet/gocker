@@ -50,6 +50,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |
+| `internal/shield` | shuts attackers out, closes sites to countries, tells a rush of visitors from an attack and writes the port rules of the machine (nftables) |
 | `internal/mcp` | lets AI assistants use the public API with a key of their own |
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
 | `cmd/gocker` | command line and wiring |

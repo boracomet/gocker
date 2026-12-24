@@ -79,6 +79,7 @@ func (p *Proxy) knows(w *answer, r *http.Request, to *app, v visitor, home netip
 		tries *= 10 // many people at once, for example behind a web server that does not tell who they are
 	}
 	if p.visits.full(who, tries, wrongSpan) { // also the right one: otherwise trying on would pay off
+		w.wrong = true
 		showPage(w, r, pageTooManyTries())
 		return false
 	}
@@ -87,6 +88,7 @@ func (p *Proxy) knows(w *answer, r *http.Request, to *app, v visitor, home netip
 	}
 	if !lock.Fits(word) {
 		p.visits.take(who, tries, wrongSpan)
+		w.wrong = true
 		askPassword(w, r, core.T("This password is not right.", "Bu parola doğru değil."))
 		return false
 	}
