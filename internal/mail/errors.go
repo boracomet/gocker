@@ -9,7 +9,6 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -141,7 +140,7 @@ func explain(err error, c config) core.Text {
 	case errors.As(err, &dns):
 		return core.T("We could not find the server name. Check it for typing mistakes.",
 			"Sunucu adını bulamadık. Yazım hatası olup olmadığını kontrol edin.")
-	case errors.Is(err, syscall.ECONNREFUSED), errors.As(err, &netError) && netError.Timeout():
+	case core.Refused(err), errors.As(err, &netError) && netError.Timeout():
 		return explainBlocked(c)
 	}
 	return core.T("The connection to the mail server failed. Check the server name, port and encryption.",

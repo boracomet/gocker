@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,8 @@ func TestAddServer(t *testing.T) {
 		t.Error(list)
 	}
 	w.s.check(t.Context(), v)
-	if got := v.view(0); got.State == "away" || got.OS == "" || got.Cores == 0 || got.DiskTotal == 0 || got.MemTotal == 0 {
+	disk := goruntime.GOOS != "windows" // the shell that plays the server there names its disk in a way no Linux does
+	if got := v.view(0); got.State == "away" || got.OS == "" || got.Cores == 0 || disk && got.DiskTotal == 0 || got.MemTotal == 0 {
 		t.Errorf("%+v", got)
 	}
 
