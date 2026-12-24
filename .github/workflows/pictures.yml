@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOFLAGS: -tags=nomsgpack # leaves out a data format that Gocker never speaks, 6 MB of the program
+
 jobs:
   shoot:
     runs-on: ubuntu-24.04

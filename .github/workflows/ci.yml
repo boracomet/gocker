@@ -24,6 +24,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOFLAGS: -tags=nomsgpack # leaves out a data format that Gocker never speaks, 6 MB of the program
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
@@ -352,7 +355,7 @@ jobs:
         run: |
           sudo rm -rf /var/lib/gocker /usr/local/bin/gocker # of the steps before
           go test -c -o "$RUNNER_TEMP/startup.test" ./cmd/gocker
-          cd cmd/gocker && sudo env "PATH=$PATH" "GOFLAGS=-buildvcs=false" GOCKER_SERVICE_TEST=1 "$RUNNER_TEMP/startup.test" -test.timeout 8m -test.v -test.run TestRealStartup
+          cd cmd/gocker && sudo env "PATH=$PATH" "GOFLAGS=-buildvcs=false $GOFLAGS" GOCKER_SERVICE_TEST=1 "$RUNNER_TEMP/startup.test" -test.timeout 8m -test.v -test.run TestRealStartup
       - name: Other Linux distributions
         if: runner.os == 'Linux'
         run: |

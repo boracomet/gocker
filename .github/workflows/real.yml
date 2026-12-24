@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOFLAGS: -tags=nomsgpack # leaves out a data format that Gocker never speaks, 6 MB of the program
+
 concurrency:
   group: real-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
