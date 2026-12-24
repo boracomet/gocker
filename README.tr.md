@@ -72,8 +72,6 @@ Zaten root musunuz? `sudo` yazmayın. curl yok mu? `wget -qO- <adres> | sudo sh`
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-Bu depo özelken `install.sh` dosyasını sürüm sayfasından indirin, `GITHUB_TOKEN` değişkenine depoyu okuyabilen bir anahtar yazın ve `sudo --preserve-env=GITHUB_TOKEN sh install.sh` çalıştırın. Windows'ta, yönetici olarak açılmış PowerShell'de: `Get-Content install.sh -Raw | iex`.
-
 **Kaynaktan** (Go 1.27):
 
 ```sh
@@ -152,6 +150,10 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 1. Uygulamalarınızı panelden silin ya da konteynerlerini kaldırın: `docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)`
 2. `sudo gocker service uninstall`
 3. Programı silin (`/usr/local/bin/gocker`, Windows'ta `C:\Program Files\Gocker`). İçindekilere artık ihtiyacınız yoksa yukarıdaki tabloda yazan veri klasörünü de silin; ayarlarınız, yedekleriniz ve şifreleme anahtarınız oradadır.
+
+## Lisans
+
+Gocker açık kaynaktır, lisansı [Apache License 2.0](LICENSE): ücretsiz kullanabilir, değiştirebilir ve dağıtabilirsiniz, şirketinizde de. Gocker adı buna dahil değildir; kendi ürününüze kendi adını verin. İçindeki kütüphanelerin lisansları geçerliliğini korur, her sürüm bunları `THIRD_PARTY_LICENSES.txt` dosyasında listeler. Güvenlik açığı mı buldunuz? [SECURITY.md](SECURITY.md) dosyasına bakın.
 
 ## Teşekkür
 

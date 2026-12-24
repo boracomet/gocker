@@ -165,8 +165,6 @@ Already root? Leave out `sudo`. No curl? `wget -qO- <address> | sudo sh`, or on 
 irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
 ```
 
-While this repository is private, download `install.sh` from the release page, set `GITHUB_TOKEN` to a token that can read it, and run `sudo --preserve-env=GITHUB_TOKEN sh install.sh`. On Windows, in PowerShell as administrator: `Get-Content install.sh -Raw | iex`.
-
 **From source** (Go 1.27):
 
 ```sh
@@ -247,6 +245,10 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 1. Delete your apps in the panel, or remove their containers: `docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)`
 2. `sudo gocker service uninstall`
 3. Delete the program (`/usr/local/bin/gocker`, on Windows `C:\Program Files\Gocker`) and, if you no longer need anything in it, the data folder from the table above. It holds your settings, backups and the encryption key.
+
+## License
+
+Gocker is open source under the [Apache License 2.0](LICENSE): use it, change it and pass it on, for free, in a company too. The name Gocker is not part of that; call something of your own by its own name. The libraries inside keep their licenses, and every release lists them in `THIRD_PARTY_LICENSES.txt`. Found a security hole? See [SECURITY.md](SECURITY.md).
 
 ## Credits
 
