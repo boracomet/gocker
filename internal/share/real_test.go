@@ -75,8 +75,13 @@ func TestRealAddress(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	host := strings.TrimPrefix(s.State("app_a").URL, "https://")
-	if !reachedFromOutside(t.Context(), host, "/", "app app_a") {
-		t.Error("a visitor does not get the app")
+	// Cloudflare has many entrances, and a new address does not work at all of them in the same second.
+	for since := time.Now(); !reachedFromOutside(t.Context(), host, "/", "app app_a"); time.Sleep(3 * time.Second) {
+		if time.Since(since) > 2*time.Minute {
+			t.Error("a visitor does not get the app")
+			break
+		}
+		t.Logf("a visitor did not get the app %s after it was open", time.Since(since).Round(time.Second))
 	}
 	s.Close("app_a")
 	if reachedFromOutside(t.Context(), host, "/", "app app_a") {
