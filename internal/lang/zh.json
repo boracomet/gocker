@@ -1782,6 +1782,7 @@
 "Press Ctrl+C to stop.": "按 Ctrl+C 停止。",
 "Press “Install” and choose all of them or only some. Then you come back here by yourself.": "点击“Install”，选择全部或部分仓库。之后会自动返回这里。",
 "Preview of pull request": "此 pull request 的预览：",
+"Previews cannot reach your other apps. If you give them a value that leads to one, they can reach all of them.": "预览无法访问您的其他应用。如果您提供了通向某个应用的值，它们就能访问所有应用。",
 "Previews get only the ones you choose.": "预览只会得到您选择的文件。",
 "Previews get the variables of this app. None of them is secret or leads to another app.": "预览会得到此应用的变量。其中没有机密值，也没有通向其他应用的内容。",
 "Previews of pull requests": "Pull request 的预览",

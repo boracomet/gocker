@@ -1782,6 +1782,7 @@
 "Press Ctrl+C to stop.": "Aperte Ctrl+C para parar.",
 "Press “Install” and choose all of them or only some. Then you come back here by yourself.": "Clique em “Install” e escolha todos ou só alguns. Depois você volta para cá automaticamente.",
 "Preview of pull request": "Prévia do pull request",
+"Previews cannot reach your other apps. If you give them a value that leads to one, they can reach all of them.": "As prévias não conseguem acessar seus outros apps. Se você der a elas um valor que leva a um deles, elas conseguem acessar todos.",
 "Previews get only the ones you choose.": "As prévias recebem só os que você escolher.",
 "Previews get the variables of this app. None of them is secret or leads to another app.": "As prévias recebem as variáveis deste app. Nenhuma delas é secreta nem leva a outro app.",
 "Previews of pull requests": "Prévias de pull requests",

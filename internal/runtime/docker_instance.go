@@ -52,6 +52,16 @@ func networkFor(panel string) string {
 	return "gocker-" + panel
 }
 
+// networkOf names the network for one app: the usual one, or that of the apps which must not reach the others.
+func networkOf(panel string, s core.InstanceSpec) string {
+	if s.Apart {
+		return apartFrom(panel)
+	}
+	return networkFor(panel)
+}
+
+func apartFrom(panel string) string { return networkFor(panel) + "-apart" }
+
 func (l labels) ours(panel string) bool { return l[labelManaged] == "true" && l[labelPanel] == panel }
 
 // container is the part of an inspect answer we use.

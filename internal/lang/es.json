@@ -1782,6 +1782,7 @@
 "Press Ctrl+C to stop.": "Pulsa Ctrl+C para detener.",
 "Press “Install” and choose all of them or only some. Then you come back here by yourself.": "Pulse «Install» y elija todos o solo algunos. Después volverá aquí automáticamente.",
 "Preview of pull request": "Vista previa de la pull request",
+"Previews cannot reach your other apps. If you give them a value that leads to one, they can reach all of them.": "Las vistas previas no pueden acceder a tus otras aplicaciones. Si les das un valor que lleva a una, pueden acceder a todas.",
 "Previews get only the ones you choose.": "Las vistas previas solo reciben los que elijas.",
 "Previews get the variables of this app. None of them is secret or leads to another app.": "Las vistas previas reciben las variables de esta aplicación. Ninguna es secreta ni lleva a otra aplicación.",
 "Previews of pull requests": "Vistas previas de pull requests",

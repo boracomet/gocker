@@ -165,6 +165,9 @@ func (d *Docker) Front(ctx context.Context, config []byte) error {
 			return frontError(err)
 		}
 	}
+	if err := letFrontIn(ctx, e, panel, c); err != nil {
+		return d.engineError(err)
+	}
 	var said strings.Builder
 	code, err := d.Exec(ctx, c.ID, core.ExecSpec{Cmd: []string{"sh", "-c", frontTake, "sh", strconv.Itoa(len(config))}, Stdin: bytes.NewReader(config), Stdout: &said, Stderr: &said})
 	if err == nil && code != 0 {
@@ -182,7 +185,7 @@ func tail(s string, n int) string {
 }
 
 func (d *Docker) startFront(ctx context.Context, e *engine, panel, name string) (container, error) {
-	if err := d.ensureNetwork(ctx, e, panel); err != nil {
+	if err := d.ensureNetwork(ctx, e, panel, networkFor(panel)); err != nil {
 		return container{}, d.engineError(err)
 	}
 	r := createRequest{

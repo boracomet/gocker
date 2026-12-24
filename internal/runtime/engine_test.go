@@ -343,6 +343,11 @@ func (f *fakeEngine) serveExec(w http.ResponseWriter, r *http.Request, parts []s
 
 func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []string, body []byte, reply func(int, any), missing func()) {
 	id := parts[1]
+	for other, c := range f.containers { // the engine also knows them by name
+		if c.name != "" && c.name == id {
+			id = other
+		}
+	}
 	c := f.containers[id]
 	if c == nil {
 		missing()

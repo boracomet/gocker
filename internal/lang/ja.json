@@ -1782,6 +1782,7 @@
 "Press Ctrl+C to stop.": "停止するにはCtrl+Cを押してください。",
 "Press “Install” and choose all of them or only some. Then you come back here by yourself.": "「Install」を押して、すべてまたは一部を選んでください。その後、自動的にここへ戻ります。",
 "Preview of pull request": "次のプルリクエストのプレビュー：",
+"Previews cannot reach your other apps. If you give them a value that leads to one, they can reach all of them.": "プレビューから他のアプリには接続できません。どれかのアプリにつながる値を渡すと、すべてのアプリに接続できるようになります。",
 "Previews get only the ones you choose.": "プレビューに渡されるのは、選んだものだけです。",
 "Previews get the variables of this app. None of them is secret or leads to another app.": "プレビューはこのアプリの変数を受け取ります。シークレットや、別のアプリにつながるものはありません。",
 "Previews of pull requests": "プルリクエストのプレビュー",

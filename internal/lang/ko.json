@@ -1782,6 +1782,7 @@
 "Press Ctrl+C to stop.": "멈추려면 Ctrl+C를 누르세요.",
 "Press “Install” and choose all of them or only some. Then you come back here by yourself.": "“Install”을 누르고 전부 또는 일부만 선택하세요. 그러면 자동으로 여기로 돌아옵니다.",
 "Preview of pull request": "다음 풀 리퀘스트의 미리보기:",
+"Previews cannot reach your other apps. If you give them a value that leads to one, they can reach all of them.": "미리보기는 다른 앱에 접근할 수 없어요. 어느 한 앱으로 연결되는 값을 주면 모든 앱에 접근할 수 있게 돼요.",
 "Previews get only the ones you choose.": "미리보기는 고른 파일만 받아요.",
 "Previews get the variables of this app. None of them is secret or leads to another app.": "미리보기는 이 앱의 변수를 받아요. 비밀이거나 다른 앱으로 연결되는 변수는 없어요.",
 "Previews of pull requests": "풀 리퀘스트 미리보기",

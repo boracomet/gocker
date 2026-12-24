@@ -52,7 +52,7 @@ func TestSilentEngine(t *testing.T) {
 	d.netLock <- struct{}{}
 	ctx, cancel := context.WithTimeout(bg, 20*time.Millisecond)
 	defer cancel()
-	if err := d.ensureNetwork(ctx, e, sharedPanel); !errors.Is(err, context.DeadlineExceeded) {
+	if err := d.ensureNetwork(ctx, e, sharedPanel, networkFor(sharedPanel)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error(err)
 	}
 }

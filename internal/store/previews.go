@@ -72,18 +72,43 @@ func (s *Store) PreviewEnv(ctx context.Context, from core.App, r core.PreviewRul
 	if err != nil {
 		return nil, nil, err
 	}
-	apps, err := s.Apps(ctx)
+	others, err := s.others(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	others := map[string]string{}
-	for _, a := range apps {
-		if a.Preview.Of == "" {
-			others[a.Slug] = a.Name
-		}
-	}
 	given, left := r.Env(all, others)
 	return given, left, nil
+}
+
+// others returns the names of the apps that are no previews, by slug.
+func (s *Store) others(ctx context.Context) (map[string]string, error) {
+	apps, err := s.Apps(ctx)
+	out := map[string]string{}
+	for _, a := range apps {
+		if a.Preview.Of == "" {
+			out[a.Slug] = a.Name
+		}
+	}
+	return out, err
+}
+
+// Apart tells whether an app must not reach the others: a preview, until somebody gives it a value that leads to one
+// of them. What its own code says in gocker.yaml does not count, because nobody has looked at that yet.
+func (s *Store) Apart(ctx context.Context, app core.App) (bool, error) {
+	if app.Preview.Of == "" {
+		return false, nil
+	}
+	env, err := s.StartEnv(ctx, app)
+	if err != nil {
+		return true, err
+	}
+	others, err := s.others(ctx)
+	for slug := range others {
+		if slices.ContainsFunc(env, func(v core.EnvVar) bool { return core.LeadsTo(v.Value, slug) }) {
+			return false, err
+		}
+	}
+	return true, err
 }
 
 // sourceOf returns the app that a preview is a copy of. ok is false when that has no previews any more: then the copy

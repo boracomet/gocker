@@ -73,6 +73,7 @@ type InstanceSpec struct {
 	Env          []EnvVar
 	Volumes      []Volume
 	Files        []ConfigFile
+	Apart        bool // it must not reach the other apps
 }
 
 // Instance is one running (or stopped) copy of an app.

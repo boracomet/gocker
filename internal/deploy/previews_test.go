@@ -111,6 +111,9 @@ func TestPreviewsFollowTheRequests(t *testing.T) {
 	if value(s.Env, "MODE") != "test" || value(s.Env, "KEY") != "s3cret" || value(s.Env, "DATABASE_URL") != "missing" {
 		t.Errorf("%+v", s.Env)
 	}
+	if !s.Apart {
+		t.Error("it can reach the other apps")
+	}
 	if len(s.Files) != 1 || s.Files[0].Path != "/etc/a.conf" {
 		t.Errorf("%+v", s.Files)
 	}
@@ -126,6 +129,18 @@ func TestPreviewsFollowTheRequests(t *testing.T) {
 	env, err := w.st.StartEnv(bg, p)
 	if err != nil || value(env, "COLOR") != "red" || value(env, "NEW") != "missing" || value(env, "DB") != "missing" || value(env, "MODE") != "test" {
 		t.Errorf("%+v %v", env, err)
+	}
+
+	// Somebody decides that previews may use another app. A file in the code of the request cannot decide that.
+	if apart, err := w.st.Apart(bg, p); err != nil || !apart {
+		t.Error(apart, err)
+	}
+	w.must(w.st.SetPreviewRules(bg, app.ID, &core.PreviewRules{Most: 2, By: "user_owner", Values: []core.PreviewValue{{Key: "DB", Value: "redis://" + db.Slug}}}))
+	if apart, err := w.st.Apart(bg, p); err != nil || apart {
+		t.Error(apart, err)
+	}
+	if apart, err := w.st.Apart(bg, app); err != nil || apart {
+		t.Error("the app itself is kept apart", err)
 	}
 
 	// The newest requests wait when every place is taken; a closed one makes room.

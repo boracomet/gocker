@@ -97,8 +97,9 @@ func (s *Service) checkFile(ctx context.Context, app *core.App, vols []core.Volu
 // complete adds to the description of a version that is about to start what its own code says and what people wrote
 // for it here.
 func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.InstanceSpec, error) {
-	if spec.App.Driver == core.DriverCompose {
-		return spec, nil
+	var err error
+	if spec.Apart, err = s.st.Apart(ctx, spec.App); err != nil || spec.App.Driver == core.DriverCompose {
+		return spec, err
 	}
 	f, err := s.versionFile(ctx, spec.DeploymentID)
 	if err != nil {

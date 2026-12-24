@@ -72,7 +72,7 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cor
 		Image:  s.Artifact,
 		Labels: panelLabels(panel, labels{labelApp: s.App.ID, labelDeployment: s.DeploymentID}),
 		HostConfig: hostConfig{
-			NetworkMode: networkFor(panel),
+			NetworkMode: networkOf(panel, s),
 			PidsLimit:   512,
 			CapDrop:     droppedCaps,
 			SecurityOpt: []string{"no-new-privileges"},
@@ -81,7 +81,7 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cor
 		},
 	}
 	r.HostConfig.RestartPolicy = &struct{ Name string }{"unless-stopped"}
-	r.NetworkingConfig = &struct{ EndpointsConfig map[string]endpoint }{map[string]endpoint{networkFor(panel): {Aliases: []string{s.App.Slug}}}}
+	r.NetworkingConfig = &struct{ EndpointsConfig map[string]endpoint }{map[string]endpoint{networkOf(panel, s): {Aliases: []string{s.App.Slug}}}}
 	if e.podman { // it knows no file count
 		r.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m"}
 	}
@@ -275,7 +275,7 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 		return m, err
 	}
 	folders := img.dataFolders(s.Volumes)
-	if err := d.ensureNetwork(ctx, e, panel); err != nil {
+	if err := d.networkReady(ctx, e, panel, s); err != nil {
 		return m, d.engineError(err)
 	}
 	cores := e.cores(ctx, s.App)
@@ -411,14 +411,41 @@ func (d *Docker) startError(err error) error {
 	return errStartFailed.With(err)
 }
 
-func (d *Docker) ensureNetwork(ctx context.Context, e *engine, panel string) error {
+// networkReady makes sure the network of an app is there, and that visitors find the app in it.
+func (d *Docker) networkReady(ctx context.Context, e *engine, panel string, s core.InstanceSpec) error {
+	if err := d.ensureNetwork(ctx, e, panel, networkOf(panel, s)); err != nil || !s.Apart {
+		return err
+	}
+	front, err := e.inspect(ctx, frontName(panel))
+	if hasStatus(err, http.StatusNotFound) { // visitors come through the panel's machine
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return letFrontIn(ctx, e, panel, front)
+}
+
+// letFrontIn connects the front of a server with the network of the apps that are kept apart.
+func letFrontIn(ctx context.Context, e *engine, panel string, front container) error {
+	name := apartFrom(panel)
+	if _, there := front.NetworkSettings.Networks[name]; there || !front.Config.Labels.ours(panel) || front.Config.Labels[labelFront] == "" {
+		return nil
+	}
+	err := e.call(ctx, http.MethodPost, "/networks/"+name+"/connect", nil, map[string]any{"Container": front.ID}, nil)
+	if hasStatus(err, http.StatusNotFound) { // no such app here so far
+		return nil
+	}
+	return err
+}
+
+func (d *Docker) ensureNetwork(ctx context.Context, e *engine, panel, networkName string) error {
 	select {
 	case d.netLock <- struct{}{}:
 		defer func() { <-d.netLock }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	networkName := networkFor(panel)
 	err := e.call(ctx, http.MethodGet, "/networks/"+networkName, nil, nil, nil)
 	if !hasStatus(err, http.StatusNotFound) {
 		return err

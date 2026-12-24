@@ -752,3 +752,34 @@ func TestOldHelpersAreRemoved(t *testing.T) {
 		t.Errorf("in use: %v, left behind: %v", f.containers[busy] != nil, f.containers[left] != nil)
 	}
 }
+
+// Code that nobody has looked at yet starts in a network of its own. The front of a server has to be in there too.
+func TestDockerApart(t *testing.T) {
+	f := newFakeEngine(t)
+	d := f.driver(t.TempDir())
+	panel := panelOf(t, d)
+	f.images[appImage] = ownImage(panel, "app_1")
+	s, name := dockerSpec(), "gocker-"+panel+"-apart"
+	s.Volumes, s.Apart = nil, true
+	in, err := d.Start(bg, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.containers[in.ID].req
+	if e := r.NetworkingConfig.EndpointsConfig; r.HostConfig.NetworkMode != name || len(e) != 1 || !slices.Equal(e[name].Aliases, []string{"blog"}) || f.networks["gocker-"+panel] {
+		t.Errorf("%q %+v %v", r.HostConfig.NetworkMode, e, f.networks)
+	}
+	if slices.Contains(f.calls, "POST /networks/"+name+"/connect") {
+		t.Error("something else was let in")
+	}
+	f.mu.Lock()
+	f.addLocked(createRequest{Labels: panelLabels(panel, labels{labelFront: "true"})}, frontName(panel))
+	f.mu.Unlock()
+	s.DeploymentID = "dep_2"
+	if _, err := d.Start(bg, s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.calls, "POST /networks/"+name+"/connect") {
+		t.Errorf("visitors cannot get there: %v", f.calls)
+	}
+}

@@ -434,7 +434,7 @@ func (c *Compose) StartLogged(ctx context.Context, s core.InstanceSpec, log io.W
 			return core.Instance{}, err
 		}
 	}
-	if err := c.d.ensureNetwork(ctx, e, panel); err != nil {
+	if err := c.d.networkReady(ctx, e, panel, s); err != nil {
 		return core.Instance{}, c.d.engineError(err)
 	}
 	if !p.kept {
@@ -472,7 +472,7 @@ func (c *Compose) StartLogged(ctx context.Context, s core.InstanceSpec, log io.W
 		return core.Instance{}, err
 	}
 	now = c.dropGone(ctx, e, now, f.Services())
-	if err := c.join(ctx, e, panel, s.App, now, serve); err != nil {
+	if err := c.join(ctx, e, panel, s, now, serve); err != nil {
 		return core.Instance{}, c.d.engineError(err)
 	}
 	// Once more: a container that joins another network can get another port on this machine.
@@ -512,8 +512,11 @@ func (c *Compose) dropGone(ctx context.Context, e *engine, all []composePart, se
 
 // join connects the parts that others have to reach with the network all apps share. Compose must not do it: it would
 // give them their short names there too, and "web" of one project would answer for "web" of another.
-func (c *Compose) join(ctx context.Context, e *engine, panel string, app core.App, all []composePart, serve map[string][]int) error {
-	network := networkFor(panel)
+func (c *Compose) join(ctx context.Context, e *engine, panel string, s core.InstanceSpec, all []composePart, serve map[string][]int) error {
+	app, network, other := s.App, networkOf(panel, s), networkFor(panel)
+	if !s.Apart {
+		other = apartFrom(panel)
+	}
 	names := map[string][]string{} // by container
 	for _, x := range all {
 		if _, wanted := serve[x.service()]; !wanted {
@@ -529,6 +532,11 @@ func (c *Compose) join(ctx context.Context, e *engine, panel string, app core.Ap
 		}
 	}
 	for _, x := range all {
+		if _, there := x.NetworkSettings.Networks[other]; there {
+			if err := e.call(ctx, http.MethodPost, "/networks/"+other+"/disconnect", nil, map[string]any{"Container": x.ID, "Force": true}, nil); err != nil {
+				return err
+			}
+		}
 		at, there := x.NetworkSettings.Networks[network]
 		want := names[x.ID]
 		if len(want) == 0 && !there || there && len(want) > 0 && !slices.ContainsFunc(want, func(n string) bool { return !slices.Contains(at.Aliases, n) }) {
