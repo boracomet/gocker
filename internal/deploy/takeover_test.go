@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
@@ -162,6 +163,28 @@ func TestConversionStopsCopiesAndStartsInOrder(t *testing.T) {
 	}
 	if db.Desired != core.StateRunning {
 		t.Errorf("the database should run from now on: %s", db.Desired)
+	}
+}
+
+// The result of a version is written down a moment before its app is free again. Whoever goes on in between was refused.
+func TestAwaitWaitsUntilTheAppIsFree(t *testing.T) {
+	c := newConversion(t)
+	c.run()
+	ctx, i := context.Background(), c.taken.state.Items[1]
+	l := c.lane(i.AppID)
+	c.mu.Lock()
+	l.running = &job{id: i.Deployment}
+	c.mu.Unlock()
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if d, err := c.await(short, i.Deployment); err == nil {
+		t.Errorf("%s is said to be ready while its app is still busy", d.Status)
+	}
+	c.mu.Lock()
+	l.running = nil
+	c.mu.Unlock()
+	if d, err := c.await(ctx, i.Deployment); err != nil || d.Status != core.DeployLive {
+		t.Errorf("status %s, error %v", d.Status, err)
 	}
 }
 
