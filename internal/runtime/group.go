@@ -118,10 +118,11 @@ func (c *child) end(grace time.Duration) {
 		home = c.home()
 	}
 	strays := findStrays(c.leader, home) // now, because nobody can tell whose they were once their parents are gone
+	until := time.Now().Add(grace)
 	c.mu.Lock()
-	c.until, c.strays = time.Now().Add(grace), strays
+	c.until, c.strays = until, strays
 	c.mu.Unlock()
-	if grace > 0 && c.group.terminate() {
+	if grace > 0 && (c.group.terminate() || len(strays) > 0) {
 		for _, p := range strays {
 			p.ask()
 		}
@@ -129,7 +130,6 @@ func (c *child) end(grace time.Duration) {
 		defer t.Stop()
 		select {
 		case <-c.exited:
-			return
 		case <-t.C:
 		}
 	}
@@ -140,6 +140,9 @@ func (c *child) end(grace time.Duration) {
 	case <-c.exited:
 	case <-t.C:
 	}
+	// Usually they are gone by now. But when the first program had ended by itself just before, endRest was through
+	// already and did not know them.
+	endPrograms(strays, time.Until(until))
 }
 
 // runToEnd runs cmd and waits for it. When ctx ends, the whole group is stopped.
