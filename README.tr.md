@@ -26,7 +26,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri, isterseniz hareket kaydını da Loki, syslog ya da başka bir hizmete gönderme. Gocker'ın ölçtüklerini Prometheus ve Grafana okuyabilir.
 - **Her yeni sürümde güvenlik taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle kodunuzdaki ve uygulamalarınızın çalıştığı imajlardaki paketleri herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır, bugün kapatabileceklerinizi gösterir.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
-- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir.
+- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir. Katalogdaki PostgreSQL ayrıca son günlerin (en çok 30) istediğiniz saniyesine dönebilir.
 - **SQLite ya da PostgreSQL.** Her şey tek bir SQLite dosyasında durur; tek bir ayarla PostgreSQL'e geçer.
 - **Gocker'ın yeni sürümleri** GitHub'dan gelir ve kendiliğinden kurulur. Yeni sürüm açılmazsa önceki geri gelir.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
