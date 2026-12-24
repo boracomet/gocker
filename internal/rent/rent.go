@@ -15,17 +15,19 @@ import (
 )
 
 // kind is a company as it stands in its own file. Every company has one file, one kind and one type that implements
-// company; everything else in this package knows nothing about any of them.
+// company, or book, or one of each; everything else in this package knows nothing about any of them.
 type kind struct {
-	ID     string      // "hetzner"
-	Name   string      // as the company writes itself
-	Fields []Field     // what its key consists of
-	Make   string      // the page there on which people make the key
-	Steps  []core.Text // how to make one that may do this and as little else as possible
-	Note   core.Text   // what people should know before, none = nothing
-	Net    bool        // the prices come without tax
-	Base   string      // address of the API, without a slash at the end
-	open   func(k key, base string, c *http.Client) (company, error)
+	ID     string                                                    // "hetzner"
+	Name   string                                                    // as the company writes itself
+	Fields []Field                                                   // what its key consists of
+	Make   string                                                    // the page there on which people make the key
+	Steps  []core.Text                                               // how to make one that may do this and as little else as possible
+	Note   core.Text                                                 // what people should know before, none = nothing
+	Net    bool                                                      // the prices come without tax
+	Base   string                                                    // address of the API, without a slash at the end
+	open   func(k key, base string, c *http.Client) (company, error) // nil when it rents out no servers
+	names  func(k key, base string, c *http.Client) (book, error)    // nil when it keeps no DNS
+	NBase  string                                                    // address of the API for names, "" = Base
 }
 
 // Field is one part of a key, such as the token.

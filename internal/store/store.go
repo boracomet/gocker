@@ -230,7 +230,14 @@ ALTER TABLE app_tasks ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of a proje
 // version05 came with 0.4.
 const version05 = `
 CREATE TABLE rent_accounts ( -- accounts at companies that rent out servers
-  id TEXT PRIMARY KEY, company TEXT NOT NULL, name TEXT NOT NULL UNIQUE COLLATE NOCASE, key_enc TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+  id TEXT PRIMARY KEY, company TEXT NOT NULL, name TEXT NOT NULL UNIQUE COLLATE NOCASE, key_enc TEXT NOT NULL,
+  zones TEXT NOT NULL DEFAULT '[]', zones_at INTEGER NOT NULL DEFAULT 0, -- the domains it looks after, as a list of names, and when we last asked
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE rent_records ( -- DNS records we made there. Only these are ever changed or deleted without asking
+  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES rent_accounts(id) ON DELETE CASCADE, zone TEXT NOT NULL,
+  name TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (account_id, name, type, value)
 ) STRICT;
 CREATE TABLE rent_orders ( -- servers opened there. A row is written before the company hears of it and stays until the server is gone
   id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES rent_accounts(id), mark TEXT NOT NULL UNIQUE, -- the mark is on the server at the company
