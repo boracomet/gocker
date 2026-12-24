@@ -135,6 +135,19 @@ func commands() []command {
 			example: "gocker share blog",
 		},
 		{
+			name: "connect", min: 1, max: 1, run: (*session).connectTo,
+			usage: core.T("connect <app> [--port 5432] [--password]", "connect <uygulama> [--port 5432] [--password]"),
+			about: core.T("reach a database from a program on this computer", "bir veritabanına bu bilgisayardaki bir programla ulaşmayı sağlar"),
+			more: core.T(
+				"Opens an address on this computer, such as 127.0.0.1:5432, for DBeaver, TablePlus, psql and the like. Everything goes through the panel, so no port has to be opened to the internet, and it ends when you press Ctrl+C. It works for every app that listens on a port. You need the right to change the app.",
+				"DBeaver, TablePlus, psql gibi programlar için bu bilgisayarda 127.0.0.1:5432 gibi bir adres açar. Her şey panelin içinden geçer, bu yüzden internete port açmak gerekmez; Ctrl+C ile biter. Bir portu dinleyen her uygulamada çalışır. Uygulamayı değiştirme yetkiniz olmalı."),
+			options: []option{
+				{"port", "5432", core.T("the port on this computer; without it the usual one of the app, or a free one", "bu bilgisayardaki port; yazmazsanız uygulamanın olağan portu ya da boş bir port")},
+				{"password", "", core.T("show the password and the full address too", "şifreyi ve tam adresi de gösterir")},
+			},
+			example: "gocker connect shop-db",
+		},
+		{
 			name: "access", min: 1, max: 1, run: (*session).access,
 			usage: core.T("access <app> [--password] [--from ADDRESS,…] [--both] [--block ADDRESS,…] [--open PAGE,…] [--limit 300] [--everybody] [--json]", "access <uygulama> [--password] [--from ADRES,…] [--both] [--block ADRES,…] [--open SAYFA,…] [--limit 300] [--everybody] [--json]"),
 			about: core.T("show or change who can open an app", "bir uygulamayı kimin açabileceğini gösterir ya da değiştirir"),

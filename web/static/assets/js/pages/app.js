@@ -135,6 +135,8 @@ export default async function app({ params, signal, refresh }) {
           a.copies > 1 && [h('dt', null, t('Copies', 'Kopyalar')), h('dd', null, a.copiesUp >= a.copies || !running ? String(a.copies) : t('{0} of {1} ready', '{1} kopyanın {0} tanesi hazır', a.copiesUp, a.copies))])),
       services,
       data.connection.length > 0 && card(t('Sign-in and connection', 'Giriş ve bağlantı bilgileri'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For your first sign-in, and for other apps on this panel that need to reach it.', 'İlk girişiniz ve bu panelde ona ulaşması gereken diğer uygulamalar için.')), h('dl', { class: 'kv' }, data.connection.map((c) => [h('dt', null, tx(c.label)), h('dd', { class: 'row', style: 'flex-wrap:nowrap' }, secretText(c))]))),
+      manage && running && !a.web && a.port > 0 && card(t('Reach it from your own computer', 'Kendi bilgisayarınızdan bağlanın'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For DBeaver, TablePlus, psql and other programs. No port is opened to the internet: everything goes through this panel. You need the gocker program on that computer.', 'DBeaver, TablePlus, psql ve benzeri programlar için. İnternete port açılmaz, her şey bu panelin içinden geçer. O bilgisayarda gocker programı kurulu olmalı.')),
+        h('div', { class: 'stack' }, command('gocker login ' + location.origin, t('Once, to sign in. It asks for a key from Settings → Devices and keys:', 'Bir kez, giriş yapmak için. Ayarlar → Oturumlar ve anahtarlar bölümünden bir anahtar ister:')), command('gocker connect ' + a.slug, t('Then this, as long as you need it. It shows the address for your program:', 'Sonra, ihtiyacınız olduğu sürece bu. Programınıza yazacağınız adresi gösterir:')))),
       box);
   }
 

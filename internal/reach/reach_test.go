@@ -1,0 +1,198 @@
+package reach
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
+)
+
+type box struct {
+	core.Driver
+	list []core.Instance
+}
+
+func (b *box) List(context.Context) ([]core.Instance, error) { return b.list, nil }
+
+// echo is a database that repeats what it hears, with a greeting before it. It hangs up when it hears "bye".
+func echo(t *testing.T, greeting string) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.WriteString(c, greeting)
+				for buf := make([]byte, 64<<10); ; {
+					n, err := c.Read(buf)
+					if err != nil || string(buf[:n]) == "bye" {
+						return
+					}
+					_, _ = c.Write(buf[:n])
+				}
+			}()
+		}
+	}()
+	return l.Addr().String()
+}
+
+type world struct {
+	t   *testing.T
+	s   *Service
+	b   *box
+	st  *store.Store
+	who atomic.Pointer[core.Principal]
+	srv *httptest.Server
+}
+
+func setup(t *testing.T) *world {
+	keys, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	for _, a := range []core.App{{ID: "db", Port: 5432, CurrentID: "new"}, {ID: "worker"}, {ID: "off", Port: 80}} {
+		a.Slug, a.Name, a.Source, a.Driver = a.ID, a.ID, core.SourceImage, core.DriverDocker
+		if err := st.CreateApp(t.Context(), a, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &world{t: t, st: st, b: &box{list: []core.Instance{
+		{ID: "1", AppID: "db", DeploymentID: "old", Running: true, Addr: echo(t, "old")},
+		{ID: "2", AppID: "db", DeploymentID: "new", Running: true, Addr: echo(t, "hello")},
+		{ID: "3", AppID: "off", Addr: "127.0.0.1:1"}}}}
+	w.s = New(Options{Store: st, Audit: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: w.b})})
+	w.who.Store(&core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}})
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	w.s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, w.who.Load()) }))
+	w.srv = httptest.NewServer(r)
+	t.Cleanup(w.srv.Close)
+	return w
+}
+
+func (w *world) dial() net.Conn {
+	w.t.Helper()
+	c, _, err := websocket.Dial(w.t.Context(), w.srv.URL+"/apps/db/connect", nil)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = c.CloseNow() })
+	return websocket.NetConn(w.t.Context(), c, websocket.MessageBinary)
+}
+
+func hear(t *testing.T, c net.Conn, want string) {
+	t.Helper()
+	got := make([]byte, len(want))
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadFull(c, got); err != nil || string(got) != want {
+		t.Fatalf("heard %.40q (%v), want %.40q", got, err, want)
+	}
+}
+
+func TestBytesTravel(t *testing.T) {
+	w := setup(t)
+	w.s.pulse = 5 * time.Millisecond // also while nothing moves
+	c := w.dial()
+	hear(t, c, "hello") // of the version that is live
+	time.Sleep(30 * time.Millisecond)
+	big := string(bytes.Repeat([]byte("0123456789abcdef"), 1<<16)) // 1 MB
+	go func() { _, _ = io.WriteString(c, big) }()
+	hear(t, c, big)
+	_, _ = io.WriteString(c, "bye")
+	if n, err := c.Read(make([]byte, 9)); n != 0 || err != io.EOF {
+		t.Errorf("after the database hung up: %d %v", n, err)
+	}
+	w.dial().Close()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		w.s.mu.Lock()
+		left := w.s.total + len(w.s.open)
+		w.s.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("connections are still counted")
+		}
+	}
+	var lines int
+	if err := w.st.DB.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='app.connect'`).Scan(&lines); err != nil || lines != 1 {
+		t.Errorf("%d lines in the activity list (%v), want one for all connections of a program", lines, err)
+	}
+}
+
+func TestWhoMayConnect(t *testing.T) {
+	w := setup(t)
+	ask := func(app string) (int, string) {
+		res, err := http.Get(w.srv.URL + "/apps/" + app + "/connect")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		raw, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(raw)
+	}
+	for app, want := range map[string]string{"db": `"port":5432`, "worker": "no_port", "off": "not_running", "nothing": "not_found"} {
+		if _, body := ask(app); !strings.Contains(body, want) {
+			t.Errorf("%s: %s", app, body)
+		}
+	}
+	level := func(l core.Level) []core.Grant { return []core.Grant{{Kind: "app", TargetID: "db", Level: l}} }
+	for name, c := range map[string]struct {
+		who  core.Principal
+		want int
+	}{
+		"nobody":                {core.Principal{UserID: "u"}, 404},
+		"looks":                 {core.Principal{UserID: "u", Grants: level(core.LevelView)}, 403},
+		"publishes":             {core.Principal{UserID: "u", Grants: level(core.LevelUse)}, 403},
+		"manages":               {core.Principal{UserID: "u", Grants: level(core.LevelManage)}, 200},
+		"a key that only looks": {core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}, ReadOnly: true}, 403},
+	} {
+		w.who.Store(&c.who)
+		if code, body := ask("db"); code != c.want {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+		conn, res, err := websocket.Dial(t.Context(), w.srv.URL+"/apps/db/connect", nil)
+		if err == nil {
+			conn.CloseNow()
+		}
+		if (err == nil) != (c.want == 200) || res == nil || (err != nil && res.StatusCode != c.want) {
+			t.Errorf("%s: connected %v", name, err == nil)
+		}
+	}
+	w.who.Store(&core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}})
+	if _, res, err := websocket.Dial(t.Context(), w.srv.URL+"/apps/db/connect", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}}); err == nil || res.StatusCode != 403 {
+		t.Error("a page of another site got through")
+	}
+	w.s.open["u"] = perPerson
+	if _, res, err := websocket.Dial(t.Context(), w.srv.URL+"/apps/db/connect", nil); err == nil || res.StatusCode != 409 {
+		t.Error("no limit")
+	}
+}
