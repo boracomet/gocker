@@ -25,12 +25,21 @@ func (s *session) deploy(ctx context.Context, in input) error {
 	if in.has("commit") && commit == "" { // an unset variable in a script; the panel would take the newest one
 		return misused("The commit after --commit is empty.", "--commit seçeneğinden sonraki commit boş.")
 	}
+	if commit != "" && len(in.words) == 2 {
+		return misused("--commit takes code from a Git repository; it cannot go together with a folder.", "--commit kodu bir Git deposundan alır; bir klasörle birlikte kullanılamaz.")
+	}
 	app, err := s.findApp(ctx, in.words[0])
 	if err != nil {
 		return err
 	}
 	if commit != "" && app.Source != core.SourceGit {
 		return problem("no_commits", "%s does not come from a Git repository, so it has no commits. Nothing was started. Without --commit: gocker deploy %s", "%s bir Git deposundan gelmiyor, bu yüzden commit'i yok. Hiçbir şey başlatılmadı. --commit olmadan: gocker deploy %s", word(app.Name), word(app.Slug))
+	}
+	if len(in.words) == 2 {
+		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"))
+	}
+	if app.Source == core.SourceUpload {
+		s.note(core.Tf("Publishing the code you sent before once more. To send new code: gocker deploy %s .", "Daha önce gönderdiğiniz kod yeniden yayınlanıyor. Yeni kod göndermek için: gocker deploy %s .", word(app.Slug)))
 	}
 	return s.publish(ctx, app, "/deploy", map[string]string{"commitSha": commit}, in.has("no-wait"))
 }
@@ -43,10 +52,14 @@ func (s *session) publish(ctx context.Context, app appView, action string, body 
 	if _, err := s.panel.call(ctx, http.MethodPost, appPath(app)+action, body, &started); err != nil {
 		return err
 	}
-	d := started.Deployment
-	if d.ID == "" {
+	if started.Deployment.ID == "" {
 		return errNotGocker
 	}
+	return s.follow(ctx, app, started.Deployment, noWait)
+}
+
+// follow shows a deployment's log to its end.
+func (s *session) follow(ctx context.Context, app appView, d core.Deployment, noWait bool) error {
 	s.say(core.Tf("Version %d of %s is on its way.", "%[2]s uygulamasının %[1]d numaralı sürümü hazırlanıyor.", d.Number, word(app.Name)))
 	if noWait {
 		s.say(core.Tf("See how it went: gocker versions %s", "Sonucu görmek için: gocker versions %s", app.Slug))

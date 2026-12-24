@@ -249,3 +249,24 @@ func TestRules(t *testing.T) {
 		t.Error(code)
 	}
 }
+
+// A site of this panel that asks for a password is not down.
+func TestGuardedSite(t *testing.T) {
+	w := setup(t)
+	site := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("pass"); err != nil || c.Value != "own" {
+			rw.WriteHeader(401)
+		}
+	}))
+	defer site.Close()
+	asked := ""
+	w.s.http = site.Client()
+	w.s.o.Pass = func(host string) *http.Cookie { asked = host; return &http.Cookie{Name: "pass", Value: "own"} }
+	if r := w.s.ask(t.Context(), check{URL: site.URL, Method: "GET", Timeout: 5}); !r.why.IsZero() || asked != "127.0.0.1" {
+		t.Errorf("%v, asked for %q", r.why, asked)
+	}
+	w.s.o.Pass = func(string) *http.Cookie { return nil }
+	if r := w.s.ask(t.Context(), check{URL: site.URL, Method: "GET", Timeout: 5}); r.why.IsZero() {
+		t.Error("somebody else's site must count as it is")
+	}
+}

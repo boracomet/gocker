@@ -23,10 +23,10 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
 | `internal/runtime` | the two drivers: `docker` (Docker or Podman, through the Engine API) and `process` (no containers) |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
-| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks |
+| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
 | `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
 | `internal/catalog` | ready-made apps and databases |
-| `internal/proxy` | reverse proxy with automatic certificates |
+| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
 | `internal/security` | checks the machine and explains what to fix |
@@ -55,9 +55,10 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 
 1. A request is queued. One deployment per app runs at a time, at most 2 builds overall (1 on machines with less than 2 GB of memory). A newer request replaces one that is still waiting.
 2. The code is checked out into `<data>/work/<deployment>` and built into an artifact (an image, or a release folder for the process driver).
-3. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
-4. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
-5. The newest 5 artifacts of an app are kept for rollbacks.
+3. An app may have a command that comes before a new version (`beforeCmd`). It runs once with the new artifact, the app's variables and its volumes: next to the old instance when the app has no volumes, after the old one was stopped when it has. If it ends with an error, nothing else happens and the old version stays (or is started again).
+4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
+5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
+6. The newest 5 artifacts of an app are kept for rollbacks.
 
 ## Access
 

@@ -119,6 +119,7 @@ func (s *Service) deployApp(c *gin.Context) {
 	}
 	var b struct {
 		CommitSHA string `json:"commitSha"`
+		UploadID  string `json:"uploadId"` // code that was sent for this app
 		Trial     bool   `json:"trial"`
 	}
 	if c.Request.ContentLength != 0 && !httpx.Bind(c, &b) { // the body may be left out
@@ -130,6 +131,12 @@ func (s *Service) deployApp(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	if b.UploadID != "" {
+		if err := s.newCode(ctx, p, app, b.UploadID); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
 	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID, Trial: b.Trial})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -137,6 +144,23 @@ func (s *Service) deployApp(c *gin.Context) {
 	}
 	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number, "trial": d.Trial})
 	httpx.OK(c, gin.H{"deployment": d})
+}
+
+// newCode gives an app the code somebody sent for it. That decides what runs, so it needs more than publishing does.
+func (s *Service) newCode(ctx context.Context, p *core.Principal, app core.App, uploadID string) error {
+	if err := allow(p, app, core.LevelManage); err != nil {
+		return err
+	}
+	if err := onHost(p, app); err != nil {
+		return err
+	}
+	if app.Source != core.SourceUpload {
+		return core.ErrNotSent
+	}
+	if err := s.closing(app.ID); err != nil { // before the code changes
+		return err
+	}
+	return s.o.Code.Give(ctx, uploadID, p.UserID, app.ID)
 }
 
 func (s *Service) rollbackApp(c *gin.Context) {

@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,12 +18,14 @@ type createBody struct {
 	Driver      string        `json:"driver"`
 	ServerID    string        `json:"serverId"` // "" = this machine
 	RepoID      string        `json:"repoId"`
+	UploadID    string        `json:"uploadId"` // with the source "upload"
 	Branch      string        `json:"branch"`
 	RootDir     string        `json:"rootDir"`
 	BuildMethod string        `json:"buildMethod"`
 	Dockerfile  string        `json:"dockerfile"`
 	BuildCmd    string        `json:"buildCmd"`
 	RunCmd      string        `json:"runCmd"`
+	BeforeCmd   string        `json:"beforeCmd"`
 	Image       string        `json:"image"`
 	TemplateID  string        `json:"templateId"`
 	Port        int           `json:"port"`
@@ -49,7 +52,8 @@ type draft struct {
 	vols     []core.Volume
 	template *catalog.Template
 	fields   map[string]string
-	guess    bool // nobody said whether the app has a web page
+	guess    bool   // nobody said whether the app has a web page
+	upload   string // the code somebody sent for it
 }
 
 func (s *Service) createApp(c *gin.Context) {
@@ -90,7 +94,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	now := core.Now()
 	d := draft{env: b.Env, vols: b.Volumes, guess: b.Web == nil, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
-		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd,
+		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd, BeforeCmd: b.BeforeCmd,
 		Copies: 1, Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
 	}}
 	a := &d.app
@@ -105,8 +109,8 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	}
 	if a.Driver == core.DriverCompose {
 		a.Compose = core.Compose{File: b.Compose.File, Service: b.Compose.Service, Trusted: b.Compose.Trusted}
-		if len(d.vols) > 0 || (a.Source != core.SourceGit && a.Source != core.SourceCompose) {
-			return d, core.Bad("source", "bad_source", core.T("A compose project comes from a repository or from its own file.", "Bir compose projesi bir depodan ya da kendi dosyasından gelir."))
+		if len(d.vols) > 0 || (!a.HasCode() && a.Source != core.SourceCompose) {
+			return d, core.Bad("source", "bad_source", core.T("A compose project comes from a repository, a folder or its own file.", "Bir compose projesi bir depodan, bir klasörden ya da kendi dosyasından gelir."))
 		}
 	}
 	if (a.OnMachine() || b.Compose.Project != "") && !p.Can(core.CapHostRun) {
@@ -115,7 +119,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	if err := s.checkPlace(a.Driver, a.ServerID); err != nil {
 		return d, err
 	}
-	if a.Driver == core.DriverProcess && a.Source != core.SourceGit {
+	if a.Driver == core.DriverProcess && !a.HasCode() {
 		return d, core.Bad("driver", "needs_container", core.T(
 			"Ready-made images only run in a container. Choose Docker for this app.",
 			"Hazır imajlar yalnızca konteynerde çalışır. Bu uygulama için Docker'ı seçin."))
@@ -134,6 +138,12 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 			a.Branch = def
 		}
 		a.AutoDeploy = b.AutoDeploy == nil || *b.AutoDeploy
+	case core.SourceUpload:
+		if err := s.o.Code.Waiting(ctx, b.UploadID, p.UserID); err != nil {
+			return d, err
+		}
+		d.upload = b.UploadID
+		a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd = b.RootDir, b.BuildMethod, b.Dockerfile, b.BuildCmd
 	case core.SourceCompose:
 		if err := s.fromCompose(ctx, &d, b.Compose.Text, b.Compose.Project); err != nil {
 			return d, err
@@ -145,7 +155,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 			return d, err
 		}
 	default:
-		return d, core.Bad("source", "bad_source", core.T("Choose where the app comes from: a repository, an image or a ready-made app.", "Uygulamanın nereden geleceğini seçin: depo, imaj ya da hazır uygulama."))
+		return d, core.Bad("source", "bad_source", core.T("Choose where the app comes from: a repository, a folder, an image or a ready-made app.", "Uygulamanın nereden geleceğini seçin: depo, klasör, imaj ya da hazır uygulama."))
 	}
 	if err := checkApp(a); err != nil {
 		return d, err
@@ -249,6 +259,11 @@ func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
 		}
 		if store.IsForeignKey(err) { // the repository was removed in this very moment
 			return app, core.ErrNotFound.With(err)
+		}
+		if err == nil && d.upload != "" {
+			if err = s.o.Code.Give(ctx, d.upload, app.CreatedBy, app.ID); err != nil { // used in this very moment
+				err = errors.Join(err, s.st.DeleteApp(context.WithoutCancel(ctx), app.ID))
+			}
 		}
 		return app, err
 	}

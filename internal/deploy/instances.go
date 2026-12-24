@@ -441,6 +441,9 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	s.mu.Unlock()
 	s.applyRoutes(ctx)
 	s.leadNoLonger(names)
+	if app.Source == core.SourceUpload {
+		s.o.Code.TidyUploads(ctx)
+	}
 	s.tell(app, stateDeleted, nil) // open lists drop it
 	return nil
 }

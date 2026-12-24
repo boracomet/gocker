@@ -10,10 +10,13 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 ![The overview page: every app with its state, address and version](docs/img/overview.webp)
 
 - **Your code, online by itself.** Connect GitHub, choose a repository, done. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
+- **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n.
 - **Domains with free certificates**, renewed by themselves. The web server is built in.
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
+- **Not for everybody?** Give an app a password, let only certain addresses in, block others, or limit how often one visitor may ask. No change to the app itself.
+- **A maintenance page in your own words.** Switch it on while you work; the app keeps running behind it, and you still get in.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app. Password check, activity list, API keys.
@@ -161,11 +164,15 @@ Everything you do every day is also a command. Create a key in the panel under S
 ```sh
 gocker login https://panel.example.com
 gocker apps
+gocker create shop .    # makes an app from the folder you are in; no Git repository needed
+gocker deploy shop .    # sends newer code for it
 gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker rollback blog
 gocker share blog       # a temporary address on the internet; --stop closes it
 gocker env blog set API_KEY --secret
+gocker access blog --password  # only for people who know it; also --from, --block, --limit
+gocker maintenance blog --on   # your own page instead of the app; --off ends it
 gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
 
@@ -196,6 +203,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
+- Code you send as a folder or zip file is kept on the machine, but not in the panel's own backup. Keep the folder: after restoring a panel on another machine, send it again.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md).
 
 ## Remove Gocker

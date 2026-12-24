@@ -189,16 +189,25 @@ func (p *Process) Build(ctx context.Context, r core.BuildRequest, log io.Writer)
 	return artifact, writeJSON(note, host)
 }
 
-// runBuild leaves a note while the build runs, so that the next run of the panel can end it if this one dies.
+// runBuild leaves a note while the command runs, so that the next run of the panel can end it if this one dies.
 func (p *Process) runBuild(ctx context.Context, cmd *exec.Cmd, log io.Writer) error {
+	_, err := p.runNoted(ctx, cmd, log)
+	return err
+}
+
+// runNoted returns the exit code too. err also tells about a command that ended with an error.
+func (p *Process) runNoted(ctx context.Context, cmd *exec.Cmd, log io.Writer) (code int, err error) {
 	c, err := startChild(cmd, log, func() string { return cmd.Dir })
 	if err != nil {
-		return err
+		return 0, err
 	}
 	note := filepath.Join(p.dir, "instances", core.NewID("bld")+".json")
 	writeNote(note, c.leader, cmd.Dir)
 	defer removeNote(note)
-	return c.wait(ctx)
+	if err := c.wait(ctx); err != nil {
+		return c.code, err
+	}
+	return 0, nil
 }
 
 // copyTree copies a source folder without its Git history. Links are copied as links; those that point
@@ -254,34 +263,17 @@ func (p *Process) Start(_ context.Context, s core.InstanceSpec) (core.Instance, 
 	if err := checkSpec(s); err != nil {
 		return core.Instance{}, err
 	}
-	dir, note, err := p.release(s.Artifact)
+	dir, host, err := p.built(s.Artifact)
 	if err != nil {
 		return core.Instance{}, err
-	}
-	var host build.Host
-	raw, err := os.ReadFile(note)
-	if err == nil {
-		err = json.Unmarshal(raw, &host)
-	}
-	if err != nil {
-		return core.Instance{}, errArtifactMissing.With(err)
 	}
 	_, run, static, err := host.Commands(s.App)
 	if err != nil {
 		return core.Instance{}, err
 	}
-	env := hostEnv()
-	for _, v := range s.Env {
-		env[v.Key] = v.Value
-	}
-	var volumes []string
-	for _, v := range s.Volumes {
-		vol, err := p.volumeDir(s.App.ID, v.Name)
-		if err != nil {
-			return core.Instance{}, err
-		}
-		volumes = append(volumes, vol)
-		env[volumeVar(v.Name)] = vol
+	env, volumes, err := p.surroundings(s)
+	if err != nil {
+		return core.Instance{}, err
 	}
 	in := &instance{
 		p: p, id: core.NewID("prc"), app: s.App.ID, deployment: s.DeploymentID, artifact: s.Artifact,
@@ -307,6 +299,68 @@ func (p *Process) Start(_ context.Context, s core.InstanceSpec) (core.Instance, 
 		return core.Instance{}, errStartFailed.With(errors.New("the driver is closed"))
 	}
 	return in.view(), nil
+}
+
+// built returns the folder of a release and how it runs on this machine.
+func (p *Process) built(artifact string) (dir string, host build.Host, err error) {
+	dir, note, err := p.release(artifact)
+	if err != nil {
+		return "", host, err
+	}
+	raw, err := os.ReadFile(note)
+	if err == nil {
+		err = json.Unmarshal(raw, &host)
+	}
+	if err != nil {
+		return "", host, errArtifactMissing.With(err)
+	}
+	return dir, host, nil
+}
+
+// surroundings returns the variables of an app and the folders in which it keeps data.
+func (p *Process) surroundings(s core.InstanceSpec) (env map[string]string, volumes []string, err error) {
+	env = hostEnv()
+	for _, v := range s.Env {
+		env[v.Key] = v.Value
+	}
+	for _, v := range s.Volumes {
+		vol, err := p.volumeDir(s.App.ID, v.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		volumes = append(volumes, vol)
+		env[volumeVar(v.Name)] = vol
+	}
+	return env, volumes, nil
+}
+
+var _ core.Preparer = (*Process)(nil)
+
+// Prepare runs a command in the folder of a release.
+func (p *Process) Prepare(ctx context.Context, s core.InstanceSpec, line string, out io.Writer) (int, error) {
+	if err := errors.Join(checkSpec(s), build.CheckCommand("beforeCmd", line)); err != nil {
+		return 0, err
+	}
+	dir, host, err := p.built(s.Artifact)
+	if err != nil {
+		return 0, err
+	}
+	env, volumes, err := p.surroundings(s)
+	if err != nil {
+		return 0, err
+	}
+	for _, v := range volumes {
+		if err := os.MkdirAll(v, 0o700); err != nil {
+			return 0, err
+		}
+	}
+	cmd := shellCommand(host.Enter + line)
+	cmd.Dir, cmd.Env = dir, envList(env)
+	code, err := p.runNoted(ctx, cmd, out)
+	if code != 0 && ctx.Err() == nil {
+		return code, nil
+	}
+	return code, err
 }
 
 // volumeVar is how an app finds a volume, because nothing can be mounted: GOCKER_VOLUME_DATA for "data".

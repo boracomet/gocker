@@ -76,7 +76,15 @@ func (s *Service) removeLeftovers() {
 	}
 }
 
-func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (d Detected, err error) {
+func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (Detected, error) {
+	return s.lookInto(sub, func(dir string, o treeOptions) (treeNotes, error) {
+		_, note, err := s.download(ctx, r, branch, "", dir, o, func(string) {})
+		return note, err
+	})
+}
+
+// lookInto recognises the project in the folder sub of the code that fetch puts into a temporary folder.
+func (s *Service) lookInto(sub string, fetch func(dir string, o treeOptions) (treeNotes, error)) (d Detected, err error) {
 	tmp, err := s.tempFolder()
 	if err != nil {
 		return d, errDiskWrite.With(err)
@@ -88,7 +96,7 @@ func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (d 
 	}()
 	o := fullTree
 	o.peek, o.under = true, sub
-	_, note, err := s.download(ctx, r, branch, "", tmp, o, func(string) {})
+	note, err := fetch(tmp, o)
 	if err != nil {
 		return d, err
 	}

@@ -1,0 +1,58 @@
+package servers
+
+import (
+	"net/http"
+	"net/netip"
+
+	"github.com/boracomet/gocker/internal/core"
+)
+
+// guarded lets only those reach the handlers who may open the app. Caddy asks for the password in a window of the
+// browser, with core.GuardUser as the name, and cannot count requests: Guard.PerMinute does not work here.
+func guarded(g *core.Guard, handle []object) []object {
+	if g == nil || g.Lock == nil && len(g.From) == 0 && len(g.Blocked) == 0 {
+		return handle
+	}
+	var routes []object
+	add := func(match object, handle []object) {
+		route := object{"handle": handle, "terminal": true}
+		if match != nil {
+			route["match"] = []object{match}
+		}
+		routes = append(routes, route)
+	}
+	keptOut := []object{{"handler": "static_response", "status_code": http.StatusForbidden, "body": "This site is not open to your address.\n",
+		"headers": object{"Cache-Control": []string{"no-store"}}}}
+	if len(g.Blocked) > 0 {
+		add(from(g.Blocked), keptOut)
+	}
+	if len(g.Open) > 0 { // some programs read /hooks/..;/admin as /admin
+		add(object{"path": g.Open, "not": []object{{"path_regexp": object{"pattern": `[;\\]`}}}}, handle)
+	}
+	private := object{"handler": "headers", "response": object{"deferred": true, "add": object{"Cache-Control": []string{"private"}}}}
+	inside := append([]object{private}, handle...)
+	if len(g.From) > 0 {
+		if g.Lock == nil || g.Both {
+			add(object{"not": []object{from(g.From)}}, keptOut)
+		} else {
+			add(from(g.From), inside)
+		}
+	}
+	if g.Lock != nil {
+		ask := object{"handler": "authentication", "providers": object{"http_basic": object{
+			"accounts": []object{{"username": core.GuardUser, "password": g.Lock.Bcrypt}}, "realm": "Gocker", "hash_cache": object{}}}}
+		forget := object{"handler": "headers", "request": object{"delete": []string{"Authorization"}}} // it was not meant for the app
+		inside = append([]object{ask, forget}, inside...)
+	}
+	add(nil, inside)
+	return []object{{"handler": "subroute", "routes": routes}}
+}
+
+// from matches visitors who come from certain addresses.
+func from(all []netip.Prefix) object {
+	ranges := make([]string, len(all))
+	for i, p := range all {
+		ranges[i] = p.String()
+	}
+	return object{"remote_ip": object{"ranges": ranges}}
+}

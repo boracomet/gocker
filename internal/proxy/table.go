@@ -33,12 +33,16 @@ type app struct {
 
 	version string // the deployment, known only while two versions run side by side
 	trial   *trial // the second one, usually nil
+
+	guard  *core.Guard  // who may open it, nil = everybody
+	notice *core.Notice // the owner's maintenance page, nil = none
 }
 
 func (p *Proxy) build(routes []core.Route) *table {
 	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
 		a := p.version(r, r.Target, r.Also...)
+		a.guard, a.notice = r.Guard, r.Notice
 		if t := r.Trial; t != nil && t.Target != "" && t.Key != "" && a.target != "" {
 			second := p.version(r, t.Target)
 			remembers(a.forward)

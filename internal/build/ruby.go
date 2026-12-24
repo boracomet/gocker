@@ -60,6 +60,9 @@ func detectRuby(s source) (Plan, bool) {
 		p.Notes = append(p.Notes, core.T(
 			"Rails needs RAILS_MASTER_KEY (from config/master.key) or SECRET_KEY_BASE. Add one of them to the app's variables.",
 			"Rails için RAILS_MASTER_KEY (config/master.key dosyasında) ya da SECRET_KEY_BASE gerekir. Birini uygulamanın değişkenlerine ekleyin."))
+		if s.isDir("db/migrate") {
+			p.Notes = append(p.Notes, migrationNote("bundle exec rails db:migrate"))
+		}
 	case s.isFile("config.ru"):
 		env = []string{"RACK_ENV=production"}
 		run = func(host, port string) string {

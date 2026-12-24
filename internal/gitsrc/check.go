@@ -105,6 +105,7 @@ func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	s.sweep.Do(s.removeLeftovers)
+	s.TidyUploads(ctx)
 	for range hookWorkers {
 		wg.Go(func() { s.hookWorker(ctx) })
 	}

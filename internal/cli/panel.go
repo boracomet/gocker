@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -107,10 +108,74 @@ func (p *panel) call(ctx context.Context, method, path string, in, out any) ([]b
 	return raw, nil
 }
 
+// upload sends a file of any length and reads the answer into out. It ends when nothing moves any more.
+func (p *panel) upload(ctx context.Context, path string, body io.Reader, out any) error {
+	limited, cancel := context.WithCancel(ctx)
+	defer cancel()
+	moving := time.AfterFunc(sendSilence, cancel)
+	defer moving.Stop()
+	src := &watched{r: body, moved: func() { moving.Reset(sendSilence) }}
+	res, err := p.send(limited, http.MethodPost, path, src, "application/json")
+	if err != nil {
+		var known *core.Error
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.As(src.failed(), &known): // our own side: a file could not be read
+			return known
+		}
+		return err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		return p.unreachable(err)
+	case len(raw) > maxAnswer:
+		return errNotGocker
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return errNotGocker.With(err)
+	}
+	return nil
+}
+
+// watched is a body that tells when it moves and remembers why it could not be read.
+type watched struct {
+	r     io.Reader
+	moved func()
+	mu    sync.Mutex
+	err   error
+}
+
+func (w *watched) Read(b []byte) (int, error) {
+	n, err := w.r.Read(b)
+	w.moved()
+	if err != nil && !errors.Is(err, io.EOF) {
+		w.mu.Lock()
+		w.err = err
+		w.mu.Unlock()
+	}
+	return n, err
+}
+
+func (w *watched) failed() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
+}
+
 // send makes a request and turns every answer that is not a success into an error. The caller closes the body.
 func (p *panel) send(ctx context.Context, method, path string, in any, accept string) (*http.Response, error) {
 	var body io.Reader
-	if in != nil {
+	kind := "application/json"
+	switch in := in.(type) {
+	case nil:
+	case io.Reader:
+		body, kind = in, "application/octet-stream"
+	default:
 		b, err := json.Marshal(in)
 		if err != nil {
 			return nil, err
@@ -122,7 +187,7 @@ func (p *panel) send(ctx context.Context, method, path string, in any, accept st
 		return nil, errAddress
 	}
 	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", kind)
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Authorization", "Bearer "+p.token)

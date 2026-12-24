@@ -198,7 +198,7 @@ func (s *Service) enqueue(ctx context.Context, app core.App, d core.Deployment) 
 }
 
 func (s *Service) newJob(app core.App, d core.Deployment) *job {
-	j := &job{id: d.ID, d: d, builds: (app.Source == core.SourceGit || app.Source == core.SourceCompose) && d.Artifact == "", done: make(chan struct{})}
+	j := &job{id: d.ID, d: d, builds: (app.HasCode() || app.Source == core.SourceCompose) && d.Artifact == "", done: make(chan struct{})}
 	j.ctx, j.cancel = context.WithCancelCause(s.base)
 	return j
 }
@@ -214,6 +214,14 @@ func (s *Service) shut(l *lane) error {
 		return errHeld
 	}
 	return nil
+}
+
+// closing tells why an app takes no new version right now.
+func (s *Service) closing(appID string) error {
+	l := s.lane(appID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shut(l)
 }
 
 var errHeld = core.Conflict("app_held", core.T(

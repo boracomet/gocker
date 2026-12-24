@@ -104,10 +104,15 @@ func (r *rollout) do(ctx context.Context) error {
 		return err
 	}
 	r.free()
+	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
+	if !r.data { // what is live goes on meanwhile, and stays looked after
+		if err := r.first(ctx); err != nil {
+			return err
+		}
+	}
 	if err := r.enter(ctx); err != nil {
 		return err
 	}
-	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if err := r.step(ctx, core.DeployStarting); err != nil {
 		return err
 	}
@@ -230,7 +235,7 @@ func (r *rollout) artifact(ctx context.Context) error {
 	case r.d.Artifact != "":
 		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
 		return nil
-	case r.app.Source == core.SourceGit || r.app.Source == core.SourceCompose:
+	case r.app.HasCode() || r.app.Source == core.SourceCompose:
 		err = r.build(ctx)
 	default:
 		r.say(core.Tf("Downloading %s", "%s indiriliyor", r.app.Image))
@@ -273,7 +278,13 @@ func (r *rollout) build(ctx context.Context) error {
 		}
 		return r.make(ctx, dir)
 	}
-	commit, err := r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
+	var commit core.Commit
+	var err error
+	if r.app.Source == core.SourceUpload {
+		commit, err = r.s.o.Code.Unpack(ctx, r.app.ID, dir, r.log)
+	} else {
+		commit, err = r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
+	}
 	if err != nil {
 		return plain(err, "checkout_failed", core.T(
 			"We could not get the code. Check that the repository is still connected and that the branch exists.",
@@ -420,6 +431,11 @@ func (r *rollout) comeBack(ctx context.Context, cause error) error {
 
 // start runs the new version and waits until it works. When it does not, nothing of it is left.
 func (r *rollout) start(ctx context.Context) (core.Instance, error) {
+	if r.data { // only now, because the old version has let go of the data
+		if err := r.first(ctx); err != nil {
+			return core.Instance{}, err
+		}
+	}
 	r.say(core.T("Starting the new version", "Yeni sürüm başlatılıyor"))
 	inst, err := r.s.launchTo(ctx, r.drv, core.InstanceSpec{
 		App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols,

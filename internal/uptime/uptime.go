@@ -60,6 +60,8 @@ type Options struct {
 	Store  *store.Store
 	Notify core.Notifier
 	Audit  core.Auditor
+
+	Pass func(host string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
 }
 
 // Service implements httpx.Module.
@@ -238,6 +240,11 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 		return r
 	}
 	req.Header.Set("User-Agent", "Gocker-Uptime")
+	if s.o.Pass != nil {
+		if pass := s.o.Pass(req.URL.Hostname()); pass != nil {
+			req.AddCookie(pass)
+		}
+	}
 	res, err := s.http.Do(req)
 	if err != nil {
 		r.why = reason(err, c.Timeout)

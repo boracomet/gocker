@@ -242,4 +242,7 @@ func (d *Docker) endExec(ctx context.Context, e *engine, container, mark string)
 	}
 }
 
-var _ core.Execer = (*Docker)(nil)
+var (
+	_ core.Execer   = (*Docker)(nil)
+	_ core.Preparer = (*Docker)(nil)
+)

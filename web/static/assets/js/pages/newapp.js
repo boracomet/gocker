@@ -4,9 +4,11 @@ import { t, tx, bytes } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
-import { envEditor, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
+import { engineBox } from '../engine.js';
+import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
+import { sender, codeNotes } from '../send.js';
 
-export default async function newapp({ query, signal }) {
+export default async function newapp({ query, signal, refresh }) {
   const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
   const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
@@ -15,14 +17,15 @@ export default async function newapp({ query, signal }) {
 
   function start() {
     fill(body,
-      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), h('p', null, tx(docker?.fix)), docker?.helpUrl && h('a', { href: docker.helpUrl, target: '_blank', rel: 'noopener' }, t('How to install it', 'Nasıl kurulur')), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
+      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), engineBox(docker, signal, refresh), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
       choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
         { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub, GitLab or another Git server. New code goes online by itself.', "GitHub, GitLab ya da başka bir Git sunucusundan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
+        { value: 'folder', icon: 'folder', title: t('A folder on this computer', 'Bu bilgisayardaki bir klasör'), text: t('Drop it here or send a zip file. No GitHub needed.', 'Buraya bırakın ya da zip gönderin. GitHub gerekmez.'), disabled: !docker?.available && !from.process },
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
         { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you already have one, like nginx:1.29.', 'Elinizde hazır varsa, örneğin nginx:1.29.'), disabled: !docker?.available },
         { value: 'compose', icon: 'stack', title: t('A compose file', 'Bir compose dosyası'), text: from.process ? t('Several containers that belong together, new or already running.', 'Birbirine ait birkaç konteyner; yeni ya da zaten çalışan.') : t('Several containers that belong together.', 'Birbirine ait birkaç konteyner.'), disabled: !docker?.available },
-      ], null, (v) => ({ git, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()));
+      ], null, (v) => ({ git, folder, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()));
   }
 
   // Where it runs is only a question when there is more than one machine.
@@ -81,6 +84,21 @@ export default async function newapp({ query, signal }) {
       !project && from.process && h('details', null, h('summary', null, t('Advanced', 'Gelişmiş')), trustBox(false)))));
   }
 
+  // Code from this computer: send it first, then the same questions as for a repository.
+  function folder() {
+    const details = h('div', { class: 'stack-l' });
+    const ask = () => fill(details, sender({ signal, done: (sent) => describeCode(sent) }));
+    const describeCode = (sent) => settings({
+      into: details, found: sent.found, problem: tx(sent.problem), dir: '', name: sent.item.name.replace(/\.(zip|tar|tgz|tar\.gz)$/i, ''),
+      kept: { env: sent.env ? envEditor(envFrom(sent.env), false, docker?.available) : undefined }, from: { source: 'upload', uploadId: sent.item.id },
+      folderHelp: t('Only if the app is not at the top of the folder.', 'Yalnızca uygulama klasörün en üstünde değilse.'),
+      above: [h('div', { class: 'between' }, h('div', null, h('strong', { class: 'break' }, sent.item.name), h('div', { class: 'small muted' }, t('{0} files, {1}', '{0} dosya, {1}', sent.item.files, bytes(sent.item.size)))), btn(t('Send another one', 'Başka birini gönder'), ask, { kind: 's' })), codeNotes(sent, t('We filled its values in for you, under Variables below.', 'Değerlerini sizin için aşağıdaki Değişkenler bölümüne yazdık.'))],
+      look: (dir) => get(`/uploads/${sent.item.id}/inspect?dir=${encodeURIComponent(dir)}`, { signal }),
+    });
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card stack' }, h('h2', null, t('A folder on this computer', 'Bu bilgisayardaki bir klasör')), details));
+    ask();
+  }
+
   function git() {
     if (!usable.length) return fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'card' }, empty(t('No code connected yet', 'Henüz bağlı kod yok'), can('repos.manage') ? t('Connect GitHub once, then pick a repository here.', "GitHub'ı bir kez bağlayın, sonra buradan bir depo seçin.") : t('Ask an administrator to give your role a repository.', 'Bir yöneticiden rolünüze bir depo vermesini isteyin.'), can('repos.manage') && btn(t('Connect GitHub', "GitHub'ı bağla"), null, { href: '#/repos', kind: 'primary', icon: 'github' }), true)));
     const wanted = usable.find((r) => r.id === query.get('repo'));
@@ -106,52 +124,71 @@ export default async function newapp({ query, signal }) {
       if (!branch) return fill(details, note('warn', t('This repository has no code yet. Push something first.', 'Bu depoda henüz kod yok. Önce bir şeyler gönderin.')));
       fill(details, h('p', { class: 'muted' }, t('Looking at the code…', 'Koda bakılıyor…')), skeleton());
       let found, problem;
-      try { found = await get(`/repos/${repo.id}/inspect?branch=${encodeURIComponent(branch)}&dir=${encodeURIComponent(dir)}`, { signal }); } catch (e) { if (e.name === 'AbortError') return; problem = e.message; found = { notes: [] }; }
+      try { found = await get(`/repos/${repo.id}/inspect?branch=${encodeURIComponent(branch)}&dir=${encodeURIComponent(dir)}`, { signal }); } catch (e) { if (e.name === 'AbortError') return; problem = e.message; }
       if (my !== turn) return;
-      const process = !docker?.available, several = found.compose, env = kept.env || envEditor([], false, !process && !several), old = kept.values || {};
-      const again = (o) => inspect(repo, o.branch ?? branch, names, o.dir ?? dir, { env, values: values(details.querySelector('form')) });
-      const driver = old.driver ?? (process ? 'process' : several && (several.services.length > 1 || (!found.detected && !found.dockerfile)) ? 'compose' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
-      // The first note about a Dockerfile only repeats that it is used.
-      const notes = found.notes.slice(found.dockerfile ? 1 : 0).map((n) => h('p', { class: 'small' }, tx(n)));
-      const how = h('div', { class: 'form' }, // only for containers
-        field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
-        field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }));
-      const commands = h('div', { class: 'form' }, field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' }));
-      const file = h('div', { class: 'form' }, field('composeFile', t('Compose file', 'Compose dosyası'), { mono: true, value: old.composeFile, placeholder: several?.file || 'compose.yaml', help: t('Only when it has another name, such as docker-compose.prod.yml.', 'Yalnızca adı farklıysa, örneğin docker-compose.prod.yml.') }), from.process && trustBox(old.trusted, true));
-      // One set of questions about ports for a single program, another for several; a hidden one is switched off, so it is not sent.
-      const single = h('fieldset', { class: 'form bare' }, port, web), many = h('fieldset', { class: 'form bare' }, serviceFields(several?.services, old.composeService ?? several?.service, old.port || several?.port));
-      const more = h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
-        field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'), onchange: (e) => again({ dir: e.target.value.trim() }) }),
-        field('driver', t('How it runs', 'Nasıl çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', from.process ? t('In a container (safer)', 'Konteynerde (daha güvenli)') : t('In a container', 'Konteynerde')], ['compose', t('In several containers, as its compose file says', 'Birkaç konteynerde, compose dosyasında yazdığı gibi')]] : []), ...(from.process ? [['process', t('Directly on this machine', 'Doğrudan bu makinede')]] : [])], onchange: (e) => tell(e.target.value) }),
-        how, commands, file));
-      const place = machine(old.serverId, process);
-      const tell = (where) => {
-        const multi = where === 'compose';
-        how.hidden = where !== 'docker';
-        commands.hidden = single.hidden = single.disabled = multi;
-        file.hidden = many.hidden = many.disabled = !multi;
-        if (place) place.hidden = where === 'process'; // without a container it runs where the panel is
-        const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
-        if (unused) more.open = true;
-        fill(told, problem ? note('warn', problem)
-          : multi ? (several ? note('ok', h('strong', null, t('Found a compose file, we will use it.', 'Bir compose dosyası bulundu, onu kullanacağız.')), h('p', { class: 'small' }, several.services.map((s) => s.name).join(', ')), several.variables.length > 0 && h('p', { class: 'small' }, t('It asks for these variables: {0}', 'Şu değişkenleri istiyor: {0}', several.variables.join(', ')))) : note('warn', t('There is no compose file with a usual name in this folder. Type its name below, under Advanced.', 'Bu klasörde alışılmış adla bir compose dosyası yok. Adını aşağıda, Gelişmiş bölümüne yazın.')))
-          : unused ? note('warn', h('strong', null, t('This project has a Dockerfile, and that needs Docker.', 'Bu projenin bir Dockerfile dosyası var ve bunun için Docker gerekir.')), h('p', null, t('To run it directly on this machine, type its start command below, under Advanced.', 'Doğrudan bu makinede çalıştırmak için başlatma komutunu aşağıda, Gelişmiş bölümüne yazın.')), notes)
-            : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t('This looks like {0}. We know how to run it.', 'Bu bir {0} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.', found.label)), notes)
-              : note('warn', t('We could not recognise this code. Add a Dockerfile, or fill in the commands below.', 'Bu kodu tanıyamadık. Bir Dockerfile ekleyin ya da aşağıdaki komutları doldurun.')));
-      };
-      tell(driver);
-      fill(details, told,
-        form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
-          const method = v.driver === 'process' ? 'command' : v.buildMethod;
-          if (v.driver === 'compose') return created(await post('/apps', { name: v.name, source: 'git', driver: 'compose', serverId: at(v), repoId: repo.id, branch, rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
-          created(await post('/apps', { name: v.name, source: 'git', driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), repoId: repo.id, branch, rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
-        } },
-        field('name', t('Name', 'Ad'), { value: old.name ?? repo.fullName.split('/').pop(), maxlength: 60 }), place,
-        h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })), single, many,
-        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t('Whenever there is new code on {0}.', '{0} dalına her yeni kod geldiğinde.', branch)),
-        h('details', null, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
+      const again = (o) => inspect(repo, o.branch ?? branch, names, o.dir ?? dir, now());
+      const now = settings({
+        into: details, found, problem, dir, kept, name: repo.fullName.split('/').pop(), from: { source: 'git', repoId: repo.id, branch }, again: (d) => again({ dir: d }),
+        folderHelp: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'),
+        place: h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })),
+        auto: check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), kept.values?.autoDeploy ?? true, t('Whenever there is new code on {0}.', '{0} dalına her yeni kod geldiğinde.', branch)),
+      });
     }
     if (wanted) branches(wanted.id);
+  }
+
+  // settings asks the rest about an app that is made from code. o: into (the element to fill), found and problem (what
+  // was recognised), dir, kept (what was already typed), name, from (goes into the request), again(dir) or look(dir) for
+  // another folder, folderHelp, and above, place, auto: more to show. It returns a function that gives out what is typed.
+  function settings(o) {
+    const { dir, problem, kept } = o, found = o.found || { notes: [] };
+    const process = !docker?.available, several = found.compose, env = kept.env || envEditor([], false, !process && !several), old = kept.values || {};
+    const now = () => ({ env, values: values(o.into.querySelector('form')) });
+    const again = o.again || (async (d) => {
+      const typed = now();
+      fill(o.into, h('p', { class: 'muted' }, t('Looking at the code…', 'Koda bakılıyor…')), skeleton());
+      const r = await o.look(d).catch((e) => ({ found: null, problem: { en: e.message, tr: e.message } }));
+      if (!signal.aborted) settings({ ...o, dir: d, kept: typed, found: r.found, problem: tx(r.problem) });
+    });
+    const driver = old.driver ?? (process ? 'process' : several && (several.services.length > 1 || (!found.detected && !found.dockerfile)) ? 'compose' : 'docker'), [port, web] = portAndWeb(found.port || 3000, old), told = h('div');
+    // The first note about a Dockerfile only repeats that it is used.
+    const notes = found.notes.slice(found.dockerfile ? 1 : 0).map((n) => h('p', { class: 'small' }, tx(n)));
+    const how = h('div', { class: 'form' }, // only for containers
+      field('buildMethod', t('How it is built', 'Nasıl hazırlansın'), { value: found.dockerfile ? 'dockerfile' : 'auto', options: [['auto', t('Gocker decides', 'Gocker karar versin')], ['dockerfile', t('With my Dockerfile', "Benim Dockerfile'ımla")]] }),
+      field('dockerfile', 'Dockerfile', { mono: true, value: 'Dockerfile' }));
+    const commands = h('div', { class: 'form' }, field('buildCmd', t('Build command', 'Hazırlama komutu'), { mono: true, value: old.buildCmd, placeholder: found.buildCmd || '', help: t('Empty = we choose it.', 'Boş = biz seçeriz.') }), field('runCmd', t('Start command', 'Başlatma komutu'), { mono: true, value: old.runCmd, placeholder: found.runCmd || '' }), field('beforeCmd', t('Command before a new version', 'Yeni sürümden önceki komut'), { mono: true, value: old.beforeCmd, help: t('Optional. Runs once inside each new version before visitors get it, for example to update the database. If it fails, the version that is online stays. That one keeps running meanwhile, so it must cope with the changes.', 'İsteğe bağlı. Her yeni sürümün içinde, ziyaretçiler onu görmeden önce bir kez çalışır; örneğin veritabanını günceller. Hata verirse yayındaki sürüm yerinde kalır. O sürüm bu sırada çalışmayı sürdürür, bu yüzden yapılan değişikliklerle de çalışabilmelidir.') }));
+    const file = h('div', { class: 'form' }, field('composeFile', t('Compose file', 'Compose dosyası'), { mono: true, value: old.composeFile, placeholder: several?.file || 'compose.yaml', help: t('Only when it has another name, such as docker-compose.prod.yml.', 'Yalnızca adı farklıysa, örneğin docker-compose.prod.yml.') }), from.process && trustBox(old.trusted, true));
+    // One set of questions about ports for a single program, another for several; a hidden one is switched off, so it is not sent.
+    const single = h('fieldset', { class: 'form bare' }, port, web), many = h('fieldset', { class: 'form bare' }, serviceFields(several?.services, old.composeService ?? several?.service, old.port || several?.port));
+    const more = h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
+      field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: o.folderHelp, onchange: (e) => again(e.target.value.trim()) }),
+      field('driver', t('How it runs', 'Nasıl çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', from.process ? t('In a container (safer)', 'Konteynerde (daha güvenli)') : t('In a container', 'Konteynerde')], ['compose', t('In several containers, as its compose file says', 'Birkaç konteynerde, compose dosyasında yazdığı gibi')]] : []), ...(from.process ? [['process', t('Directly on this machine', 'Doğrudan bu makinede')]] : [])], onchange: (e) => tell(e.target.value) }),
+      how, commands, file));
+    const place = machine(old.serverId, process);
+    const tell = (where) => {
+      const multi = where === 'compose';
+      how.hidden = where !== 'docker';
+      commands.hidden = single.hidden = single.disabled = multi;
+      file.hidden = many.hidden = many.disabled = !multi;
+      if (place) place.hidden = where === 'process'; // without a container it runs where the panel is
+      const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
+      if (unused) more.open = true;
+      fill(told, problem ? note('warn', problem)
+        : multi ? (several ? note('ok', h('strong', null, t('Found a compose file, we will use it.', 'Bir compose dosyası bulundu, onu kullanacağız.')), h('p', { class: 'small' }, several.services.map((s) => s.name).join(', ')), several.variables.length > 0 && h('p', { class: 'small' }, t('It asks for these variables: {0}', 'Şu değişkenleri istiyor: {0}', several.variables.join(', ')))) : note('warn', t('There is no compose file with a usual name in this folder. Type its name below, under Advanced.', 'Bu klasörde alışılmış adla bir compose dosyası yok. Adını aşağıda, Gelişmiş bölümüne yazın.')))
+        : unused ? note('warn', h('strong', null, t('This project has a Dockerfile, and that needs Docker.', 'Bu projenin bir Dockerfile dosyası var ve bunun için Docker gerekir.')), h('p', null, t('To run it directly on this machine, type its start command below, under Advanced.', 'Doğrudan bu makinede çalıştırmak için başlatma komutunu aşağıda, Gelişmiş bölümüne yazın.')), notes)
+          : found.detected || found.dockerfile ? note('ok', h('strong', null, found.dockerfile ? t('Found a Dockerfile, we will use it.', 'Bir Dockerfile bulundu, onu kullanacağız.') : t('This looks like {0}. We know how to run it.', 'Bu bir {0} projesine benziyor. Nasıl çalıştıracağımızı biliyoruz.', found.label)), notes)
+            : note('warn', t('We could not recognise this code. Add a Dockerfile, or fill in the commands below.', 'Bu kodu tanıyamadık. Bir Dockerfile ekleyin ya da aşağıdaki komutları doldurun.')));
+    };
+    tell(driver);
+    fill(o.into, o.above, told,
+      form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
+        const method = v.driver === 'process' ? 'command' : v.buildMethod;
+        if (v.driver === 'compose') return created(await post('/apps', { ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
+        created(await post('/apps', { ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
+      } },
+      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, o.place, single, many, o.auto,
+      h('details', { open: env.get().length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
+    return now;
   }
 
   start();

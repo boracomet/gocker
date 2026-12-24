@@ -21,7 +21,7 @@ gitsrc.New(gitsrc.Options{Store, Audit core.Auditor, HookBase func() string, Det
 proxy.New(proxy.Options{HTTPAddr, HTTPSAddr, CertDir string, Email func() string, PanelHost func() string, Panel http.Handler, HookHost func() string, Hooks http.Handler, HTTPSPort string, Front []netip.Prefix, OnCert func(host string, err error)}) *proxy.Proxy
     // core.Router; Run(ctx) error; Certificates() []proxy.Certificate; Status() proxy.Status; Retry(host string)
 
-deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.SourceFetcher, Router core.Router, Proxy deploy.ProxyInfo, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string, PublicIPs func(context.Context) []string}) *deploy.Service
+deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.SourceFetcher, Code core.CodeKeeper, Router core.Router, Proxy deploy.ProxyInfo, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string, PublicIPs func(context.Context) []string}) *deploy.Service
     // httpx.Module, core.Deployer; Run(ctx)
 
 metrics.New(metrics.Options{Store, Drivers map[string]core.Driver, DataDir string}) *metrics.Service        // httpx.Module; Run(ctx); Latest() metrics.Sample
@@ -43,7 +43,7 @@ backup.New(backup.Options{Store, Drivers, Deployer core.Deployer, DataDir string
 ## Added later
 
 ```go
-scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
+scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Code core.CodeKeeper, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
 scan.Dir(ctx, dir string, scan.DirOptions{Online bool}) (scan.Report, error) // also used by `gocker scan <folder>`, without a panel
 
 cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, Version string, LocalToken func(ctx context.Context) (address, token string, err error)}) (handled bool, err error)
@@ -60,6 +60,9 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 - `mail.Options`, `tunnel.Options` and `backup.Options` have `Confirm gin.HandlerFunc` (from `auth.RequireConfirm()`). When it is nil, the routes marked *confirm* refuse.
 - `auth.Options.Public func() bool` tells whether the panel is open to the internet. Then everybody with `*` needs the two-step sign-in, whatever the setting says.
 - The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.
+- Who may open an app is `core.Route.Guard`. The proxy asks before it does anything else with a request, also on a temporary address and while the app is stopped, and keeps whoever knows the password in with the cookie `gocker_pass` (30 days, signed with a key that is new with every password), which the app never sees. Answers of a guarded app are marked `private`, so no cache in between keeps them. A lock that cannot be read any more fits no password: the site stays closed. On servers that receive their visitors themselves `servers` writes the same rules for the web server there, except the limit per minute.
+- `core.Route.Notice` is the maintenance page in the owner's words. The proxy shows it after the question who may open the app, and it uses the same words when the app is stopped or does not answer. `servers` does the same, except for an app that does not answer.
+- `uptime.Options.Pass func(host string) *http.Cookie` is `(*proxy.Proxy).OwnPass`: a pass of two minutes that only looks, so that the panel's own check does not call a guarded site down, or one that shows its maintenance page.
 - Two versions of an app can run side by side: `core.Route.Trial` names the second one. The proxy gives every visitor one of them and keeps him there with the cookie `gocker_version`, which the app never sees. What the visitor chose himself with the link (`?gocker-try=KEY`, back with `?gocker-try=off`) counts first, then the addresses in `From`, then `Percent`. `KEY` is made for one trial; the proxy takes it out of the address before the app sees it. `proxy.Visit.Version` and the table `traffic_versions` keep the visits of both apart, and `GET /apps/:id/traffic` returns them as `versions`. Apps that a server publishes itself (`core.Fronts`) ignore `Trial`.
 - `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.
 - Built images are called `gocker/<slug>:<number>-<random>`, so nobody can guess another app's image.

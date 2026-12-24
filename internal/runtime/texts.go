@@ -36,6 +36,9 @@ var (
 	errCommandMissing = &core.Error{Status: 409, Code: "command_not_found", Message: core.T(
 		"The start command was not found inside the app. Check the start command in the app's settings.",
 		"Başlatma komutu uygulamanın içinde bulunamadı. Uygulamanın ayarlarındaki başlatma komutunu kontrol edin.")}
+	errNoShell = &core.Error{Status: 409, Code: "no_shell", Message: core.T(
+		"This version has no shell inside, so no command can run in it before it starts. Empty the field “Command before a new version”.",
+		"Bu sürümün içinde komut çalıştıracak bir kabuk (shell) yok, bu yüzden başlamadan önce içinde komut çalıştırılamaz. “Yeni sürümden önceki komut” alanını boşaltın.")}
 	errBadImage = core.Bad("image", "bad_image", core.T(
 		"This is not a valid image name. Use a name like nginx:1.29 or ghcr.io/owner/app:1.0.",
 		"Bu geçerli bir imaj adı değil. nginx:1.29 ya da ghcr.io/sahip/uygulama:1.0 gibi bir ad yazın."))

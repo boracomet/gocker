@@ -24,6 +24,7 @@ type Options struct {
 	Drivers   *core.Drivers
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Source    core.SourceFetcher
+	Code      core.CodeKeeper // code that people sent themselves
 	Router    core.Router
 	Proxy     ProxyInfo
 	Bus       *events.Bus
@@ -54,6 +55,7 @@ type timing struct {
 	watch      time.Duration // how often running apps are checked
 	steady     time.Duration // without a crash for this long, an incident is over
 	build      time.Duration // longest build or download
+	before     time.Duration // longest command before a new version
 
 	// An engine can take a request and never answer. No app may wait for that without end.
 	ask    time.Duration // the driver tells what runs
@@ -115,7 +117,7 @@ func New(o Options) *Service {
 		tm: timing{
 			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
-			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute,
+			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
 			logLook: 10 * time.Second, sortOut: 45 * time.Second,
 		},
@@ -202,6 +204,10 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/apps/:id/env", s.getEnv)
 	api.PUT("/apps/:id/env", s.putEnv)
 	api.PUT("/apps/:id/volumes", s.putVolumes)
+	api.GET("/apps/:id/guard", s.getGuard)
+	api.PATCH("/apps/:id/guard", s.patchGuard)
+	api.GET("/apps/:id/notice", s.getNotice)
+	api.PATCH("/apps/:id/notice", s.patchNotice)
 	api.GET("/variables", httpx.Need(core.CapSettings), s.listShared)
 	api.PUT("/variables/:key", httpx.Need(core.CapSettings), s.putShared)
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)

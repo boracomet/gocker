@@ -54,6 +54,7 @@ func (p *Proxy) behindTunnel(find func(*table, *http.Request) *place) http.Handl
 		switch to := find(t, r); {
 		case to == nil:
 			showPage(w, r, pageUnknown())
+		case p.refuses(w, r, to.app), p.paused(w, r, to.app): // it has answered already
 		case to.app.target == "":
 			showPage(w, r, pageStopped(to.app.name))
 		default:

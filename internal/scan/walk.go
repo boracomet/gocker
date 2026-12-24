@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/ignore"
 )
 
 const (
@@ -71,8 +72,8 @@ func openScanner(dir string, o options) (*scanner, error) {
 
 type folder struct {
 	path  string
-	rules ignoreRules // from the .gitignore files above it
-	out   bool        // .gitignore leaves it out, but Git has some of its files
+	rules ignore.Rules // from the .gitignore files above it
+	out   bool         // .gitignore leaves it out, but Git has some of its files
 }
 
 // walk goes through the folders level by level, so the files that matter most are read before a limit is reached.
@@ -97,7 +98,7 @@ func (s *scanner) walk(ctx context.Context) error {
 				return err
 			}
 			name := path.Join(at.path, e.Name())
-			out := s.ignoring && (at.out || at.rules.match(name, e.IsDir()))
+			out := s.ignoring && (at.out || at.rules.Match(name, e.IsDir()))
 			if out && !s.tracked[name] {
 				s.ignored++
 				continue

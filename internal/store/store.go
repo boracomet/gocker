@@ -126,6 +126,7 @@ ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in sh
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
+ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side
@@ -138,6 +139,20 @@ ALTER TABLE deployments ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE app_trials ( -- the version of an app that runs beside the live one, and who gets it
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
   key_enc TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE uploads ( -- code that people sent themselves; the files are in the folder uploads
+  id TEXT PRIMARY KEY, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, -- none until an app uses it
+  name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX uploads_app ON uploads(app_id);
+CREATE TABLE app_guards ( -- who may open an app; no row = everybody
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, lock_enc TEXT NOT NULL DEFAULT '', -- core.Lock as JSON, '' = no password
+  sources TEXT NOT NULL DEFAULT '', both_needed INTEGER NOT NULL DEFAULT 0, blocked TEXT NOT NULL DEFAULT '',
+  open_pages TEXT NOT NULL DEFAULT '', per_minute INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE app_notices ( -- maintenance pages in the owner's own words
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, active INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT ''
 ) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.

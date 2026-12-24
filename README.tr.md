@@ -5,10 +5,13 @@
 Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. Linux, macOS, Windows ve FreeBSD için tek ve küçük bir Go programı. [English](README.md)
 
 - **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin, bu kadar; kopyalanacak anahtar yok. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
+- **Ya da GitHub olmadan.** Bir klasörü ya da zip dosyasını tarayıcıya bırakın veya projenizin içinde `gocker create blog .` yazın.
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
 - **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
+- **Herkese açık olmasın mı?** Uygulamaya parola koyun, yalnızca belirli adresleri içeri alın, bazılarını engelleyin ya da bir ziyaretçinin istek sayısını sınırlayın. Uygulamada hiçbir şey değişmez.
+- **Kendi sözlerinizle bakım sayfası.** Çalışırken açın; uygulama arkada çalışmaya devam eder, siz içeri girmeyi sürdürürsünüz.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur. Parola kontrolü, hareket listesi, API anahtarları.
@@ -72,11 +75,15 @@ Her gün yaptığınız işler terminalden de yapılır; sunucuda ya da kendi bi
 ```sh
 gocker login https://panel.example.com
 gocker apps
+gocker create shop .    # bulunduğunuz klasörden uygulama oluşturur; Git deposu gerekmez
+gocker deploy shop .    # ona yeni kodu gönderir
 gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 1 olur
 gocker logs blog
 gocker rollback blog
 gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret
+gocker access blog --password  # yalnızca parolayı bilenler açar; --from, --block, --limit de var
+gocker maintenance blog --on   # uygulama yerine kendi sayfanız; --off bitirir
 gocker tui              # hepsi tek ekranda, klavyeyle ya da fareyle
 gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
 ```
@@ -110,6 +117,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
+- Klasör ya da zip olarak gönderdiğiniz kod makinede saklanır ama panelin kendi yedeğine girmez. Klasörü saklayın: paneli başka bir makineye geri yüklerseniz yeniden gönderin.
 - İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Gocker'ı kaldırmak

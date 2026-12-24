@@ -31,8 +31,11 @@ type AppView struct {
 	State    string           `json:"state"`
 	Health   core.Text        `json:"health"`
 	RepoName string           `json:"repoName"`
+	Code     *sentCode        `json:"code"` // of an app whose code somebody sent
 	Domains  []core.Domain    `json:"domains"`
-	Share    *share.State     `json:"share"` // the temporary address, if somebody asked for one
+	Share    *share.State     `json:"share"`   // the temporary address, if somebody asked for one
+	Guarded  bool             `json:"guarded"` // not everybody may open it
+	Paused   bool             `json:"paused"`  // visitors see the maintenance page instead
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
 	Trial    *TrialView       `json:"trial"` // the version that runs beside the live one, usually nil
@@ -64,10 +67,24 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	if err != nil {
 		return nil, err
 	}
+	sent, err := s.sentCode(ctx)
+	if err != nil {
+		return nil, err
+	}
+	guards, err := s.st.Guards(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	notices, err := s.st.Notices(ctx, only)
+	if err != nil {
+		return nil, err
+	}
 	targets := s.snapshotTargets()
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
+		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
+		g := guards[a.ID]
+		v.Guarded, v.Paused = g.Lock != nil || len(g.From) > 0, notices[a.ID].On
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}
@@ -105,6 +122,32 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// sentCode is what the panel tells about code somebody sent.
+type sentCode struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	Files     int    `json:"files"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+func (s *Service) sentCode(ctx context.Context) (map[string]*sentCode, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id, name, size, files, created_at FROM uploads WHERE app_id IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*sentCode{}
+	for rows.Next() {
+		var id string
+		var c sentCode
+		if err := rows.Scan(&id, &c.Name, &c.Size, &c.Files, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		out[id] = &c
+	}
+	return out, rows.Err()
 }
 
 // standing orders the names of an app; the highest one is shown as its address and 0 never is. A domain of its own goes

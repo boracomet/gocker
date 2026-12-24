@@ -156,7 +156,7 @@ func (r *rollout) bring(ctx context.Context) error {
 		r.d.Artifact = cur.Artifact
 		return nil
 	}
-	if r.app.Source == core.SourceGit {
+	if r.app.HasCode() {
 		err := copied()
 		if err == nil || ctx.Err() != nil {
 			return err

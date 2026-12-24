@@ -42,11 +42,24 @@ func commands() []command {
 			example: "gocker apps",
 		},
 		{
-			name: "deploy", usage: core.T("deploy <app> [--commit SHA] [--no-wait]", "deploy <uygulama> [--commit SHA] [--no-wait]"), min: 1, max: 1, run: (*session).deploy,
+			name: "create", usage: core.T("create <name> [folder] [--port 3000] [--no-container] [--no-wait]", "create <ad> [klasör] [--port 3000] [--no-container] [--no-wait]"), min: 1, max: 2, run: (*session).create,
+			about: core.T("make a new app from a folder on this computer", "bu bilgisayardaki bir klasörden yeni uygulama oluşturur"),
+			more: core.T(
+				"Takes the folder you are in or the one you name; a .zip or .tar.gz file works too. No Git repository is needed. What .gitignore names, node_modules and .env files are not sent.\nGocker recognises the usual kinds of projects and builds them itself. For everything else, put a Dockerfile into the folder.",
+				"Bulunduğunuz ya da yazdığınız klasörü alır; .zip veya .tar.gz dosyası da olur. Git deposu gerekmez. .gitignore'da yazanlar, node_modules ve .env dosyaları gönderilmez.\nGocker yaygın proje türlerini tanır ve kendisi hazırlar. Diğerleri için klasöre bir Dockerfile koyun."),
+			options: []option{
+				{"port", "3000", core.T("where your program answers; 0 = it has no web page", "programınızın yanıt verdiği port; 0 = web sayfası yok")},
+				{"no-container", "", core.T("run it directly on the panel's machine; your role must allow that", "panelin makinesinde doğrudan çalıştırır; rolünüz buna izin vermeli")},
+				noWait,
+			},
+			example: "gocker create blog .",
+		},
+		{
+			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
 			about: core.T("put the newest code of an app online", "bir uygulamanın en yeni kodunu yayına alır"),
 			more: core.T(
-				"Shows the log until the end. The exit code is 1 when the version did not go live.\n--commit is only for apps from a Git repository.",
-				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\n--commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
+				"Shows the log until the end. The exit code is 1 when the version did not go live.\nThe folder, or a .zip or .tar.gz file, is for apps you made from one: it is sent and takes the place of the older code. --commit is only for apps from a Git repository.",
+				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\nKlasör ya da .zip, .tar.gz dosyası, bir klasörden oluşturduğunuz uygulamalar içindir: gönderilir ve eski kodun yerini alır. --commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
 			options: []option{
 				{"commit", "SHA", core.T("this commit instead of the newest one: its full number, 40 characters", "en yenisi yerine bu commit: 40 karakterlik tam numarası")},
 				noWait,
@@ -120,6 +133,42 @@ func commands() []command {
 				"Cloudflare, trycloudflare.com ile biten rastgele bir adres verir. Adresi bilen herkes uygulamayı açabilir. --stop ile ya da Gocker yeniden başlayınca biter, sonraki adres farklı olur. Denemek içindir, gerçek bir site için değil. --sslip ile uygulama, sslip.io üzerinden makinenin dış IP adresini içeren kalıcı bir ad alır; açık port gerektirir ve panelden kaldırılır."),
 			options: []option{{"stop", "", core.T("close the temporary address", "geçici adresi kapatır")}, {"sslip", "", core.T("a lasting name from the machine’s IP address instead", "bunun yerine makinenin IP adresinden kalıcı bir ad")}},
 			example: "gocker share blog",
+		},
+		{
+			name: "access", min: 1, max: 1, run: (*session).access,
+			usage: core.T("access <app> [--password] [--from ADDRESS,…] [--both] [--block ADDRESS,…] [--open PAGE,…] [--limit 300] [--everybody] [--json]", "access <uygulama> [--password] [--from ADRES,…] [--both] [--block ADRES,…] [--open SAYFA,…] [--limit 300] [--everybody] [--json]"),
+			about: core.T("show or change who can open an app", "bir uygulamayı kimin açabileceğini gösterir ya da değiştirir"),
+			more: core.T(
+				"Only what you write is changed, and it counts at once. The password is asked for and not shown while you type, or read from standard input. Lists are separated by commas; an empty one, such as --from \"\", takes the entries away.\nPrograms get in with the password too: curl -u guest https://blog.example.com asks for it.",
+				"Yalnızca yazdıklarınız değişir ve hemen geçerli olur. Parola sorulur ve yazarken görünmez ya da standart girdiden okunur. Listeler virgülle ayrılır; --from \"\" gibi boş bir liste kayıtları kaldırır.\nProgramlar da parolayla girebilir: curl -u guest https://blog.example.com parolayı sorar."),
+			options: []option{
+				{"password", "", core.T("only for people who know a password; asks for a new one", "yalnızca parolayı bilenler için; yeni bir parola sorar")},
+				{"from", "198.51.100.7,…", core.T("these addresses need no password; without a password nobody else gets in", "bu adreslerden parola istenmez; parola yoksa başka kimse giremez")},
+				{"both", "", core.T("with --from: ask these addresses for the password too, and keep everybody else out", "--from ile: bu adreslerden de parola ister, diğer herkesi dışarıda bırakır")},
+				{"block", "192.0.2.44,…", core.T("these addresses never get in", "bu adresler hiçbir zaman giremez")},
+				{"open", "/health,/hooks/*", core.T("pages that stay open to everybody", "herkese açık kalacak sayfalar")},
+				{"limit", "300", core.T("requests per minute from one visitor; 0 = no limit", "bir ziyaretçinin dakikadaki istek sayısı; 0 = sınırsız")},
+				{"everybody", "", core.T("take away the password and the addresses", "parolayı ve adresleri kaldırır")},
+				asJSON,
+			},
+			example: "gocker access blog --password",
+		},
+		{
+			name: "maintenance", min: 1, max: 1, run: (*session).maintenance,
+			usage: core.T("maintenance <app> [--on] [--off] [--title TEXT] [--text TEXT] [--from ADDRESS,…] [--json]", "maintenance <uygulama> [--on] [--off] [--title METİN] [--text METİN] [--from ADRES,…] [--json]"),
+			about: core.T("show visitors your own page while you work on an app", "siz uygulama üzerinde çalışırken ziyaretçilere kendi sayfanızı gösterir"),
+			more: core.T(
+				"The app keeps running behind the page. Your words stay for the next time, and visitors also read them when the app is stopped or does not answer. An empty text, such as --title \"\", brings back the ready-made one.",
+				"Uygulama sayfanın arkasında çalışmaya devam eder. Yazdıklarınız sonraki sefer için kalır; uygulama durduğunda ya da yanıt vermediğinde de ziyaretçiler onları okur. --title \"\" gibi boş bir metin hazır olanı geri getirir."),
+			options: []option{
+				{"on", "", core.T("show the page instead of the app", "uygulama yerine sayfayı gösterir")},
+				{"off", "", core.T("let visitors in again", "ziyaretçileri yeniden içeri alır")},
+				{"title", "\"…\"", core.T("the heading", "başlık")},
+				{"text", "\"…\"", core.T("what is below it", "altındaki yazı")},
+				{"from", "198.51.100.7,…", core.T("visitors from these addresses still reach the app, for example you", "bu adreslerden gelenler uygulamayı açmaya devam eder, örneğin siz")},
+				asJSON,
+			},
+			example: "gocker maintenance blog --on",
 		},
 		{
 			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,

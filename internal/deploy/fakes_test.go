@@ -39,6 +39,7 @@ type fakeDriver struct {
 	whole     map[string]bool                                // instances whose log was read from the beginning
 	graces    map[string]time.Duration                       // how long each stopped instance was given
 	trouble   func(ctx context.Context, op, id string) error // what goes wrong before a request is carried out
+	first     func(ctx context.Context, s core.InstanceSpec, cmd string, out io.Writer) (int, error)
 }
 
 // hang is an engine that takes a request and never answers.
@@ -114,6 +115,16 @@ func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instanc
 	}
 	f.inst[i.ID], f.specs[i.ID] = i, s
 	return *i, nil
+}
+func (f *fakeDriver) Prepare(ctx context.Context, s core.InstanceSpec, cmd string, out io.Writer) (int, error) {
+	f.mu.Lock()
+	f.note("first %s", cmd)
+	do := f.first
+	f.mu.Unlock()
+	if do == nil {
+		return 0, nil
+	}
+	return do(ctx, s, cmd, out)
 }
 func (f *fakeDriver) Stop(ctx context.Context, id string, grace time.Duration) error {
 	if err := f.before(ctx, "stop", id); err != nil {
@@ -251,6 +262,48 @@ func (fakeSource) Checkout(_ context.Context, _, branch, sha, _ string, log io.W
 	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
 }
 
+// fakeCode keeps code that user_dev sent: by upload, then by app.
+type fakeCode struct {
+	mu   sync.Mutex
+	sent map[string]string
+	apps map[string]string
+}
+
+var errNoCode = core.Conflict("upload_gone", core.T("gone", "yok"))
+
+func (f *fakeCode) Waiting(_ context.Context, id, user string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sent[id] != user {
+		return errNoCode
+	}
+	return nil
+}
+func (f *fakeCode) Give(_ context.Context, id, user, app string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sent[id] != user || id == "code_late" {
+		return errNoCode
+	}
+	delete(f.sent, id)
+	f.apps[app] = id
+	return nil
+}
+func (f *fakeCode) Unpack(_ context.Context, app, dir string, log io.Writer) (core.Commit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.apps[app] == "" {
+		return core.Commit{}, core.Conflict("code_missing", core.T("missing", "eksik"))
+	}
+	_, _ = io.WriteString(log, "unpacked "+f.apps[app]+"\n")
+	return core.Commit{Message: f.apps[app]}, nil
+}
+func (f *fakeCode) TidyUploads(context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent["tidy"] = "asked"
+}
+
 type fakeRouter struct {
 	mu     sync.Mutex
 	routes []core.Route
@@ -333,6 +386,7 @@ type bench struct {
 	drv    *fakeDriver
 	router *fakeRouter
 	notes  *fakeNotifier
+	code   *fakeCode
 	good   string // address of a page that works
 	bad    string // address of a page that answers 500
 }
@@ -362,7 +416,7 @@ func newBench(t *testing.T) *bench {
 	t.Helper()
 	st, dir := testStore(t)
 	good := page(t, 200)
-	b := &bench{t: t, drv: newFakeDriver(good), router: &fakeRouter{}, notes: &fakeNotifier{}, good: good, bad: page(t, 500)}
+	b := &bench{t: t, drv: newFakeDriver(good), router: &fakeRouter{}, notes: &fakeNotifier{}, code: &fakeCode{sent: map[string]string{}, apps: map[string]string{}}, good: good, bad: page(t, 500)}
 	b.Service = b.open(st, dir)
 	b.recover(context.Background())
 	close(b.ready)
@@ -373,12 +427,12 @@ func newBench(t *testing.T) *bench {
 // open builds a service like cmd/gocker does, with short waiting times. Its background work ends with the test.
 func (b *bench) open(st *store.Store, dir string) *Service {
 	s := New(Options{
-		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Router: b.router,
+		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Code: b.code, Router: b.router,
 		Proxy: fakeProxy{}, Bus: events.New(), Notify: b.notes, Audit: st, DataDir: dir,
 		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
 	})
 	s.tm = timing{health: 400 * time.Millisecond, healthTick: 5 * time.Millisecond, settle: 10 * time.Millisecond,
-		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second,
+		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second, before: 5 * time.Second,
 		ask: 5 * time.Second, launch: 5 * time.Second, remove: 5 * time.Second, prune: 5 * time.Second, logLook: time.Hour}
 	b.t.Cleanup(func() { s.shutdown(); s.wg.Wait() })
 	return s

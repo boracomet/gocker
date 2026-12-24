@@ -38,7 +38,12 @@ func (s *Service) scanApp(ctx context.Context, id string) {
 		return
 	}
 	sha := ""
-	if app.CurrentID != "" {
+	if app.Source == core.SourceUpload {
+		if sha, err = s.sentCode(ctx, id); err != nil {
+			s.fail(ctx, id, nil, err)
+			return
+		}
+	} else if app.CurrentID != "" {
 		d, err := s.st.Deployment(ctx, app.CurrentID)
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			s.fail(ctx, id, nil, err)
@@ -72,7 +77,12 @@ func (s *Service) checkoutAndScan(ctx context.Context, app core.App, sha *string
 		return result{}, err
 	}
 	defer remove(dir)
-	c, err := s.o.Source.Checkout(ctx, app.RepoID, app.Branch, *sha, dir, io.Discard)
+	var c core.Commit
+	if app.Source == core.SourceUpload {
+		c, err = s.o.Code.Unpack(ctx, app.ID, dir, io.Discard)
+	} else {
+		c, err = s.o.Source.Checkout(ctx, app.RepoID, app.Branch, *sha, dir, io.Discard)
+	}
 	if err != nil {
 		return result{}, err
 	}

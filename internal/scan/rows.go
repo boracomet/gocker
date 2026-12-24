@@ -118,11 +118,13 @@ func (s *Service) setIgnored(ctx context.Context, appID, key string, on bool) er
 	return err
 }
 
-// unscanned finds the Git apps whose live version is not the one that was scanned.
+// unscanned finds the apps with code whose live version is not the one that was scanned. Sent code has no commit; its
+// own ID takes that place.
 func (s *Service) unscanned(ctx context.Context, failedToo bool) ([]string, error) {
 	return s.ids(ctx, `SELECT a.id FROM apps a JOIN deployments d ON d.id = a.current_id LEFT JOIN scans s ON s.app_id = a.id
-		WHERE a.source = 'git' AND a.repo_id IS NOT NULL AND d.commit_sha <> '' AND COALESCE(s.status, '') <> 'running'
-		AND (COALESCE(s.commit_sha, '') <> d.commit_sha OR ?1 = 1 AND s.status = 'failed') ORDER BY a.created_at`, failedToo)
+		LEFT JOIN uploads u ON u.app_id = a.id AND a.source = 'upload'
+		WHERE (u.id IS NOT NULL OR a.source = 'git' AND a.repo_id IS NOT NULL AND d.commit_sha <> '') AND COALESCE(s.status, '') <> 'running'
+		AND (COALESCE(s.commit_sha, '') <> COALESCE(u.id, d.commit_sha) OR ?1 = 1 AND s.status = 'failed') ORDER BY a.created_at`, failedToo)
 }
 
 // outdated finds the reports with packages whose last complete answer is older than before.
@@ -146,6 +148,15 @@ func (s *Service) ids(ctx context.Context, query string, args ...any) ([]string,
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// sentCode is the ID of the code somebody sent for an app, "" when there is none.
+func (s *Service) sentCode(ctx context.Context, appID string) (string, error) {
+	ids, err := s.ids(ctx, `SELECT id FROM uploads WHERE app_id = ?`, appID)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	return ids[0], nil
 }
 
 // summary is what the list of all apps shows.
