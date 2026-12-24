@@ -23,7 +23,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur; şirketinizin kendi girişi (OpenID Connect) de bağlanabilir. Parola kontrolü, hareket kaydı ve yalnızca seçtiğiniz uygulamalara açılabilen API anahtarları.
 - **Kaynak takibi, ziyaretler, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla. Gocker istediğiniz bir adresi izler ve yanıt vermeyince size haber verir.
 - **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri, isterseniz hareket kaydını da Loki, syslog ya da başka bir hizmete gönderme. Gocker'ın ölçtüklerini Prometheus ve Grafana okuyabilir.
-- **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
+- **Her yeni sürümde güvenlik taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle kodunuzdaki ve uygulamalarınızın çalıştığı imajlardaki paketleri herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır, bugün kapatabileceklerinizi gösterir.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
 - **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir.
 - **SQLite ya da PostgreSQL.** Her şey tek bir SQLite dosyasında durur; tek bir ayarla PostgreSQL'e geçer.

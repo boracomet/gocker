@@ -28,7 +28,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app, or your company's own sign-in (OpenID Connect). Password check, activity list, and API keys that can be limited to a few apps.
 - **Resources, visits, warnings and a security check** in plain words, with the command to copy for every fix. Gocker can also watch any address and tell you when it stops answering.
 - **A command line in the browser**, the files inside an app, commands at fixed times, and logs and the activity list sent on to Loki, syslog or another service. Prometheus and Grafana can read what Gocker measures.
-- **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
+- **Security scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares the packages in your code and in the images your apps run from with the public list of known holes (osv.dev), and shows the ones you can close today.
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
 - **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage. Gocker can open the newest one once a week, and tells you when it does not work.
 - **Small or shared database.** Everything sits in one SQLite file; one setting puts it into PostgreSQL instead.
