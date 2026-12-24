@@ -178,6 +178,21 @@ jobs:
           docker exec forge gitea admin user create --username maker --random-password --email maker@example.com --admin --must-change-password=false > /dev/null
           token=$(docker exec forge gitea admin user generate-access-token --username maker --scopes all --raw | tail -1)
           GOCKER_FORGE_TEST=gitea GOCKER_FORGE_URL=http://127.0.0.1:8929 GOCKER_FORGE_TOKEN=$token go test -count=1 -v -run TestRealForge ./internal/gitsrc || { docker logs --tail 80 forge; exit 1; }
+      - name: Previews from the request to the page
+        if: startsWith(matrix.image, 'gitea/')
+        env:
+          GOCKER_ALLOW_PRIVATE_GIT: "1"
+        run: |
+          mkdir "$RUNNER_TEMP/tls" && cd "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=gitea-for-tests -addext subjectAltName=IP:127.0.0.1 -keyout key.pem -out cert.pem 2> /dev/null
+          chmod 755 . && chmod 644 key.pem && sudo cp cert.pem /usr/local/share/ca-certificates/gitea-for-tests.crt && sudo update-ca-certificates > /dev/null
+          cd "$GITHUB_WORKSPACE"
+          docker run -d --name safe -p 127.0.0.1:8930:3000 -v "$RUNNER_TEMP/tls:/tls:ro" -e GITEA__security__INSTALL_LOCK=true -e GITEA__database__DB_TYPE=sqlite3 -e GITEA__server__ROOT_URL=https://127.0.0.1:8930/ \
+            -e GITEA__server__PROTOCOL=https -e GITEA__server__CERT_FILE=/tls/cert.pem -e GITEA__server__KEY_FILE=/tls/key.pem "${{ matrix.image }}"
+          for i in $(seq 120); do curl -fs -o /dev/null https://127.0.0.1:8930/api/v1/version && break; sleep 0.5; done
+          docker exec safe gitea admin user create --username maker --random-password --email maker@example.com --admin --must-change-password=false > /dev/null
+          token=$(docker exec safe gitea admin user generate-access-token --username maker --scopes all --raw | tail -1)
+          GOCKER_PREVIEW_TEST=https://127.0.0.1:8930 GOCKER_FORGE_TOKEN=$token go test -count=1 -timeout 20m -v -run TestRealPreviews ./cmd/gocker || { docker logs --tail 60 safe; exit 1; }
       - name: GitLab # needs some minutes to start
         if: startsWith(matrix.image, 'gitlab/')
         run: |
