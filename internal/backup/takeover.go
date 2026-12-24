@@ -139,6 +139,9 @@ func (s *Service) tookOver(ctx context.Context, a arrival) {
 		body = core.Join(" ", body, core.Tf("Apps that run only there and wait for it: %d. When it comes back, they are looked after from here, with all their data.",
 			"Yalnızca orada çalışan ve onu bekleyen uygulama sayısı: %d. Geri geldiğinde, tüm verileriyle birlikte buradan yönetilirler.", waiting))
 	}
+	if a.Wall {
+		body = core.Join(" ", body, core.T("The firewall for ports is off here: its rules were made for the other machine.", "Port kuralları burada kapalı: onlar öteki makine için yazılmıştı."))
+	}
 	s.o.Notify.Notify(ctx, core.Event{Kind: core.EventServerDown, Severity: core.SeverityCritical, Link: "/settings",
 		Title: core.T("The standby panel took over", "Yedek panel devraldı"), Body: body})
 }

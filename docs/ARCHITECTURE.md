@@ -129,7 +129,7 @@ A version is made where its app runs, unless a machine was chosen for that under
 
 ## Moving the panel
 
-`POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
+`POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that. The rules for the ports of the old machine come along switched off, because nobody has tried them on the new one.
 
 ## A standby panel
 

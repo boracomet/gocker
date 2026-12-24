@@ -245,6 +245,7 @@ type arrival struct {
 	Front bool         `json:"front"` // this machine was a server until now, and what answered its visitors still runs
 	Apps  []arrivedApp `json:"apps"`
 	Done  bool         `json:"done"`
+	Wall  bool         `json:"wall"` // the other machine had rules for its ports, which are off here
 
 	Woken   bool   `json:"woken"`   // it never left: a standby had taken over, and now this panel goes on
 	Standby bool   `json:"standby"` // nobody moved the panel: its machine failed, and this one stood by
@@ -479,6 +480,18 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 				return err
 			}
 			return do(`DELETE FROM servers WHERE id=?`, id)
+		}); err != nil {
+			return err
+		}
+		// Those rules fit the other machine. Here nobody has tried them, and they could shut out what runs beside Gocker.
+		if err := each(`SELECT key, value FROM settings WHERE key='`+core.SettingWall+`'`, func(key, v string) error {
+			var rules map[string]any
+			if json.Unmarshal([]byte(v), &rules) != nil || rules["on"] != true {
+				return nil
+			}
+			rules["on"], a.Wall = false, true
+			raw, _ := json.Marshal(rules)
+			return do(`UPDATE settings SET value=? WHERE key=?`, string(raw), key)
 		}); err != nil {
 			return err
 		}

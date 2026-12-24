@@ -28,7 +28,7 @@ func (s *Service) arrivalView(ctx context.Context, a arrival, locale string) gin
 		}
 		apps = append(apps, gin.H{"id": v.ID, "name": app.Name, "state": v.State, "run": v.Run, "error": v.Error.In(locale)})
 	}
-	return gin.H{"from": a.From, "at": a.At, "done": a.Done, "apps": apps, "standby": a.Standby, "server": a.Old}
+	return gin.H{"from": a.From, "at": a.At, "done": a.Done, "apps": apps, "standby": a.Standby, "server": a.Old, "wall": a.Wall}
 }
 
 // arrive gives the apps that came with a move their data and publishes them here, one after another.
