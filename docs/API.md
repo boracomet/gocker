@@ -9,7 +9,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 - **Lists** answer `{"items":[…]}` and never `null`.
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
 - *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
-- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). API tokens never pass.
+- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens.
 
 ## Setup and sign-in — `internal/auth`
 
@@ -56,7 +56,7 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `DELETE /me/oidc` *confirm* | → `{}` |
 | `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
 | `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
-| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, days}` (0 = never expires) → `{token, item}`; item `{id, name, readOnly, createdAt, lastUsedAt, expiresAt}` |
+| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, full, days}` (0 = never expires) → `{token, item}`. `full` also allows what is marked *confirm*; without `readOnly: false` or `full: true` a token may only look. Item `{id, name, readOnly, full, createdAt, lastUsedAt, expiresAt}` |
 
 People and roles *(users.manage)*
 
@@ -84,24 +84,25 @@ People and roles *(users.manage)*
 
 | Route | Body → answer |
 |---|---|
-| `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider, name, login, createdAt, lastOkAt, lastError, app: bool, installed: bool, manageUrl}]}`. `app`: approved on GitHub, not with a token. `installed`: the repositories were chosen. `manageUrl`: where they are chosen |
+| `GET /git/accounts` *(repos.manage)* | → `{items: [{id, provider: "github"\|"gitlab"\|"gitea"\|"ghe"\|"git", name, login, baseUrl, createdAt, lastOkAt, lastError, app: bool, installed: bool, manageUrl}]}`. `baseUrl`: of a server that is not github.com. `app`: approved on GitHub, not with a token. `installed`: the repositories were chosen. `manageUrl`: where they are chosen |
 | `POST /git/github/start` *(repos.manage)* | `{organisation?}` → `{action, manifest}`. The browser sends the field `manifest` to `action` as a form (POST); the person creates a private GitHub App there that may only read the chosen code. Works for an hour and only for whoever asked. `repository_hooks: write` is added when GitHub can reach the panel |
 | `POST /git/github/finish` *(repos.manage)* | `{code, state}` as GitHub sent them back to the panel's address → `{item}`; continue at `item.manageUrl`. 400 `github_start_unknown`: too old, used already, or somebody else's |
 | `POST /git/github/refresh` *(repos.manage)* | `{installationId?}` → `{connected}`: asks GitHub where the apps are installed. `connected` is the account with that installation, or `""` |
-| `POST /git/accounts` *(repos.manage)* | the way with a token, for scripts and for accounts from before 0.3: `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself |
+| `POST /git/accounts` *(repos.manage)* | the way with a token, for scripts and for accounts from before 0.3: `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself. Other servers: `{provider: "gitlab"\|"gitea"\|"ghe", baseUrl, token}`; `gitea` is right for Forgejo too, `baseUrl` may be empty for gitlab.com and has to be https. A server in a private network needs `GOCKER_ALLOW_PRIVATE_GIT=1` |
 | `DELETE /git/accounts/:id` *(repos.manage)* | → `{left}`: also ends the access on GitHub. `left` is the page where the person can delete the empty app, `""` for a token |
 | `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}`; `connectedId` is empty for a connected repository that has no working account, so that it can be added again with this one |
 | `GET /repos` | → `{items: [Repo + {level, apps: n}]}` only what the role may see |
-| `POST /repos` *(repos.manage)* | `{accountId, fullName}` or `{cloneUrl}` for a public https address → `{item}` |
+| `POST /repos` *(repos.manage)* | `{accountId, fullName}`, `{cloneUrl}` for a public https address, `{cloneUrl, username, token}` for a private repository of any other Git server, or `{cloneUrl}` with an SSH address → `{item}`. With an SSH address `item.publicKey` has to be added on the server as a deploy key, then `POST /repos/:id/key/check` |
+| `POST /repos/:id/key/check` *(manage)* | `{trust}` → `{item}`: tries the key and remembers the server; `trust: true` accepts a server whose own key has changed. `POST /repos/:id/key` makes a new key |
 | `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, help: Text}}` |
 | `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900 |
 | `DELETE /repos/:id` *(manage)* | 409 `repo_in_use` |
 | `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}], defaultBranch}`, the main branch first |
 | `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text]}` |
-| `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook on GitHub → `{}` |
+| `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook at the Git server → `{}` |
 | `POST /repos/:id/check` *(use)* | check the branches now → `{moved: [{branch, sha}], deployed: n}` |
 
-`POST /hooks/git/:repoId` (outside `/api/v1`): GitHub's webhook, checked with HMAC-SHA256.
+`POST /hooks/git/:repoId` (outside `/api/v1`): the webhook of GitHub, GitLab, Gitea, Forgejo and Bitbucket, checked with HMAC-SHA256 or, for GitLab, with its secret token.
 
 ## Apps — `internal/deploy`
 
@@ -219,7 +220,7 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 
 ## AI assistants — `internal/mcp`
 
-`POST /mcp` speaks the Model Context Protocol (JSON-RPC 2.0, one message per request, no sessions) and needs an API token: `Authorization: Bearer gkr_…`. Every tool is a request to the routes in this document with that token, so a read-only token can only look. The passwords of databases and the values of secret variables are never returned, and nothing can be deleted. Assistants that start a program instead use `gocker mcp`, which passes the messages on with the sign-in of `gocker login`.
+`POST /mcp` speaks the Model Context Protocol (JSON-RPC 2.0, one message per request, no sessions) and needs an API token: `Authorization: Bearer gkr_…`. Every tool is a request to the routes in this document with that token, so a read-only token can only look. The passwords of databases and the values of secret variables are never returned, and no tool of its own deletes an app. `panel_request` sends any other request of this document and `panel_guide` returns parts of this document; what needs *confirm* works only with a token with full rights. Assistants that start a program instead use `gocker mcp`, which passes the messages on with the sign-in of `gocker login`.
 
 ## Private access — `internal/tunnel`
 
@@ -235,6 +236,24 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 | `GET /tunnel/guide?method=wireguard\|ssh\|tailscale&os=` *(network.manage)* | → `{title: Text, intro: Text, steps: [Step]}` |
 
 `Step`: `{title: Text, body: Text, commands: [{label: Text, command, os}], link}`. "Split tunnel" = `AllowedIPs` holds only the panel's private network, so the rest of the device's traffic does not go through the server.
+
+## Firewall — `internal/shield`
+
+All routes need *(network.manage)*. Attackers are stopped in the proxy on every system; rules for ports need Linux, the program `nft` and a Gocker that runs as root.
+
+| Route | Body → answer |
+|---|---|
+| `GET /firewall` | → `{settings: {auto, strength: "calm"\|"normal"\|"strict", countries: Countries, always: [address], apps: {appId: Rule}}, bans: [Ban], banned, attacks: [{id, appId, app, startedAt, endedAt, peak, asked, passed, verdict: "attack"\|"visitors"\|""}], countries: {at, failed, codes}, day, month, you: {address, country}, behindCloudflare, elsewhere}`. `day` and `month` count what was stopped: requests as `banned`, `fast`, `country`, `check`, packets as `wall.banned`, `wall.closed`, `wall.flood`. `elsewhere`: apps on other servers, which are not covered. An attack with `endedAt` 0 goes on; `asked` addresses had their browser checked, `passed` showed a real one |
+| `PUT /firewall/settings` | `{auto, strength, countries: {mode: "off"\|"block"\|"only", list: ["TR"]}, always}` → the settings. The list of countries is downloaded when it is needed for the first time and then every day |
+| `PUT /firewall/apps/:id` | `{countries: Countries \| null, check: "auto"\|"always"\|"never"}` for one app; `null` = the same countries as for all. `check` is when visitors' browsers have to solve a small riddle: during an attack, always, never |
+| `POST /firewall/bans` | `{address, hours, note}` → Ban; an address or a network, `hours` 0 = for good. 400 `own_address`, `too_wide` |
+| `DELETE /firewall/bans/<address>` | → `{}`; the address as in `bans`, a network with its slash |
+| `POST /firewall/countries/update` | downloads the list of countries now. 502 `countries_not_fetched` |
+| `GET /firewall/ports` | → `{wall: Wall, possible, problem?: Text, missing?, until, now, presets: [{id, name: Text, help: Text, wall: Wall}], programs: [{name, port}]}`. `missing`: the program `nft` is not installed. `until` > 0: new rules are on trial until then |
+| `PUT /firewall/ports` *confirm* | Wall → `{until, now}`. The rules hold at once, but are taken back at `until` unless they are confirmed; `on: false` holds for good. 409 `wall_failed`, `wall_no_nft`, `wall_no_rights`, `wall_not_possible` |
+| `POST /firewall/ports/keep` | the new rules stay. 409 `wall_no_trial` |
+
+`Ban`: `{address, country, reason: "probe"\|"flood"\|"login"\|"misses"\|"hand", appId, since, until, times, hits, note}`. `Wall`: `{on, rest: "closed"\|"open", lan, ping, flood, rules: [{ports: "80,443" or "8000-8010", proto: "tcp"\|"udp", allow, from: [address], countries: [code], note}]}`; the first rule that fits counts, and a rule without `from` and `countries` is for everybody.
 
 ## Backups — `internal/backup`
 

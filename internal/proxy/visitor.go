@@ -82,7 +82,7 @@ func dropClaims(h http.Header) {
 
 // panelCookies are secrets of the panel. Browsers send a cookie to every port of a name, so an app can
 // receive them; with the session it could act as the owner. The version a visitor gets is no business of the app either.
-var panelCookies = []string{"gocker_session", "__Host-gocker_session", "gocker_known", "__Host-gocker_known", trialCookie}
+var panelCookies = []string{"gocker_session", "__Host-gocker_session", "gocker_known", "__Host-gocker_known", trialCookie, HumanCookie}
 
 // dropPanelCookies leaves all other cookies as they are, byte for byte.
 func dropPanelCookies(h http.Header) {

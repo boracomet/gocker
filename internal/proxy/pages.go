@@ -17,6 +17,7 @@ type page struct {
 	what   core.Text // what happened
 	todo   core.Text // what the visitor can do
 	again  bool      // offer to load the page again
+	riddle string    // for the browser to solve, see proveJS
 }
 
 func pageUnknown() page {
@@ -103,7 +104,7 @@ a{display:inline-block;margin-top:8px;padding:10px 18px;border:1px solid var(--m
 a:focus-visible{outline:3px solid var(--main);outline-offset:3px}
 </style>
 </head>
-<body><main><h1>{{.Title}}</h1><p>{{.What}}</p><p>{{.Todo}}</p>{{with .Again}}<a href="">{{.}}</a>{{end}}</main></body>
+<body><main><h1>{{.Title}}</h1><p>{{.What}}</p><p>{{.Todo}}</p>{{with .Again}}<a href="">{{.}}</a>{{end}}</main>{{with .Riddle}}<script data-q="{{.}}">{{$.Prove}}</script>{{end}}</body>
 </html>
 `))
 
@@ -124,13 +125,17 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+	script := ""
+	if p.riddle != "" {
+		script = "script-src '" + proveHash + "'; "
+	}
+	h.Set("Content-Security-Policy", "default-src 'none'; "+script+"style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
 	w.WriteHeader(p.status)
 	again := ""
 	if p.again {
 		again = core.T("Try again", "Tekrar dene").In(locale)
 	}
-	err := pageHTML.Execute(w, map[string]string{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again})
+	err := pageHTML.Execute(w, map[string]any{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again, "Riddle": p.riddle, "Prove": template.JS(proveJS)})
 	if err != nil {
 		slog.Debug("page not sent", "err", err)
 	}

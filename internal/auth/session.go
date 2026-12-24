@@ -92,7 +92,7 @@ const (
 	principalCols = `u.id, u.email, u.name, u.locale, u.role_id, ` + store.TwoFactorOn + `, r.caps`
 	sessionSelect = `SELECT s.last_seen_at, s.expires_at, s.confirmed_at, ` + principalCols + `
 		FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.id = u.role_id WHERE u.disabled = 0 AND s.id_hash = ?`
-	tokenSelect = `SELECT t.id, t.read_only, t.last_used_at, t.expires_at, ` + principalCols + `
+	tokenSelect = `SELECT t.id, t.read_only, t.full_rights, t.last_used_at, t.expires_at, ` + principalCols + `
 		FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN roles r ON r.id = u.role_id WHERE u.disabled = 0 AND `
 )
 
@@ -110,7 +110,7 @@ func (s *Service) loadSession(ctx context.Context, q querier, idHash string) (ac
 
 func (s *Service) loadToken(ctx context.Context, where, value string) (access, error) {
 	a := access{p: &core.Principal{}}
-	err := a.scan(s.store.DB.QueryRowContext(ctx, tokenSelect+where, value), &a.p.TokenID, &a.p.ReadOnly, &a.lastUse, &a.expires)
+	err := a.scan(s.store.DB.QueryRowContext(ctx, tokenSelect+where, value), &a.p.TokenID, &a.p.ReadOnly, &a.p.Full, &a.lastUse, &a.expires)
 	if err == nil && a.expires > 0 && a.expires <= s.now().UnixMilli() {
 		err = core.ErrUnauthorized
 	}

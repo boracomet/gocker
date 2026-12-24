@@ -20,15 +20,16 @@ type tokenItem struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	ReadOnly   bool   `json:"readOnly"`
+	Full       bool   `json:"full"`
 	CreatedAt  int64  `json:"createdAt"`
 	LastUsedAt int64  `json:"lastUsedAt"`
 	ExpiresAt  int64  `json:"expiresAt"`
 }
 
 func (s *Service) getTokens(c *gin.Context) {
-	rows, err := s.store.DB.QueryContext(c.Request.Context(), `SELECT id, name, read_only, created_at, last_used_at, expires_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC`, httpx.User(c).UserID)
+	rows, err := s.store.DB.QueryContext(c.Request.Context(), `SELECT id, name, read_only, full_rights, created_at, last_used_at, expires_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC`, httpx.User(c).UserID)
 	items, err := collect(rows, err, func(r *sql.Rows) (t tokenItem, err error) {
-		return t, r.Scan(&t.ID, &t.Name, &t.ReadOnly, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
+		return t, r.Scan(&t.ID, &t.Name, &t.ReadOnly, &t.Full, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
 	})
 	answerList(c, items, err)
 }
@@ -48,9 +49,9 @@ func (s *Service) newToken(name string, readOnly bool, days int) (t tokenItem, t
 }
 
 func insertToken(ctx context.Context, tx *sql.Tx, userID string, t tokenItem, token string) error {
-	res, err := tx.ExecContext(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, read_only, created_at, expires_at)
-		SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM api_tokens WHERE user_id = ?) < ?`,
-		t.ID, userID, t.Name, hashToken(token), t.ReadOnly, t.CreatedAt, t.ExpiresAt, userID, maxTokens)
+	res, err := tx.ExecContext(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, read_only, full_rights, created_at, expires_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM api_tokens WHERE user_id = ?) < ?`,
+		t.ID, userID, t.Name, hashToken(token), t.ReadOnly, t.Full, t.CreatedAt, t.ExpiresAt, userID, maxTokens)
 	return affected(res, err, errTokenLimit)
 }
 
@@ -58,6 +59,7 @@ func (s *Service) postToken(c *gin.Context) {
 	var in struct {
 		Name     string `json:"name"`
 		ReadOnly *bool  `json:"readOnly"`
+		Full     bool   `json:"full"`
 		Days     int    `json:"days"`
 	}
 	if !httpx.Bind(c, &in) {
@@ -74,7 +76,8 @@ func (s *Service) postToken(c *gin.Context) {
 	}
 	u, ctx := httpx.User(c), c.Request.Context()
 	// Only an explicit "readOnly": false gives a token that can change things.
-	t, token := s.newToken(name, in.ReadOnly == nil || *in.ReadOnly, in.Days)
+	t, token := s.newToken(name, !in.Full && (in.ReadOnly == nil || *in.ReadOnly), in.Days)
+	t.Full = in.Full
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := s.caller(ctx, tx, u); err != nil {
 			return err
@@ -85,7 +88,7 @@ func (s *Service) postToken(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.store.Record(ctx, u, "token.create", "token", t.ID, map[string]any{"name": t.Name, "readOnly": t.ReadOnly, "days": in.Days})
+	s.store.Record(ctx, u, "token.create", "token", t.ID, map[string]any{"name": t.Name, "readOnly": t.ReadOnly, "full": t.Full, "days": in.Days})
 	s.tellAccount(ctx, u.UserID, core.T("New API token", "Yeni API anahtarı"),
 		core.Tf("An API token named \"%s\" was created for your Gocker account. Programs that have it can act in your name.\n\nIf this was not you, delete it on your account page and change your password.",
 			"Gocker hesabınız için \"%s\" adında bir API anahtarı oluşturuldu. Bu anahtara sahip programlar sizin adınıza işlem yapabilir.\n\nBunu siz yapmadıysanız anahtarı hesap sayfanızdan silin ve parolanızı değiştirin.", t.Name))

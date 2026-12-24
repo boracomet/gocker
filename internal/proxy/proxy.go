@@ -45,7 +45,8 @@ type Options struct {
 	Hooks     http.Handler
 	OnCert    func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
 
-	Seen func(Visit) // called after every request that went to an app; must be quick
+	Seen   func(Visit) // called after every request that went to an app; must be quick
+	Shield Shield      // may be nil
 
 	// PrivateHost is the panel's name in a private network, "" when it has none. It can only be proven with a DNS record.
 	PrivateHost func() string
@@ -208,6 +209,13 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	case to == nil && p.table.Load() == nil:
 		showPage(w, r, pageStarting()) // a 404 would tell search engines that the site is gone
 	case to == nil:
+		if p.o.Shield != nil {
+			c := p.caller(r, "")
+			if p.held(w, c) {
+				return
+			}
+			p.o.Shield.Seen(c, http.StatusNotFound)
+		}
 		showPage(w, r, pageUnknown())
 	case to.redirect != nil:
 		sendOn(w, r, to.redirect)
@@ -220,6 +228,13 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 // pass gives a request to its app.
 func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
+	if p.o.Shield != nil {
+		c := p.caller(r, to.id)
+		if p.held(w, c) {
+			return
+		}
+		defer func() { p.o.Shield.Seen(c, w.status) }()
+	}
 	var other spare
 	if to.trial != nil {
 		if to, r = p.side(w, r, to); to == nil {
