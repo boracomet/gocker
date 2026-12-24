@@ -113,6 +113,27 @@ One panel can run apps on several machines. It reaches them by SSH with a key of
 
 `Server`: `{id, name, host, port, user, direct, addrs, createdAt, state: "new"\|"away"\|"unready"\|"ready", problem: Text, taken: bool, checked, os, arch, cores, cpu, load, uptime, memTotal, memUsed, memKnown: bool, diskTotal, diskUsed, engine, version, canPrepare: bool, front: {on, problem}, points, job: {running, ok, output}\|null, apps}`; `cpu` is percent of all cores, -1 when unknown.
 
+## Servers at a company — `internal/rent`
+
+Opens servers at companies that rent them out, through the account of a person there. A server costs money from the moment it exists, so no API key and no assistant can open one: it takes somebody who is signed in, saw the price and typed their password. An order is written down before the company hears of it, and it stays in the list until the company says that the server is gone.
+
+| Route | Body → answer |
+|---|---|
+| `GET /rent` *(servers.manage)* | → `{companies: [Company], accounts: [Account], orders: [Order]}`; asks no company |
+| `POST /rent/accounts` *(servers.manage)* *person* | `{company, name?, key: {<field>: text}}` → `{item: Account}`; tries the key first, which costs nothing. 409 `account_known` when the same key is there already |
+| `PATCH /rent/accounts/:id` *(servers.manage)* *person* | `{name?, key?}` → `{item}`; another key is tried first |
+| `DELETE /rent/accounts/:id` *(servers.manage)* *person* | forgets the key; 409 `account_in_use` as long as one of its servers is in the list |
+| `GET /rent/accounts/:id/offers` *(servers.manage)* | → `Offers`: what can be opened right now, with the prices for this account; kept for ten minutes, `?fresh=1` asks again |
+| `POST /rent/orders` *(servers.manage)* *person* | `{account, name, place, size, system, direct?, price: {month, hour}, currency, once}` → `{item: Order}`. `price` and `currency` are what the person saw: 409 `price_changed` when the company wants something else now. `once` is a word the page chose for this order: a second request with it answers the first order again and opens nothing |
+| `POST /rent/orders/:id/retry` *(servers.manage)* *person* | goes on where a problem stopped it → `{item}` |
+| `DELETE /rent/orders/:id` *(servers.manage)* *person* | `{name}`: the name of the server, typed by the person. Takes it out of the list and deletes it at the company, with everything on it → `{item}`; refused while apps run on it. An order that never became a server just goes |
+| `POST /rent/orders/:id/forget` *(servers.manage)* *person* | `{name}`: only takes the order out of this list, when it cannot be deleted from here. The server at the company, if there is one, stays and goes on costing money |
+
+`Company`: `{id, name, fields: [{id, label: Text, help: Text, secret: bool, long: bool, example}], make, steps: [Text], note: Text, net: bool}`: what its key consists of, the page there on which people make it (`make`), and how. `net`: its prices come without tax.
+`Account`: `{id, company, name, createdAt}`; the key never leaves the panel.
+`Offers`: `{currency, places: [{id, name, country}], sizes: [{id, name, cores, memory, disk, arch, own: bool, prices: {<place>: {month, hour}}}], systems: [{id, name}]}`; a size has no price where it cannot be had right now. Prices are decimal numbers as text, for a whole month and an hour (`""` = not known), with everything the server needs, such as its address.
+`Order`: `{id, account, company, name, place: {id, name, country}, size: Size, system: {id, name}, price: {month, hour}, currency, direct: bool, state: "ordering"\|"starting"\|"meeting"\|"preparing"\|"ready"\|"leaving", problem: Text, address, server, listed: bool, createdAt, changedAt}`. `state` is the step it is at; a `problem` means that it stopped there and waits for a person. `server` is its ID under `/servers`, and `listed` whether it is there: one that was taken out of the list there still costs money here. Every change reaches the pages as the event `rent.changed`.
+
 ## Git — `internal/gitsrc`
 
 | Route | Body → answer |

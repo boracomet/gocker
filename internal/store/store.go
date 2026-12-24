@@ -227,9 +227,24 @@ CREATE TABLE app_previews ( -- apps that get a copy for every open change reques
 const version04 = `
 ALTER TABLE app_tasks ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of a project of several containers, '' = the one that answers the visitors`
 
+// version05 came with 0.4.
+const version05 = `
+CREATE TABLE rent_accounts ( -- accounts at companies that rent out servers
+  id TEXT PRIMARY KEY, company TEXT NOT NULL, name TEXT NOT NULL UNIQUE COLLATE NOCASE, key_enc TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE rent_orders ( -- servers opened there. A row is written before the company hears of it and stays until the server is gone
+  id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES rent_accounts(id), mark TEXT NOT NULL UNIQUE, -- the mark is on the server at the company
+  name TEXT NOT NULL, offer TEXT NOT NULL, -- what the person saw and agreed to, with the price, as JSON
+  direct INTEGER NOT NULL, state TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '', -- why it stopped, core.Text as JSON
+  remote_id TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 22,
+  server_id TEXT NOT NULL, -- its ID in servers, chosen with the order
+  secret_enc TEXT NOT NULL DEFAULT '', host_key TEXT NOT NULL DEFAULT '', -- how the server proves itself the first time, and how it is known since
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
+) STRICT;`
+
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04}
+var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04, version05}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {
