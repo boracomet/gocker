@@ -4,7 +4,7 @@
 
 Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. Linux, macOS, Windows ve FreeBSD için tek ve küçük bir Go programı. [English](README.md)
 
-- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
+- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Alt modüller ve büyük dosyalar (Git LFS) da gelir. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
 - **Ya da GitHub olmadan.** Bir klasörü ya da zip dosyasını tarayıcıya bırakın veya projenizin içinde `gocker create blog .` yazın.
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur; isterseniz ayarlar da kodla birlikte [gocker.yaml](docs/APP-FILE.md) dosyasında durur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız, yapıştırdığınız bir `docker run` komutu ve özel imaj depolarındaki imajlar da çalışır.
@@ -129,7 +129,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 
 ## Bilmeniz iyi olur
 
-- Desteklenmeyenler: Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz).
+- Desteklenmeyen: posta kutusu barındırma (Gocker posta gönderir, almaz).
 - Bir uygulamanın kopyaları tek bir makinede çalışır, makinelere yayılmaz; uygulama kendi klasörlerinde veri saklıyorsa tek kopya çalışır. Compose projeleri bir kez çalışır.
 - Verisi olan bir uygulama başka bir makineye taşınırken durur; panel taşınırken de o bilgisayardaki uygulamalar durur.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.

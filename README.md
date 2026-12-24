@@ -9,7 +9,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 ![The overview page: every app with its state, address and version](docs/img/overview.webp)
 
-- **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
+- **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. Submodules and large files (Git LFS) come along. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
 - **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too, and settings can travel with the code in an optional [gocker.yaml](docs/APP-FILE.md). On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and so do a pasted `docker run` command and images from private registries.
@@ -223,7 +223,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 
 ## Good to know
 
-- Not supported: Git submodules and LFS, and mailbox hosting (Gocker sends mail, it does not receive it).
+- Not supported: mailbox hosting (Gocker sends mail, it does not receive it).
 - Several copies of an app run on one machine, not spread over several, and only when the app keeps no data in its own folders. Compose projects run once.
 - While an app with stored data moves to another machine it stands still, and so do the apps of a computer while its panel moves.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
