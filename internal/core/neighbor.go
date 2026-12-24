@@ -16,6 +16,7 @@ type Neighbor struct {
 	Networks map[string]string // the names of its networks with its address there
 	Ports    []NeighborPort    // that are open on this machine
 	Service  string            // of Docker Swarm, "" when it is an ordinary container
+	AppID    string            // the app of this panel that it belongs to; only MountsOfAll shows such containers
 }
 
 // The kinds of a NeighborMount.
