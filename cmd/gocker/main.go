@@ -18,6 +18,8 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/gitsrc"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/update"
 )
 
 // version is set by the release build.
@@ -113,7 +115,11 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "version", "--version", "-v":
-		fmt.Printf("gocker %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("gocker %s %s/%s", version, runtime.GOOS, runtime.GOARCH)
+		if slices.Contains(args, update.AskSchema) {
+			fmt.Printf(" schema %d", store.Steps())
+		}
+		fmt.Println()
 		return nil
 	case "help", "--help", "-h":
 		if len(args) == 0 {

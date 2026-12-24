@@ -41,6 +41,7 @@ func TestRealUpdate(t *testing.T) {
 	exe := build("gocker", ".", "-ldflags", "-X main.version=v9.0.0")
 	good := build("good", ".", "-ldflags", "-X main.version=v9.0.1")
 	broken := build("broken", "./testdata/broken")
+	older := build("older", "./testdata/older")
 
 	var out atomic.Value // the release that is published
 	out.Store([2]string{"v9.0.1", good})
@@ -151,7 +152,10 @@ func TestRealUpdate(t *testing.T) {
 	type state struct {
 		Version string `json:"version"`
 		Newer   bool   `json:"newer"`
-		Last    *struct {
+		Failed  struct {
+			EN string `json:"en"`
+		} `json:"failed"`
+		Last *struct {
 			To string `json:"to"`
 			OK bool   `json:"ok"`
 		} `json:"last"`
@@ -204,6 +208,13 @@ func TestRealUpdate(t *testing.T) {
 	if b, err := exec.Command(exe, "version").Output(); err != nil || !strings.Contains(string(b), "v9.0.1") {
 		t.Errorf("%s %v", b, err)
 	}
+
+	// A release from before Gocker could replace itself never takes the place of this one.
+	out.Store([2]string{"v9.0.3", older})
+	if err := call("POST", "/update/install", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	wait("it says why not", func() bool { return strings.Contains(look().Failed.EN, "cannot read the data") })
 
 	out.Store([2]string{"v9.0.2", broken})
 	if err := call("POST", "/update/install", nil, nil); err != nil {

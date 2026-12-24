@@ -9,14 +9,15 @@ import (
 	"path/filepath"
 
 	"github.com/boracomet/gocker/internal/backup"
+	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/update"
 )
 
 const version = "v9.0.2"
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println("gocker", version, "test/test")
+	if len(os.Args) > 1 && os.Args[1] == "version" {
+		fmt.Println("gocker", version, "test/test schema", store.Steps())
 		return
 	}
 	fmt.Println("the broken version was started")

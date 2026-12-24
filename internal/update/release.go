@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 const (
@@ -43,6 +44,9 @@ var (
 		"İndirilen program yayınlananla aynı değil, bu yüzden atıldı. Hiçbir şey değişmedi.")}
 	errDoesNotRun = &core.Error{Code: "update_does_not_run", Status: http.StatusBadGateway, Message: core.T(
 		"The new version does not run on this machine. Nothing has changed.", "Yeni sürüm bu makinede çalışmıyor. Hiçbir şey değişmedi.")}
+	errCannotRead = &core.Error{Code: "update_cannot_read", Status: http.StatusConflict, Message: core.T(
+		"That version of Gocker cannot read the data of the one that runs here. Nothing has changed.",
+		"Gocker'ın o sürümü, burada çalışan sürümün verilerini okuyamıyor. Hiçbir şey değişmedi.")}
 )
 
 // number is a version such as v1.2.3 or v1.2.3-rc.1.
@@ -285,16 +289,29 @@ func (s *source) sum(ctx context.Context, r *release, a *asset) (string, error) 
 	return "", errDamaged.With(errors.Join(errors.New("no checksum for "+programName()), lines.Err()))
 }
 
-// try runs the new program once: it must start on this machine and be the version that was promised.
+// AskSchema makes "gocker version" tell as well how far that program can read a database.
+const AskSchema = "--schema"
+
+// try runs the new program once: it must start on this machine, be the version that was promised and be able to read
+// what this one has written. A program from before there was a Guard says nothing about that, and could not bring this
+// one back either.
 func try(ctx context.Context, file, version string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, file, "version").CombinedOutput()
+	out, err := exec.CommandContext(ctx, file, "version", AskSchema).CombinedOutput()
 	if err != nil {
 		return errDoesNotRun.With(fmt.Errorf("%w: %.300s", err, out))
 	}
-	if f := strings.Fields(string(out)); len(f) < 2 || f[0] != "gocker" || f[1] != version {
+	f := strings.Fields(string(out))
+	if len(f) < 2 || f[0] != "gocker" || f[1] != version {
 		return errDoesNotRun.With(fmt.Errorf("it says %.100q instead of %s", out, version))
+	}
+	known := 0
+	if len(f) == 5 && f[3] == "schema" {
+		known, _ = strconv.Atoi(f[4])
+	}
+	if known < store.Steps() {
+		return errCannotRead.With(fmt.Errorf("it knows schema %d, this one writes %d", known, store.Steps()))
 	}
 	return nil
 }

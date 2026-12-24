@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -323,6 +324,54 @@ func TestDataComesBack(t *testing.T) {
 	}
 }
 
+// A release that cannot read what this version has written would never come up, and one from before there was a Guard
+// could not even bring this one back.
+func TestReleaseThatCannotReadTheData(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the new program is a shell script")
+	}
+	for says, want := range map[string]error{
+		"gocker v1.1.0 test/test": errCannotRead,
+		fmt.Sprintf("gocker v1.1.0 test/test schema %d", store.Steps()-1): errCannotRead,
+		fmt.Sprintf("gocker v1.1.0 test/test schema %d", store.Steps()+1): nil,
+		fmt.Sprintf("gocker v1.0.9 test/test schema %d", store.Steps()):   errDoesNotRun,
+	} {
+		t.Run(says, func(t *testing.T) {
+			w := newWorld(t)
+			st, err := store.Open(w.source, w.box)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			g, rings, handed := newGitHub(t, "v1.1.0", "#!/bin/sh\necho "+says+"\n", ""), make(bell, 1), make(chan *Next, 1)
+			s := New(Options{Store: st, Audit: st, Notify: rings, Version: "v1.0.0", Guard: w.begin("v1.0.0"), API: g.URL,
+				Backup: backup.New(backup.Options{Store: st, DataDir: w.dir}).WriteBackup, Busy: func() core.Text { return core.Text{} }, Restart: func(n *Next) { handed <- n }})
+			s.tm.first = time.Millisecond
+			ctx, cancel := context.WithCancel(t.Context())
+			ran := make(chan struct{})
+			go func() { s.Run(ctx); close(ran) }()
+			defer func() { cancel(); <-ran }()
+			select {
+			case <-handed:
+				if want != nil {
+					t.Error("it was installed")
+				}
+			case e := <-rings:
+				if want == nil || e.Body.EN != want.(*core.Error).Message.EN || s.wanted(ctx) {
+					t.Error(e, s.wanted(ctx))
+				}
+			case <-time.After(20 * time.Second):
+				t.Error("nothing happened")
+			}
+			w.has(w.exe, "one")
+		})
+	}
+}
+
+type bell chan core.Event
+
+func (b bell) Notify(_ context.Context, e core.Event) { b <- e }
+
 type notes struct{ events []core.Event }
 
 func (n *notes) Notify(_ context.Context, e core.Event) { n.events = append(n.events, e) }
@@ -338,7 +387,7 @@ func TestByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	script := "#!/bin/sh\necho gocker v1.1.0 test/test\n"
+	script := fmt.Sprintf("#!/bin/sh\necho gocker v1.1.0 test/test schema %d\n", store.Steps())
 	g := newGitHub(t, "v1.1.0", script, "")
 	told, busy := &notes{}, core.T("wait", "bekle")
 	handed := make(chan *Next, 1)

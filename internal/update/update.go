@@ -21,7 +21,7 @@ import (
 
 const (
 	settingAuto = "update.auto"
-	settingSkip = "update.skip" // a version that did not come up here; it is not tried again by itself
+	settingSkip = "update.skip" // a version that does not work here; it is not tried again by itself
 	panelPage   = "/settings/panel"
 )
 
@@ -72,6 +72,7 @@ type Service struct {
 
 type timings struct {
 	first, every time.Duration // when we look for a new version
+	again        time.Duration // when we try once more after an installation that failed
 	settled      time.Duration // how long a new version has to answer before the old one is thrown away
 	limit        time.Duration // when a new version that does not answer is given up
 	tick         time.Duration
@@ -79,7 +80,7 @@ type timings struct {
 
 func New(o Options) *Service {
 	s := &Service{o: o, src: newSource(o.API, o.Tokens), installing: make(chan struct{}, 1),
-		tm: timings{first: time.Minute, every: 10 * time.Minute, settled: 10 * time.Second, limit: 3 * time.Minute, tick: time.Second}}
+		tm: timings{first: time.Minute, every: 10 * time.Minute, again: time.Hour, settled: 10 * time.Second, limit: 3 * time.Minute, tick: time.Second}}
 	if g := o.Guard; g.st != nil && g.st.Phase != pending {
 		last := *g.st
 		s.last = &last
@@ -155,10 +156,28 @@ func (s *Service) Run(ctx context.Context) {
 				wait = s.tm.first // somebody would notice; look again soon
 			} else if err := s.install(ctx, nil); err != nil {
 				slog.Warn("the update did not work", "err", err)
+				wait = s.tm.again // each time the whole program is downloaded
+				s.giveUp(ctx, err)
 			}
 		}
 		next.Reset(wait)
 	}
+}
+
+// giveUp remembers a version that can never work here, so that it is not downloaded again and again, and says so.
+func (s *Service) giveUp(ctx context.Context, err error) {
+	if !errors.Is(err, errDoesNotRun) && !errors.Is(err, errCannotRead) {
+		return
+	}
+	s.mu.Lock()
+	tag := s.latest.Tag
+	s.mu.Unlock()
+	if err := s.o.Store.SetSetting(ctx, settingSkip, tag); err != nil {
+		slog.Error("setting not saved", "key", settingSkip, "err", err)
+		return
+	}
+	s.o.Notify.Notify(ctx, core.Event{Kind: core.EventUpdate, Severity: core.SeverityWarning, Link: panelPage, Key: tag,
+		Title: core.Tf("Gocker %s was not installed", "Gocker %s kurulmadı", tag), Body: say(err)})
 }
 
 // settle waits until this new version has answered for a while.
