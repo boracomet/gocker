@@ -103,16 +103,27 @@ People and roles *(users.manage)*
 
 `POST /hooks/git/:repoId` (outside `/api/v1`): GitHub's webhook, checked with HMAC-SHA256.
 
+### Code that is sent
+
+For apps without a repository: a folder or a packed file from somebody's own computer.
+
+| Route | |
+|---|---|
+| `POST /uploads?name=&appId=&asIs=` *(apps.create; with `appId`, manage on that app)* | the file as the request's body: `.zip`, `.tar` or `.tar.gz`, up to 1 GB and 200,000 files → `{item: {id, name, size, files, createdAt}, found: Detected\|null, problem: Text, notes: [Text], env}`. `found` is what `GET /repos/:id/inspect` answers; it is null with `problem` when the code was not recognised. Folders around the code are dropped. Left out are `.git`, `node_modules` and the like, `.env` files and what `.gitignore` names; `asIs=1` says that `.gitignore` was followed already. `env` is the text of the `.env` file at the top: it only goes back to the sender and is not stored. An app that runs directly on the machine also needs *host.run*. 400 `upload_unknown_kind`, `upload_damaged`, `upload_locked`, `upload_unknown_method`, `upload_empty`, `upload_too_big`, `upload_unsafe_file` (a link or name that leads out of the folder), `upload_stopped`; 409 `code_not_sent` when the app gets its code from somewhere else; 503 `disk_full` |
+| `GET /uploads/:id/inspect?dir=` *(whoever sent it)* | looks at another folder of it → `{found, problem}` |
+
+What was sent waits a day for its app and is then removed; at most 20 per person wait. An app keeps only its newest code, to publish it again with other settings.
+
 ## Apps — `internal/deploy`
 
-`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`.
+`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, code: {name, size, files, createdAt}|null, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`.
 `state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
 `Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (it does not work yet, or not at the moment; Cloudflare may need many minutes for a new address, and it fails after an hour), `open`, `failed` (`problem` says why).
 
 | Route | Body → answer |
 |---|---|
 | `GET /apps` | → `{items: [AppView]}` |
-| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
+| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `source: "upload"` takes `uploadId` from `POST /uploads` in place of `repoId` and `branch`; 409 `upload_gone` when it was used or removed. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
 | `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
 | `PATCH /apps/:id` *(manage)* | the changeable fields of `POST`, `tags: [string]` (at most 10) and `noIndex: bool` (the proxy adds `X-Robots-Tag: noindex, nofollow`) → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
@@ -121,7 +132,7 @@ People and roles *(users.manage)*
 | `PUT /variables/:key` *(settings.manage)* | `{value, secret}` adds or changes one → `{item}`; `value: null` keeps the old one. Apps get the new value with their next version |
 | `DELETE /variables/:key` *(settings.manage)* | 409 `in_use` while an app uses it |
 | `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; without `items` 400 `missing_items`; needs *host.run* too for `driver: "process"` |
-| `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters |
+| `POST /apps/:id/deploy` *(use)* | `{commitSha?, uploadId?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters. `uploadId` is newer code from `POST /uploads?appId=`: it takes the place of the older one and needs *manage*. 409 `upload_gone`, `code_not_sent`; the deployment fails with `code_missing` when the code is not on this machine any more |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
 | `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |
 | `GET /apps/:id/deployments?limit=30` *(view)* | → `{items: [Deployment + {createdByName, canRollback}]}` |
@@ -248,12 +259,12 @@ Every route with an ID also needs *manage* on that backup's app, or `*` for a pa
 
 ## Code scan — `internal/scan`
 
-Looks through an app's source code for secrets that were committed, packages with known vulnerabilities and risky Dockerfile lines. Only apps with `source: "git"`; others answer `status: "unsupported"`.
+Looks through an app's source code for secrets that were committed, packages with known vulnerabilities and risky Dockerfile lines. Only apps with `source: "git"` or `"upload"`; others answer `status: "unsupported"`.
 
 | Route | |
 |---|---|
 | `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, notes: [Text], truncated: bool, findings: [Finding]}`; at most 1000 findings, the most serious first, and `truncated` when there were more; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
-| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running; 409 `scan_unsupported` without a repository, 429 `scan_queue_full` |
+| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running; 409 `scan_unsupported` without code, 429 `scan_queue_full` |
 | `POST /apps/:id/scan/ignore` *(manage)* | `{key, ignored: bool}` → `{}` |
 | `GET /scans` | → `{items: [{appId, appName, status, finishedAt, counts: Counts}]}` for apps the role may *use* |
 | `GET /scan/settings`, `PUT` *(settings.manage)* | `{online: bool, afterDeploy: bool}`; default `{false, true}` |

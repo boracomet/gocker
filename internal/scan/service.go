@@ -22,6 +22,7 @@ import (
 type Options struct {
 	Store   *store.Store
 	Source  core.SourceFetcher
+	Code    core.CodeKeeper // code that people sent themselves
 	Bus     *events.Bus
 	Notify  core.Notifier
 	Audit   core.Auditor

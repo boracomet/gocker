@@ -45,7 +45,7 @@ func set[T any](to *T, from *T) {
 
 func (b patchBody) apply(a *core.App) {
 	set(&a.Name, b.Name)
-	if a.Source == core.SourceGit {
+	if a.HasCode() {
 		set(&a.Branch, b.Branch)
 		set(&a.RootDir, b.RootDir)
 		set(&a.BuildMethod, b.BuildMethod)

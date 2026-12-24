@@ -121,6 +121,23 @@ type SourceFetcher interface {
 	Checkout(ctx context.Context, repoID, branch, sha, dir string, log io.Writer) (Commit, error)
 }
 
+// CodeKeeper keeps the code that people send themselves, for apps without a repository.
+type CodeKeeper interface {
+	// Waiting tells whether this person sent it and no app uses it yet.
+	Waiting(ctx context.Context, uploadID, userID string) error
+	// Give makes it the code of an app, in place of what the app had.
+	Give(ctx context.Context, uploadID, userID, appID string) error
+	// Unpack puts the code of an app into dir (created if missing).
+	Unpack(ctx context.Context, appID, dir string, log io.Writer) (Commit, error)
+	// TidyUploads removes what no app needs any more.
+	TidyUploads(ctx context.Context)
+}
+
+// ErrNotSent refuses new code for an app that gets it from somewhere else.
+var ErrNotSent = Conflict("code_not_sent", T(
+	"This app does not run code that was sent by hand, so it cannot take any. Create a new app for this folder.",
+	"Bu uygulama elle gönderilen bir kodla çalışmıyor, bu yüzden kod alamaz. Bu klasör için yeni bir uygulama oluşturun."))
+
 // Router is the reverse proxy. Apply replaces the whole table at once, so traffic never sees half a change.
 type Router interface {
 	Apply(routes []Route)

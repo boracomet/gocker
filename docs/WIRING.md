@@ -21,7 +21,7 @@ gitsrc.New(gitsrc.Options{Store, Audit core.Auditor, HookBase func() string, Det
 proxy.New(proxy.Options{HTTPAddr, HTTPSAddr, CertDir string, Email func() string, PanelHost func() string, Panel http.Handler, HookHost func() string, Hooks http.Handler, HTTPSPort string, Front []netip.Prefix, OnCert func(host string, err error)}) *proxy.Proxy
     // core.Router; Run(ctx) error; Certificates() []proxy.Certificate; Status() proxy.Status; Retry(host string)
 
-deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.SourceFetcher, Router core.Router, Proxy deploy.ProxyInfo, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string, PublicIPs func(context.Context) []string}) *deploy.Service
+deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.SourceFetcher, Code core.CodeKeeper, Router core.Router, Proxy deploy.ProxyInfo, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string, PublicIPs func(context.Context) []string}) *deploy.Service
     // httpx.Module, core.Deployer; Run(ctx)
 
 metrics.New(metrics.Options{Store, Drivers map[string]core.Driver, DataDir string}) *metrics.Service        // httpx.Module; Run(ctx); Latest() metrics.Sample
@@ -43,7 +43,7 @@ backup.New(backup.Options{Store, Drivers, Deployer core.Deployer, DataDir string
 ## Added later
 
 ```go
-scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
+scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Code core.CodeKeeper, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
 scan.Dir(ctx, dir string, scan.DirOptions{Online bool}) (scan.Report, error) // also used by `gocker scan <folder>`, without a panel
 
 cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, Version string, LocalToken func(ctx context.Context) (address, token string, err error)}) (handled bool, err error)

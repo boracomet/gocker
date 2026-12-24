@@ -48,8 +48,8 @@ func checkApp(a *core.App) error {
 		}
 		return checkPort(a)
 	}
-	if a.Source == core.SourceGit {
-		if err := checkGit(a); err != nil {
+	if a.HasCode() {
+		if err := checkCode(a); err != nil {
 			return err
 		}
 	} else if a.Image = strings.TrimSpace(a.Image); len(a.Image) > 255 || !imageRef.MatchString(a.Image) {
@@ -57,7 +57,7 @@ func checkApp(a *core.App) error {
 			"This does not look like an image name. Write it like nginx:1.29 or ghcr.io/owner/app:1.0.",
 			"Bu bir imaj adına benzemiyor. nginx:1.29 ya da ghcr.io/sahip/uygulama:1.0 gibi yazın."))
 	}
-	if a.Source != core.SourceGit && builtHere(a.Image) {
+	if !a.HasCode() && builtHere(a.Image) {
 		return core.Bad("image", "image_reserved", core.T(
 			"This name stands for images that Gocker builds itself for its apps. Please choose another image.",
 			"Bu ad, Gocker'ın uygulamalar için kendisinin hazırladığı imajlara ayrılmıştır. Lütfen başka bir imaj seçin."))
@@ -112,8 +112,8 @@ func checkPort(a *core.App) error {
 func checkCompose(a *core.App) error {
 	a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.MemoryMB, a.CPUMilli = "", "", "", "", "", 0, 0
 	c := &a.Compose
-	if a.Source == core.SourceGit {
-		if err := checkPlaceInRepo(a); err != nil {
+	if a.HasCode() {
+		if err := checkFolder(a); err != nil {
 			return err
 		}
 		var ok bool
@@ -134,8 +134,11 @@ func checkCompose(a *core.App) error {
 	return nil
 }
 
-func checkPlaceInRepo(a *core.App) error {
-	if !validBranch(a.Branch) {
+// checkFolder checks where in the code the app lies.
+func checkFolder(a *core.App) error {
+	if a.Source != core.SourceGit {
+		a.RepoID, a.Branch, a.AutoDeploy = "", "", false
+	} else if !validBranch(a.Branch) {
 		return core.Bad("branch", "bad_branch", core.T(
 			"This is not a valid branch name. Often it is main.",
 			"Bu geçerli bir dal adı değil. Çoğu zaman main olur."))
@@ -149,8 +152,8 @@ func checkPlaceInRepo(a *core.App) error {
 	return nil
 }
 
-func checkGit(a *core.App) error {
-	if err := checkPlaceInRepo(a); err != nil {
+func checkCode(a *core.App) error {
+	if err := checkFolder(a); err != nil {
 		return err
 	}
 	var ok bool

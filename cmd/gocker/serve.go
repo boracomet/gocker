@@ -214,7 +214,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	})
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
-		Store: st, Drivers: drivers, Source: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
+		Store: st, Drivers: drivers, Source: git, Code: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
 		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
@@ -222,7 +222,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
-	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
+	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
 	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})

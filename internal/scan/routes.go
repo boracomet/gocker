@@ -16,8 +16,8 @@ const (
 
 var (
 	errUnsupported = core.Conflict("scan_unsupported", core.T(
-		"Only apps made from a Git repository can be scanned. This one comes from a ready-made image.",
-		"Yalnızca bir Git deposundan oluşturulan uygulamalar taranabilir. Bu uygulama hazır bir imajdan geliyor."))
+		"Only apps made from your own code can be scanned. This one comes from a ready-made image.",
+		"Yalnızca kendi kodunuzdan oluşturulan uygulamalar taranabilir. Bu uygulama hazır bir imajdan geliyor."))
 	errNoFinding = core.Bad("key", "finding_unknown", core.T(
 		"This finding is not in the last scan any more. Reload the page.",
 		"Bu bulgu son taramada artık yok. Sayfayı yenileyin."))
@@ -63,7 +63,7 @@ func (s *Service) getScan(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	v := view{Status: statusUnsupported, Notes: []core.Text{}, Findings: []Finding{}}
-	if app.Source != core.SourceGit {
+	if !app.HasCode() {
 		httpx.OK(c, v)
 		return
 	}
@@ -102,6 +102,9 @@ func (s *Service) getScan(c *gin.Context) {
 		v.CommitSHA, v.Online, v.Files, v.Packages, v.Truncated = last.Commit, last.Online, last.Files, last.Packages, last.Truncated
 		v.Notes, v.Findings, v.Counts = last.Notes, last.Findings, count(last.Findings)
 	}
+	if app.Source != core.SourceGit {
+		v.CommitSHA = "" // it is our own mark there
+	}
 	httpx.OK(c, v)
 }
 
@@ -110,7 +113,7 @@ func (s *Service) startScan(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if app.Source != core.SourceGit || app.RepoID == "" {
+	if !app.HasCode() || (app.Source == core.SourceGit && app.RepoID == "") {
 		httpx.Fail(c, errUnsupported)
 		return
 	}
@@ -184,7 +187,7 @@ func (s *Service) listScans(c *gin.Context) {
 	}
 	items := []item{}
 	for _, a := range apps {
-		if a.Source != core.SourceGit || httpx.User(c).LevelOn(a) < core.LevelUse {
+		if !a.HasCode() || httpx.User(c).LevelOn(a) < core.LevelUse {
 			continue // there is nothing to scan in a ready-made image
 		}
 		one := item{AppID: a.ID, AppName: a.Name, Status: statusNever}

@@ -251,6 +251,48 @@ func (fakeSource) Checkout(_ context.Context, _, branch, sha, _ string, log io.W
 	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
 }
 
+// fakeCode keeps code that user_dev sent: by upload, then by app.
+type fakeCode struct {
+	mu   sync.Mutex
+	sent map[string]string
+	apps map[string]string
+}
+
+var errNoCode = core.Conflict("upload_gone", core.T("gone", "yok"))
+
+func (f *fakeCode) Waiting(_ context.Context, id, user string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sent[id] != user {
+		return errNoCode
+	}
+	return nil
+}
+func (f *fakeCode) Give(_ context.Context, id, user, app string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sent[id] != user || id == "code_late" {
+		return errNoCode
+	}
+	delete(f.sent, id)
+	f.apps[app] = id
+	return nil
+}
+func (f *fakeCode) Unpack(_ context.Context, app, dir string, log io.Writer) (core.Commit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.apps[app] == "" {
+		return core.Commit{}, core.Conflict("code_missing", core.T("missing", "eksik"))
+	}
+	_, _ = io.WriteString(log, "unpacked "+f.apps[app]+"\n")
+	return core.Commit{Message: f.apps[app]}, nil
+}
+func (f *fakeCode) TidyUploads(context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent["tidy"] = "asked"
+}
+
 type fakeRouter struct {
 	mu     sync.Mutex
 	routes []core.Route
@@ -333,6 +375,7 @@ type bench struct {
 	drv    *fakeDriver
 	router *fakeRouter
 	notes  *fakeNotifier
+	code   *fakeCode
 	good   string // address of a page that works
 	bad    string // address of a page that answers 500
 }
@@ -362,7 +405,7 @@ func newBench(t *testing.T) *bench {
 	t.Helper()
 	st, dir := testStore(t)
 	good := page(t, 200)
-	b := &bench{t: t, drv: newFakeDriver(good), router: &fakeRouter{}, notes: &fakeNotifier{}, good: good, bad: page(t, 500)}
+	b := &bench{t: t, drv: newFakeDriver(good), router: &fakeRouter{}, notes: &fakeNotifier{}, code: &fakeCode{sent: map[string]string{}, apps: map[string]string{}}, good: good, bad: page(t, 500)}
 	b.Service = b.open(st, dir)
 	b.recover(context.Background())
 	close(b.ready)
@@ -373,7 +416,7 @@ func newBench(t *testing.T) *bench {
 // open builds a service like cmd/gocker does, with short waiting times. Its background work ends with the test.
 func (b *bench) open(st *store.Store, dir string) *Service {
 	s := New(Options{
-		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Router: b.router,
+		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Code: b.code, Router: b.router,
 		Proxy: fakeProxy{}, Bus: events.New(), Notify: b.notes, Audit: st, DataDir: dir,
 		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
 	})

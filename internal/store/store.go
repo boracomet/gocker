@@ -128,7 +128,12 @@ CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions,
   requests INTEGER NOT NULL, refused INTEGER NOT NULL, failed INTEGER NOT NULL, bytes INTEGER NOT NULL, times TEXT NOT NULL,
   PRIMARY KEY (deployment_id, at)
 ) STRICT;
-CREATE INDEX traffic_versions_at ON traffic_versions(at);`
+CREATE INDEX traffic_versions_at ON traffic_versions(at);
+CREATE TABLE uploads ( -- code that people sent themselves; the files are in the folder uploads
+  id TEXT PRIMARY KEY, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, -- none until an app uses it
+  name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX uploads_app ON uploads(app_id);`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

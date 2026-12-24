@@ -24,6 +24,7 @@ type Options struct {
 	Drivers   *core.Drivers
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Source    core.SourceFetcher
+	Code      core.CodeKeeper // code that people sent themselves
 	Router    core.Router
 	Proxy     ProxyInfo
 	Bus       *events.Bus

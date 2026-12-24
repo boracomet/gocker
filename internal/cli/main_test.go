@@ -34,7 +34,7 @@ func newFake(t *testing.T) *fakePanel {
 	t.Cleanup(f.Close)
 	f.json("GET /me", `{"user":{"id":"usr_1","email":"bora@example.com","name":"Bora","roleId":"owner","roleName":"owner","caps":["*"]},"version":"1.2.3"}`)
 	f.json("GET /apps", `{"items":[
-		{"id":"app_blog","slug":"blog","name":"Blog","source":"git","state":"running","url":"https://blog.example.com","currentDeploymentId":"dep_12","current":{"id":"dep_12","number":12,"status":"live","trigger":"manual","commitSha":"a1b2c3d4e5f6","artifact":"img:12"},"health":{"en":"Running.","tr":"Çalışıyor."}},
+		{"id":"app_blog","slug":"blog","name":"Blog","tags":["web","client A"],"compose":{"file":"","service":"","trusted":false,"project":"","folder":""},"source":"git","state":"running","url":"https://blog.example.com","currentDeploymentId":"dep_12","current":{"id":"dep_12","number":12,"status":"live","trigger":"manual","commitSha":"a1b2c3d4e5f6","artifact":"img:12"},"health":{"en":"Running.","tr":"Çalışıyor."}},
 		{"id":"app_shop","slug":"shop","name":"Işık Dükkânı","source":"template","state":"crashed","url":"","health":{"en":"It crashed.","tr":"Çöktü."}}]}`)
 	return f
 }

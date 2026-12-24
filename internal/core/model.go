@@ -11,6 +11,7 @@ const (
 	SourceImage    = "image"
 	SourceTemplate = "template" // an image from the catalog, e.g. PostgreSQL
 	SourceCompose  = "compose"  // a compose file somebody typed, or a project that existed before
+	SourceUpload   = "upload"   // a folder or a packed file somebody sent
 
 	DriverDocker  = "docker"  // Docker or Podman
 	DriverProcess = "process" // directly on the machine, works without containers on every OS
@@ -72,6 +73,9 @@ type Compose struct {
 // OnMachine tells that the app can do more on the machine than run in containers of its own.
 func (a App) OnMachine() bool { return a.Driver == DriverProcess || a.Compose.Trusted }
 
+// HasCode tells whether Gocker makes the app from its code instead of taking a ready-made image.
+func (a App) HasCode() bool { return a.Source == SourceGit || a.Source == SourceUpload }
+
 // InsideName is what a service of a compose app is called in the network that all apps of a panel share.
 func InsideName(appID, service string) string { return strings.ToLower(appID + "-" + service) }
 
@@ -97,6 +101,14 @@ func (t Tags) List() []string {
 
 // MarshalJSON writes them as a list.
 func (t Tags) MarshalJSON() ([]byte, error) { return json.Marshal(t.List()) }
+
+// UnmarshalJSON reads that list, as the command line does.
+func (t *Tags) UnmarshalJSON(b []byte) error {
+	var list []string
+	err := json.Unmarshal(b, &list)
+	*t = Tags(strings.Join(list, ","))
+	return err
+}
 
 // Volume is storage that survives deployments.
 type Volume struct {

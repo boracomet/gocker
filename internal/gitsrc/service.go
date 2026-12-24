@@ -58,6 +58,10 @@ type Service struct {
 	strangers places        // the same for messages to addresses that belong to no webhook
 	inspector chan struct{} // limits temporary checkouts
 
+	uploadDir string          // holds the code people sent, "" = none can be kept
+	uploads   chan struct{}   // slots for receiving it
+	coming    map[string]bool // uploads that are not in the database yet
+
 	inspectDir string // holds temporary checkouts and nothing else, "" = the system's temporary folder
 	sweep      sync.Once
 
@@ -81,12 +85,14 @@ func New(o Options) *Service {
 		store: o.Store, audit: o.Audit, base: o.HookBase, detect: o.Detect, now: time.Now,
 		jobs:      make(chan pushJob, hookQueue),
 		inspector: make(chan struct{}, 2),
+		uploads:   make(chan struct{}, uploadsAtOnce),
+		coming:    map[string]bool{},
 		states:    map[string]*repoState{},
 		starts:    map[string]appStart{},
 		tokens:    map[string]appToken{},
 	}
 	if o.DataDir != "" {
-		s.inspectDir = filepath.Join(o.DataDir, "inspect")
+		s.inspectDir, s.uploadDir = filepath.Join(o.DataDir, "inspect"), filepath.Join(o.DataDir, "uploads")
 	}
 	api := &http.Transport{
 		Proxy:             http.ProxyFromEnvironment,
@@ -123,6 +129,8 @@ func (s *Service) hookBase() string {
 
 // Routes implements httpx.Module.
 func (s *Service) Routes(_, api *gin.RouterGroup) {
+	api.POST("/uploads", s.receiveUpload)
+	api.GET("/uploads/:id/inspect", s.inspectUpload)
 	acc := api.Group("/git/accounts", httpx.Need(core.CapReposManage))
 	acc.GET("", s.listAccounts)
 	acc.POST("", s.addAccount)

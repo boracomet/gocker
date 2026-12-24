@@ -19,7 +19,7 @@ func TestWrongUsage(t *testing.T) {
 	f := newFake(t)
 	signIn(t, f)
 	for _, args := range []string{
-		"deploy", "deploy blog shop", "deploy blog --commit", "deploy blog --no-wait=yes", "deploy blog --hunter2", "logs blog -n 0", "logs blog -n hunter2", "logs blog -n 5001",
+		"deploy", "deploy blog . shop", "create", "create blog . x", "create blog --port x", "create blog --port 70000", "deploy shop . --commit abc", "deploy blog --commit", "deploy blog --no-wait=yes", "deploy blog --hunter2", "logs blog -n 0", "logs blog -n hunter2", "logs blog -n 5001",
 		"rollback blog hunter2", "rollback blog -1", "env", "env blog hunter2", "env blog set", "env blog unset", "env blog set hun-ter2", "env blog set A=1 A=hunter2", "env blog unset A=hunter2",
 		"env blog set A B", "env blog --secret", "env blog set A=hunter2 --json", "env blog unset A --secret", "scan . --app blog", "scan --app blog --online", "scan a b", "status now", "login a b",
 		"login " + testToken, "login --token " + testToken, "login --token=" + testToken,

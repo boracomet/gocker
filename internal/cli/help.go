@@ -42,11 +42,24 @@ func commands() []command {
 			example: "gocker apps",
 		},
 		{
-			name: "deploy", usage: core.T("deploy <app> [--commit SHA] [--no-wait]", "deploy <uygulama> [--commit SHA] [--no-wait]"), min: 1, max: 1, run: (*session).deploy,
+			name: "create", usage: core.T("create <name> [folder] [--port 3000] [--no-container] [--no-wait]", "create <ad> [klasör] [--port 3000] [--no-container] [--no-wait]"), min: 1, max: 2, run: (*session).create,
+			about: core.T("make a new app from a folder on this computer", "bu bilgisayardaki bir klasörden yeni uygulama oluşturur"),
+			more: core.T(
+				"Takes the folder you are in or the one you name; a .zip or .tar.gz file works too. No Git repository is needed. What .gitignore names, node_modules and .env files are not sent.\nGocker recognises the usual kinds of projects and builds them itself. For everything else, put a Dockerfile into the folder.",
+				"Bulunduğunuz ya da yazdığınız klasörü alır; .zip veya .tar.gz dosyası da olur. Git deposu gerekmez. .gitignore'da yazanlar, node_modules ve .env dosyaları gönderilmez.\nGocker yaygın proje türlerini tanır ve kendisi hazırlar. Diğerleri için klasöre bir Dockerfile koyun."),
+			options: []option{
+				{"port", "3000", core.T("where your program answers; 0 = it has no web page", "programınızın yanıt verdiği port; 0 = web sayfası yok")},
+				{"no-container", "", core.T("run it directly on the panel's machine; your role must allow that", "panelin makinesinde doğrudan çalıştırır; rolünüz buna izin vermeli")},
+				noWait,
+			},
+			example: "gocker create blog .",
+		},
+		{
+			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
 			about: core.T("put the newest code of an app online", "bir uygulamanın en yeni kodunu yayına alır"),
 			more: core.T(
-				"Shows the log until the end. The exit code is 1 when the version did not go live.\n--commit is only for apps from a Git repository.",
-				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\n--commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
+				"Shows the log until the end. The exit code is 1 when the version did not go live.\nThe folder, or a .zip or .tar.gz file, is for apps you made from one: it is sent and takes the place of the older code. --commit is only for apps from a Git repository.",
+				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\nKlasör ya da .zip, .tar.gz dosyası, bir klasörden oluşturduğunuz uygulamalar içindir: gönderilir ve eski kodun yerini alır. --commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
 			options: []option{
 				{"commit", "SHA", core.T("this commit instead of the newest one: its full number, 40 characters", "en yenisi yerine bu commit: 40 karakterlik tam numarası")},
 				noWait,

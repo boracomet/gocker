@@ -22,7 +22,7 @@ export const noPort = () => t('Leave it empty if the program does not listen on 
 
 export const publicOnly = () => t('For a private image, an administrator adds its registry under Settings → Private images first.', 'Özel bir imaj için bir yönetici önce deposunu Ayarlar → Özel imajlar bölümünden ekler.');
 
-export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.driver === 'compose' ? 'stack' : a.source === 'git' ? 'code' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
+export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'template' ? ' warm' : '') }, icon(a.driver === 'compose' ? 'stack' : a.source === 'git' ? 'code' : a.source === 'upload' ? 'folder' : a.web ? 'globe' : a.source === 'template' ? 'database' : 'box'));
 
 // readOnly shows form fields that this person may look at but not change.
 export const readOnly = (...c) => h('fieldset', { class: 'form', disabled: true, style: 'border:0;padding:0;margin:0;min-width:0' }, c);
@@ -62,7 +62,7 @@ export function envEditor(items = [], stored = false, building = false, shared =
   const paste = () => dialog(t('Paste a .env file', '.env dosyası yapıştırın'), (close) => {
     const area = h('textarea', { class: 'input mono', rows: 10, placeholder: 'API_KEY=…\nDEBUG=false', 'aria-label': '.env' });
     return [h('p', { class: 'muted' }, t('One NAME=value per line. They are kept secret, except names such as VITE_… or NEXT_PUBLIC_…, which end up in public pages anyway.', 'Her satıra bir AD=değer. Gizli tutulurlar; yalnızca VITE_… ya da NEXT_PUBLIC_… gibi adlar gizlenmez, çünkü onlar zaten herkese açık sayfalara yazılır.')), area, h('div', { class: 'dlg-foot' }, btn(t('Add them', 'Ekle'), () => close(area.value), { kind: 'primary' }))];
-  }).then((text) => { for (const [key, value] of parseEnv(text || '')) { [...rows.children].find((r) => r.read().key === key)?.remove(); row({ key, value, secret: !PUBLIC.test(key) }); } });
+  }).then((text) => { for (const v of envFrom(text || '')) { [...rows.children].find((r) => r.read().key === v.key)?.remove(); row(v); } });
   const choose = () => dialog(t('Use a shared variable', 'Ortak değişken kullan'), (close) => form({ footClass: 'dlg-foot', label: t('Add', 'Ekle'), cancel: () => close(), onsubmit: (v) => close(v.shared) },
     field('shared', t('Shared variable', 'Ortak değişken'), { options: shared.map((v) => [v.key, v.key]), help: t('The app gets it under the same name; you can change the name afterwards.', 'Uygulama onu aynı adla alır; adı sonra değiştirebilirsiniz.') }))).then((key) => { const v = shared.find((x) => x.key === key); if (v) row({ key, secret: v.secret, shared: key }); });
   fill(box, rows, h('div', { class: 'row' }, btn(t('Add a variable', 'Değişken ekle'), () => row().focus(), { icon: 'plus', kind: 's' }), shared.length > 0 && btn(t('Use a shared one', 'Ortak olanı kullan'), choose, { kind: 's quiet' }), btn(t('Paste .env', '.env yapıştır'), paste, { kind: 's quiet' })));
@@ -73,6 +73,8 @@ export function envEditor(items = [], stored = false, building = false, shared =
     return list;
   } };
 }
+// envFrom makes variables from a .env file.
+export const envFrom = (text) => [...new Map(parseEnv(text).map(([key, value]) => [key, { key, value, secret: !PUBLIC.test(key) }])).values()];
 export function parseEnv(text) {
   const out = [], line = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\[^])*)"|'([^']*)'|([^\r\n]*))/gm;
   for (const [, key, double, single, plain] of text.matchAll(line)) {

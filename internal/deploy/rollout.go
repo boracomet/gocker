@@ -227,7 +227,7 @@ func (r *rollout) artifact(ctx context.Context) error {
 	case r.d.Artifact != "":
 		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
 		return nil
-	case r.app.Source == core.SourceGit || r.app.Source == core.SourceCompose:
+	case r.app.HasCode() || r.app.Source == core.SourceCompose:
 		err = r.build(ctx)
 	default:
 		r.say(core.Tf("Downloading %s", "%s indiriliyor", r.app.Image))
@@ -270,7 +270,13 @@ func (r *rollout) build(ctx context.Context) error {
 		}
 		return r.make(ctx, dir)
 	}
-	commit, err := r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
+	var commit core.Commit
+	var err error
+	if r.app.Source == core.SourceUpload {
+		commit, err = r.s.o.Code.Unpack(ctx, r.app.ID, dir, r.log)
+	} else {
+		commit, err = r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
+	}
 	if err != nil {
 		return plain(err, "checkout_failed", core.T(
 			"We could not get the code. Check that the repository is still connected and that the branch exists.",
