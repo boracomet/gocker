@@ -27,13 +27,15 @@ function words(line) {
 }
 
 export async function tasks(a, id, signal, refresh) {
-  const path = `/apps/${a.id}/tasks`, base = `#/apps/${a.id}/tasks`;
+  const path = `/apps/${a.id}/tasks`, base = `#/apps/${a.id}/tasks`, multi = a.driver === 'compose', where = (x) => multi && ' · ' + (x.service || a.compose.service);
   // Something that runs is looked at again soon.
   const again = (soon) => { const timer = setTimeout(() => { if (!document.hidden && !document.querySelector('dialog[open]')) refresh(); else again(soon); }, soon ? 2000 : 30000); signal.addEventListener('abort', () => clearTimeout(timer), { once: true }); };
   const start = (x) => async () => { await post(`${path}/${x.id}/run`); toast(t('Started', 'Başlatıldı')); refresh(); };
   return id ? one() : list();
 
-  function edit(x, zone) {
+  async function edit(x, zone) {
+    const { items: found } = multi ? await get(`/apps/${a.id}/services`, { signal }).catch(() => ({ items: [] })) : { items: [] };
+    const now = x?.service || a.compose?.service || '', names = [...new Set([...found.map((p) => p.service), now])].filter(Boolean);
     return dialog(x ? t('Change task', 'Görevi değiştir') : t('New task', 'Yeni görev'), (close) => {
       const [min, hour, , , wd] = (x?.schedule || '0 3 * * *').split(' '), known = !x || words(x.schedule) !== x.schedule;
       const kind = !x ? 'day' : !known ? 'own' : hour === '*' ? (min.startsWith('*') ? 'minutes' : 'hour') : wd === '*' ? 'day' : 'week';
@@ -49,11 +51,12 @@ export async function tasks(a, id, signal, refresh) {
       return form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
         const [hh, mm] = (v.time || '03:00').split(':').map(Number);
         const schedule = { minutes: v.minutes === '1' ? '* * * * *' : `*/${v.minutes} * * * *`, hour: `${kind === 'hour' ? min : 0} * * * *`, day: `${mm} ${hh} * * *`, week: `${mm} ${hh} * * ${v.weekday}`, own: v.schedule }[v.kind];
-        const b = { name: v.name, command: v.command, schedule, timeout: v.timeout * 60, enabled: v.enabled };
+        const b = { name: v.name, command: v.command, service: v.service, schedule, timeout: v.timeout * 60, enabled: v.enabled };
         await (x ? put(`${path}/${x.id}`, b) : post(path, b));
         close(); refresh();
       } },
       field('command', t('Command', 'Komut'), { mono: true, rows: 3, required: true, value: x?.command, placeholder: 'npm run cleanup', help: t('It runs inside the container of this app, with the same variables.', 'Bu uygulamanın konteynerinin içinde, aynı değişkenlerle çalışır.') }),
+      multi && field('service', t('Service', 'Servis'), names.length ? { value: now || names[0], options: names.map((n) => [n, n]), help: t('The command runs in this one.', 'Komut bunun içinde çalışır.') } : { mono: true, required: true, help: t('The command runs in this one.', 'Komut bunun içinde çalışır.') }),
       field('name', t('Name', 'Ad'), { value: x?.name, maxlength: 60, placeholder: t('Optional', 'İsteğe bağlı') }),
       field('kind', t('When', 'Ne zaman'), { value: kind, onchange: (e) => show(e.target.value), options: [['minutes', t('Every few minutes', 'Birkaç dakikada bir')], ['hour', t('Every hour', 'Her saat')], ['day', t('Every day', 'Her gün')], ['week', t('Every week', 'Her hafta')], ['own', t('Own schedule (cron)', 'Kendi zamanlamam (cron)')]] }),
       parts.minutes, parts.week, parts.time, parts.own,
@@ -69,7 +72,7 @@ export async function tasks(a, id, signal, refresh) {
     const add = btn(t('New task', 'Yeni görev'), () => edit(null, time), { kind: 'primary', icon: 'plus' });
     if (!items.length) return h('div', { class: 'card' }, empty(t('No tasks yet', 'Henüz görev yok'), t('Let a command run by itself, for example every night: clean up, send reports, fetch new data. You are told when it fails.', 'Bir komut kendiliğinden çalışsın, örneğin her gece: temizlik yapsın, rapor göndersin, yeni veri çeksin. Başarısız olursa size haber verilir.'), add));
     return h('div', { class: 'stack' }, h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Commands that run inside this app at the times you choose.', 'Seçtiğiniz zamanlarda bu uygulamanın içinde çalışan komutlar.')), add),
-      h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((x) => h('a', { href: `${base}/${x.id}` }, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.name), h('div', { class: 'small muted' }, words(x.schedule), x.last && ' · ' + ago(x.last.startedAt))), x.last && ended(x.last), !x.enabled && status('', t('Off', 'Kapalı')))))));
+      h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((x) => h('a', { href: `${base}/${x.id}` }, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.name), h('div', { class: 'small muted' }, words(x.schedule), where(x), x.last && ' · ' + ago(x.last.startedAt))), x.last && ended(x.last), !x.enabled && status('', t('Off', 'Kapalı')))))));
   }
 
   async function one() {
@@ -88,7 +91,7 @@ export async function tasks(a, id, signal, refresh) {
     return h('div', { class: 'stack' },
       h('section', { class: 'card stack-s' }, h('div', { class: 'between' }, h('h2', { class: 'break' }, x.name), h('div', { class: 'row' }, running ? btn(t('Stop', 'Durdur'), stop, { kind: 's' }) : btn(t('Run now', 'Şimdi çalıştır'), start(x), { kind: 's primary' }), btn(t('Change', 'Değiştir'), () => edit(x, time), { kind: 's' }), btn('', remove, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }))),
         h('pre', { class: 'log', style: 'min-height:0', tabindex: '0', 'aria-label': t('Command', 'Komut') }, x.command),
-        h('p', { class: 'small muted' }, words(x.schedule), ' · ', x.nextAt ? t('next time {0}', 'sıradaki: {0}', dateTime(x.nextAt)) : t('switched off', 'kapalı'))),
+        h('p', { class: 'small muted' }, words(x.schedule), where(x), ' · ', x.nextAt ? t('next time {0}', 'sıradaki: {0}', dateTime(x.nextAt)) : t('switched off', 'kapalı'))),
       card(t('History', 'Geçmiş'), runs.length ? h('div', { class: 'list' }, runs.map(row)) : h('p', { class: 'muted' }, t('It has not run yet.', 'Henüz çalışmadı.'))));
   }
 }

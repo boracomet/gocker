@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 )
@@ -104,17 +105,18 @@ func (s *Service) index(c *gin.Context) {
 type input struct {
 	Name     string `json:"name"`
 	Command  string `json:"command"`
+	Service  string `json:"service"`
 	Schedule string `json:"schedule"`
 	Timeout  int    `json:"timeout"`
 	Enabled  bool   `json:"enabled"`
 }
 
-func (s *Service) read(c *gin.Context) (t task, ok bool) {
+func (s *Service) read(c *gin.Context, a core.App) (t task, ok bool) {
 	in := input{Timeout: 3600, Enabled: true}
 	if !httpx.Bind(c, &in) {
 		return t, false
 	}
-	t = task{Name: strings.TrimSpace(in.Name), Command: strings.TrimSpace(strings.ReplaceAll(in.Command, "\r\n", "\n")), Schedule: strings.Join(strings.Fields(in.Schedule), " "), Timeout: in.Timeout, Enabled: in.Enabled}
+	t = task{Name: strings.TrimSpace(in.Name), Command: strings.TrimSpace(strings.ReplaceAll(in.Command, "\r\n", "\n")), Service: in.Service, Schedule: strings.Join(strings.Fields(in.Schedule), " "), Timeout: in.Timeout, Enabled: in.Enabled}
 	err := func() error {
 		if t.Command == "" || len(t.Command) > 4000 || strings.ContainsRune(t.Command, 0) {
 			return core.Bad("command", "bad_command", core.Tf("Type a command of at most %d characters.", "En fazla %d karakterlik bir komut yazın.", 4000))
@@ -130,6 +132,14 @@ func (s *Service) read(c *gin.Context) (t task, ok bool) {
 		}
 		if t.Timeout < 1 || t.Timeout > 86400 {
 			return core.Bad("timeout", "bad_timeout", core.T("Choose between 1 second and 24 hours.", "1 saniye ile 24 saat arasında seçin."))
+		}
+		switch {
+		case t.Service != "" && (a.Driver != core.DriverCompose || !compose.ServiceName.MatchString(t.Service)):
+			return core.Bad("service", "no_such_service", core.T("Choose one of the app's services.", "Uygulamanın servislerinden birini seçin."))
+		case t.Service == "" && a.Driver == core.DriverCompose && a.Compose.Service == "":
+			return errNoPart
+		case t.Service == a.Compose.Service:
+			t.Service = "" // so that it follows when this changes
 		}
 		line, err := parse(t.Schedule)
 		if err != nil || len(t.Schedule) > 200 {
@@ -158,7 +168,7 @@ func (s *Service) create(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	t, ok := s.read(c)
+	t, ok := s.read(c, a)
 	if !ok {
 		return
 	}
@@ -172,8 +182,8 @@ func (s *Service) create(c *gin.Context) {
 		if n >= perApp {
 			return core.Conflict("too_many_tasks", core.Tf("An app can have at most %d tasks.", "Bir uygulamanın en fazla %d görevi olabilir.", perApp))
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO app_tasks (`+cols+`) VALUES (?,?,?,?,?,?,?,?)`,
-			t.ID, t.AppID, t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.CreatedAt)
+		_, err := tx.ExecContext(ctx, `INSERT INTO app_tasks (`+cols+`) VALUES (?,?,?,?,?,?,?,?,?)`,
+			t.ID, t.AppID, t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.CreatedAt, t.Service)
 		return err
 	})
 	if err != nil {
@@ -194,13 +204,13 @@ func (s *Service) update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	t, ok := s.read(c)
+	t, ok := s.read(c, a)
 	if !ok {
 		return
 	}
 	t.ID, t.AppID, t.CreatedAt = old.ID, old.AppID, old.CreatedAt
-	if _, err := s.st.DB.ExecContext(c.Request.Context(), `UPDATE app_tasks SET name=?, command_enc=?, schedule=?, timeout=?, enabled=? WHERE id=?`,
-		t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.ID); err != nil {
+	if _, err := s.st.DB.ExecContext(c.Request.Context(), `UPDATE app_tasks SET name=?, command_enc=?, schedule=?, timeout=?, enabled=?, service=? WHERE id=?`,
+		t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.Service, t.ID); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

@@ -338,8 +338,8 @@ All need *manage* on the app. The commands run with `/bin/sh -c` inside its runn
 
 | Route | Body → answer |
 |---|---|
-| `GET /apps/:id/tasks` | → `{items: [Task], possible: bool, time: "15:04 MST"}`; Task: `{id, name, command, schedule, timeout, enabled, createdAt, nextAt, last: Run\|null}` |
-| `POST /apps/:id/tasks`, `PUT /apps/:id/tasks/:task` | `{name?, command, schedule, timeout?: seconds, enabled?}` → `{item: Task}`; `schedule` has the five fields of cron, or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. 400 `bad_schedule`, `never`; 409 `too_many_tasks` (50 per app) |
+| `GET /apps/:id/tasks` | → `{items: [Task], possible: bool, time: "15:04 MST"}`; Task: `{id, name, command, service, schedule, timeout, enabled, createdAt, nextAt, last: Run\|null}` |
+| `POST /apps/:id/tasks`, `PUT /apps/:id/tasks/:task` | `{name?, command, service?, schedule, timeout?: seconds, enabled?}` → `{item: Task}`; `service` chooses one in an app of several containers, `""` is the one that answers the visitors (400 `no_part` when there is none, `no_such_service`); `schedule` has the five fields of cron, or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. 400 `bad_schedule`, `never`; 409 `too_many_tasks` (50 per app) |
 | `DELETE /apps/:id/tasks/:task` | also ends a run that is under way |
 | `POST /apps/:id/tasks/:task/run`, `…/stop` | `run` answers `{run: id}` at once; 409 `task_running` |
 | `GET /apps/:id/tasks/:task/runs` | → `{item: Task, runs: [Run]}`, the newest 30; Run: `{id, status: "running"\|"ok"\|"failed"\|"timeout"\|"stopped"\|"skipped"\|"interrupted", byHand, code, problem: Text, startedAt, endedAt}` |

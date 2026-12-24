@@ -224,9 +224,12 @@ CREATE TABLE app_previews ( -- apps that get a copy for every open change reques
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, rules_enc TEXT NOT NULL -- core.PreviewRules as JSON
 ) STRICT;`
 
+const version04 = `
+ALTER TABLE app_tasks ADD COLUMN service TEXT NOT NULL DEFAULT ''; -- of a project of several containers, '' = the one that answers the visitors`
+
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last}
+var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

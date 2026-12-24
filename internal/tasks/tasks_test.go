@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +37,9 @@ func (b *box) Exec(ctx context.Context, id string, s core.ExecSpec) (int, error)
 	b.mu.Lock()
 	b.ran = append(b.ran, id+" "+strings.Join(s.Cmd, "|"))
 	b.mu.Unlock()
+	if strings.HasSuffix(id, "/gone") {
+		return 0, core.ErrNotFound
+	}
 	switch cmd := s.Cmd[2]; cmd {
 	case "wait":
 		<-ctx.Done()
@@ -353,10 +357,12 @@ func TestTaskOnServer(t *testing.T) {
 	}
 }
 
-// Commands of a project run in the part that answers visitors. A trusted project can reach the machine from there.
+// Commands of a project run in the service somebody chose, or in the one that answers visitors. A trusted project can reach
+// the machine from there.
 func TestTasksOfAProject(t *testing.T) {
 	w := setup(t)
-	w.s.o.Drivers.Set(core.DriverCompose, &box{list: []core.Instance{{ID: "c1", AppID: "c1", Running: true}, {ID: "c2", AppID: "c2", Running: true}}})
+	b := &box{list: []core.Instance{{ID: "c1", AppID: "c1"}, {ID: "c2", AppID: "c2", Running: true}}} // a part of c1 is broken
+	w.s.o.Drivers.Set(core.DriverCompose, b)
 	for id, c := range map[string]core.Compose{"c1": {Service: "web"}, "c2": {Service: "web", Trusted: true}, "c3": {}} {
 		if err := w.s.st.CreateApp(t.Context(), core.App{ID: id, Slug: id, Name: id, Source: core.SourceCompose, Driver: core.DriverCompose, Compose: c, CreatedBy: "u2", Desired: core.StateRunning}, nil, nil); err != nil {
 			t.Fatal(err)
@@ -366,8 +372,43 @@ func TestTasksOfAProject(t *testing.T) {
 	if code := w.do("POST", "/apps/c2/tasks", body, nil); code != 200 {
 		t.Errorf("a trusted project, by an administrator: %d", code)
 	}
-	if code := w.do("POST", "/apps/c3/tasks", body, nil); code != 409 {
-		t.Errorf("a project without such a part: %d", code)
+	if code := w.do("POST", "/apps/c3/tasks", body, nil); code != 400 {
+		t.Errorf("a project where nothing answers visitors, and no service: %d", code)
+	}
+	for path, want := range map[string]string{"/apps/c1/tasks web": "", "/apps/c1/tasks db": "db", "/apps/c3/tasks worker": "worker", "/apps/c1/tasks a/b": "400", "/apps/a/tasks db": "400"} {
+		path, service, _ := strings.Cut(path, " ")
+		var made struct{ Item task }
+		code := w.do("POST", path, `{"command":"ok","schedule":"@daily","service":"`+service+`"}`, &made)
+		if want == "400" && code != 400 || want != "400" && (code != 200 || made.Item.Service != want) {
+			t.Errorf("%s %s: %d %q", path, service, code, made.Item.Service)
+		}
+		if code != 200 {
+			continue
+		}
+		var list struct {
+			Items    []task
+			Possible bool
+		}
+		if w.do("GET", path, "", &list); !list.Possible || !slices.ContainsFunc(list.Items, func(x task) bool { return x.ID == made.Item.ID && x.Service == want }) {
+			t.Errorf("%s: %+v", path, list)
+		}
+	}
+	for _, x := range []struct {
+		service, desired, main, ran, problem string
+	}{
+		{"", core.StateRunning, "web", "c1 /bin/sh|-c|ok", ""},
+		{"db", core.StateRunning, "web", "c1/db /bin/sh|-c|ok", ""},
+		{"db", core.StateRunning, "", "c1/db /bin/sh|-c|ok", ""},
+		{"db", core.StateStopped, "web", "", "not_running"},
+		{"", core.StateRunning, "", "", "no_part"},
+		{"gone", core.StateRunning, "web", "c1/gone /bin/sh|-c|ok", "no_part"},
+	} {
+		b.ran = nil
+		_, err := w.s.exec(t.Context(), core.App{ID: "c1", Driver: core.DriverCompose, Desired: x.desired, Compose: core.Compose{Service: x.main}}, task{Command: "ok", Service: x.service, Timeout: 5}, &tail{})
+		var known *core.Error
+		if got := strings.Join(b.ran, " "); got != x.ran || (err == nil) != (x.problem == "") || errors.As(err, &known) && known.Code != x.problem {
+			t.Errorf("%+v: %q, %v", x, got, err)
+		}
 	}
 	for _, p := range []*core.Principal{
 		{UserID: "u2", Caps: []core.Cap{core.CapAppsCreate}}, // made it, before it was trusted

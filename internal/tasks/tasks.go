@@ -2,6 +2,7 @@
 package tasks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -39,6 +40,7 @@ type task struct {
 	AppID     string `json:"-"`
 	Name      string `json:"name"`
 	Command   string `json:"command"`
+	Service   string `json:"service"` // of a project of several containers, "" is the one that answers the visitors
 	Schedule  string `json:"schedule"`
 	Timeout   int    `json:"timeout"` // seconds
 	Enabled   bool   `json:"enabled"`
@@ -269,9 +271,7 @@ var (
 	errNoContainer = core.Conflict("no_container", core.T(
 		"This app runs directly on the machine. Scheduled tasks are only there for apps in a container; on the machine itself, cron does the same.",
 		"Bu uygulama doğrudan makinede çalışıyor. Zamanlanmış görevler yalnızca konteynerdeki uygulamalar içindir; makinenin kendisinde aynı işi cron yapar."))
-	errNoPart = core.Conflict("no_part", core.T(
-		"Tasks run in the part of the project that answers visitors. Choose one in the settings of the app first.",
-		"Görevler, projenin ziyaretçilere yanıt veren parçasında çalışır. Önce uygulamanın ayarlarından bir parça seçin."))
+	errNoPart = core.Bad("service", "no_part", core.T("Choose the service the command runs in.", "Komutun çalışacağı servisi seçin."))
 )
 
 type execer interface {
@@ -279,16 +279,33 @@ type execer interface {
 	core.Execer
 }
 
-// execer is what runs the commands. In a project of several containers they run in the one that answers the visitors.
+// execer is what runs the commands.
 func (s *Service) execer(app core.App) (execer, error) {
 	drv, ok := s.o.Drivers.Get(app.Place()).(execer)
-	switch {
-	case !ok:
+	if !ok {
 		return nil, errNoContainer
-	case app.Driver == core.DriverCompose && app.Compose.Service == "":
-		return nil, errNoPart
 	}
 	return drv, nil
+}
+
+// container finds where a task runs. In a project of several containers its service is enough: one can work while another
+// does not.
+func container(ctx context.Context, drv core.Driver, app core.App, service string) (id string, err error) {
+	switch {
+	case app.Driver != core.DriverCompose:
+		id, err = core.LiveInstance(ctx, drv, app)
+	case service == "" && app.Compose.Service == "":
+		return "", errNoPart
+	case app.Desired != core.StateRunning:
+	case service == "":
+		id = app.ID
+	default:
+		id = app.ID + "/" + service
+	}
+	if err == nil && id == "" {
+		err = errNotRunning
+	}
+	return id, err
 }
 
 func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (int, error) {
@@ -296,12 +313,9 @@ func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (in
 	if err != nil {
 		return 0, err
 	}
-	id, err := core.LiveInstance(ctx, drv, app)
+	id, err := container(ctx, drv, app, t.Service)
 	if err != nil {
 		return 0, err
-	}
-	if id == "" {
-		return 0, errNotRunning
 	}
 	w, err := s.o.Lines(ctx, app.ID, out.add)
 	if err != nil {
@@ -314,6 +328,9 @@ func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (in
 	code, err := drv.Exec(ctx, id, core.ExecSpec{Cmd: []string{"/bin/sh", "-c", t.Command}, Stdout: both, Stderr: both})
 	if ctx.Err() != nil {
 		err = context.Cause(ctx)
+	} else if errors.Is(err, core.ErrNotFound) && app.Driver == core.DriverCompose {
+		err = core.Conflict("no_part", core.Tf("The project has no service “%s” right now. Choose another one for this task, or publish the project again.",
+			"Projede şu anda “%s” adında bir servis yok. Bu görev için başka bir servis seçin ya da projeyi yeniden yayınlayın.", cmp.Or(t.Service, app.Compose.Service)))
 	}
 	return code, err
 }
@@ -387,7 +404,7 @@ func (s *Service) finish(ctx context.Context, t task, r record, output string) b
 	return err == nil && n > 0
 }
 
-const cols = `id, app_id, name, command_enc, schedule, timeout, enabled, created_at`
+const cols = `id, app_id, name, command_enc, schedule, timeout, enabled, created_at, service`
 
 // commandScope ties a sealed command to its task: people write passwords into commands.
 func commandScope(id string) string { return "task:" + id }
@@ -402,7 +419,7 @@ func (s *Service) list(ctx context.Context, where string, args ...any) ([]task, 
 	for rows.Next() {
 		var t task
 		var sealed string
-		if err := rows.Scan(&t.ID, &t.AppID, &t.Name, &sealed, &t.Schedule, &t.Timeout, &t.Enabled, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.AppID, &t.Name, &sealed, &t.Schedule, &t.Timeout, &t.Enabled, &t.CreatedAt, &t.Service); err != nil {
 			return nil, err
 		}
 		if t.Command, err = s.st.Box.Open(commandScope(t.ID), sealed); err != nil {
