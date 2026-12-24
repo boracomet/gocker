@@ -301,6 +301,9 @@ func (s site) waitLiveWithin(number int, limit time.Duration) {
 	}()
 	eventually(s.t, fmt.Sprintf("version %d to be live", number), limit, func() bool {
 		last = s.view()
+		if last.Item.State == "failed" && strings.Contains(last.Item.Health.En, "allows only a few requests per hour") {
+			s.t.Skip("others with the address of this machine have used up what GitHub allows without an account")
+		}
 		return last.Item.State == "running" && last.Item.Current != nil && last.Item.Current.Number == number
 	})
 }

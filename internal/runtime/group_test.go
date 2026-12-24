@@ -111,6 +111,30 @@ func TestStopReachesDaemons(t *testing.T) {
 	}
 }
 
+// The first program may end by itself in the moment in which the app is stopped. What it left behind is stopped all the same.
+func TestEndAfterTheFirstProgram(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the job object holds everything there")
+	}
+	for _, grace := range []time.Duration{0, 5 * time.Second} {
+		dir := t.TempDir()
+		cmd := shellCommand(self("daemon"))
+		cmd.Dir = dir
+		var out bytes.Buffer
+		c, err := startChild(cmd, &out, func() string { return dir })
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-c.exited
+		child := pidIn(out.String())
+		if child <= 0 || gone(child) {
+			t.Fatalf("no daemon: %q", out.String())
+		}
+		c.end(grace)
+		eventually(t, "the daemon is gone after "+grace.String(), func() bool { return gone(child) })
+	}
+}
+
 func TestNoTerminalForPrograms(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		t.Skip("there is no /dev/tty")
