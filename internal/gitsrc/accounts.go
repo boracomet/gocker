@@ -31,13 +31,14 @@ type account struct {
 	Installed bool   `json:"installed"` // the repositories were chosen
 	ManageURL string `json:"manageUrl"` // where they are chosen
 	Follow    bool   `json:"follow"`    // new repositories are added by themselves
+	BaseURL   string `json:"baseUrl"`   // of a server that is not github.com
 }
 
-const accountCols = `id, provider, name, login, created_at, last_ok_at, last_error, app_id, app_slug, installation_id, manage_url`
+const accountCols = `id, provider, name, login, created_at, last_ok_at, last_error, app_id, app_slug, installation_id, manage_url, base_url`
 
 func scanAccount(row interface{ Scan(...any) error }, locale string) (a account, err error) {
 	var app, slug, installation string
-	err = row.Scan(&a.ID, &a.Provider, &a.Name, &a.Login, &a.CreatedAt, &a.LastOKAt, &a.LastError, &app, &slug, &installation, &a.ManageURL)
+	err = row.Scan(&a.ID, &a.Provider, &a.Name, &a.Login, &a.CreatedAt, &a.LastOKAt, &a.LastError, &app, &slug, &installation, &a.ManageURL, &a.BaseURL)
 	a.LastError = unpackText(a.LastError).In(locale)
 	if a.App, a.Installed = app != "", installation != ""; a.App && a.ManageURL == "" {
 		a.ManageURL = installURL(slug)
@@ -80,21 +81,29 @@ func (s *Service) listAccounts(c *gin.Context) {
 
 var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{20,1000}$`)
 
-// addAccount connects a GitHub account. With accountId it gives that account a new token, which is how an
+type newAccount struct {
+	Provider  string `json:"provider"`
+	BaseURL   string `json:"baseUrl"` // of a server that is not github.com
+	Token     string `json:"token"`
+	AccountID string `json:"accountId"`
+}
+
+// addAccount connects a Git account. With accountId it gives that account a new token, which is how an
 // expired one is renewed without touching the repositories. Without it a second token of the same person is
 // an account of its own: GitHub limits the recommended kind of token to one owner, so whoever has personal
 // repositories and an organisation needs two.
 func (s *Service) addAccount(c *gin.Context) {
-	var in struct {
-		Provider  string `json:"provider"`
-		Token     string `json:"token"`
-		AccountID string `json:"accountId"`
-	}
+	var in newAccount
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	if in.Provider != providerGitHub {
-		httpx.Fail(c, core.Bad("provider", "provider_unknown", core.T("Only GitHub accounts can be connected.", "Yalnızca GitHub hesapları bağlanabilir.")))
+	switch in.Provider {
+	case providerGitHub:
+	case providerGit:
+		s.renewPassword(c, in)
+		return
+	default:
+		s.addServer(c, in)
 		return
 	}
 	in.Token = strings.TrimSpace(in.Token)
@@ -113,8 +122,13 @@ func (s *Service) addAccount(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	s.keepAccount(c, account{Provider: providerGitHub, Name: u.Name, Login: u.Login}, in.Token, in.AccountID, tokenWarnings(h, s.now()))
+}
+
+// keepAccount saves an account that was just seen to work, and answers.
+func (s *Service) keepAccount(c *gin.Context, a account, token, id string, warnings []core.Text) {
 	ctx := context.WithoutCancel(c.Request.Context())
-	a, renewed, err := s.saveAccount(ctx, u, in.Token, in.AccountID)
+	a, renewed, err := s.saveAccount(ctx, a, token, id)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -125,14 +139,38 @@ func (s *Service) addAccount(c *gin.Context) {
 		s.checkSoon()
 	}
 	s.audit.Record(ctx, httpx.User(c), action, "git_account", a.ID, map[string]any{"name": a.Login, "provider": a.Provider})
-	httpx.OK(c, gin.H{"item": a, "warnings": tokenWarnings(h, s.now())})
+	if warnings == nil {
+		warnings = []core.Text{}
+	}
+	httpx.OK(c, gin.H{"item": a, "warnings": warnings})
+}
+
+// renewPassword gives an account of a plain Git server, which came with its first repository, a new token.
+func (s *Service) renewPassword(c *gin.Context, in newAccount) {
+	ctx := c.Request.Context()
+	a, err := scanAccount(s.store.DB.QueryRowContext(ctx, `SELECT `+accountCols+` FROM git_accounts WHERE id=? AND provider=?`, in.AccountID, providerGit), httpx.User(c).Locale)
+	if err = store.NotFound(err); err == nil && !anyToken.MatchString(strings.TrimSpace(in.Token)) {
+		err = core.Bad("token", "token_invalid", core.T("This does not look like a token. Copy it again.", "Bu bir anahtara benzemiyor. Yeniden kopyalayın."))
+	}
+	var one string
+	if err == nil { // such a server cannot be asked about an account, only about a repository
+		err = s.store.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(clone_url),'') FROM repos WHERE account_id=?`, a.ID).Scan(&one)
+	}
+	if err == nil && one != "" {
+		_, err = s.git.as(access{user: a.Login, secret: strings.TrimSpace(in.Token)}).refs(ctx, one)
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.keepAccount(c, a, strings.TrimSpace(in.Token), a.ID, nil)
 }
 
 // saveAccount stores a token. id names the account to renew. Without it, an account of the same person is
 // renewed when GitHub refuses its token anyway; in every other case the token is a new account.
-func (s *Service) saveAccount(ctx context.Context, u ghUser, token, id string) (a account, renewed bool, err error) {
+func (s *Service) saveAccount(ctx context.Context, a account, token, id string) (_ account, renewed bool, err error) {
 	now := s.now().UnixMilli()
-	a = account{ID: core.NewID("git"), Provider: providerGitHub, Name: oneLine(u.Name, 100), Login: oneLine(u.Login, 100), CreatedAt: now, LastOKAt: now}
+	a.ID, a.Name, a.Login, a.CreatedAt, a.LastOKAt, a.LastError = core.NewID("git"), oneLine(a.Name, 100), oneLine(a.Login, 100), now, now, ""
 	if a.Name == "" {
 		a.Name = a.Login
 	}
@@ -145,12 +183,12 @@ func (s *Service) saveAccount(ctx context.Context, u ghUser, token, id string) (
 			}
 			if !strings.EqualFold(login, a.Login) {
 				return core.Bad("token", "token_other_account", core.Tf(
-					"This token belongs to “%s”, but the account is “%s”. Create the token while you are signed in to GitHub as that person.",
-					"Bu anahtar “%s” hesabına ait, bağlı hesap ise “%s”. Anahtarı GitHub'da o hesapla giriş yapmışken oluşturun.", a.Login, login))
+					"This token belongs to “%s”, but the account is “%s”. Create the token while you are signed in there as that person.",
+					"Bu anahtar “%s” hesabına ait, bağlı hesap ise “%s”. Anahtarı orada o hesapla giriş yapmışken oluşturun.", a.Login, login))
 			}
 			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE id=?`, id).Scan(&a.ID, &a.CreatedAt)
 		} else {
-			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE provider=? AND login=? COLLATE NOCASE AND app_id='' AND last_error<>'' ORDER BY created_at LIMIT 1`, a.Provider, a.Login).Scan(&a.ID, &a.CreatedAt)
+			err = tx.QueryRowContext(ctx, `SELECT id, created_at FROM git_accounts WHERE provider=? AND base_url=? AND login=? COLLATE NOCASE AND app_id='' AND (last_error<>'' OR base_url<>'') ORDER BY created_at LIMIT 1`, a.Provider, a.BaseURL, a.Login).Scan(&a.ID, &a.CreatedAt)
 		}
 		if renewed = err == nil; renewed {
 			_, err = tx.ExecContext(ctx, `UPDATE git_accounts SET name=?, token_enc=?, last_ok_at=?, last_error='' WHERE id=?`, a.Name, s.store.Box.Seal(tokenScope(a.ID), token), now, a.ID)
@@ -158,7 +196,7 @@ func (s *Service) saveAccount(ctx context.Context, u ghUser, token, id string) (
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO git_accounts (id, provider, name, login, token_enc, created_at, last_ok_at) VALUES (?,?,?,?,?,?,?)`, a.ID, a.Provider, a.Name, a.Login, s.store.Box.Seal(tokenScope(a.ID), token), now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO git_accounts (id, provider, base_url, name, login, token_enc, created_at, last_ok_at) VALUES (?,?,?,?,?,?,?,?)`, a.ID, a.Provider, a.BaseURL, a.Name, a.Login, s.store.Box.Seal(tokenScope(a.ID), token), now, now)
 		return err
 	})
 	return a, renewed, err
@@ -242,7 +280,7 @@ type remoteRepo struct {
 }
 
 const (
-	searchPages = 10 // GitHub pages one search looks through
+	searchPages = 10 // pages one search looks through
 	searchHits  = 30 // enough to fill the list
 )
 
@@ -264,7 +302,7 @@ func (s *Service) accountRepos(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	token, err := s.accountToken(ctx, id)
+	src, err := s.source(ctx, id)
 	if err != nil {
 		s.noteAccount(ctx, id, err)
 		httpx.Fail(c, err)
@@ -286,7 +324,7 @@ func (s *Service) accountRepos(c *gin.Context) {
 	next := page
 	for range searchPages {
 		var list []ghRepo
-		list, next, err = s.gh.repos(ctx, token, next)
+		list, next, err = s.page(ctx, src, next)
 		s.noteAccount(ctx, id, err)
 		if err != nil {
 			httpx.Fail(c, err)
@@ -296,8 +334,12 @@ func (s *Service) accountRepos(c *gin.Context) {
 			if q != "" && !strings.Contains(strings.ToLower(r.FullName), q) {
 				continue
 			}
+			address := r.URL
+			if address == "" {
+				address = githubURL(r.FullName)
+			}
 			items = append(items, remoteRepo{FullName: r.FullName, Private: r.Private, DefaultBranch: r.DefaultBranch, Description: oneLine(r.Description, 200),
-				PushedAt: millis(r.PushedAt), ConnectedID: connected[strings.ToLower(githubURL(r.FullName))]})
+				PushedAt: millis(r.PushedAt), ConnectedID: connected[strings.ToLower(address)]})
 		}
 		if next == 0 || q == "" || len(items) >= searchHits {
 			break

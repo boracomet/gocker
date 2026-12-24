@@ -23,15 +23,15 @@ const (
 )
 
 // everyRepo lists what an account can see, page by page, until take returns false.
-func (s *Service) everyRepo(ctx context.Context, accountID string, take func(token string, r ghRepo) (more bool, err error)) error {
-	token, err := s.accountToken(ctx, accountID)
+func (s *Service) everyRepo(ctx context.Context, accountID string, take func(src source, r ghRepo) (more bool, err error)) error {
+	src, err := s.source(ctx, accountID)
 	for page := 1; err == nil && page > 0 && page <= allPages; {
 		var list []ghRepo
-		if list, page, err = s.gh.repos(ctx, token, page); err != nil {
+		if list, page, err = s.page(ctx, src, page); err != nil {
 			break
 		}
 		for _, r := range list {
-			more, terr := take(token, r)
+			more, terr := take(src, r)
 			if terr != nil || !more {
 				s.noteAccount(ctx, accountID, terr)
 				return terr
@@ -43,19 +43,36 @@ func (s *Service) everyRepo(ctx context.Context, accountID string, take func(tok
 }
 
 // readable makes sure that a token opens code and not only names. Find out now, not at the first deployment.
-func (s *Service) readable(ctx context.Context, token string, g ghRepo) error {
-	_, _, err := s.gh.head(ctx, token, g.FullName, g.DefaultBranch, cachedHead{})
+func (s *Service) readable(ctx context.Context, src source, g ghRepo) error {
+	if src.provider != providerGitHub {
+		git, err := s.gitAs(src, g.URL)
+		if err == nil {
+			_, err = git.refs(ctx, g.URL)
+		}
+		return err
+	}
+	_, _, err := s.gh.head(ctx, src.token, g.FullName, g.DefaultBranch, cachedHead{})
 	if noBranch(err) && (g.DefaultBranch != "" || apiStatus(err) == http.StatusConflict) {
 		return nil // empty repository: fine, code can come later
 	}
 	return err
 }
 
-func onAccount(accountID string, g ghRepo) (core.Repo, error) {
+func onAccount(src source, g ghRepo) (core.Repo, error) {
+	if src.provider != providerGitHub {
+		if g.DefaultBranch == "" { // still empty
+			g.DefaultBranch = "main"
+		}
+		a, err := parseAddress(g.URL)
+		if err != nil || checkBranch(g.DefaultBranch) != nil {
+			return core.Repo{}, errNotGit("unusable name or branch")
+		}
+		return core.Repo{AccountID: src.id, Provider: src.provider, FullName: g.FullName, CloneURL: a.URL, DefaultBranch: g.DefaultBranch, Private: g.Private}, nil
+	}
 	if !validGitHubName(g.FullName) || checkBranch(g.DefaultBranch) != nil {
 		return core.Repo{}, errGitHubOdd
 	}
-	return core.Repo{AccountID: accountID, Provider: providerGitHub, FullName: g.FullName, CloneURL: githubURL(g.FullName), DefaultBranch: g.DefaultBranch, Private: g.Private}, nil
+	return core.Repo{AccountID: src.id, Provider: providerGitHub, FullName: g.FullName, CloneURL: githubURL(g.FullName), DefaultBranch: g.DefaultBranch, Private: g.Private}, nil
 }
 
 type notAdded struct {
@@ -84,17 +101,17 @@ func (s *Service) addMany(c *gin.Context) {
 	}
 	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
 	added, failed, asked := 0, []notAdded{}, false
-	err := s.everyRepo(ctx, in.AccountID, func(token string, g ghRepo) (bool, error) {
+	err := s.everyRepo(ctx, in.AccountID, func(src source, g ghRepo) (bool, error) {
 		if !in.All && !want[g.FullName] {
 			return true, nil
 		}
 		if !asked { // the answer is the same for every repository of this account
-			if err := s.readable(ctx, token, g); err != nil {
+			if err := s.readable(ctx, src, g); err != nil {
 				return false, err
 			}
 			asked = true
 		}
-		r, err := onAccount(in.AccountID, g)
+		r, err := onAccount(src, g)
 		if err == nil {
 			_, err = s.attach(ctx, p, r, remoteID(g))
 		}
@@ -116,7 +133,7 @@ func (s *Service) addMany(c *gin.Context) {
 		return
 	}
 	for _, n := range slices.Sorted(maps.Keys(want)) {
-		failed = append(failed, notAdded{n, core.T("GitHub does not show it to this account any more.", "GitHub onu bu hesaba artık göstermiyor.").In(p.Locale)})
+		failed = append(failed, notAdded{n, core.T("The Git server does not show it to this account any more.", "Git sunucusu onu bu hesaba artık göstermiyor.").In(p.Locale)})
 	}
 	httpx.OK(c, gin.H{"added": added, "failed": failed})
 }
@@ -141,7 +158,7 @@ func (s *Service) putFollow(c *gin.Context) {
 	ctx, id := context.WithoutCancel(c.Request.Context()), c.Param("id")
 	seen := []int64{}
 	if in.On { // what is there today is for the person to choose
-		if err := s.everyRepo(ctx, id, func(_ string, g ghRepo) (bool, error) { seen = append(seen, g.ID); return true, nil }); err != nil {
+		if err := s.everyRepo(ctx, id, func(_ source, g ghRepo) (bool, error) { seen = append(seen, g.ID); return true, nil }); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
@@ -189,7 +206,9 @@ func (s *Service) follow(ctx context.Context) {
 	}
 	for id, seen := range f {
 		var fresh []ghRepo
-		err := s.everyRepo(ctx, id, func(_ string, g ghRepo) (bool, error) {
+		var from source
+		err := s.everyRepo(ctx, id, func(src source, g ghRepo) (bool, error) {
+			from = src
 			if !slices.Contains(seen, g.ID) {
 				fresh = append(fresh, g)
 			}
@@ -207,7 +226,7 @@ func (s *Service) follow(ctx context.Context) {
 		}
 		for _, g := range fresh {
 			seen = append(seen, g.ID)
-			r, err := onAccount(id, g)
+			r, err := onAccount(from, g)
 			if err == nil {
 				_, err = s.attach(ctx, &core.Principal{Caps: []core.Cap{core.CapAll}}, r, remoteID(g))
 			}
@@ -242,8 +261,19 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, r core.Repo, re
 	}
 	granted, err := s.insertRepo(ctx, p, r, remote)
 	if err == nil {
+		if isSSH(r.CloneURL) {
+			if err := s.setKey(ctx, r.ID); err != nil {
+				return repoView{}, errors.Join(err, s.removeRepo(ctx, r.ID))
+			}
+		}
 		s.audit.Record(ctx, who, "repo.create", core.GrantRepo, r.ID, map[string]any{"name": r.FullName, "private": r.Private, "roleGranted": granted})
-		v := repoRow{Repo: r}.view(p)
+		row := repoRow{Repo: r}
+		if isSSH(r.CloneURL) { // for its new key
+			if row, err = s.repo(ctx, r.ID); err != nil {
+				return repoView{}, err
+			}
+		}
+		v := row.view(p)
 		v.Level = core.LevelManage
 		return v, nil
 	}

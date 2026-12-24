@@ -9,7 +9,7 @@ import { envEditor, noPort, publicOnly, serviceFields, trustBox } from '../parts
 export default async function newapp({ query, signal }) {
   const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
-  const usable = repos.items.filter((r) => r.level !== 'view');
+  const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
   const body = h('div', { class: 'stack-l' });
   const back = (label, fn) => h('div', null, btn(label, fn, { kind: 'quiet s', icon: 'back' }));
 
@@ -17,7 +17,7 @@ export default async function newapp({ query, signal }) {
     fill(body,
       !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), h('p', null, tx(docker?.fix)), docker?.helpUrl && h('a', { href: docker.helpUrl, target: '_blank', rel: 'noopener' }, t('How to install it', 'Nasıl kurulur')), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
       choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
-        { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub. New code goes online by itself.', "GitHub'dan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
+        { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub, GitLab or another Git server. New code goes online by itself.', "GitHub, GitLab ya da başka bir Git sunucusundan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
         { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you already have one, like nginx:1.29.', 'Elinizde hazır varsa, örneğin nginx:1.29.'), disabled: !docker?.available },
@@ -148,7 +148,7 @@ export default async function newapp({ query, signal }) {
         } },
         field('name', t('Name', 'Ad'), { value: old.name ?? repo.fullName.split('/').pop(), maxlength: 60 }), place,
         h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })), single, many,
-        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t('Whenever {0} changes on GitHub.', "GitHub'da {0} her değiştiğinde.", branch)),
+        check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), old.autoDeploy ?? true, t('Whenever there is new code on {0}.', '{0} dalına her yeni kod geldiğinde.', branch)),
         h('details', null, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     }
     if (wanted) branches(wanted.id);

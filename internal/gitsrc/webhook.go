@@ -33,7 +33,7 @@ const (
 	hookWorkTime  = 2 * time.Minute
 )
 
-// pushJob is a push GitHub told us about, already verified.
+// pushJob is a push a Git server told us about, already verified.
 type pushJob struct{ repoID, branch, before, after string }
 
 var (
@@ -45,7 +45,7 @@ var (
 		"Bu mesaj Gocker'ın kabul ettiğinden büyük (5 MB). Sorun değil: Gocker yeni sürümü bir sonraki kontrolde kendisi bulacak.")}
 )
 
-// HookHandler serves POST /hooks/git/:repoId for GitHub. It must be reachable from the internet,
+// HookHandler serves POST /hooks/git/:repoId for GitHub and other Git servers. It must be reachable from the internet,
 // so it answers strangers the same way whatever they try.
 func (s *Service) HookHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +71,8 @@ func answer(w http.ResponseWriter, status int, v any) {
 
 func (s *Service) receiveHook(w http.ResponseWriter, r *http.Request) error {
 	id, ok := strings.CutPrefix(r.URL.Path, hookPath)
-	sent, err := hex.DecodeString(strings.TrimPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256="))
-	if !ok || r.Method != http.MethodPost || id == "" || len(id) > 64 || err != nil || len(sent) != sha256.Size {
+	sent, plain := signature(r.Header), r.Header.Get("X-Gitlab-Token")
+	if !ok || r.Method != http.MethodPost || id == "" || len(id) > 64 || sent == nil && (plain == "" || len(plain) > 200) {
 		return core.ErrNotFound
 	}
 	if r.ContentLength > maxHookBody {
@@ -100,15 +100,33 @@ func (s *Service) receiveHook(w http.ResponseWriter, r *http.Request) error {
 	} else if err != nil {
 		return core.ErrNotFound.With(err)
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	if !hmac.Equal(mac.Sum(nil), sent) || !known {
+	good := hmac.Equal(sign(secret, body), sent)
+	if sent == nil { // GitLab sends the secret itself
+		good = hmac.Equal(sign(secret, nil), sign(plain, nil))
+	}
+	if !good || !known {
 		return core.ErrNotFound
 	}
-	if r.Header.Get("X-GitHub-Event") != "push" {
+	if e := r.Header.Get("X-GitHub-Event"); e != "" && e != "push" {
 		return nil // "ping" and everything else needs no work
 	}
 	return s.receivePush(id, body)
+}
+
+func sign(secret string, body []byte) []byte {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return mac.Sum(nil)
+}
+
+// signature is what a Git server signed a message with: GitHub, Bitbucket, or Gitea and Forgejo. nil when there is none.
+func signature(h http.Header) []byte {
+	for _, name := range []string{"X-Hub-Signature-256", "X-Gitea-Signature", "X-Forgejo-Signature", "X-Hub-Signature"} {
+		if b, err := hex.DecodeString(strings.TrimPrefix(h.Get(name), "sha256=")); err == nil && len(b) == sha256.Size {
+			return b
+		}
+	}
+	return nil
 }
 
 // hookSecret returns the secret of a repository's webhook. When there is none, the message goes through the
@@ -182,6 +200,10 @@ func (s *Service) receivePush(repoID string, body []byte) error {
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		return core.Bad("", "bad_json", core.T("This message could not be read.", "Bu mesaj okunamadı.")).With(err)
+	}
+	if p.Ref == "" { // a server that tells it in other words: look for ourselves
+		s.lookAgain(s.state(repoID), true)
+		return nil
 	}
 	branch, ok := strings.CutPrefix(p.Ref, headsPrefix)
 	if !ok || p.Deleted || !validSHA(p.After) || strings.Trim(p.After, "0") == "" || checkBranch(branch) != nil {
@@ -271,12 +293,13 @@ func (s *Service) handlePush(ctx context.Context, j pushJob) error {
 type webhookInfo struct {
 	URL       string    `json:"url"`
 	Reachable bool      `json:"reachable"`
+	Auto      bool      `json:"auto"` // Gocker can set it up; otherwise a person does it on the Git server
 	Help      core.Text `json:"help"`
 }
 
 func (s *Service) webhookInfo(r repoRow) webhookInfo {
 	base := s.hookBase()
-	info := webhookInfo{Reachable: base != ""}
+	info := webhookInfo{Reachable: base != "", Auto: r.AccountID != "" && r.Provider != providerGit}
 	if base != "" {
 		info.URL = base + hookPath + r.ID
 	}
@@ -286,19 +309,17 @@ func (s *Service) webhookInfo(r repoRow) webhookInfo {
 	if r.PollSeconds > 0 {
 		self = core.Tf("Gocker checks the branch %s by itself, so nothing else is needed.", "Gocker dalı %s kendisi kontrol eder, başka bir şey yapmanız gerekmez.", everyText(r.PollSeconds))
 	}
-	first := core.Text{}
+	first, site := core.Text{}, siteName(r.Provider)
 	switch {
-	case r.Provider != providerGitHub || r.AccountID == "":
-		first = core.T("A webhook needs a GitHub repository connected through your account.", "Webhook için hesabınız üzerinden bağlanmış bir GitHub deposu gerekir.")
 	case base == "":
-		first = core.T("GitHub cannot reach this panel from the internet, and that is fine.", "GitHub bu panele internetten ulaşamıyor ve bu bir sorun değil.")
+		first = core.Tf("%s cannot reach this panel from the internet, and that is fine.", "%s bu panele internetten ulaşamıyor ve bu bir sorun değil.", site)
 	case r.WebhookOn && r.hookURL != info.URL:
-		first = core.T("The address of this panel has changed, but GitHub still calls the old one. Turn the webhook off and on again.", "Bu panelin adresi değişti ama GitHub hâlâ eskisini arıyor. Webhook'u kapatıp yeniden açın.")
+		first = core.Tf("The address of this panel has changed, but %s still calls the old one. Turn the webhook off and on again.", "Bu panelin adresi değişti ama %s hâlâ eskisini arıyor. Webhook'u kapatıp yeniden açın.", site)
 	case r.WebhookOn:
-		info.Help = core.T("GitHub tells Gocker about every push right away, so your apps are updated within seconds.", "GitHub her gönderimi (push) Gocker'a hemen bildirir; uygulamalarınız saniyeler içinde güncellenir.")
+		info.Help = core.Tf("%s tells Gocker about every push right away, so your apps are updated within seconds.", "%s her gönderimi (push) Gocker'a hemen bildirir; uygulamalarınız saniyeler içinde güncellenir.", site)
 		return info
 	default:
-		first = core.T("You can let GitHub tell Gocker about every push right away. This is optional.", "GitHub'ın her gönderimi (push) Gocker'a hemen bildirmesini sağlayabilirsiniz. Bu isteğe bağlıdır.")
+		first = core.Tf("%s can tell Gocker about every push right away. This is optional.", "%s her gönderimi (push) Gocker'a hemen bildirebilir. Bu isteğe bağlıdır.", site)
 	}
 	info.Help = core.Join(" ", first, self)
 	return info
@@ -316,8 +337,14 @@ func everyText(seconds int) core.Text {
 
 func (s *Service) createWebhook(c *gin.Context, r repoRow) {
 	ctx := c.Request.Context()
+	var in struct {
+		ByHand bool `json:"byHand"` // the person sets it up on the Git server
+	}
+	if c.Request.ContentLength != 0 && !httpx.Bind(c, &in) {
+		return
+	}
 	base := s.hookBase()
-	if r.Provider != providerGitHub || r.AccountID == "" || base == "" {
+	if auto := r.AccountID != "" && r.Provider != providerGit; base == "" || !auto && !in.ByHand {
 		httpx.Fail(c, core.Conflict("webhook_not_possible", s.webhookInfo(r).Help))
 		return
 	}
@@ -332,20 +359,26 @@ func (s *Service) createWebhook(c *gin.Context, r repoRow) {
 		httpx.Fail(c, err)
 		return
 	}
-	token, err := s.repoToken(ctx, r.Repo)
+	address := base + hookPath + r.ID
+	if in.ByHand {
+		s.hookByHand(c, r, address)
+		return
+	}
+	src, err := s.source(ctx, r.AccountID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	if r.Repo, _, err = s.sameRepo(ctx, r.Repo, token); err != nil { // GitHub changes nothing under an old name
-		httpx.Fail(c, err)
-		return
+	if src.provider == providerGitHub {
+		if r.Repo, _, err = s.sameRepo(ctx, r.Repo, src.token); err != nil { // GitHub changes nothing under an old name
+			httpx.Fail(c, err)
+			return
+		}
 	}
-	address := base + hookPath + r.ID
 	// From here GitHub is changed: finish even when the browser goes away.
 	ctx = context.WithoutCancel(ctx)
 	if r.hookID != "" {
-		if err := s.gh.deleteHook(ctx, token, r.FullName, r.hookID); err != nil {
+		if err := s.dropHook(ctx, src, r); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
@@ -357,11 +390,12 @@ func (s *Service) createWebhook(c *gin.Context, r repoRow) {
 		httpx.Fail(c, err)
 		return
 	}
-	id, err := s.gh.createHook(ctx, token, r.FullName, address, secret)
+	id, err := s.addHook(ctx, src, r, address, secret)
 	if err == nil {
 		if err = s.setHook(ctx, r.ID, true, id, sealed, address); err != nil {
-			if derr := s.gh.deleteHook(ctx, token, r.FullName, id); derr != nil {
-				logWarn("webhook left on GitHub", r.ID, derr)
+			r.hookID = id
+			if derr := s.dropHook(ctx, src, r); derr != nil {
+				logWarn("webhook left on the Git server", r.ID, derr)
 			}
 		}
 	}
@@ -376,9 +410,20 @@ func (s *Service) createWebhook(c *gin.Context, r repoRow) {
 	httpx.OK(c, nil)
 }
 
+// hookByHand makes a secret and shows it once, with the address, for a person to enter on the Git server.
+func (s *Service) hookByHand(c *gin.Context, r repoRow, address string) {
+	ctx, secret := context.WithoutCancel(c.Request.Context()), core.NewSecret(32)
+	if err := s.setHook(ctx, r.ID, true, "", s.store.Box.Seal(hookScope(r.ID), secret), address); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.audit.Record(ctx, httpx.User(c), "repo.webhook.create", core.GrantRepo, r.ID, map[string]any{"name": r.FullName, "byHand": true})
+	httpx.OK(c, gin.H{"url": address, "secret": secret})
+}
+
 var errHookLeft = core.Conflict("webhook_left_on_github", core.T(
-	"Gocker no longer listens to this webhook, but could not remove it from GitHub. Please delete it there: open the repository → Settings → Webhooks.",
-	"Gocker bu webhook'u artık dinlemiyor ama GitHub'dan kaldıramadı. Lütfen orada silin: depoyu açın → Settings → Webhooks."))
+	"Gocker no longer listens to this webhook, but could not remove it from the Git server. Please delete it there: open the repository → Settings → Webhooks.",
+	"Gocker bu webhook'u artık dinlemiyor ama Git sunucusundan kaldıramadı. Lütfen orada silin: depoyu açın → Settings → Webhooks."))
 
 func (s *Service) removeWebhook(c *gin.Context, r repoRow) {
 	ctx := c.Request.Context()
@@ -414,9 +459,12 @@ func (s *Service) dropRemoteHook(ctx context.Context, r repoRow) error {
 	if r.hookID == "" {
 		return nil
 	}
-	token, err := s.repoToken(ctx, r.Repo)
+	src, err := s.source(ctx, r.AccountID)
+	if errors.Is(err, core.ErrNotFound) {
+		err = errAccountGone.With(err)
+	}
 	if err != nil {
 		return err
 	}
-	return s.gh.deleteHook(ctx, token, r.FullName, r.hookID)
+	return s.dropHook(ctx, src, r)
 }

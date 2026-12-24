@@ -44,6 +44,10 @@ CREATE TABLE servers ( -- other machines this panel runs apps on, reached over S
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
   host_key TEXT NOT NULL, direct INTEGER NOT NULL DEFAULT 1, addrs TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
 ) STRICT;
+ALTER TABLE git_accounts ADD COLUMN base_url TEXT NOT NULL DEFAULT ''; -- of a Git server that is not github.com
+ALTER TABLE repos ADD COLUMN public_key TEXT NOT NULL DEFAULT ''; -- of a repository with an SSH address
+ALTER TABLE repos ADD COLUMN key_enc TEXT NOT NULL DEFAULT '';
+ALTER TABLE repos ADD COLUMN host_key TEXT NOT NULL DEFAULT ''; -- the server as it was seen the first time, '' = not checked yet
 ALTER TABLE apps ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- '' = this machine
 ALTER TABLE deployments ADD COLUMN server_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE apps ADD COLUMN compose TEXT NOT NULL DEFAULT '{}'; -- of an app of several containers, core.Compose as JSON

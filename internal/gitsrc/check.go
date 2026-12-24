@@ -377,7 +377,7 @@ func (s *Service) finishCheck(ctx context.Context, id string, problem core.Text)
 
 // remoteHeads asks the Git host for the newest commit of each branch. Missing branches are left out.
 func (s *Service) remoteHeads(ctx context.Context, r core.Repo, branches []string, st *repoState) (map[string]string, error) {
-	token, err := s.repoToken(ctx, r)
+	token, git, err := s.reach(ctx, r)
 	if err != nil {
 		s.noteAccount(ctx, r.AccountID, err)
 		return nil, err
@@ -385,7 +385,8 @@ func (s *Service) remoteHeads(ctx context.Context, r core.Repo, branches []strin
 	if token == "" {
 		// Without an account GitHub's API allows 60 requests an hour, and unchanged answers count too.
 		// Asking the Git server itself has no such limit.
-		l, err := s.git.refs(ctx, r.CloneURL, branches...)
+		l, err := git.refs(ctx, r.CloneURL, branches...)
+		s.noteAccount(ctx, r.AccountID, err)
 		if err == nil && l.URL != r.CloneURL {
 			// It was renamed. Keep the new address before somebody else can take the old one.
 			if a, aerr := parseAddress(l.URL); aerr == nil {

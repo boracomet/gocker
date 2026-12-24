@@ -19,14 +19,16 @@ type repoRow struct {
 	hookEnc string
 	hookURL string // what GitHub was told
 
-	remoteID string // GitHub's number for the repository, "" when it is not known
+	remoteID string // the site's number for the repository, "" when it is not known
+
+	publicKey, hostKey string // of a repository with an SSH address
 }
 
-const repoCols = `r.id, COALESCE(r.account_id,''), r.provider, r.full_name, r.clone_url, r.default_branch, r.private, r.poll_seconds, r.webhook_on, r.last_checked_at, r.last_error, r.created_at, r.webhook_remote_id, r.webhook_secret_enc, r.webhook_url, r.remote_id, (SELECT COUNT(*) FROM apps a WHERE a.repo_id = r.id)`
+const repoCols = `r.id, COALESCE(r.account_id,''), r.provider, r.full_name, r.clone_url, r.default_branch, r.private, r.poll_seconds, r.webhook_on, r.last_checked_at, r.last_error, r.created_at, r.webhook_remote_id, r.webhook_secret_enc, r.webhook_url, r.remote_id, r.public_key, r.host_key, (SELECT COUNT(*) FROM apps a WHERE a.repo_id = r.id)`
 
 func scanRepo(row interface{ Scan(...any) error }) (r repoRow, err error) {
 	var problem string
-	err = row.Scan(&r.ID, &r.AccountID, &r.Provider, &r.FullName, &r.CloneURL, &r.DefaultBranch, &r.Private, &r.PollSeconds, &r.WebhookOn, &r.LastCheckedAt, &problem, &r.CreatedAt, &r.hookID, &r.hookEnc, &r.hookURL, &r.remoteID, &r.apps)
+	err = row.Scan(&r.ID, &r.AccountID, &r.Provider, &r.FullName, &r.CloneURL, &r.DefaultBranch, &r.Private, &r.PollSeconds, &r.WebhookOn, &r.LastCheckedAt, &problem, &r.CreatedAt, &r.hookID, &r.hookEnc, &r.hookURL, &r.remoteID, &r.publicKey, &r.hostKey, &r.apps)
 	r.problem = unpackText(problem)
 	return r, err
 }
@@ -58,10 +60,14 @@ type repoView struct {
 	core.Repo
 	Level core.Level `json:"level"`
 	Apps  int        `json:"apps"`
+
+	PublicKey string `json:"publicKey,omitempty"` // to add on the Git server
+	HostKey   string `json:"hostKey,omitempty"`   // fingerprint of the server that was met
+	Ready     bool   `json:"ready"`               // false while the key was not checked
 }
 
 func (r repoRow) view(p *core.Principal) repoView {
-	v := repoView{Repo: r.Repo, Level: p.RepoLevel(r.ID), Apps: r.apps}
+	v := repoView{Repo: r.Repo, Level: p.RepoLevel(r.ID), Apps: r.apps, PublicKey: r.publicKey, HostKey: fingerprint(r.hostKey), Ready: r.publicKey == "" || r.hostKey != ""}
 	v.LastError = r.problem.In(p.Locale)
 	return v
 }
@@ -215,7 +221,7 @@ func (s *Service) noteAccount(ctx context.Context, accountID string, err error) 
 	switch {
 	case err == nil:
 		_, werr = s.store.DB.ExecContext(ctx, `UPDATE git_accounts SET last_ok_at=?, last_error='' WHERE id=? AND (last_error<>'' OR last_ok_at<?)`, now, accountID, now-3600_000)
-	case errors.Is(err, errTokenRejected) || errors.Is(err, errTokenUnreadable) || errors.Is(err, errAppRemoved):
+	case errors.Is(err, errTokenRejected) || errors.Is(err, errTokenUnreadable) || errors.Is(err, errAppRemoved) || errors.Is(err, errGitToken):
 		s.dropToken(accountID)
 		_, werr = s.store.DB.ExecContext(ctx, `UPDATE git_accounts SET last_error=? WHERE id=?`, packText(asText(err)), accountID)
 	}

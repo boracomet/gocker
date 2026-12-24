@@ -19,6 +19,10 @@ func TestParseAddress(t *testing.T) {
 		{"https://Git.Example.com.:443/a/b", "git", "a/b", "https://git.example.com/a/b"},
 		{"https://git.example.com:3000/a/b", "git", "a/b", "https://git.example.com:3000/a/b"},
 		{"https://git.example.com/my%20group/b", "git", "my group/b", "https://git.example.com/my%20group/b"},
+		{"git@github.com:acme/blog.git", "git", "acme/blog", "git@github.com:acme/blog.git"},
+		{"me@Git.Example.com:projects/blog/", "git", "projects/blog", "me@git.example.com:projects/blog"},
+		{"ssh://git@git.example.com:2222/acme/blog.git", "git", "acme/blog", "ssh://git@git.example.com:2222/acme/blog.git"},
+		{"ssh://git.example.com:22/~/blog.git", "git", "blog", "ssh://git@git.example.com/~/blog.git"},
 	}
 	for _, c := range good {
 		a, err := parseAddress(c.in)
@@ -32,8 +36,13 @@ func TestParseAddress(t *testing.T) {
 		"git://github.com/acme/blog":            "url_not_https",
 		"file:///etc/passwd":                    "url_not_https",
 		"ext::sh -c id":                         "url_invalid",
-		"git@github.com:acme/blog.git":          "url_ssh",
-		"ssh://git@github.com/acme/blog":        "url_ssh",
+		"git@github.com:":                       "url_ssh",
+		"git@github.com:../blog.git":            "url_ssh",
+		"git@github.com:acme/bl'og.git":         "url_ssh",
+		"git@-oProxyCommand=x:acme/blog":        "url_ssh",
+		"ssh://-oProxy@github.com/acme/blog":    "url_ssh",
+		"ssh://git:hunter2@github.com/a/b":      "url_ssh",
+		"ssh://github.com":                      "url_ssh",
 		"https://me:hunter2@github.com/a/b":     "url_has_password",
 		"https://hunter2@github.com/a/b":        "url_has_password",
 		"--upload-pack=touch /tmp/x":            "url_invalid",

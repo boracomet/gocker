@@ -89,7 +89,7 @@ func TestTokenStaysOnGitHub(t *testing.T) {
 
 func TestAccounts(t *testing.T) {
 	b := newBench(t)
-	b.wantFail("POST", "/git/accounts", `{"provider":"gitlab","token":"`+testToken+`"}`, 400, "provider_unknown")
+	b.wantFail("POST", "/git/accounts", `{"provider":"svn","token":"`+testToken+`"}`, 400, "provider_unknown")
 	b.wantFail("POST", "/git/accounts", `{"provider":"github","token":"short"}`, 400, "token_invalid")
 	b.wantFail("POST", "/git/accounts", `{"provider":"github","token":"ghp_wrongwrongwrongwrong"}`, 400, "token_rejected")
 
