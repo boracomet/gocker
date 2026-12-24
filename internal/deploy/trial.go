@@ -378,7 +378,7 @@ func (s *Service) mendTrial(ctx context.Context, r *repair) {
 	if err != nil || t == nil {
 		return
 	}
-	why := core.Text{}
+	var why core.Text
 	switch {
 	case r.second.moved != nil:
 		s.remember(ctx, &d, *r.second.moved)

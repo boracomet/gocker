@@ -310,7 +310,8 @@ func (s *Service) webhookInfo(r repoRow) webhookInfo {
 	if r.PollSeconds > 0 {
 		self = core.Tf("Gocker checks the branch %s by itself, so nothing else is needed.", "Gocker dalı %s kendisi kontrol eder, başka bir şey yapmanız gerekmez.", everyText(r.PollSeconds))
 	}
-	first, site := core.Text{}, siteName(r.Provider)
+	var first core.Text
+	site := siteName(r.Provider)
 	switch {
 	case base == "":
 		first = core.Tf("%s cannot reach this panel from the internet, and that is fine.", "%s bu panele internetten ulaşamıyor ve bu bir sorun değil.", site)

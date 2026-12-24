@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 func TestSharedVariables(t *testing.T) {
@@ -82,6 +83,17 @@ func TestSharedVariables(t *testing.T) {
 	is(core.EnvVar{Key: "MAIL_PASSWORD", Value: "mine", Secret: true, Build: true})
 	w.ok("owner", "DELETE", "/variables/SMTP_PASS", "")
 	refuse("owner", "DELETE", "/variables/SMTP_PASS", "", "not_found")
+}
+
+// An app can be deleted while the list is put together. The others must still be shown.
+func TestSharedVariableOfAGoneApp(t *testing.T) {
+	w := newWeb(t)
+	app := w.addApp(nil, nil, nil)
+	v := store.SharedVar{EnvVar: core.EnvVar{Key: "MAIL_HOST", Value: "mail"}, Apps: []string{"app_gone", app.ID}}
+	got, apps, err := w.sharedView(bg, &core.Principal{}, v)
+	if err != nil || got.Used != 1 || len(apps) != 1 || apps[0].ID != app.ID {
+		t.Errorf("%+v, %d apps, %v", got, len(apps), err)
+	}
 }
 
 func TestTagsAndSearchEngines(t *testing.T) {

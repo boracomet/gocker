@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -88,7 +89,10 @@ func (s *Service) sharedView(ctx context.Context, p *core.Principal, v store.Sha
 	var apps []core.App
 	for _, id := range v.Apps {
 		a, err := s.st.App(ctx, id)
-		if err != nil {
+		if errors.Is(err, core.ErrNotFound) { // deleted since the list was read
+			out.Used--
+			continue
+		} else if err != nil {
 			return out, nil, err
 		}
 		apps = append(apps, a)
