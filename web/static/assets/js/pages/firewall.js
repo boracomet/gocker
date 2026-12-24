@@ -2,6 +2,7 @@
 import { get, post, put, del } from '../api.js';
 import { t, tx, ago, dateTime, num, lang } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, choices, confirm, dialog, tabs, toast, command } from '../ui.js';
+import { worldMap } from '../worldmap.js';
 
 const many = (n) => num(n || 0);
 const lines = (v) => v.split(/[\s,;]+/).filter(Boolean);
@@ -15,23 +16,29 @@ const CHECKS = () => [['auto', t('Only during an attack', 'Yalnızca saldırı s
 const rule = (c) => c.mode === 'block' ? t('Closed for: {0}', 'Kapalı: {0}', list(c.list)) : c.mode === 'only' ? t('Open only to: {0}', 'Yalnızca açık: {0}', list(c.list)) : t('Open to every country', 'Her ülkeye açık');
 
 // pickCountries is a list to tick, with a field to find one. ALL is for the time before the list was downloaded.
-const ALL = 'AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FR GA GB GD GE GH GM GN GQ GR GT GW GY HK HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KI KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MR MT MU MV MW MX MY MZ NA NE NG NI NL NO NP NR NZ OM PA PE PG PH PK PL PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VN VU WS XK YE ZA ZM ZW'.split(' ');
-function pickCountries(codes, chosen) {
+const ALL = 'AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+function pickCountries(codes, chosen, changed = () => {}) {
   const on = new Set(chosen), box = h('div', { class: 'countries', role: 'group', 'aria-label': t('Countries', 'Ülkeler') }), said = h('p', { class: 'small muted', 'aria-live': 'polite' });
   const all = [...new Set([...(codes.length ? codes : ALL), ...chosen])].map((c) => [c, country(c)]).filter(([c, n]) => c !== n || on.has(c)).sort((a, b) => a[1].localeCompare(b[1], lang()));
-  const tell = () => { said.textContent = on.size ? t('Chosen: {0}', 'Seçilen: {0}', list([...on])) : t('Nothing is chosen yet.', 'Henüz seçim yok.'); };
-  const draw = (word = '') => fill(box, all.filter(([c, n]) => n.toLocaleLowerCase(lang()).includes(word) || c.toLowerCase() === word).map(([c, n]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on.has(c), onchange: (e) => { if (e.target.checked) on.add(c); else on.delete(c); tell(); } }), h('span', null, n))));
+  let word = '';
+  const tell = () => { said.textContent = on.size ? t('Chosen: {0}', 'Seçilen: {0}', list([...on])) : t('Nothing is chosen yet.', 'Henüz seçim yok.'); changed(); };
+  const draw = () => fill(box, all.filter(([c, n]) => n.toLocaleLowerCase(lang()).includes(word) || c.toLowerCase() === word).map(([c, n]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on.has(c), onchange: (e) => { if (e.target.checked) on.add(c); else on.delete(c); tell(); } }), h('span', null, n))));
+  const can = (c) => all.some(([a]) => a === c), toggle = (c) => { if (!can(c)) return; if (!on.delete(c)) on.add(c); draw(); tell(); };
   draw(); tell();
-  const find = field('', t('Find a country', 'Ülke ara'), { type: 'search', oninput: (e) => draw(e.target.value.trim().toLocaleLowerCase(lang())), onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
-  return { box: h('div', { class: 'stack-s' }, find, box, said), get: () => [...on] };
+  const find = field('', t('Find a country', 'Ülke ara'), { type: 'search', oninput: (e) => { word = e.target.value.trim().toLocaleLowerCase(lang()); draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
+  return { box: h('div', { class: 'stack-s' }, find, box, said), get: () => [...on], has: (c) => on.has(c), can, toggle };
 }
 
-// countryFields are the choice and, when it needs one, the list of countries.
+// countryFields are the choice and, when it needs one, the map and the list of countries.
 function countryFields(codes, value, inherit) {
-  const pick = pickCountries(codes, value?.list || []), mode = value ? value.mode : inherit ? 'same' : 'off';
-  const part = h('div', { hidden: mode === 'off' || mode === 'same' }, pick.box);
-  const select = field('mode', t('Who may open it?', 'Kimler açabilsin?'), { value: mode, options: [...(inherit ? [['same', t('The same as for all sites', 'Bütün sitelerle aynı')]] : []), ...MODES()], onchange: (e) => { part.hidden = e.target.value === 'off' || e.target.value === 'same'; } });
-  return { nodes: [select, part], get: (v) => v.mode === 'same' ? null : { mode: v.mode, list: v.mode === 'off' ? [] : pick.get() } };
+  let mode = value ? value.mode : inherit ? 'same' : 'off', pick;
+  const listed = () => mode === 'block' || mode === 'only';
+  const map = worldMap({ name: country, can: (c) => pick.can(c), pick: (c) => pick.toggle(c) }), paint = () => { if (pick && listed()) map.show(mode === 'only' ? (c) => !pick.has(c) : pick.has, mode === 'block'); };
+  pick = pickCountries(codes, value?.list || [], paint);
+  const part = h('div', { class: 'stack', hidden: !listed() }, map.box, pick.box);
+  const select = field('mode', t('Who may open it?', 'Kimler açabilsin?'), { value: mode, options: [...(inherit ? [['same', t('The same as for all sites', 'Bütün sitelerle aynı')]] : []), ...MODES()], onchange: (e) => { mode = e.target.value; part.hidden = !listed(); paint(); } });
+  paint();
+  return { nodes: [h('div', { class: 'form narrow' }, select), part], get: (v) => v.mode === 'same' ? null : { mode: v.mode, list: v.mode === 'off' ? [] : pick.get() } };
 }
 
 export default async function firewall({ params, signal, refresh }) {
@@ -88,10 +95,10 @@ export default async function firewall({ params, signal, refresh }) {
       const own = s.apps[a.id] || { countries: null, check: 'auto' }, part = countryFields(c.codes, own.countries, true);
       return form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { await put('/firewall/apps/' + a.id, { countries: part.get(v), check: v.check }); close(); refresh(); } }, part.nodes,
         field('check', t('Check visitors’ browsers', 'Ziyaretçinin tarayıcısını denetle'), { value: own.check, options: CHECKS(), help: t('A short page in between that people hardly notice and that programs cannot pass.', 'Araya giren kısa bir sayfa: insanlar neredeyse fark etmez, programlar geçemez.') }));
-    });
+    }, { wide: true });
     return [...top(),
       c.failed && note('warn', t('The newest list of countries could not be downloaded. Gocker tries again every hour.', 'Güncel ülke listesi indirilemedi. Gocker her saat yeniden dener.')),
-      card(t('For all sites', 'Bütün siteler için'), form({ class: 'narrow', names: { countries: 'mode' }, onsubmit: async (v) => { const next = all.get(v); await save({ countries: next }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, all.nodes),
+      card(t('For all sites', 'Bütün siteler için'), form({ names: { countries: 'mode' }, onsubmit: async (v) => { const next = all.get(v); await save({ countries: next }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, all.nodes),
         h('p', { class: 'small muted', style: 'margin-top:1rem' }, f.you.country ? t('You are in {0} right now. ', 'Şu anda bağlandığınız ülke: {0}. ', country(f.you.country)) : '', t('Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.', 'VPN kullananlar bunu aşabilir. Panelin kendisi her yerden erişilebilir kalır.'))),
       web.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Single sites', 'Tek tek siteler'))), h('div', { class: 'list' }, web.map((a) => { const own = s.apps[a.id]; return h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, [own?.countries ? rule(own.countries) : t('The same as for all sites', 'Bütün sitelerle aynı'), own?.check === 'always' && t('checks every browser', 'her tarayıcıyı denetler'), own?.check === 'never' && t('never checks browsers', 'tarayıcı denetlemez')].filter(Boolean).join(' · '))), btn(t('Change', 'Değiştir'), () => change(a), { kind: 's' })); }))),
       f.elsewhere > 0 && note('', t('This does not yet apply to apps that run on another server.', 'Bu ayarlar başka bir sunucuda çalışan uygulamalara henüz uygulanmaz.')),

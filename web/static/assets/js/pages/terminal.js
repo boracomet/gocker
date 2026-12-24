@@ -1,7 +1,7 @@
 // A command line in the browser: of the machine, or inside the container of one app.
 import { get, post, put } from '../api.js';
 import { t } from '../i18n.js';
-import { h, fill, btn, head, note, confirm, run, status, toast } from '../ui.js';
+import { h, fill, btn, head, note, confirm, dialog, run, status, toast } from '../ui.js';
 
 // The terminal itself is a library of 280 KB, so it is only loaded where it is needed.
 let library;
@@ -14,9 +14,10 @@ const load = () => library ??= new Promise((resolve, reject) => {
 const colors = { background: '#0b111d', foreground: '#d7e0ee', cursor: '#7fb2ff', selectionBackground: '#33507d' }; // dark in both themes, as people know it
 
 // connect makes one terminal. o: appId (empty for a machine: this one, or the server with that id), service, focus,
-// typed (gets what is typed instead of the machine). It gives back the line about its state, the screen, type and live.
+// typed (gets what is typed instead of the machine), program (called when one takes the whole screen, and when it ends).
+// It gives back the line about its state, the screen, type, live, focus, last (its last few lines) and program.
 function connect(signal, o) {
-  const inner = h('div'), box = h('div', { class: 'term' }, inner), line = h('div', { class: 'between small grow' });
+  const inner = h('div'), box = h('div', { class: 'term', translate: 'no' }, inner), line = h('div', { class: 'between small grow' });
   let term, fit, ws, seen;
   const state = (kind, text, again) => fill(line, status(kind, text), again && btn(t('Open again', 'Yeniden aç'), open, { kind: 's', icon: 'restart' }));
   const send = (v) => ws?.readyState === WebSocket.OPEN && ws.send(v);
@@ -38,6 +39,7 @@ function connect(signal, o) {
       term.open(inner); // without a margin of its own: the last line would be cut off by as much
       term.onData((text) => (o.typed && !ownAnswer.test(text) ? o.typed(text) : type(text)));
       term.onBinary((s) => send(Uint8Array.from(s, (c) => c.charCodeAt(0))));
+      term.buffer.onBufferChange(() => o.program?.());
       term.onResize(({ rows, cols }) => send(JSON.stringify({ rows, cols })));
       seen = new ResizeObserver(() => fit.fit());
       seen.observe(inner);
@@ -58,7 +60,14 @@ function connect(signal, o) {
   }
   signal.addEventListener('abort', () => { ws?.close(); seen?.disconnect(); term?.dispose(); });
   open();
-  return { line, box, type, live: () => ws?.readyState === WebSocket.OPEN };
+  const last = () => {
+    const b = term?.buffer.active;
+    const lines = [];
+    for (let y = b ? b.baseY + term.rows - 1 : -1; y >= 0 && lines.length < 3; y--) { const text = b.getLine(y)?.translateToString(true).trim(); if (text) lines.unshift(text); }
+    return lines.join('\n');
+  };
+  // A program such as an editor has the whole screen of the terminal for itself, and needs the Escape key.
+  return { line, box, type, live: () => ws?.readyState === WebSocket.OPEN, focus: () => term?.focus(), last, program: () => term?.buffer.active.type === 'alternate' };
 }
 // What a terminal says by itself (where its cursor is, what it can do, the mouse) belongs only to the program that asked.
 const ownAnswer = /^\x1b(\[[?>]?[\d;]*[cRnIO]|\[<|[\]P])/;
@@ -83,9 +92,45 @@ export default async function terminal({ signal }) {
   const usual = (i) => { const list = [...(s.machine || !servers.length ? [''] : []), ...servers.map((x) => x.id)]; return list[i % list.length]; };
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ split, places: panes.map((p) => p.place) })); } catch { /* not kept */ } };
 
-  function pane(i, place) {
-    const p = { place, el: h('section', { class: 'pane', 'aria-label': t('Terminal {0}', 'Terminal {0}', i + 1) }), end: () => stop?.abort(), live: () => !!c?.live(), type: (text) => c?.type(text), open };
-    let stop, c;
+  let used = 0; // counts up, so that the terminal somebody used last has the highest number
+  function pane(place) {
+    const p = { place, used: 0, el: h('section', { class: 'pane', onfocusin: () => { p.used = ++used; } }), end: () => { leave(); stop?.abort(); }, live: () => !!c?.live(), type: (text) => c?.type(text), last: () => c?.last() || '', open };
+    let stop, c, whole = false;
+    const corner = h('span', { class: 'corner' });
+
+    // One terminal on the whole screen. Where a browser does not allow that, it fills the window.
+    const escapes = (e) => {
+      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open]') || c?.program() && c.box.contains(e.target)) return;
+      e.preventDefault(); e.stopPropagation();
+      leave();
+    };
+    const left = () => { if (document.fullscreenElement !== p.el) leave(); };
+    function enter() {
+      whole = true;
+      p.el.classList.add('whole');
+      document.addEventListener('keydown', escapes, true);
+      mark();
+      c?.focus();
+      // Not waited for: some browsers take their time, or never answer.
+      p.el.requestFullscreen?.({ navigationUI: 'hide' }).then(() => { if (whole) document.addEventListener('fullscreenchange', left); else document.exitFullscreen().catch(() => {}); mark(); }, () => {});
+    }
+    function leave() {
+      if (!whole) return;
+      whole = false;
+      document.removeEventListener('keydown', escapes, true);
+      document.removeEventListener('fullscreenchange', left);
+      if (document.fullscreenElement === p.el) document.exitFullscreen().catch(() => {});
+      p.el.classList.remove('whole');
+      mark();
+      c?.focus();
+    }
+    function mark() {
+      const own = whole && !!c?.program();
+      // The browser itself takes Escape on the whole screen; some let a page have it for the program that needs it.
+      if (own) navigator.keyboard?.lock?.(['Escape']).catch(() => {}); else navigator.keyboard?.unlock?.();
+      fill(corner, whole ? btn(t('Leave full screen', 'Tam ekrandan çık') + (own ? '' : ' (Esc)'), leave, { kind: 's', icon: 'shrink', aria: own ? t('Leave full screen. Esc goes to the program that is running.', 'Tam ekrandan çık. Esc, çalışan programa gider.') : undefined })
+        : btn('', enter, { kind: 'quiet icon s', icon: 'expand', aria: t('Full screen', 'Tam ekran') }));
+    }
     const pick = h('select', { class: 'input', 'aria-label': t('Machine', 'Makine'), onchange: async () => {
       if (p.live() && !await confirm(t('Change the machine?', 'Makine değiştirilsin mi?'), t('What is running in this terminal ends.', 'Bu terminalde çalışan her şey sonlanır.'), t('Change', 'Değiştir'))) { pick.value = p.place; return; }
       p.place = pick.value; keep(); open(true);
@@ -95,16 +140,18 @@ export default async function terminal({ signal }) {
       stop = new AbortController();
       c = null;
       if (p.place === '' && !s.machine) {
+        leave();
         fill(p.el, h('div', { class: 'pane-head' }, pick), h('div', { class: 'term-off' }, h('h2', null, t('The terminal is off', 'Terminal kapalı')),
           h('p', { class: 'muted' }, t('It is a strong tool: whoever gets into the panel as an administrator would also have the whole machine. Turn it on only when you need it.', 'Güçlü bir araçtır: panele yönetici olarak giren biri makinenin tamamına da sahip olur. Yalnızca gerektiğinde açın.')), note('warn', about),
           h('p', { class: 'small muted' }, t('To look into a single app you do not need this: every app has its own terminal on its page.', 'Tek bir uygulamanın içine bakmak için bu gerekmez: her uygulamanın sayfasında kendi terminali vardır.')),
           h('div', null, btn(t('Turn on', 'Aç'), () => allow(true), { kind: 'primary', icon: 'code' }))));
         return;
       }
-      c = connect(stop.signal, { server: p.place, focus, typed: (text) => (all ? panes : [p]).forEach((x) => x.type(text)) });
-      fill(p.el, h('div', { class: 'pane-head' }, pick, c.line), c.box);
+      c = connect(stop.signal, { server: p.place, focus, program: () => whole && mark(), typed: (text) => (all && !whole ? panes : [p]).forEach((x) => x.type(text)) }); // on the whole screen nobody sees the others
+      mark();
+      fill(p.el, h('div', { class: 'pane-head' }, pick, c.line, corner), c.box);
     }
-    open(i === 0);
+    open(!panes.length);
     return p;
   }
   signal.addEventListener('abort', () => panes.forEach((p) => p.end()));
@@ -117,13 +164,28 @@ export default async function terminal({ signal }) {
   }
   const off = async () => { if (await confirm(t('Turn the terminal off?', 'Terminal kapatılsın mı?'), t('Terminals that are open stay until they are closed.', 'Açık terminaller kapatılana kadar kalır.'), t('Turn off', 'Kapat'))) { await allow(false); toast(t('The terminal is off', 'Terminal kapalı')); } };
 
+  // staying asks which n terminals stay when more than n are in use. Without a choice it answers nothing.
+  function staying(n) {
+    const live = panes.filter((p) => p.live());
+    if (live.length <= n) return [...live, ...panes.filter((p) => !live.includes(p))].slice(0, n);
+    const chosen = new Set([...live].sort((a, b) => b.used - a.used).slice(0, n));
+    return dialog(n === 1 ? t('Which terminal should stay open?', 'Hangi terminal açık kalsın?') : t('Which two terminals should stay open?', 'Hangi iki terminal açık kalsın?'), (close) => {
+      const tiles = live.map((p) => { const tag = h('span', { class: 'tag' }); return { p, tag, el: h('button', { type: 'button', class: 'choice', onclick: () => { if (n === 1) chosen.clear(); if (!chosen.delete(p)) chosen.add(p); paint(); } }, h('span', { class: 'between' }, h('strong', null, p.place === '' ? t('This machine', 'Bu makine') : servers.find((x) => x.id === p.place)?.name), tag), h('code', { class: 'last', translate: 'no' }, h('span', null, p.last()))) }; });
+      const go = btn(live.length - n === 1 ? t('Close the other one', 'Diğerini kapat') : t('Close the others', 'Diğerlerini kapat'), () => close(live.filter((p) => chosen.has(p))), { kind: 'primary' });
+      const paint = () => { for (const { p, tag, el } of tiles) { const on = chosen.has(p); el.setAttribute('aria-pressed', String(on)); tag.className = 'tag ' + (on ? 'ok' : ''); fill(tag, on ? t('Stays', 'Kalır') : t('Closes', 'Kapanır')); } go.disabled = chosen.size !== n; };
+      paint();
+      return [h('p', { class: 'muted' }, t('What you do not choose closes, and what is running in it ends.', 'Seçmedikleriniz kapanır ve içlerinde çalışan her şey sonlanır.')), h('div', { class: 'choices pair' }, tiles.map((x) => x.el)), h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), go)];
+    });
+  }
+
   async function show(n) {
-    const extra = panes.slice(n);
-    if (extra.some((p) => p.live()) && !await confirm(t('Close the other terminals?', 'Diğer terminaller kapatılsın mı?'), t('What is running in them ends.', 'İçlerinde çalışan her şey sonlanır.'), t('Close them', 'Kapat'))) return;
+    const stay = panes.length > n ? await staying(n) : panes;
+    if (!stay) return;
     split = n;
-    for (const p of panes.splice(n)) { p.end(); p.el.remove(); }
+    for (const p of panes.filter((x) => !stay.includes(x))) { p.end(); p.el.remove(); panes.splice(panes.indexOf(p), 1); }
     grid.dataset.split = n;
-    while (panes.length < n) { const i = panes.length, was = kept.places[i], p = pane(i, was !== undefined && known(was) ? was : usual(i)); panes.push(p); grid.append(p.el); }
+    while (panes.length < n) { const i = panes.length, was = kept.places[i], p = pane(was !== undefined && known(was) ? was : usual(i)); panes.push(p); grid.append(p.el); }
+    panes.forEach((p, i) => p.el.setAttribute('aria-label', t('Terminal {0}', 'Terminal {0}', i + 1)));
     if (n === 1) all = false;
     keep();
     draw();

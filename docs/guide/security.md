@@ -19,7 +19,7 @@ The page **Firewall** has three parts.
 
 **Attacks.** Gocker learns how many visitors are normal for each site. Whoever looks for holes, guesses passwords or sends far too many requests is shut out for a while, longer each time. This is on from the start, and you yourself are never blocked while you are signed in.
 
-**Countries.** Close a site for some countries, or open it only to some. Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.
+**Countries.** Close a site for some countries, or open it only to some. When you close countries, a map shows them, and a click on a country closes or opens it. Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.
 
 **Ports.** On Linux, Gocker can close the ports nobody needs. New rules are tried for one minute first. If you do not confirm them, the earlier ones come back, so you cannot lock yourself out. Should it happen anyway, run this on the machine:
 

@@ -1,0 +1,7 @@
+World map: @svg-maps/world 2.0.0
+Copyright Victor Cazanave, https://github.com/VictorCazanave/svg-maps
+
+Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/
+
+Changed for Gocker: the outlines are simplified, and every country carries its middle and its size.

@@ -24,3 +24,7 @@ echo "Gocker contains the work of other people. Thank you! These are their licen
 		exit 1
 	fi
 done
+for f in web/static/assets/vendor/*/LICENSE; do # what the pages are made of
+	printf '\n\n======== %s ========\n\n' "$(basename "$(dirname "$f")")"
+	cat "$f"
+done
