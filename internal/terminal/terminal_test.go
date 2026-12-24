@@ -12,11 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/store/storetest"
@@ -303,4 +305,91 @@ func TestMachine(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	_ = c.CloseNow()
 	w.settled()
+}
+
+// figures is a machine that is doing well, with one app in it.
+type figures struct{}
+
+func (figures) Machine(context.Context) core.MachineState {
+	return core.MachineState{Name: "box\x1b[2Jone", System: "Ubuntu 24.04", Cores: 4, Uptime: 50 * time.Hour, CPU: 12.4, MemUsed: 1 << 30, MemTotal: 4 << 30, DiskUsed: 95 << 30, DiskTotal: 100 << 30}
+}
+
+func (figures) AppUsage() []metrics.AppUsage {
+	now := core.Now()
+	return []metrics.AppUsage{{AppID: "p", CPUPercent: 77, At: now}, {AppID: "a", CPUPercent: 150, MemoryBytes: 128 << 20, MemoryLimit: 512 << 20, At: now}}
+}
+
+func TestGreeting(t *testing.T) {
+	w := setup(t)
+	w.s.o.Metrics = figures{}
+	w.s.o.Tally = func(_ context.Context, server string) (int, int, int, error) { return 5, 4, 1, nil }
+	w.who.Locale = "tr"
+	in := func(text string, wants ...string) {
+		t.Helper()
+		plain := ansi.Strip(text)
+		for _, want := range wants {
+			if !strings.Contains(plain, want) {
+				t.Errorf("%q is missing in\n%s", want, plain)
+			}
+		}
+	}
+
+	c := w.open(w.ticket("a"))
+	<-w.b.ids
+	w.send(c, websocket.MessageBinary, "hello")
+	all, _ := w.until(c, "said hello")
+	in(all, "██████╗", "Uygulama", "%150", "%25 · 128 MB / 512 MB")
+	if strings.Contains(all, "77") {
+		t.Error("the figures of another app")
+	}
+	w.send(c, websocket.MessageBinary, "again")
+	if more, _ := w.until(c, "said again"); strings.Contains(more, "█") {
+		t.Error("greeted twice")
+	}
+	_ = c.CloseNow()
+	w.settled()
+
+	hello := func(cols int, locale string) string { return greeting(cols, locale, w.s.facts(t.Context(), ticket{})) }
+	all = hello(120, "tr")
+	in(all, "box[2Jone · Ubuntu 24.04 · 4 çekirdek · 2 gündür açık", "%12", "%25 · 1 GB / 4 GB", "%95 · 95 GB / 100 GB", "4 / 5 çalışıyor · sorunlu: 1", "n____n")
+	if strings.Contains(all, "\x1b[2J") {
+		t.Error("the name of a machine steers the terminal")
+	}
+	in(hello(42, "tr"), "Makine       box[2Jone · Ubuntu 24.04\r\n              4 çekirdek · 2 gündür açık\r\n")
+	in(hello(120, "en"), "4 cores · up for 2 days", "4 of 5 running · with problems: 1")
+	for _, cols := range []int{20, 38, 50, 53, 80, 84, 200} {
+		for _, code := range []string{"en", "tr", "de", "ja"} {
+			for line := range strings.SplitSeq(hello(cols, code), "\r\n") {
+				if n := ansi.StringWidth(line); n > cols {
+					t.Errorf("%d columns, %s: a line of %d: %s", cols, code, n, ansi.Strip(line))
+				}
+			}
+		}
+	}
+	for i := range picture {
+		if len(picture[i]) != len(picture[0]) || len(colours[i]) != len(picture[0]) || ansi.Strip(painted(i)) != picture[i] {
+			t.Errorf("line %d of the picture", i)
+		}
+	}
+}
+
+// What is not known is left out, and a shell that does not open greets nobody.
+func TestGreetingWithoutFigures(t *testing.T) {
+	w := setup(t)
+	if f := w.s.facts(t.Context(), ticket{}); len(f) != 0 {
+		t.Errorf("%+v", f)
+	}
+	if f := machineFacts(core.T("Server", "Sunucu"), core.MachineState{Name: "x", CPU: -1}); len(f) != 1 {
+		t.Errorf("%+v", f)
+	}
+	for n, want := range map[uint64]string{0: "0 B", 900: "900 B", 5 << 20: "5 MB", 3 << 29: "1.5 GB", 8 << 30: "8 GB", 300 << 30: "300 GB"} {
+		if got := size(n).In("en"); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
+	}
+	tk := w.ticket("a")
+	w.b.list = nil // it stopped in between
+	if all, b := w.until(w.open(tk), ""); all != "" || b == nil || b.End == "" {
+		t.Errorf("%q %+v", all, b)
+	}
 }

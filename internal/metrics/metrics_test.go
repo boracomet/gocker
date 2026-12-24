@@ -327,6 +327,22 @@ func TestLiveViewsPerPerson(t *testing.T) {
 	}
 }
 
+func TestMachine(t *testing.T) {
+	s := New(Options{Store: testStore(t)})
+	if m := s.Machine(t.Context()); m.Name == "" || m.Cores < 1 || m.CPU != -1 || m.MemTotal != 0 || m.DiskTotal != 0 {
+		t.Errorf("before the first look: %+v", m)
+	}
+	s.latest = Reading{Sample: Sample{At: 1, CPU: 7, MemUsed: 5, DiskUsed: 6}, CPUOK: true, DiskOK: true, MemTotal: 777, DiskTotal: 888}
+	if m := s.Machine(t.Context()); m.CPU != 7 || m.DiskUsed != 6 || m.DiskTotal != 888 || m.MemTotal != 0 {
+		t.Errorf("%+v", m)
+	}
+	for in, want := range map[string]string{"darwin 15.2": "macOS 15.2", "ubuntu 24.04": "Ubuntu 24.04", "": ""} {
+		if got := systemName(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
 func TestAppViewDoesNotShowTheMachine(t *testing.T) {
 	st := testStore(t)
 	if err := st.CreateApp(context.Background(), core.App{ID: "a", Slug: "a", Name: "a", Source: "image", Driver: "docker", CreatedBy: "maker"}, nil, nil); err != nil {

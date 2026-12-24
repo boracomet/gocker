@@ -311,6 +311,33 @@ func (s *Service) Export(ctx context.Context, p *core.Principal, out *prom.Page)
 	return nil
 }
 
+// Tally counts the apps of a machine, "" is this one: all of them, those that run, and those that need somebody.
+func (s *Service) Tally(ctx context.Context, server string) (all, running, broken int, err error) {
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	for _, a := range apps {
+		if a.ServerID != server && !slices.Contains(a.Others(), server) {
+			continue
+		}
+		var latest *core.Deployment
+		if a.CurrentID == "" { // only then it matters
+			if latest, err = s.latest(ctx, a.ID); err != nil {
+				return 0, 0, 0, err
+			}
+		}
+		all++
+		switch state, _ := s.condition(a, latest); state {
+		case stateRunning:
+			running++
+		case stateCrashed, stateFailed:
+			broken++
+		}
+	}
+	return all, running, broken, nil
+}
+
 // domainFor turns the stored problem into a sentence in the person's language.
 func domainFor(p *core.Principal, d core.Domain) core.Domain {
 	var t core.Text

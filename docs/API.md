@@ -262,7 +262,7 @@ All *(settings.manage)*.
 |---|---|
 | `GET /terminal` *(`*`)*, `PUT` *(`*`)* *confirm* | `{machine: bool, user, everything: bool}`: may the command line of this machine be opened, and whose it is. Off until somebody turns it on |
 | `POST /terminal/tickets` *confirm* | `{appId}` with *manage* on the app, `{appId, service}` for a part of a compose app, `{server}` for another machine or `{}` for this one (both `*`) → `{ticket}`, good once and for a moment |
-| `GET /terminal/ws` | WebSocket. The first message is `{ticket, rows, cols}` as text; then binary messages are what is typed and shown, a text message `{rows, cols}` is a new size. Before it closes, the server sends `{end, code}`. Ends after 30 minutes without anything happening, and when the person's rights change |
+| `GET /terminal/ws` | WebSocket. The first message is `{ticket, rows, cols}` as text; then binary messages are what is typed and shown, a text message `{rows, cols}` is a new size. Before it closes, the server sends `{end, code}`. Ends after 30 minutes without anything happening, and when the person's rights change. What is shown first is a greeting of the panel with a short summary of the machine or the app, except on a Windows machine |
 
 ## Logs elsewhere — `internal/drain`
 
@@ -371,6 +371,27 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 |---|---|
 | `GET /apps/:id/files?path=/` | → `{path, items: [{name, kind: "folder"\|"file"\|"link"\|"other", size, changedAt}], more: bool, kept: [path]}`; at most 2000 entries, `kept` are the folders that outlive a version. 400 `not_a_folder`; 409 `no_shell` when the image has no programs for it |
 | `GET /apps/:id/files/content?path=` | the file, or a folder as `.tar`; links are followed. 400 `no_file`, `not_a_file` |
+
+## Files of the machines — `internal/files`, `internal/sftp`
+
+All *(`*`)*. `place` is the id of a server, or empty for this machine. Paths are whole and written with `/`, on Windows too (`/C:/Users`). The files of this machine are off until somebody turns them on (409 `files_off`); the panel's data folder stays closed (409 `panel_folder`). Servers are reached over SFTP, with the panel's key (503 `server_no_files` when their SSH does not offer it).
+
+Nothing is deleted for good: what is deleted or replaced goes to `.gocker-trash` in the home folder of the account on that machine.
+
+| Route | Body → answer |
+|---|---|
+| `GET /files/machine`, `PUT` *confirm* | `{machine: bool, user, everything: bool}`: may the files of this machine be opened, and as whom |
+| `GET /files?place=&path=` | → `{path, home, trash, items: [{name, kind, size, changedAt}], more: bool}`; at most 5000 entries. No path is the home folder, `~trash` the trash. 400 `not_a_folder` |
+| `GET /files/content?place=&path=` *confirm* | one file as it is; a folder, or several `path`, as `.zip` without links |
+| `POST /files/content?place=&dir=&name=&conflict=` *confirm* | the file as the request's body; `name` may have folders in it → `{path, skipped: bool}`. 409 `exists` |
+| `POST /files/folders` *confirm* | `{place, path, name}` → `{path}` |
+| `POST /files/rename` *confirm* | `{place, path, name}` |
+| `POST /files/trash` *confirm* | `{place, paths}` → `{count}`. 409 `kept` for the folders at the top of a system and the home folder, `no_trash` when it is on another disk |
+| `GET /files/transfers` | → `{items: [{id, from, to, names, count, dir, move, state: "running"\|"done"\|"failed"\|"canceled", error: Text, files, filesDone, bytes, bytesDone, left, skipped, startedAt, finishedAt}]}`; `left` are devices and the like, which cannot be copied |
+| `POST /files/transfers` *confirm* | `{from, paths, to, dir, move, conflict}` → `{id}`, or `{taken: [name]}` when names are there already and `conflict` is empty. At most four at once. It ends when the person who began it signs out or loses the right |
+| `DELETE /files/transfers/:id` | stops it, or takes it off the list when it is over |
+
+`conflict` is `replace`, `both` (the new one gets a number) or `skip`. Something arrives under the name `.gocker-part-…` and gets its own when all of it is there. A move takes the original away only after that.
 
 ## AI assistants — `internal/mcp`
 

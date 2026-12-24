@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"io"
+	"io/fs"
 )
 
 // Kinds of a File.
@@ -19,6 +20,8 @@ type File struct {
 	Kind      string `json:"kind"`
 	Size      int64  `json:"size"`
 	ChangedAt int64  `json:"changedAt"`
+
+	Mode fs.FileMode `json:"-"` // only the permissions; known for the files of a Disk
 }
 
 // Filer is a Driver that can show the files of an instance.
@@ -38,4 +41,28 @@ func LiveInstance(ctx context.Context, d Driver, a App) (id string, err error) {
 		}
 	}
 	return id, err
+}
+
+// Disk is the files of a machine, as the account sees them that the panel uses there. Paths are whole and written with
+// "/", on Windows too ("/C:/Users"). Errors are those of io/fs where one fits.
+type Disk interface {
+	Home(ctx context.Context) (string, error)
+	// Real is the path without links in it. The last part has to exist.
+	Real(ctx context.Context, path string) (string, error)
+	// List tells what is in a folder, at most limit entries; more tells that there are others.
+	List(ctx context.Context, dir string, limit int) (list []File, more bool, err error)
+	// Look tells about one entry, and with follow about what a link leads to.
+	Look(ctx context.Context, path string, follow bool) (File, error)
+	Open(ctx context.Context, path string) (io.ReadCloser, error)
+	// Create makes a new file that only the account can read. It fails when there is something of that name.
+	Create(ctx context.Context, path string) (io.WriteCloser, error)
+	Mkdir(ctx context.Context, path string) error
+	// Rename fails when there is something of the new name, unless a file may be replaced.
+	Rename(ctx context.Context, from, to string, replace bool) error
+	// Remove deletes a file, a link or an empty folder.
+	Remove(ctx context.Context, path string) error
+	ReadLink(ctx context.Context, path string) (string, error)
+	Link(ctx context.Context, to, path string) error
+	// Dress gives a file or a folder its permissions and its date (0 = leave it).
+	Dress(ctx context.Context, path string, mode fs.FileMode, changedAt int64) error
 }

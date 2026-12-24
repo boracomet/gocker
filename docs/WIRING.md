@@ -63,7 +63,7 @@ registry.New(registry.Options{Store, Audit, Confirm, Try func(ctx, runtime.Login
 servers.New(servers.Options{…}) (*servers.Service, error)   // its drivers join those of this machine under core.Place(driver, serverID)
 cloudflare.New(cloudflare.Options{…})    // proves names to the certificate authority, too
 traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
-terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers}); files.New(…); tasks.New(…)
+terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers, Metrics, Tally}); files.New(…); files.NewMachines(files.MachineOptions{Store, Servers, Audit, Confirm, Still: people.Still, DataDir}); tasks.New(…)
 drain.New(drain.Options{Store, Audit, Confirm, Follow})      // Follow: deploy.Service.Follow, the live lines of every app
 shield.New(shield.Options{Store, Audit, Notify, Confirm, Dir, Machine})   // proxy.Options.Shield asks it about every visitor; Machine is how it reaches nft
 update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(version, handler)

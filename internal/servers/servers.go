@@ -424,6 +424,25 @@ func (s *Service) Name(id string) string {
 	return ""
 }
 
+// Machine tells how a server was doing at the last look. ok is false when it did not answer then.
+func (s *Service) Machine(id string) (m core.MachineState, ok bool) {
+	v := s.get(id)
+	if v == nil {
+		return m, false
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.online {
+		return m, false
+	}
+	f := v.facts
+	m = core.MachineState{Name: v.row.Name, System: f.os, Cores: f.cores, Uptime: time.Duration(f.uptime) * time.Second, CPU: v.cpu, Load: f.load, DiskUsed: f.diskUsed, DiskTotal: f.diskTotal}
+	if f.memKnown {
+		m.MemUsed, m.MemTotal = f.memUsed, f.memTotal
+	}
+	return m, true
+}
+
 // Direct implements core.Fronts.
 func (s *Service) Direct(id string) bool {
 	v := s.get(id)
@@ -465,6 +484,11 @@ func (s *Service) forget(v *server) {
 	}
 }
 
+// quietShell starts the account's own shell as a login does, but without what a server says to everybody who signs in.
+// On Ubuntu that is a whole screen, which would push our own summary out of sight, and its "last login" is always us.
+// Not every shell knows -l; one that does not is started without it.
+const quietShell = `exec sh -c 's=${SHELL:-/bin/sh}; case "${s##*/}" in bash|zsh|fish) ;; *) "$s" -l -c : </dev/null >/dev/null 2>&1 || exec "$s";; esac; exec "$s" -l'`
+
 // Shell opens a terminal on a server. The account's own shell runs there.
 func (s *Service) Shell(ctx context.Context, id string, spec core.ExecSpec) (int, error) {
 	v := s.get(id)
@@ -489,7 +513,7 @@ func (s *Service) Shell(ctx context.Context, id string, spec core.ExecSpec) (int
 		return -1, err
 	}
 	se.Stdout, se.Stderr = spec.Stdout, spec.Stdout
-	if err := se.Shell(); err != nil {
+	if err := se.Start(quietShell); err != nil {
 		return -1, explain(err, v.name(), v.link.target())
 	}
 	over := make(chan struct{})
