@@ -39,18 +39,27 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 
 ## Ne kadar bellek ister
 
-![Boştaki bellek: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
+![Boştaki bellek: Gocker 42 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
 
-22 Aralık 2026'da 0.1 sürümüyle, aynı özellikte, boş Linux makinelerde ölçüldü (Ubuntu 24.04, 2 işlemci, 8 GB). Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
+Boş Linux makinelerde ölçüldü (Ubuntu 24.04, Docker 28): Dokploy ve Coolify 22 Aralık 2026'da, Gocker 0.3 24 Aralık'ta. Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
 
 | Docker'lı Linux, boşta | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
-| Tüm süreçlerinin belleği (PSS) | **33 MB** | 354 MB | 649 MB |
-| `docker stats` ölçüsüyle bellek | **10,5 MB** | 195 MB | 475 MB |
-| İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
-| Kurulumdan sonra disk | **34 MB** | 2,1 GB | 1,8 GB |
+| Tüm süreçlerinin belleği (PSS) | **42 MB** | 354 MB | 649 MB |
+| `docker stats` ölçüsüyle bellek | **12,3 MB** | 195 MB | 475 MB |
+| İşlemci, bir çekirdeğin yüzdesi | **%0,05** | %0,2 | %6 |
+| Kurulumdan sonra disk | **47 MB** | 2,1 GB | 1,8 GB |
 
-Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi: 24 Aralık'ta yeniden ölçüldü, 0.3 **42 MB** bellek (`docker stats` ölçüsüyle 12,3 MB) ve diskte en çok 49 MB yer ister. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
+Üçüne de WordPress, n8n ve Uptime Kuma'nın aynı sürümleri kurulduğunda hepsi birlikte (PSS):
+
+| Docker'lı Linux, üç uygulamayla, boşta | Gocker 0.3.1 | Dokploy 0.31.13 | Coolify 4.7.13 |
+|---|---:|---:|---:|
+| Panelin kendisi | **45 MB** | 404 MB | 661 MB |
+| Üç uygulama | 828 MB | 821 MB | 824 MB |
+| Docker motoru | 160 MB | 185 MB | 209 MB |
+| Toplam | **1.034 MB** | 1.410 MB | 1.697 MB |
+
+Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunların hepsi dinlenme hâlidir: ziyaretçiler ve derlemeler her üründe daha fazlasını ister. Gocker'ın ilk sürümü 33 MB kullanıyordu; aradaki fark o günden beri öğrendikleridir. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
 
 ## Kurulum
 

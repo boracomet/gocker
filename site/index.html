@@ -177,18 +177,18 @@
   <section class="wrap split" id="memory">
     <div>
       <h2>Keep your server's memory for your apps</h2>
-      <p class="lead">Gocker uses 42 MB of memory when idle. The web server and the database are part of that.</p>
+      <p class="lead">Gocker uses 42 MB of memory when idle. The web server and the database are part of that. With WordPress, n8n and Uptime Kuma installed, everything together needs 1.0 GB, against 1.4 GB with Dokploy and 1.7 GB with Coolify.</p>
       <div class="table">
         <table>
           <thead><tr><td></td><th scope="col">Gocker</th><th scope="col">Dokploy</th><th scope="col">Coolify</th></tr></thead>
           <tbody>
             <tr><th scope="row">Processor</th><td>0.05%</td><td>0.2%</td><td>6%</td></tr>
-            <tr><th scope="row">Disk</th><td>49 MB</td><td>2.1 GB</td><td>1.8 GB</td></tr>
+            <tr><th scope="row">Disk</th><td>47 MB</td><td>2.1 GB</td><td>1.8 GB</td></tr>
             <tr><th scope="row">Own containers</th><td>0</td><td>3</td><td>6</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="fine">Measured on empty Linux machines: Dokploy 0.31.13 and Coolify 4.7.13 on 22 December 2026, Gocker as it is now on 24 December; Gocker's machine was larger this time. Processor means percent of one core. These are empty panels; your apps and Docker come on top. <a href="/docs/benchmark/">How it was measured</a></p>
+      <p class="fine">Measured on empty Linux machines in December 2026: Gocker 0.3, Dokploy 0.31.13 and Coolify 4.7.13. Processor means percent of one core. <a href="/docs/benchmark/">How it was measured</a></p>
     </div>
 
     <figure class="depth" role="img" aria-label="Idle memory: Gocker 42 MB, Dokploy 354 MB, Coolify 649 MB">
