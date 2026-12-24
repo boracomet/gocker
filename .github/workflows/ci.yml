@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one part: machines, standby, wall, older, postgres, windows, or a kind of Mac such as macos-15"
+        description: "Only one part: machines, standby, wall, older, databases, postgres, windows, or a kind of Mac such as macos-15"
         default: ""
   workflow_call:
     inputs:
@@ -172,7 +172,7 @@ jobs:
 
   databases:
     name: Backups of real databases
-    if: inputs.only == ''
+    if: inputs.only == '' || inputs.only == 'databases'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

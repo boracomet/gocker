@@ -94,7 +94,14 @@ func TestRealDumps(t *testing.T) {
 			do := func(script string) (string, int) {
 				var out bytes.Buffer
 				code, err := drv.Exec(t.Context(), in.ID, core.ExecSpec{Cmd: []string{"sh", "-c", script}, Stdout: &out, Stderr: &out})
-				must(t, err)
+				if err != nil {
+					said := []byte("nothing")
+					if r, err := drv.Logs(t.Context(), in.ID, core.LogOptions{Tail: 80}); err == nil {
+						said, _ = io.ReadAll(r)
+						_ = r.Close()
+					}
+					t.Fatalf("%v\nthe last words of the database:\n%s", err, said)
+				}
 				return strings.TrimSpace(out.String()), code
 			}
 			sure := func(script string) string {
