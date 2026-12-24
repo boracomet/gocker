@@ -223,10 +223,12 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 
 // pass gives a request to its app.
 func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
+	var other spare
 	if to.trial != nil {
 		if to, r = p.side(w, r, to); to == nil {
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), spareKey{}, &other))
 	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
@@ -249,7 +251,11 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 			if w.taken { // an open connection says nothing about how fast the app is
 				took = 0
 			}
-			p.o.Seen(Visit{AppID: to.id, Version: to.version, Path: path, Status: w.status, Bytes: w.sent, Took: took})
+			status := w.status
+			if other.used {
+				status = http.StatusBadGateway // the visitor noticed nothing, but this version did fail
+			}
+			p.o.Seen(Visit{AppID: to.id, Version: to.version, Path: path, Status: status, Bytes: w.sent, Took: took})
 		}()
 	}
 	to.forward.ServeHTTP(w, r)

@@ -33,6 +33,9 @@ func (t tool) schema() map[string]any {
 		if len(a.oneOf) > 0 {
 			f["enum"] = a.oneOf
 		}
+		if a.kind == "array" {
+			f["items"] = map[string]any{"type": "string"}
+		}
 		fields[a.name] = f
 		if a.needed {
 			needed = append(needed, a.name)
@@ -43,15 +46,18 @@ func (t tool) schema() map[string]any {
 
 // input holds the arguments of every tool. A tool uses those its schema names.
 type input struct {
-	App        string `json:"app"`
-	Deployment string `json:"deployment"`
-	Task       string `json:"task"`
-	Lines      int    `json:"lines"`
-	Key        string `json:"key"`
-	Value      string `json:"value"`
-	Secret     bool   `json:"secret"`
-	Host       string `json:"host"`
-	Range      string `json:"range"`
+	App        string    `json:"app"`
+	Deployment string    `json:"deployment"`
+	Task       string    `json:"task"`
+	Lines      int       `json:"lines"`
+	Key        string    `json:"key"`
+	Value      string    `json:"value"`
+	Secret     bool      `json:"secret"`
+	Host       string    `json:"host"`
+	Range      string    `json:"range"`
+	Trial      bool      `json:"trial"`
+	Percent    *int      `json:"percent"`
+	Addresses  *[]string `json:"addresses"`
 
 	Name     string            `json:"name"`
 	Image    string            `json:"image"`
@@ -138,7 +144,7 @@ var tools = []tool{
 			return newest(b.String()), nil
 		})},
 	{name: "list_deployments", title: "List versions", looks: true, about: "The versions of an app that were published or tried, the newest first.", args: []arg{appArg}, call: onApp(http.MethodGet, "/deployments", nil)},
-	{name: "get_deployment", title: "Show a version", looks: true, about: "State of one version, with the end of its publishing log. Statuses: queued, building, starting, live, failed, canceled, replaced.",
+	{name: "get_deployment", title: "Show a version", looks: true, about: "State of one version, with the end of its publishing log. Statuses: queued, building, starting, live, trial (runs beside the live one for a part of the visitors), failed, canceled, replaced.",
 		args: []arg{{"deployment", "string", "its id, from deploy_app or list_deployments", true, nil}},
 		call: with(func(ctx context.Context, k *caller, in input) (any, error) {
 			raw, err := k.ask(ctx, http.MethodGet, "/deployments/"+url.PathEscape(in.Deployment), nil)
@@ -152,7 +158,23 @@ var tools = []tool{
 			head, err := json.Marshal(d.Item)
 			return string(head) + "\n\nLog:\n" + newest(d.Log), err
 		})},
-	{name: "deploy_app", title: "Publish an app", about: "Publishes the newest code or image of an app. Answers at once with the new version; ask get_deployment how it goes.", args: []arg{appArg}, call: onApp(http.MethodPost, "/deploy", nil)},
+	{name: "deploy_app", title: "Publish an app", about: "Publishes the newest code or image of an app. Answers at once with the new version; ask get_deployment how it goes. While a version of the app is on trial, the new one takes its place instead of going live.",
+		args: []arg{appArg, {"trial", "boolean", "true starts it beside the live version instead: only people with its secret link get it, until share_trial or open_trial. Possible when get_app says canTry", false, nil}},
+		call: onApp(http.MethodPost, "/deploy", func(in input) any { return map[string]any{"trial": in.Trial} })},
+	{name: "share_trial", title: "Choose who gets the version on trial", breaks: true, about: "Sends a part of the visitors to the version on trial; everybody keeps the version he got. get_app shows the trial and its secret link key, app_visits how both versions do.",
+		args: []arg{appArg, {"percent", "integer", "0 to 100, the part of all visitors; 0 is only people with the link", false, nil}, {"addresses", "array", "IP addresses or networks that always get it, e.g. 203.0.113.0/24; replaces the earlier ones", false, nil}},
+		call: onApp(http.MethodPatch, "/trial", func(in input) any {
+			b := map[string]any{}
+			if in.Percent != nil {
+				b["percent"] = *in.Percent
+			}
+			if in.Addresses != nil {
+				b["from"] = *in.Addresses
+			}
+			return b
+		})},
+	{name: "open_trial", title: "Open the version on trial for everybody", breaks: true, about: "The version on trial takes the place of the live one at once.", args: []arg{appArg}, call: onApp(http.MethodPost, "/trial/open", nil)},
+	{name: "end_trial", title: "Take the version on trial back", breaks: true, about: "Everybody gets the live version again, and the one on trial is removed.", args: []arg{appArg}, call: onApp(http.MethodDelete, "/trial", nil)},
 	{name: "rollback_app", title: "Go back to an earlier version", breaks: true, about: "Puts an earlier version of an app online again.", args: []arg{appArg, {"deployment", "string", "id of the version, from list_deployments", true, nil}},
 		call: onApp(http.MethodPost, "/rollback", func(in input) any { return map[string]any{"deploymentId": in.Deployment} })},
 	{name: "restart_app", title: "Restart an app", breaks: true, about: "Stops an app and starts it again, with the same version.", args: []arg{appArg}, call: onApp(http.MethodPost, "/restart", nil)},

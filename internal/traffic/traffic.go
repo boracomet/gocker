@@ -410,7 +410,12 @@ func (s *Service) get(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	versions, err := s.versions(ctx, id, first)
+	// since lets two versions be compared over the same time, from the moment the second one began.
+	from := first
+	if v, err := strconv.ParseInt(c.Query("since"), 10, 64); err == nil {
+		from = max(from, v/width.Milliseconds()*width.Milliseconds())
+	}
+	versions, err := s.versions(ctx, id, from)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

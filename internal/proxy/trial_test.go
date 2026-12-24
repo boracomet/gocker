@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -256,5 +257,75 @@ func TestBothVersionsAreTreatedAlike(t *testing.T) {
 	p.Tunneled("app_blog").ServeHTTP(w, r)
 	if c := given(w); w.Header().Get("Location") != "https://any.example/" || c == nil || !c.Secure || len(seen) != 0 {
 		t.Errorf("tunnel: %q %v, %d visits", w.Header().Get("Location"), c, len(seen))
+	}
+}
+
+// A version on trial that crashes must not cost anybody a page, and nothing may be done twice.
+func TestTheLiveVersionAnswersForACrashedOne(t *testing.T) {
+	var asked atomic.Int32
+	hangsUp := func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		c, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_ = c.Close()
+		}
+	}
+	echo := func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_, _ = io.WriteString(w, "old "+r.Method+" "+string(b))
+	}
+	gone := httptest.NewServer(http.NotFoundHandler())
+	nobody := gone.Listener.Addr().String()
+	gone.Close()
+	large := strings.Repeat("x", smallBody+1)
+	for _, c := range []struct {
+		name, target, method, body string
+		code                       int
+		want                       string
+	}{
+		{"nothing listens", nobody, "GET", "", 200, "old GET "},
+		{"nothing listens, a form", nobody, "POST", "a=1", 200, "old POST a=1"},
+		{"nothing listens, a large upload", nobody, "POST", large, 502, ""},
+		{"hangs up", "", "GET", "", 200, "old GET "},
+		{"hangs up on a form", "", "POST", "a=1", 502, ""},
+		{"hangs up on an empty order", "", "DELETE", "", 502, ""},
+		{"hangs up on a question with a body", "", "GET", "q=1", 502, ""},
+	} {
+		asked.Store(0)
+		seen := make(chan Visit, 1)
+		target := c.target
+		if target == "" {
+			target = backend(t, hangsUp)
+		}
+		var live atomic.Int32
+		p := twoVersions(t, Options{Seen: func(v Visit) { seen <- v }}, func(r *core.Route) {
+			r.Target = backend(t, func(w http.ResponseWriter, r *http.Request) { live.Add(1); echo(w, r) })
+			r.Trial.Target, r.Trial.Percent = target, 100
+		})
+		s := httptest.NewServer(p)
+		r, _ := http.NewRequest(c.method, s.URL, strings.NewReader(c.body))
+		r.Host = "blog.test"
+		wantsPage(r)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		s.Close()
+		if res.StatusCode != c.code || c.want != "" && string(body) != c.want {
+			t.Errorf("%s: %d %.60q", c.name, res.StatusCode, body)
+		}
+		if want := int32(1); c.code == 200 && live.Load() != want || c.code != 200 && live.Load() != 0 || asked.Load() > 1 {
+			t.Errorf("%s: the new version was asked %d times, the live one %d times", c.name, asked.Load(), live.Load())
+		}
+		// The figures must show that the new version fails, though nobody noticed.
+		if v := <-seen; v.Version != "dep_new" || v.Status != 502 {
+			t.Errorf("%s: counted as %+v", c.name, v)
+		}
+		if c.code == 200 && given(&httptest.ResponseRecorder{Code: 200, HeaderMap: res.Header}) == nil {
+			t.Errorf("%s: the visitor does not keep his version", c.name)
+		}
 	}
 }

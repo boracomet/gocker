@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -135,18 +136,18 @@ func TestVersionsAreCountedApart(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}) }))
-	ask := func() (a struct {
+	ask := func(more string) (a struct {
 		Total    point
 		Versions []versionItem
 	}) {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("GET", "/apps/a/traffic?range=1h", nil))
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/apps/a/traffic?range=1h"+more, nil))
 		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || w.Code != 200 || a.Versions == nil {
 			t.Fatalf("%d %v %s", w.Code, err, w.Body)
 		}
 		return a
 	}
-	a := ask()
+	a := ask("")
 	if a.Total.Requests != 108 || a.Total.Failed != 2 {
 		t.Errorf("the app: %+v", a.Total)
 	}
@@ -154,8 +155,20 @@ func TestVersionsAreCountedApart(t *testing.T) {
 		v[1].Deployment != "old" || v[1].Requests != 90 || v[1].Failed != 0 || v[1].P95 < 5 || v[1].P95 > 10 {
 		t.Errorf("%+v", v)
 	}
+	// Compared from a moment on, only what came since then counts, and the chart stays whole.
+	begin := now
+	now = now.Add(10 * time.Minute)
+	see(3, "new", 200)
+	a = ask(fmt.Sprintf("&since=%d", now.UnixMilli()))
+	if len(a.Versions) != 1 || a.Versions[0].Deployment != "new" || a.Versions[0].Requests != 3 || a.Total.Requests < 100 {
+		t.Errorf("since the second time: %+v, in all %+v", a.Versions, a.Total)
+	}
+	if a, all := ask(fmt.Sprintf("&since=%d", begin.UnixMilli())), ask(""); len(a.Versions) != len(all.Versions) || a.Versions[0].Requests != all.Versions[0].Requests || a.Versions[0].Requests != 13 {
+		t.Errorf("since the beginning: %+v, want %+v", a.Versions, all.Versions)
+	}
+
 	now = now.Add(2 * time.Hour)
-	if a := ask(); len(a.Versions) != 0 {
+	if a := ask(""); len(a.Versions) != 0 {
 		t.Errorf("two hours later: %+v", a.Versions)
 	}
 }
