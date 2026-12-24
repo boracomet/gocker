@@ -54,7 +54,7 @@ func (s *Service) unneeded(ctx context.Context, appID, server string) ([]string,
 			return nil, err
 		}
 		switch status {
-		case core.DeployLive, core.DeployTrial, core.DeployQueued, core.DeployBuilding, core.DeployStarting:
+		case core.DeployLive, core.DeployTrial, core.DeployWaiting, core.DeployQueued, core.DeployBuilding, core.DeployStarting:
 			if !keep[artifact] && status == core.DeployLive {
 				worked++
 			}

@@ -100,7 +100,10 @@ func (s *Service) Deploy(ctx context.Context, r core.DeployRequest) (*core.Deplo
 	if automatic(r.Trigger) && app.Desired == core.StateStopped {
 		return nil, errStopped
 	}
-	d := core.Deployment{Trigger: r.Trigger, CreatedBy: r.UserID}
+	d := core.Deployment{Trigger: r.Trigger, CreatedBy: r.UserID, InFreeze: r.InFreeze}
+	if r.Agreed {
+		d.ApprovedBy = r.UserID
+	}
 	if d.Trigger == "" {
 		d.Trigger = core.TriggerManual
 	}
@@ -377,9 +380,8 @@ func (s *Service) commit(j *job) error {
 func (s *Service) Cancel(ctx context.Context, d core.Deployment) error {
 	s.mu.Lock()
 	l := s.lanes[d.AppID]
-	if l == nil {
-		s.mu.Unlock()
-		return errFinished
+	if l == nil { // nothing happened to the app since Gocker started, but a version can still wait
+		l = s.laneLocked(d.AppID)
 	}
 	if j := l.waiting; j != nil && j.id == d.ID {
 		l.waiting = nil
@@ -388,12 +390,13 @@ func (s *Service) Cancel(ctx context.Context, d core.Deployment) error {
 		s.settle(context.WithoutCancel(ctx), j, core.DeployCanceled)
 		return nil
 	}
-	defer s.mu.Unlock()
 	if j := l.running; j != nil && j.id == d.ID && !j.committed {
+		defer s.mu.Unlock()
 		j.cancel(errCanceled)
 		return nil
 	}
-	return errFinished
+	s.mu.Unlock()
+	return s.dismiss(context.WithoutCancel(ctx), l, d.ID)
 }
 
 // recover goes on after an earlier run of Gocker: what ran is over, what only waited gets its place back.
@@ -441,7 +444,7 @@ func (s *Service) requeue(ctx context.Context, d core.Deployment) error {
 		return err
 	}
 	j := s.newJob(app, d)
-	if newer {
+	if newer && d.StartedAt == 0 { // else it waited for an approval and somebody just agreed
 		s.settle(ctx, j, core.DeploySuperseded)
 		return nil
 	}

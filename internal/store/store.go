@@ -127,6 +127,10 @@ ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas betwee
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
 ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
+ALTER TABLE api_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT ''; -- the only apps it is for, as JSON; '' = everything its person may do
+ALTER TABLE api_tokens ADD COLUMN level INTEGER NOT NULL DEFAULT 0; -- and the most it may do with them
+ALTER TABLE log_targets ADD COLUMN audit INTEGER NOT NULL DEFAULT 0; -- gets the activity list too
+ALTER TABLE log_targets ADD COLUMN audit_seen INTEGER NOT NULL DEFAULT 0; -- the last entry that arrived there
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side
@@ -161,7 +165,14 @@ CREATE TABLE app_guards ( -- who may open an app; no row = everybody
 CREATE TABLE app_notices ( -- maintenance pages in the owner's own words
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, active INTEGER NOT NULL DEFAULT 0,
   title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT ''
-) STRICT;`
+) STRICT;
+CREATE TABLE app_releases ( -- who lets new versions go live, and when none does; no row = at once
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, rules TEXT NOT NULL -- core.Release as JSON
+) STRICT;
+ALTER TABLE deployments ADD COLUMN waits_for TEXT NOT NULL DEFAULT ''; -- of a version that is ready but not live yet
+ALTER TABLE deployments ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE deployments ADD COLUMN in_freeze INTEGER NOT NULL DEFAULT 0; -- it may go live although no version does right now
+CREATE INDEX deployments_waiting ON deployments(app_id) WHERE status='waiting';`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

@@ -36,12 +36,21 @@ func (s *session) deploy(ctx context.Context, in input) error {
 		return problem("no_commits", "%s does not come from a Git repository, so it has no commits. Nothing was started. Without --commit: gocker deploy %s", "%s bir Git deposundan gelmiyor, bu yüzden commit'i yok. Hiçbir şey başlatılmadı. --commit olmadan: gocker deploy %s", word(app.Name), word(app.Slug))
 	}
 	if len(in.words) == 2 {
-		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"))
+		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"), in.has("anyway"))
 	}
 	if app.Source == core.SourceUpload {
 		s.note(core.Tf("Publishing the code you sent before once more. To send new code: gocker deploy %s .", "Daha önce gönderdiğiniz kod yeniden yayınlanıyor. Yeni kod göndermek için: gocker deploy %s .", word(app.Slug)))
 	}
-	return s.publish(ctx, app, "/deploy", map[string]string{"commitSha": commit}, in.has("no-wait"))
+	return s.publish(ctx, app, "/deploy", hurried(map[string]any{"commitSha": commit}, in.has("anyway")), in.has("no-wait"))
+}
+
+// hurried asks for a version to go live although none does right now. Older panels do not know the word, so it is only
+// sent when somebody wants it.
+func hurried(body map[string]any, anyway bool) map[string]any {
+	if anyway {
+		body["inFreeze"] = true
+	}
+	return body
 }
 
 // publish starts a deployment and follows it to its end.
@@ -102,6 +111,14 @@ func (s *session) outcome(ctx context.Context, app appView, d core.Deployment) e
 		return nil
 	case core.DeployTrial:
 		s.good(core.Tf("Version %d of %s runs beside the live one. The panel shows who gets it.", "%[2]s uygulamasının %[1]d numaralı sürümü yayındakinin yanında çalışıyor. Kimlerin gördüğünü panel gösterir.", d.Number, name))
+		return nil
+	case core.DeployWaiting:
+		s.good(core.Tf("Version %d of %s is ready.", "%[2]s uygulamasının %[1]d numaralı sürümü hazır.", d.Number, name))
+		if d.WaitsFor == core.WaitsForApproval {
+			s.say(core.Tf("It goes live when somebody who manages the app agrees: gocker approve %s", "Uygulamayı yöneten biri onaylayınca yayına girer: gocker approve %s", word(app.Slug)))
+		} else if known && now.Item.Waiting != nil {
+			s.say(core.Tf("It goes live by itself on %s.", "%s tarihinde kendiliğinden yayına girer.", when(now.Item.Waiting.Until)))
+		}
 		return nil
 	case core.DeployCanceled:
 		s.warn(core.Tf("Version %d of %s was canceled.", "%[2]s uygulamasının %[1]d numaralı sürümü iptal edildi.", d.Number, name))
@@ -164,6 +181,33 @@ func (s *session) logLine(data []byte) {
 	if json.Unmarshal(data, &l) == nil {
 		s.write(s.out, clean(strings.ReplaceAll(l.Line, "\n", " "), s.out.colour))
 	}
+}
+
+// approve lets a version go live that waits for somebody to agree, or for the end of a time without versions.
+func (s *session) approve(ctx context.Context, in input) error {
+	app, err := s.findApp(ctx, in.words[0])
+	if err != nil {
+		return err
+	}
+	if app.Waiting == nil {
+		return problem("none_waiting", "No version of %s waits. See all of them: gocker versions %s", "%s uygulamasının bekleyen bir sürümü yok. Hepsini görmek için: gocker versions %s", word(app.Name), word(app.Slug))
+	}
+	var done struct {
+		Deployment core.Deployment `json:"deployment"`
+	}
+	path := "/deployments/" + url.PathEscape(app.Waiting.Deployment.ID) + "/approve"
+	if _, err := s.panel.call(ctx, http.MethodPost, path, map[string]bool{"now": in.has("anyway")}, &done); err != nil {
+		return err
+	}
+	d := done.Deployment
+	if d.ID == "" {
+		return errNotGocker
+	}
+	if d.Status == core.DeployWaiting {
+		s.good(core.Tf("Approved. Version %d goes live by itself on %s. At once: gocker approve %s --anyway", "Onaylandı. %d numaralı sürüm %s tarihinde kendiliğinden yayına girer. Hemen yayınlamak için: gocker approve %s --anyway", d.Number, when(app.Waiting.Until), word(app.Slug)))
+		return nil
+	}
+	return s.follow(ctx, app, d, in.has("no-wait"))
 }
 
 func (s *session) history(ctx context.Context, app appView) ([]deployment, []byte, error) {
@@ -229,6 +273,8 @@ func (s *session) statusName(status string) (name, style string) {
 		return s.text("Building", "Hazırlanıyor"), yellow
 	case core.DeployStarting:
 		return s.text("Starting", "Başlatılıyor"), yellow
+	case core.DeployWaiting:
+		return s.text("Waits to go live", "Yayına girmeyi bekliyor"), yellow
 	case core.DeployLive:
 		return s.text("Live", "Yayında"), green
 	case core.DeployTrial:

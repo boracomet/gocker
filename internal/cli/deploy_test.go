@@ -359,3 +359,21 @@ func TestKnownLines(t *testing.T) {
 		}
 	}
 }
+
+func TestApprove(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	gocker(t, "approve", "blog").want(t, 1, "No version of Blog waits")
+	f.json("GET /apps/app_blog", `{"item":{"id":"app_blog","name":"Blog","slug":"blog","waiting":{"deployment":{"id":"dep_9","number":9,"status":"waiting","waitsFor":"approval"},"until":1798185600000}}}`)
+	f.json("GET /apps", `{"items":[{"id":"app_blog","name":"Blog","slug":"blog","waiting":{"deployment":{"id":"dep_9","number":9,"status":"waiting","waitsFor":"approval"},"until":1798185600000}}]}`)
+	f.json("POST /deployments/dep_9/approve", `{"deployment":{"id":"dep_9","number":9,"status":"waiting","waitsFor":"freeze"}}`)
+	gocker(t, "approve", "blog").want(t, 0, "Version 9 goes live by itself on "+when(1798185600000))
+	if got := f.body("POST /deployments/dep_9/approve"); got != `{"now":false}` {
+		t.Errorf("sent %s", got)
+	}
+	f.json("POST /deployments/dep_9/approve", `{"deployment":{"id":"dep_9","number":9,"status":"queued"}}`)
+	gocker(t, "approve", "blog", "--anyway", "--no-wait").want(t, 0, "Version 9 of Blog is on its way.")
+	if got := f.body("POST /deployments/dep_9/approve"); got != `{"now":true}` {
+		t.Errorf("sent %s", got)
+	}
+}

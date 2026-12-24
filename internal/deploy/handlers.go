@@ -121,6 +121,7 @@ func (s *Service) deployApp(c *gin.Context) {
 		CommitSHA string `json:"commitSha"`
 		UploadID  string `json:"uploadId"` // code that was sent for this app
 		Trial     bool   `json:"trial"`
+		InFreeze  bool   `json:"inFreeze"` // although no version goes live right now
 	}
 	if c.Request.ContentLength != 0 && !httpx.Bind(c, &b) { // the body may be left out
 		return
@@ -131,18 +132,23 @@ func (s *Service) deployApp(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	agreed, hurry, err := s.mayPublish(ctx, p, app, b.Trial, b.InFreeze)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	if b.UploadID != "" {
 		if err := s.newCode(ctx, p, app, b.UploadID); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
 	}
-	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID, Trial: b.Trial})
+	d, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerManual, CommitSHA: b.CommitSHA, UserID: p.UserID, Trial: b.Trial, Agreed: agreed, InFreeze: hurry})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number, "trial": d.Trial})
+	s.o.Audit.Record(ctx, p, "app.deploy", "app", app.ID, map[string]any{"name": app.Name, "deployment": d.ID, "number": d.Number, "trial": d.Trial, "inFreeze": d.InFreeze})
 	httpx.OK(c, gin.H{"deployment": d})
 }
 

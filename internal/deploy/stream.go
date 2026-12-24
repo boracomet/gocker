@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"reflect"
@@ -121,9 +122,10 @@ func (s *Service) appLogs(c *gin.Context) {
 	ctx := c.Request.Context()
 	news, stop := s.o.Bus.Subscribe(events.TopicPanel)
 	defer stop()
+	second := c.Query("version") == "trial"
 	var logs io.ReadCloser
 	if app.CurrentID != "" {
-		cur, err := s.st.Deployment(ctx, app.CurrentID)
+		cur, err := s.versionOf(ctx, app, second)
 		if err != nil {
 			httpx.Fail(c, err)
 			return
@@ -177,7 +179,7 @@ func (s *Service) appLogs(c *gin.Context) {
 			case <-ctx.Done():
 				return
 			case <-look.C:
-				if s.runsNow(ctx, app.ID) {
+				if s.runsNow(ctx, app.ID, second) {
 					return
 				}
 			case m := <-news:
@@ -189,15 +191,27 @@ func (s *Service) appLogs(c *gin.Context) {
 	})
 }
 
-// runsNow asks the driver whether the live version of an app is running.
-func (s *Service) runsNow(ctx context.Context, appID string) bool {
+// versionOf is the live version of an app, or the second one that is on trial.
+func (s *Service) versionOf(ctx context.Context, app core.App, second bool) (core.Deployment, error) {
+	if !second {
+		return s.st.Deployment(ctx, app.CurrentID)
+	}
+	t, d, err := s.onTrial(ctx, app.ID)
+	if err == nil && t == nil {
+		err = errNoTrial
+	}
+	return d, err
+}
+
+// runsNow asks the driver whether a version of an app is running.
+func (s *Service) runsNow(ctx context.Context, appID string, second bool) bool {
 	app, err := s.st.App(ctx, appID)
 	if err != nil || app.CurrentID == "" || s.o.Drivers.Get(app.Place()) == nil {
 		return false
 	}
-	cur, err := s.st.Deployment(ctx, app.CurrentID)
+	cur, err := s.versionOf(ctx, app, second)
 	if err != nil {
-		return false
+		return second && errors.Is(err, errNoTrial) // the stream has to end, there is nothing to wait for
 	}
 	inst, err := s.find(ctx, s.o.Drivers.Get(app.Place()), cur.InstanceID)
 	return err == nil && inst != nil && inst.Running

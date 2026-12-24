@@ -19,6 +19,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/store"
 )
@@ -120,6 +121,8 @@ func (s *sum) merge(o sum) {
 
 // live is what is not in the database yet, and what never goes there.
 type live struct {
+	all      sum                       // since Gocker started
+	took     time.Duration             // of all of them together
 	waiting  map[int64]*sum            // by the start of their five minutes
 	versions map[string]map[int64]*sum // the same by deployment, only while two of them run side by side
 	minutes  [6]struct {
@@ -155,6 +158,8 @@ func (s *Service) Seen(v proxy.Visit) {
 		l = &live{waiting: map[int64]*sum{}, versions: map[string]map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
 		s.apps[v.AppID] = l
 	}
+	l.all.add(v)
+	l.took += max(0, v.Took)
 	count(l.waiting, slot, v)
 	if v.Version != "" {
 		if l.versions[v.Version] == nil {
@@ -223,6 +228,41 @@ func (s *Service) Recent(appID string) (failed, slow float64, ok bool) {
 		return 0, 0, false
 	}
 	return 100 * float64(all.Failed) / float64(all.Requests), float64(all.Times.at(0.95)), true
+}
+
+// Export adds how the apps answered since Gocker started, for monitoring programs.
+func (s *Service) Export(ctx context.Context, u *core.Principal, out *prom.Page) error {
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		return err
+	}
+	seconds := make([]float64, len(bounds))
+	for i, ms := range bounds {
+		seconds[i] = float64(ms) / 1000
+	}
+	for _, a := range apps {
+		if u.LevelOn(a) < core.LevelView {
+			continue
+		}
+		s.mu.Lock()
+		l := s.apps[a.ID]
+		var all sum
+		var took time.Duration
+		if l != nil {
+			all, took = l.all, l.took
+		}
+		s.mu.Unlock()
+		if l == nil {
+			continue
+		}
+		const visits = "Answers to visitors since Gocker started: ok, refused (400 to 499) or failed (500 and above)."
+		out.Counter("gocker_app_requests_total", visits, all.Requests-all.Refused-all.Failed, "app", a.Slug, "result", "ok")
+		out.Counter("gocker_app_requests_total", visits, all.Refused, "app", a.Slug, "result", "refused")
+		out.Counter("gocker_app_requests_total", visits, all.Failed, "app", a.Slug, "result", "failed")
+		out.Counter("gocker_app_response_bytes_total", "Data sent to visitors since Gocker started.", all.Bytes, "app", a.Slug)
+		out.Histogram("gocker_app_response_seconds", "How long visitors waited for an answer.", seconds, all.Times[:], took.Seconds(), "app", a.Slug)
+	}
+	return nil
 }
 
 // Run writes the numbers down once a minute.
@@ -370,7 +410,12 @@ func (s *Service) get(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	versions, err := s.versions(ctx, id, first)
+	// since lets two versions be compared over the same time, from the moment the second one began.
+	from := first
+	if v, err := strconv.ParseInt(c.Query("since"), 10, 64); err == nil {
+		from = max(from, v/width.Milliseconds()*width.Milliseconds())
+	}
+	versions, err := s.versions(ctx, id, from)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

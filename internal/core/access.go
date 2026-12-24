@@ -97,8 +97,8 @@ type Principal struct {
 	IP        string
 }
 
-// IsOwner reports whether this is an owner.
-func (p *Principal) IsOwner() bool { return p != nil && p.RoleID == RoleOwner }
+// IsOwner reports whether this is an owner, and not just a key of one that is for some apps only.
+func (p *Principal) IsOwner() bool { return p != nil && p.RoleID == RoleOwner && p.Can(CapAll) }
 
 // Can reports whether the role has a panel-wide capability.
 func (p *Principal) Can(c Cap) bool {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/prom"
 )
 
 func (s *Service) Routes(_, api *gin.RouterGroup) {
@@ -65,6 +66,32 @@ func (s *Service) list(c *gin.Context) {
 		items = append(items, v)
 	}
 	httpx.OK(c, gin.H{"items": items})
+}
+
+// Export adds the watched addresses to the page for monitoring programs.
+func (s *Service) Export(ctx context.Context, u *core.Principal, out *prom.Page) error {
+	if !u.Can(core.CapAlerts) {
+		return nil
+	}
+	all, err := s.all(ctx)
+	if err != nil {
+		return err
+	}
+	for _, x := range all {
+		if !x.Enabled || x.Status == statusNew {
+			continue
+		}
+		up := 1.0
+		if x.Status == statusDown {
+			up = 0
+		}
+		out.Gauge("gocker_check_up", "1 while a watched address answers, 0 while it is down.", up, "check", x.Name, "id", x.ID)
+		out.Gauge("gocker_check_response_seconds", "How long the last answer took.", float64(x.LastMs)/1000, "check", x.Name, "id", x.ID)
+		if x.CertUntil > 0 {
+			out.Gauge("gocker_check_certificate_expiry_timestamp_seconds", "When the certificate of a watched address ends.", float64(x.CertUntil)/1000, "check", x.Name, "id", x.ID)
+		}
+	}
+	return nil
 }
 
 type input struct {
@@ -288,8 +315,8 @@ func (s *Service) history(c *gin.Context) {
 	}
 	rows.Close()
 	for i, v := range points {
-		if v.Total > 0 {
-			points[i].Ms = v.Ms / v.Total
+		if good := v.Total - v.Bad; good > 0 {
+			points[i].Ms = v.Ms / good
 		}
 	}
 	troubles, err := s.incidents(ctx, x.ID, p.Locale)

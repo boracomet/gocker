@@ -46,6 +46,9 @@ func (p *panel) Routes(_, api *gin.RouterGroup) {
 	api.GET("/apps", say(`{"items":[{"id":"app_1","slug":"blog","name":"My Blog","state":"running","url":"https://b","secretStuff":1},{"id":"app_2","slug":"b2","name":"Same"},{"id":"app_3","slug":"b3","name":"same"}]}`))
 	api.GET("/apps/:id", say(`{"item":{"id":"app_1"},"connection":[{"value":"db","secret":false},{"value":"hunter2","secret":true}]}`))
 	api.POST("/apps/:id/deploy", say(`{"deployment":{"id":"dep_1"}}`))
+	api.PATCH("/apps/:id/trial", say(`{"trial":{"percent":5}}`))
+	api.POST("/apps/:id/trial/open", say(`{"deployment":{"id":"dep_1"}}`))
+	api.DELETE("/apps/:id/trial", say(`{"deployment":{"id":"dep_1"}}`))
 	api.GET("/apps/:id/env", say(`{"items":[{"key":"A","value":"1","secret":false,"build":false},{"key":"P","value":"","secret":true,"build":true}]}`))
 	api.PUT("/apps/:id/env", say(`{"needsDeploy":true}`))
 	api.POST("/apps", say(`{"item":{"id":"app_9"}}`))
@@ -151,7 +154,7 @@ func TestTools(t *testing.T) {
 	if text, bad := use(t, srv, "full", "get_app", `{"app":"my blog"}`); bad || strings.Contains(text, "hunter2") || !strings.Contains(text, `"db"`) {
 		t.Errorf("%v %s", bad, text)
 	}
-	if text, bad := use(t, srv, "full", "deploy_app", `{"app":"blog"}`); bad || !strings.Contains(text, "dep_1") || last() != "POST /apps/app_1/deploy" {
+	if text, bad := use(t, srv, "full", "deploy_app", `{"app":"blog"}`); bad || !strings.Contains(text, "dep_1") || last() != `POST /apps/app_1/deploy {"trial":false}` {
 		t.Errorf("%v %s %s", bad, text, last())
 	}
 	n := len(p.did)
@@ -200,6 +203,18 @@ func TestChangingTools(t *testing.T) {
 	for _, args := range []string{`{"name":"x"}`, `{"name":"x","image":"a","template":"b"}`} {
 		if _, bad := use(t, srv, "full", "create_app", args); !bad {
 			t.Errorf("%s went through", args)
+		}
+	}
+	for _, x := range [][3]string{
+		{"deploy_app", `{"app":"blog","trial":true}`, `POST /apps/app_1/deploy {"trial":true}`},
+		{"share_trial", `{"app":"blog","percent":0}`, `PATCH /apps/app_1/trial {"percent":0}`},
+		{"share_trial", `{"app":"blog","addresses":["203.0.113.0/24"]}`, `PATCH /apps/app_1/trial {"from":["203.0.113.0/24"]}`},
+		{"share_trial", `{"app":"blog","percent":25,"addresses":[]}`, `PATCH /apps/app_1/trial {"from":[],"percent":25}`},
+		{"open_trial", `{"app":"blog"}`, "POST /apps/app_1/trial/open"},
+		{"end_trial", `{"app":"blog"}`, "DELETE /apps/app_1/trial"},
+	} {
+		if text, bad := use(t, srv, "full", x[0], x[1]); bad || last() != x[2] {
+			t.Errorf("%s: %s, %s", x[0], last(), text)
 		}
 	}
 	if slices.ContainsFunc(tools, func(x tool) bool { return strings.Contains(x.name, "delete") }) {

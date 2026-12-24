@@ -27,7 +27,7 @@ func (s *Service) Still(ctx context.Context, p *core.Principal) bool {
 		now, err = s.loadSession(ctx, s.store.DB, p.SessionID)
 	}
 	if err == nil {
-		err = loadGrants(ctx, s.store.DB, now.p)
+		err = s.loadRights(ctx, now)
 	}
 	if err != nil {
 		if !errors.Is(err, core.ErrUnauthorized) && ctx.Err() == nil {

@@ -4,21 +4,27 @@
 
 Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. Linux, macOS, Windows ve FreeBSD için tek ve küçük bir Go programı. [English](README.md)
 
-- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin, bu kadar; kopyalanacak anahtar yok. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
+- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
 - **Ya da GitHub olmadan.** Bir klasörü ya da zip dosyasını tarayıcıya bırakın veya projenizin içinde `gocker create blog .` yazın.
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
-- **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
-- **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
+- **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız ve özel imaj depolarındaki imajlar da çalışır.
+- **Birden çok makine, tek panel.** Sunucuyu adresi ve parolasıyla ekleyin; orada yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır, panelin kendisi de başka bir bilgisayara taşınabilir.
+- **Bir uygulamanın birkaç kopyası** ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
+- **İsterseniz önce biri baksın.** Bir sürüm onay bekleyebilir, isterseniz ikinci bir kişiden; seçtiğiniz akşamlarda ve tatillerde hiçbir şey yayına girmez. Geri dönmek her zaman mümkündür.
+- **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir. Alan adınız Cloudflare'deyse DNS kayıtlarını ve kalıcı tüneli Gocker sizin için kurabilir.
 - **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
 - **Herkese açık olmasın mı?** Uygulamaya parola koyun, yalnızca belirli adresleri içeri alın, bazılarını engelleyin ya da bir ziyaretçinin istek sayısını sınırlayın. Uygulamada hiçbir şey değişmez.
 - **Kendi sözlerinizle bakım sayfası.** Çalışırken açın; uygulama arkada çalışmaya devam eder, siz içeri girmeyi sürdürürsünüz.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
-- **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur. Parola kontrolü, hareket listesi, API anahtarları.
-- **Kaynak takibi, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla.
+- **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur; şirketinizin kendi girişi (OpenID Connect) de bağlanabilir. Parola kontrolü, hareket kaydı ve yalnızca seçtiğiniz uygulamalara açılabilen API anahtarları.
+- **Kaynak takibi, ziyaretler, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla. Gocker istediğiniz bir adresi izler ve yanıt vermeyince size haber verir.
+- **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri, isterseniz hareket kaydını da Loki, syslog ya da başka bir hizmete gönderme. Gocker'ın ölçtüklerini Prometheus ve Grafana okuyabilir.
 - **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
-- **Yedekler**: panelin ve uygulama verilerinin yedeği, isterseniz her gün.
+- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir.
+- **SQLite ya da PostgreSQL.** Her şey tek bir SQLite dosyasında durur; tek bir ayarla PostgreSQL'e geçer.
+- **Gocker'ın yeni sürümleri** GitHub'dan gelir ve kendiliğinden kurulur. Yeni sürüm açılmazsa önceki geri gelir.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
 
 ![Genel bakış sayfası](docs/img/overview.webp)
@@ -27,7 +33,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 
 ![Boştaki bellek: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
 
-22 Aralık 2026'da aynı özellikte, boş Linux makinelerde ölçüldü (Ubuntu 24.04, 2 işlemci, 8 GB). Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
+22 Aralık 2026'da 0.1 sürümüyle, aynı özellikte, boş Linux makinelerde ölçüldü (Ubuntu 24.04, 2 işlemci, 8 GB). Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
 
 | Docker'lı Linux, boşta | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
@@ -36,11 +42,11 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 | İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
 | Kurulumdan sonra disk | **34 MB** | 2,1 GB | 1,8 GB |
 
-Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
+Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi: 24 Aralık'ta yeniden ölçüldü, 0.3 olmaya hazırlanan hâli **43 MB** bellek (`docker stats` ölçüsüyle 15,5 MB) ve diskte 42 MB yer ister. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
 
 ## Kurulum
 
-Konteyner uygulamaları için Docker (ya da Podman) gerekir. Yoksa Gocker nasıl kurulacağını söyler.
+Konteyner uygulamaları için Docker (ya da Podman) gerekir. Kapalıysa ya da kurulu değilse panelde bunun için bir düğme çıkar: Mac'te ve Windows'ta Docker Desktop'ı, Mac'te isterseniz OrbStack'i açar ya da kurar; Linux sunucuda Docker'ın kendi paketlerini kurar. Siz basmadan hiçbir şey kurulmaz.
 
 Her sistem için tek betik. Güncellemek için yeniden çalıştırın.
 
@@ -79,7 +85,9 @@ gocker create shop .    # bulunduğunuz klasörden uygulama oluşturur; Git depo
 gocker deploy shop .    # ona yeni kodu gönderir
 gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 1 olur
 gocker logs blog
+gocker connect shop-db   # veritabanı DBeaver, psql ve benzerleri için 127.0.0.1'de; internete port açılmaz
 gocker rollback blog
+gocker approve blog     # onay bekleyen sürümü yayına alır
 gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret
 gocker access blog --password  # yalnızca parolayı bilenler açar; --from, --block, --limit de var
@@ -101,19 +109,25 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 | `gocker setup-token` | ilk giriş adresini yeniden gösterir |
 | `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
 | `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |
+| `gocker wake` | başka bir bilgisayara taşındığı için dinlenen paneli geri getirir |
 
 | Değişken | Varsayılan | |
 |---|---|---|
 | `GOCKER_ADDR` | `127.0.0.1:7878` | panelin dinlediği adres |
 | `GOCKER_DATA` | makine geneline kurulduysa `/var/lib/gocker`, FreeBSD'de `/var/db/gocker`, Windows'ta `C:\ProgramData\Gocker`; yoksa ayar klasörünüz | Gocker'ın sakladığı her şey |
+| `GOCKER_DB` | veri klasöründe bir dosya | veriler PostgreSQL'de dursun: `postgres://ad:parola@sunucu/veritabanı`. Dosyadakiler sonraki başlatmada oraya taşınır |
 | `GOCKER_HTTP`, `GOCKER_HTTPS` | makine geneline kurulduysa `:80`, `:443`; yoksa `127.0.0.1:8080`, `off` | uygulamaların yanıt verdiği yer; kendi alan adınız için ikisi de internete açık olmalı |
 | `GOCKER_HTTPS_PORT` | `443` | 443 değilse ziyaretçilerin https için kullandığı port |
 | `GOCKER_FRONT` | | ziyaretçileri Gocker'a aktaran web sunucularının adresleri, örneğin `127.0.0.1, 10.0.0.0/8`; ziyaretçinin kim olduğu konusunda yalnızca onlara güvenilir |
 | `GOCKER_SECRET` | veri klasöründe bir anahtar dosyası | saklanan sırları koruyan parola; Gocker'ı `service install` kullanmadan başlatanlar için |
+| `GOCKER_ALLOW_PRIVATE_GIT` | | `1` yazarsanız Gocker kendi ağınızdaki bir Git sunucusundan kod alabilir |
+| `GOCKER_BACKUP_PASSPHRASE` | | şifreli bir yedeği `gocker restore` ile açmak için |
 
 ## Bilmeniz iyi olur
 
-- Bir panel bir makineyi yönetir. Desteklenmeyenler: birden çok sunucu, Docker Compose projeleri, özel imaj depoları, Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz), tarayıcıda terminal, ziyaretçi istatistikleri ve erişilebilirlik takibi, kendi alan adınızla kalıcı Cloudflare tünelleri (yalnızca geçici adresler var).
+- Desteklenmeyenler: Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz).
+- Bir uygulamanın kopyaları tek bir makinede çalışır, makinelere yayılmaz; uygulama kendi klasörlerinde veri saklıyorsa tek kopya çalışır. Compose projeleri bir kez çalışır.
+- Verisi olan bir uygulama başka bir makineye taşınırken durur; panel taşınırken de o bilgisayardaki uygulamalar durur.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.

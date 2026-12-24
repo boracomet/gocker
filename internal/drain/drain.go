@@ -1,4 +1,5 @@
-// Package drain sends what apps write to a log service somewhere else, so it can be searched there and outlives the app.
+// Package drain sends what apps write, and what people do in the panel, to a log service somewhere else: it can be
+// searched there and outlives the app.
 package drain
 
 import (
@@ -41,11 +42,13 @@ type target struct {
 	Name      string   `json:"name"`
 	Kind      string   `json:"kind"`
 	Address   string   `json:"address"`
-	Apps      []string `json:"apps"` // IDs, none = every app
+	Apps      []string `json:"apps"`  // IDs, none = every app
+	Audit     bool     `json:"audit"` // gets the activity list too
 	Enabled   bool     `json:"enabled"`
 	CreatedAt int64    `json:"createdAt"`
 	HasSecret bool     `json:"hasSecret"`
 	secret    string
+	seen      int64 // the last entry of the activity list that arrived there
 }
 
 func (t target) wants(appID string) bool {
@@ -58,6 +61,7 @@ func (t target) same(o target) bool {
 }
 
 type timing struct {
+	report     time.Duration // how often we look for new entries in the activity list
 	collect    time.Duration // lines are sent together that come within this time
 	first, max time.Duration // pauses after a failure
 	look       time.Duration // how often we look for new apps
@@ -76,7 +80,7 @@ type Service struct {
 
 func New(o Options) *Service {
 	return &Service{o: o, send: newSender().send, wake: make(chan struct{}, 1), queues: map[string]*queue{},
-		tm: timing{collect: 2 * time.Second, first: time.Second, max: time.Minute, look: 30 * time.Second}}
+		tm: timing{collect: 2 * time.Second, first: time.Second, max: time.Minute, look: 30 * time.Second, report: 15 * time.Second}}
 }
 
 // queue holds the lines that wait for one target.
@@ -138,6 +142,11 @@ func (q *queue) giveBack(lines []line) {
 }
 
 func (q *queue) note(n int, err error) {
+	var r refused
+	q.noteLost(n, err, errors.As(err, &r))
+}
+
+func (q *queue) noteLost(n int, err error, lost bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if err == nil {
@@ -145,8 +154,7 @@ func (q *queue) note(n int, err error) {
 		q.state.Sent, q.state.SentAt = q.state.Sent+int64(n), core.Now()
 		return
 	}
-	var r refused
-	if errors.As(err, &r) {
+	if lost {
 		q.state.Lost += int64(n)
 	}
 	q.failing++
@@ -209,7 +217,13 @@ func (s *Service) Run(ctx context.Context) {
 		done   chan struct{}
 	}
 	from := map[string]*source{}
+	reported := make(chan struct{})
+	go func() {
+		defer close(reported)
+		s.report(ctx)
+	}()
 	defer func() {
+		<-reported
 		for _, f := range from {
 			<-f.done
 		}
@@ -316,7 +330,7 @@ func (s *Service) arrange(ctx context.Context, targets []target) {
 func scope(id string) string { return "logs:" + id }
 
 func (s *Service) targets(ctx context.Context) ([]target, error) {
-	rows, err := s.o.Store.DB.QueryContext(ctx, `SELECT id, name, kind, address, secret_enc, apps, enabled, created_at FROM log_targets ORDER BY name, id`)
+	rows, err := s.o.Store.DB.QueryContext(ctx, `SELECT id, name, kind, address, secret_enc, apps, audit, audit_seen, enabled, created_at FROM log_targets ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +339,7 @@ func (s *Service) targets(ctx context.Context) ([]target, error) {
 	for rows.Next() {
 		var t target
 		var apps, sealed string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &t.Address, &sealed, &apps, &t.Enabled, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &t.Address, &sealed, &apps, &t.Audit, &t.seen, &t.Enabled, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(apps), &t.Apps); err != nil {
@@ -382,6 +396,7 @@ type draft struct {
 	Address string   `json:"address"`
 	Secret  *string  `json:"secret"` // left out = as it is
 	Apps    []string `json:"apps"`
+	Audit   bool     `json:"audit"`
 	Enabled bool     `json:"enabled"`
 }
 
@@ -392,6 +407,9 @@ func (s *Service) save(c *gin.Context) {
 	}
 	ctx, id := c.Request.Context(), c.Param("id")
 	t, isNew, err := s.checked(ctx, id, in)
+	if err == nil && t.Audit && !httpx.User(c).Can(core.CapAudit) {
+		err = core.ErrForbidden // or this would be a way to read the list without the right to see it
+	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -402,16 +420,18 @@ func (s *Service) save(c *gin.Context) {
 	}
 	apps, err := json.Marshal(t.Apps)
 	if err == nil {
-		_, err = s.o.Store.DB.ExecContext(ctx, `INSERT INTO log_targets (id, name, kind, address, secret_enc, apps, enabled, created_at) VALUES (?,?,?,?,?,?,?,?)
-			ON CONFLICT (id) DO UPDATE SET name=excluded.name, kind=excluded.kind, address=excluded.address, secret_enc=excluded.secret_enc, apps=excluded.apps, enabled=excluded.enabled`,
-			t.ID, t.Name, t.Kind, t.Address, sealed, string(apps), t.Enabled, t.CreatedAt)
+		_, err = s.o.Store.DB.ExecContext(ctx, `INSERT INTO log_targets AS t (id, name, kind, address, secret_enc, apps, audit, audit_seen, enabled, created_at)
+			VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(id), 0) FROM audit_log),?,?)
+			ON CONFLICT (id) DO UPDATE SET name=excluded.name, kind=excluded.kind, address=excluded.address, secret_enc=excluded.secret_enc, apps=excluded.apps, enabled=excluded.enabled,
+			audit=excluded.audit, audit_seen=CASE WHEN t.audit=1 THEN t.audit_seen ELSE excluded.audit_seen END`, // it begins with what happens from now on
+			t.ID, t.Name, t.Kind, t.Address, sealed, string(apps), t.Audit, t.Enabled, t.CreatedAt)
 	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	s.again()
-	s.o.Audit.Record(ctx, httpx.User(c), "logs.target", "settings", t.ID, map[string]any{"name": t.Name, "kind": t.Kind, "new": isNew, "on": t.Enabled})
+	s.o.Audit.Record(ctx, httpx.User(c), "logs.target", "settings", t.ID, map[string]any{"name": t.Name, "kind": t.Kind, "new": isNew, "on": t.Enabled, "audit": t.Audit})
 	httpx.OK(c, gin.H{"id": t.ID})
 }
 
@@ -452,7 +472,7 @@ func (s *Service) checked(ctx context.Context, id string, in draft) (t target, i
 	if t.Name == "" || len(t.Name) > 80 {
 		return t, isNew, core.Bad("name", "missing_name", core.T("Please give it a name.", "Lütfen bir ad verin."))
 	}
-	t.Kind, t.Address, t.Enabled, t.Apps = in.Kind, address, in.Enabled, []string{}
+	t.Kind, t.Address, t.Enabled, t.Audit, t.Apps = in.Kind, address, in.Enabled, in.Audit, []string{}
 	if len(in.Apps) > 0 {
 		apps, err := s.o.Store.Apps(ctx)
 		if err != nil {

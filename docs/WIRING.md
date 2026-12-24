@@ -55,6 +55,21 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 
 `auth.Service` also implements `httpx.Rechecker`: `Still(ctx, p *core.Principal) bool` is a read-only question whether p has exactly the role, capabilities and grants it had when its request began, the account and session or token are still valid, and the two-step rule is met. `httpx.Bind` asks it after the body arrived, `httpx.Stream` every 20 seconds.
 
+New in 0.3. All of them are `httpx.Module`; those with something to do in the background have `Run(ctx)`:
+
+```go
+store.Open(source string, box) (*store.Store, error)         // source: a file, or postgres://…
+registry.New(registry.Options{Store, Audit, Confirm, Try func(ctx, runtime.Login) error})   // also gives runtime.NewDocker its sign-ins
+servers.New(servers.Options{…}) (*servers.Service, error)   // its drivers join those of this machine under core.Place(driver, serverID)
+cloudflare.New(cloudflare.Options{…})    // proves names to the certificate authority, too
+traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
+terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers}); files.New(…); tasks.New(…)
+drain.New(drain.Options{Store, Audit, Confirm, Follow})      // Follow: deploy.Service.Follow, the live lines of every app
+update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(version, handler)
+```
+
+`cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.
+
 ## Decided after the review of access rights
 
 - `core.Principal.LevelOn(app)` decides what somebody may do with an app. No package keeps its own copy of the rule.
@@ -66,7 +81,8 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 - Who may open an app is `core.Route.Guard`. The proxy asks before it does anything else with a request, also on a temporary address and while the app is stopped, and keeps whoever knows the password in with the cookie `gocker_pass` (30 days, signed with a key that is new with every password), which the app never sees. Answers of a guarded app are marked `private`, so no cache in between keeps them. A lock that cannot be read any more fits no password: the site stays closed. On servers that receive their visitors themselves `servers` writes the same rules for the web server there, except the limit per minute.
 - `core.Route.Notice` is the maintenance page in the owner's words. The proxy shows it after the question who may open the app, and it uses the same words when the app is stopped or does not answer. `servers` does the same, except for an app that does not answer.
 - `uptime.Options.Pass func(host string) *http.Cookie` is `(*proxy.Proxy).OwnPass`: a pass of two minutes that only looks, so that the panel's own check does not call a guarded site down, or one that shows its maintenance page.
-- Two versions of an app can run side by side: `core.Route.Trial` names the second one. The proxy gives every visitor one of them and keeps him there with the cookie `gocker_version`, which the app never sees. What the visitor chose himself with the link (`?gocker-try=KEY`, back with `?gocker-try=off`) counts first, then the addresses in `From`, then `Percent`. `KEY` is made for one trial; the proxy takes it out of the address before the app sees it. `proxy.Visit.Version` and the table `traffic_versions` keep the visits of both apart, and `GET /apps/:id/traffic` returns them as `versions`. Apps that a server publishes itself (`core.Fronts`) ignore `Trial`.
+- Two versions of an app can run side by side: `core.Route.Trial` names the second one. The proxy gives every visitor one of them and keeps him there with the cookie `gocker_version`, which the app never sees. What the visitor chose himself with the link (`?gocker-try=KEY`, back with `?gocker-try=off`) counts first, then the addresses in `From`, then `Percent`. `KEY` is made for one trial; the proxy takes it out of the address before the app sees it. `proxy.Visit.Version` and the table `traffic_versions` keep the visits of both apart, and `GET /apps/:id/traffic` returns them as `versions`. Apps that a server publishes itself (`core.Fronts`) ignore `Trial`. When the second version gives no answer, the live one is asked instead, unless the request may already have done something; `Visit` still counts it as a failure of the second one.
+- `deploy` keeps the second version in `app_trials`, one per app at most. As long as there is one, everything that publishes (a push, a click, the CLI, an assistant) replaces the version on trial and never the live one; only `OpenTrial` and a rollback change what everybody sees. Apps that store data never run twice. The live version is always `apps.current_id`, so code that asks for the version of an app needs to know nothing about trials; whoever deletes or counts containers does.
 - `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.
 - Built images are called `gocker/<slug>:<number>-<random>`, so nobody can guess another app's image.
 - `(*auth.Service) LocalToken(ctx, name string) (token string, err error)` makes a token with write access for the first active owner, valid for one year, and records it; an earlier one of the same name is replaced. For `gocker login` on the machine itself.

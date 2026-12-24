@@ -67,7 +67,8 @@ type kept struct{ io.Reader }
 func (kept) Close() error { return nil }
 
 // untouched tells that a request may be sent once more: the copy never got it, or it only asked for something and
-// the connection ended before any answer.
+// there was no answer. For the second case the kind of error says nothing: when a container ends, Go reports the same
+// closed connection in several ways, one of them without a name to compare with.
 func untouched(r *http.Request, err error) bool {
 	if r.Context().Err() != nil {
 		return false
@@ -77,7 +78,7 @@ func untouched(r *http.Request, err error) bool {
 		return true
 	}
 	asks := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
-	return asks && (r.Body == nil || r.Body == http.NoBody) && (errors.Is(err, io.EOF) || op != nil && op.Op == "read")
+	return asks && (r.Body == nil || r.Body == http.NoBody)
 }
 
 func withOthers(r *http.Request, others []string) *http.Request {

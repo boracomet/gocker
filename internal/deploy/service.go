@@ -164,12 +164,17 @@ func (s *Service) Run(ctx context.Context) {
 	s.reconcile(ctx)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
+	var thawed time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			s.reconcile(ctx)
+			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
+				thawed = now
+				s.thaw(ctx)
+			}
 		case <-s.soon:
 			s.reconcile(ctx)
 		}
@@ -211,13 +216,15 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.PATCH("/apps/:id/guard", s.patchGuard)
 	api.GET("/apps/:id/notice", s.getNotice)
 	api.PATCH("/apps/:id/notice", s.patchNotice)
+	api.GET("/apps/:id/release", s.getRelease)
+	api.PATCH("/apps/:id/release", s.patchRelease)
 	api.GET("/variables", httpx.Need(core.CapSettings), s.listShared)
 	api.PUT("/variables/:key", httpx.Need(core.CapSettings), s.putShared)
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
 	api.PATCH("/apps/:id/trial", s.patchTrial)
-	api.POST("/apps/:id/trial/open", s.decideTrial("app.trial.open", s.OpenTrial))
+	api.POST("/apps/:id/trial/open", s.openTrial)
 	api.DELETE("/apps/:id/trial", s.decideTrial("app.trial.end", s.TakeBack))
 	api.POST("/apps/:id/restart", s.act("app.restart", s.Restart))
 	api.POST("/apps/:id/stop", s.act("app.stop", s.Stop))
@@ -243,6 +250,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/deployments/:id", s.getDeployment)
 	api.GET("/deployments/:id/stream", s.streamDeployment)
 	api.POST("/deployments/:id/cancel", s.cancelDeployment)
+	api.POST("/deployments/:id/approve", s.approveDeployment)
 	api.GET("/events", s.streamEvents)
 	api.GET("/proxy", httpx.Need(core.CapSettings), s.getProxy)
 	api.PUT("/proxy", httpx.Need(core.CapSettings), s.putProxy)

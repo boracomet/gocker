@@ -1,6 +1,6 @@
 # How Gocker is built
 
-One Go binary holds everything: the web panel, the API, the reverse proxy, the build and deploy engine, and the database (SQLite, no CGO). It runs on Linux, macOS, Windows and FreeBSD, on amd64 and arm64.
+One Go binary holds everything: the web panel, the API, the reverse proxy, the build and deploy engine, and the database (SQLite, no CGO; or a PostgreSQL server named in `GOCKER_DB`). It runs on Linux, macOS, Windows and FreeBSD, on amd64 and arm64.
 
 ## Rules
 
@@ -17,26 +17,38 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/core` | shared types, the access model, the interfaces between modules |
 | `internal/lang` | the languages: one file each, read only when somebody uses it |
 | `internal/httpx` | the guarded Gin engine: address and host checks, origin check, sign-in, errors, live streams |
-| `internal/store` | SQLite, schema, shared queries |
+| `internal/store` | the database: SQLite in a file or PostgreSQL, schema, shared queries, the move from one to the other |
+| `internal/config`, `internal/listen` | the few settings needed before the database opens; the open ports, which go over to the new program during an update |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
 | `internal/events` | live messages for browsers |
 | `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
-| `internal/runtime` | the two drivers: `docker` (Docker or Podman, through the Engine API) and `process` (no containers) |
+| `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
+| `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change |
+| `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
+| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly |
+| `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
-| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
-| `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
+| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
+| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
+| `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
 | `internal/reach` | carries the connection of a program on somebody's own computer to the port of an app, for `gocker connect`; no port is opened for it |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
+| `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who |
+| `internal/uptime` | asks addresses regularly whether they still answer |
+| `internal/drain` | sends logs to a service elsewhere (Loki, JSON over https, syslog) |
+| `internal/terminal`, `internal/files`, `internal/tasks` | a command line, the files and scheduled commands inside an app's container |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
-| `internal/backup` | backups of the panel and of app storage; opens them now and then to see whether they work |
+| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles |
 | `internal/service` | installs Gocker as a system service on every platform |
+| `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |
+| `internal/mcp` | lets AI assistants use the public API with a key of their own |
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
 | `cmd/gocker` | command line and wiring |
 | `web` | the panel's pages: plain HTML, CSS and ES modules, no build step, embedded in the binary |
@@ -61,6 +73,19 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
 5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
 6. The newest 5 artifacts of an app are kept for rollbacks.
+7. The other copies of an app start one after the other before the switch, and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
+8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
+9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
+
+## Several machines
+
+The panel stays one program on one machine. A server needs SSH and Docker, nothing of Gocker. The panel keeps one SSH connection per server, speaks the Docker API through it, and remembers the server's key, so another machine in between is noticed. Visitors either come to the server itself, where a small container of ours holds the ports 80 and 443 and gets its routes from the panel, or through the panel's machine.
+
+Every panel writes a number (its turn) to its servers. When a panel moves to another computer the new one takes the next number, and an old panel that sees a higher one than its own does not touch that server any more.
+
+## Moving the panel
+
+`POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
 
 ## Access
 

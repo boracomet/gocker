@@ -149,6 +149,7 @@ func TestSyslog(t *testing.T) {
 }
 
 type bench struct {
+	caps []core.Cap
 	*Service
 	st   *store.Store
 	do   func(method, url, body string) (int, string)
@@ -175,13 +176,13 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	b := &bench{st: st, emit: map[string]func(string, string){}}
+	b := &bench{st: st, caps: []core.Cap{core.CapSettings}, emit: map[string]func(string, string){}}
 	b.Service = New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) {}, Follow: func(ctx context.Context, id string, emit func(string, string)) {
 		b.with(func() { b.emit[id] = emit })
 		<-ctx.Done()
 		b.with(func() { delete(b.emit, id) })
 	}})
-	b.tm = timing{collect: time.Millisecond, first: time.Millisecond, max: 4 * time.Millisecond, look: 10 * time.Millisecond}
+	b.tm = timing{collect: time.Millisecond, first: time.Millisecond, max: 4 * time.Millisecond, look: 10 * time.Millisecond, report: 5 * time.Millisecond}
 	b.send = func(_ context.Context, tg target, lines []line) error {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -201,7 +202,7 @@ func newBench(t *testing.T) *bench {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	b.Routes(nil, r.Group("", func(c *gin.Context) {
-		httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapSettings}})
+		httpx.SetUser(c, &core.Principal{UserID: "u", Caps: b.caps})
 	}))
 	b.do = func(method, url, body string) (int, string) {
 		rec := httptest.NewRecorder()
@@ -337,5 +338,79 @@ func TestQueueIsBounded(t *testing.T) {
 	q.giveBack(first)
 	if len(q.lines) != maxWaiting || q.lines[0].text != "110" || q.state.Lost != 110 {
 		t.Error(len(q.lines), q.lines[0], q.state)
+	}
+}
+
+// The activity list goes to a place completely and in order, also when that place was away for a while.
+func TestActivityList(t *testing.T) {
+	b := newBench(t)
+	const body = `{"name":"siem","kind":"http","address":"https://a.example.com","audit":true,"enabled":true}`
+	if code, _ := b.do("POST", "/log-targets", body); code != 403 {
+		t.Fatal("somebody who may not see the list can have it sent:", code)
+	}
+	b.caps = append(b.caps, core.CapAudit)
+	b.st.Record(t.Context(), nil, "before", "app", "app_1", nil)
+	code, out := b.do("POST", "/log-targets", body)
+	var v struct{ ID string }
+	if code != 200 || json.Unmarshal([]byte(out), &v) != nil {
+		t.Fatal(code, out)
+	}
+	run := func() (stop func()) {
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := make(chan struct{})
+		go func() { defer close(ended); b.Run(ctx) }()
+		return func() { cancel(); <-ended }
+	}
+	who := &core.Principal{UserID: "u", Email: "a@example.com", IP: "10.0.0.9"}
+	stop := run()
+	b.st.Record(t.Context(), who, "app.stop", "app", "app_1", map[string]any{"name": "blog"})
+	until(t, "the entry", func() bool { return strings.Contains(b.arrived(), `"action":"app.stop"`) })
+	if got := b.arrived(); strings.Contains(got, "before") || !strings.Contains(got, `siem:gocker/{"id":`) || !strings.Contains(got, `"who":"a@example.com","ip":"10.0.0.9"`) || !strings.Contains(got, `"detail":{"name":"blog"}`) {
+		t.Error(got)
+	}
+
+	// Refused for good or not: it is tried until it arrives, also after a restart and more than one parcel of it.
+	b.with(func() { b.got, b.fail = nil, refused{errors.New("400 no")} })
+	for i := range maxBatch + 3 {
+		b.st.Record(t.Context(), who, fmt.Sprintf("n%d", i), "app", "app_1", nil)
+	}
+	until(t, "the problem", func() bool {
+		_, out := b.do("GET", "/log-targets", "")
+		return strings.Contains(out, `"lost":0,"failing":true,"error":"400 no"`)
+	})
+	stop()
+	b.with(func() { b.fail = nil })
+	stop = run()
+	last := fmt.Sprintf(`"action":"n%d"`, maxBatch+2)
+	until(t, "all of them", func() bool { return strings.Contains(b.arrived(), last) })
+	b.with(func() {
+		at := 0
+		for _, l := range b.got {
+			if strings.Contains(l, `"action":"n`) {
+				if !strings.Contains(l, fmt.Sprintf(`"action":"n%d"`, at)) {
+					t.Fatalf("entry %d is %s", at, l)
+				}
+				at++
+			}
+		}
+		if at != maxBatch+3 {
+			t.Error("arrived:", at)
+		}
+	})
+
+	// Without the right nobody can lead the list to another address, and off means off.
+	b.caps = b.caps[:1]
+	if code, _ := b.do("PUT", "/log-targets/"+v.ID, strings.Replace(body, "a.example", "evil.example", 1)); code != 403 {
+		t.Error("the list can be led somewhere else:", code)
+	}
+	if code, out := b.do("PUT", "/log-targets/"+v.ID, strings.Replace(body, `"audit":true`, `"audit":false`, 1)); code != 200 {
+		t.Error(code, out)
+	}
+	b.with(func() { b.got = nil })
+	b.st.Record(t.Context(), who, "secretly", "app", "app_1", nil)
+	time.Sleep(50 * time.Millisecond)
+	stop()
+	if got := b.arrived(); got != "" {
+		t.Error("sent although it is off:", got)
 	}
 }

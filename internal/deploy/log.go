@@ -154,12 +154,16 @@ func (s *Service) removeLog(deploymentID string) {
 	}
 }
 
-func (s *Service) openLog(deploymentID, locale string, mask *strings.Replacer) (*deployLog, error) {
+func (s *Service) openLog(deploymentID, locale string, mask *strings.Replacer, more bool) (*deployLog, error) {
 	path := s.logPath(deploymentID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	how := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	if more { // the version waited after it was built
+		how = os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	}
+	f, err := os.OpenFile(path, how, 0o600)
 	if err != nil {
 		return nil, err
 	}

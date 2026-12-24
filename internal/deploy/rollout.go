@@ -45,6 +45,7 @@ func (s *Service) run(l *lane, j *job, free func()) (core.Deployment, core.Drive
 	if err := r.do(j.ctx); err != nil {
 		r.fail(context.WithoutCancel(j.ctx), err)
 	}
+	s.skipOlder(context.WithoutCancel(j.ctx), r.app, r.d)
 	if r.held {
 		s.release(l)
 	}
@@ -106,6 +107,11 @@ func (r *rollout) do(ctx context.Context) error {
 		return err
 	}
 	r.free()
+	if why, until, err := r.s.gate(ctx, r.d); err != nil {
+		return err
+	} else if why != "" {
+		return r.wait(ctx, why, until)
+	}
 	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if !r.data { // what is live goes on meanwhile, and stays looked after
 		if err := r.first(ctx); err != nil {
@@ -146,10 +152,12 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	if who == "" {
 		who = r.app.CreatedBy
 	}
-	if r.log, err = s.openLog(r.d.ID, s.localeOf(ctx, who), newMask(r.env)); err != nil {
+	if r.log, err = s.openLog(r.d.ID, s.localeOf(ctx, who), newMask(r.env), r.d.StartedAt != 0); err != nil {
 		return err
 	}
-	r.say(core.Tf("Version #%d of %s", "%[2]s, sürüm #%[1]d", r.d.Number, r.app.Name))
+	if r.d.StartedAt == 0 { // else it waited and goes on now
+		r.say(core.Tf("Version #%d of %s", "%[2]s, sürüm #%[1]d", r.d.Number, r.app.Name))
+	}
 	r.d.StartedAt = core.Now()
 	if !r.moving() {
 		r.d.ServerID = r.app.ServerID // the app may have moved while this waited
@@ -235,7 +243,11 @@ func (r *rollout) artifact(ctx context.Context) error {
 	case r.moving():
 		err = r.bring(ctx)
 	case r.d.Artifact != "":
-		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
+		if r.d.Trigger != core.TriggerRollback {
+			r.say(core.T("The waiting is over. This version is put live now.", "Bekleme bitti. Bu sürüm şimdi yayına alınıyor."))
+		} else {
+			r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
+		}
 		text, err := r.s.st.VersionSettings(ctx, r.d.ID)
 		if err != nil {
 			return err

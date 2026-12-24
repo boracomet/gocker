@@ -197,3 +197,30 @@ func TestAppFileOverHTTP(t *testing.T) {
 		t.Errorf("an image: %d %s", code, name)
 	}
 }
+
+// A version that waited for an approval goes live with its own storage, so the old one has to stop first.
+func TestWaitingVersionKeepsItsFile(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	first := b.live(app.ID)
+	b.rule(app.ID, core.Release{Approval: core.ApproveOne})
+	b.git.set(inCode)
+	d := b.push(app.ID)
+	if d.Status != core.DeployWaiting {
+		t.Fatalf("%s %s", d.Status, d.Error.EN)
+	}
+	if a, err := b.st.App(bg, app.ID); err != nil || a.Port != 80 || a.FromFile != "" {
+		t.Errorf("while it waits: %+v %v", a, err)
+	}
+	b.git.set("")
+	b.drv.with(func() { b.drv.calls = nil })
+	_, err := b.Approve(bg, d.ID, "user_2", false)
+	b.must(err)
+	d = b.wait(d.ID)
+	if s := b.spec(d); d.Status != core.DeployLive || s.App.Port != 3000 || len(s.Volumes) != 1 || value(s.Env, "MODE") != "fast" {
+		t.Errorf("%s %+v %v %v", d.Status, s.App, s.Volumes, s.Env)
+	}
+	if h := b.drv.history(); strings.Index(h, "stop "+first.InstanceID) < 0 || strings.Index(h, "stop "+first.InstanceID) > strings.Index(h, "start") {
+		t.Errorf("two versions could write to the same storage: %s", h)
+	}
+}

@@ -378,11 +378,11 @@ func (s *Store) DeleteDomain(ctx context.Context, appID, id string) error {
 	return nil
 }
 
-const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at, server_id, trial`
+const deployCols = `id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, instance_id, instance_addr, error, created_by, created_at, started_at, finished_at, server_id, trial, waits_for, approved_by, in_freeze`
 
 func scanDeployment(r scanner) (d core.Deployment, err error) {
 	var errText string
-	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.ServerID, &d.Trial); err != nil {
+	if err = r.Scan(&d.ID, &d.AppID, &d.Number, &d.Status, &d.Trigger, &d.Branch, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Artifact, &d.InstanceID, &d.InstanceAddr, &errText, &d.CreatedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.ServerID, &d.Trial, &d.WaitsFor, &d.ApprovedBy, &d.InFreeze); err != nil {
 		return d, err
 	}
 	return d, json.Unmarshal([]byte(errText), &d.Error)
@@ -394,8 +394,8 @@ func (s *Store) CreateDeployment(ctx context.Context, d *core.Deployment) error 
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number),0)+1 FROM deployments WHERE app_id=?`, d.AppID).Scan(&d.Number); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id, trial) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID, d.Trial)
+		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id, trial, approved_by, in_freeze) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID, d.Trial, d.ApprovedBy, d.InFreeze)
 		if err != nil || d.Settings == "" {
 			return err
 		}
@@ -409,8 +409,8 @@ func (s *Store) SaveDeployment(ctx context.Context, d core.Deployment) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE deployments SET status=?, commit_sha=?, commit_message=?, commit_author=?, artifact=?, instance_id=?, instance_addr=?, error=?, started_at=?, finished_at=?, server_id=? WHERE id=?`,
-		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.InstanceID, d.InstanceAddr, string(raw), d.StartedAt, d.FinishedAt, d.ServerID, d.ID)
+	_, err = s.DB.ExecContext(ctx, `UPDATE deployments SET status=?, commit_sha=?, commit_message=?, commit_author=?, artifact=?, instance_id=?, instance_addr=?, error=?, started_at=?, finished_at=?, server_id=?, waits_for=?, approved_by=?, in_freeze=? WHERE id=?`,
+		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.InstanceID, d.InstanceAddr, string(raw), d.StartedAt, d.FinishedAt, d.ServerID, d.WaitsFor, d.ApprovedBy, d.InFreeze, d.ID)
 	return err
 }
 
