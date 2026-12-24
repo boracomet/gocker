@@ -54,7 +54,7 @@ export default async function newapp({ query, signal, refresh }) {
     fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('h2', null, x.name), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
       const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
       created(await publish({ name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
-    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
+    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(x.category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
   }
 
   function image(run) {
