@@ -95,11 +95,11 @@ def coolify(files):
     said = tinker('$u = App\\Models\\User::first(); session(["currentTeam" => $u->teams()->first()]); echo $u->createToken("bench", ["root"])->plainTextToken;')
     key = hidden(re.findall(r"\d+\|[A-Za-z0-9]+", said)[-1])
     proxy = lambda: run("docker", "ps", "-q", "--filter", "name=coolify-proxy", "--filter", "status=running").strip()
-    for _ in range(5):  # it also starts by itself, but nobody knows when
-        if proxy():
-            break
+    end = time.time() + 120
+    while not proxy() and time.time() < end:  # its web server starts by itself, usually within seconds
+        time.sleep(2)
+    if not proxy():
         tinker("App\\Actions\\Proxy\\StartProxy::run(App\\Models\\Server::find(0), false, true);")
-        time.sleep(10)
     ask = Panel("http://127.0.0.1:8000/api/v1", Authorization="Bearer " + key)
     server, project = ask("GET", "/servers")[0]["uuid"], ask("POST", "/projects", {"name": "Bench"})["uuid"]
     for app, _, _, _ in SET:
