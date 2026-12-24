@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one part: machines, standby, wall, older, postgres or windows"
+        description: "Only one part: machines, standby, wall, older, postgres, windows, or a kind of Mac such as macos-15"
         default: ""
   workflow_call:
     inputs:
@@ -256,12 +256,12 @@ jobs:
 
   systems:
     name: Tests on ${{ matrix.os }}
-    if: ${{ !cancelled() && (inputs.only == 'windows' || inputs.all_systems && needs.test.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.only == 'windows' || startsWith(inputs.only, 'macos') || inputs.all_systems && needs.test.result == 'success') }}
     needs: test
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || '["macos-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || startsWith(inputs.only, 'macos') && format('["{0}"]', inputs.only) || '["macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -279,12 +279,12 @@ jobs:
 
   install:
     name: Install on ${{ matrix.os }}
-    if: ${{ !cancelled() && (inputs.only == 'windows' || inputs.all_systems && needs.test.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.only == 'windows' || startsWith(inputs.only, 'macos') || inputs.all_systems && needs.test.result == 'success') }}
     needs: test
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || startsWith(inputs.only, 'macos') && format('["{0}"]', inputs.only) || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
