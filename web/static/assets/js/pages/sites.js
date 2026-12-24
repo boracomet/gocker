@@ -42,7 +42,7 @@ export default async function sites({ params, signal, refresh }) {
     if (!items.length) return [...top(), h('div', { class: 'card' }, empty(t('Nothing is checked yet', 'Henüz kontrol edilen bir şey yok'), t('Gocker opens an address every minute and tells you when it no longer answers, is wrong or its certificate ends soon.', 'Gocker bir adresi her dakika açar; yanıt vermediğinde, yanlış yanıt verdiğinde ya da sertifikası bitmek üzereyken size haber verir.'), add, true))];
     return [...top(add), h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((c) => h('a', { href: '#/sites/checks/' + c.id },
       h('div', { class: 'grow' }, h('strong', { class: 'break' }, c.name), h('div', { class: 'small muted break' }, c.error && c.enabled ? c.error : c.url), certSoon(c) && h('div', { class: 'small', style: 'color:var(--warn)' }, t('The certificate ends {0}', 'Sertifikanın bitişi: {0}', dateTime(c.certUntil)))),
-      h('span', { class: 'small muted num', title: t('Last 24 hours', 'Son 24 saat') }, share(c.up)), c.lastAt > 0 && h('span', { class: 'small faint num' }, ms(c.lastMs)), mood(c))))), h('p', { class: 'small muted' }, can('mail.manage') || checks ? h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')) : null)];
+      h('span', { class: 'small muted num', title: t('Last 24 hours', 'Son 24 saat') }, share(c.up)), c.lastAt > 0 && !c.error && h('span', { class: 'small faint num' }, ms(c.lastMs)), mood(c))))), h('p', { class: 'small muted' }, can('mail.manage') || checks ? h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')) : null)];
   }
 
   async function one() {
@@ -60,7 +60,7 @@ export default async function sites({ params, signal, refresh }) {
       if (!r) return;
       const o = { stepSeconds: r.stepSeconds, time: range === '1h' || range === '24h' ? clock : dateTime };
       fill(box, periods(range, history),
-        card(t('Answer time', 'Yanıt süresi'), chart(r.points, [{ label: t('on average', 'ortalama'), get: (p) => p.total ? p.ms : null }], { ...o, min: 50, format: ms, label: t('Answer time over time', 'Zamana göre yanıt süresi') })),
+        card(t('Answer time', 'Yanıt süresi'), chart(r.points, [{ label: t('on average', 'ortalama'), get: (p) => p.total > p.bad ? p.ms : null }], { ...o, min: 50, format: ms, label: t('Answer time over time', 'Zamana göre yanıt süresi') })),
         card(t('Reachable: {0}', 'Açık kalma: {0}', share(r.up)), h('div', { class: 'updays', role: 'img', 'aria-label': t('Reachable: {0}', 'Açık kalma: {0}', share(r.up)) }, r.points.map((p) => h('i', { class: !p.total ? '' : p.bad === 0 ? 'ok' : p.bad === p.total ? 'bad' : 'warn', title: o.time(p.at) + (p.total ? ' · ' + share(100 * (p.total - p.bad) / p.total) : '') })))),
         h('section', { class: 'card flush' }, h('h2', null, t('Outages', 'Kesintiler')), r.incidents.length ? h('div', { class: 'list' }, r.incidents.map((i) => h('div', null, h('div', { class: 'grow' }, i.error, h('div', { class: 'small muted' }, dateTime(i.startedAt))), i.endedAt ? h('span', { class: 'small muted num' }, duration(i.endedAt - i.startedAt)) : status('bad', t('Now', 'Şu an'))))) : h('p', { class: 'muted', style: 'padding:0 1.25rem 1.1rem' }, t('None so far.', 'Şimdiye kadar yok.'))));
     }

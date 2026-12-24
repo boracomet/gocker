@@ -78,7 +78,40 @@ People and roles *(users.manage)*
 
 ## Drivers — `internal/runtime`
 
-`GET /drivers` → `{items: [DriverStatus]}` (see `core.DriverStatus`).
+`GET /drivers` → `{items: [DriverStatus]}` (see `core.DriverStatus`). `state` says why an engine does not answer: `"missing"`, `"stopped"`, or `""` for anything else and when it works.
+
+`POST /drivers/clean` *(`*`)*: `{serverId?}` → `{freed}`, bytes; deletes what Docker kept from building apps.
+
+## Docker on this computer — `internal/engine`
+
+Everything here needs every right (`*`). Opens Docker Desktop or OrbStack, or fetches and installs one of them; on a Linux machine where Gocker runs as root, Docker's own packages from get.docker.com. The maker's signature is checked before anything is put in place, and nothing that exists is replaced. The system's own questions (password, licence) are answered on the computer itself.
+
+| Route | Body → answer |
+|---|---|
+| `GET /engine` | → `{available: bool, choices: [{id, name, installed: bool, about: Text, terms: Text, termsUrl}], job: Job\|null}`; no choices where Gocker cannot do it, for example when `DOCKER_HOST` is set |
+| `POST /engine/open` | `{id}` starts one that is installed → like `GET` |
+| `POST /engine/install` *confirm* | `{id}` → like `GET` |
+| `DELETE /engine/job` | stops a download or the waiting → `{}`; a window of the program that is open already stays |
+
+`Job`: `{kind: "open"\|"install", id, name, running: bool, step: Text, done, total, problem: Text, output}`; `done` and `total` are bytes of the download, `output` is what the system's tools said.
+
+## Other machines — `internal/servers`
+
+One panel can run apps on several machines. It reaches them by SSH with a key of its own and talks to the Docker there; no program of Gocker is installed on them.
+
+| Route | Body → answer |
+|---|---|
+| `GET /places` *(apps.create)* | where an app can be put → `{items: [{id, name, ready: bool, direct: bool, addrs: [string]}]}`; this machine is not listed, its ID is `""` |
+| `GET /servers` *(servers.manage)* | → `{items: [Server], command, here}`: `command` lets the panel's key in, `here` counts the apps on this machine |
+| `POST /servers/look` *(servers.manage)* | `{host, port?}` → `{host, port, hostKey, fingerprint}`: the server's identity, to be compared before anything is sent there |
+| `POST /servers` *(servers.manage)* *confirm* | `{name?, host, port?, user, hostKey, password?, direct?}` → `{item}`; `hostKey` as `look` answered it. `password` is used once to leave the key there and never stored. `direct` (default true): visitors come to the server itself |
+| `PATCH /servers/:id` *(servers.manage)* *confirm* | `{name?, host?, port?, user?, direct?}` → `{item}`; another address must show the same identity |
+| `DELETE /servers/:id` *(servers.manage)* *confirm* | forgets it and takes the key out there; refused while apps run on it |
+| `POST /servers/:id/check` *(servers.manage)* | looks now → `{item}` |
+| `POST /servers/:id/prepare` *(servers.manage)* *confirm* | installs or starts Docker there, in the background → `{item}`; `item.job` tells how it goes on. 409 `already_running` |
+| `POST /servers/:id/claim` *(servers.manage)* *confirm* | this panel looks after its servers again after another one took them over → `{item}` |
+
+`Server`: `{id, name, host, port, user, direct, addrs, createdAt, state: "new"\|"away"\|"unready"\|"ready", problem: Text, taken: bool, checked, os, arch, cores, cpu, load, uptime, memTotal, memUsed, memKnown: bool, diskTotal, diskUsed, engine, version, canPrepare: bool, front: {on, problem}, points, job: {running, ok, output}\|null, apps}`; `cpu` is percent of all cores, -1 when unknown.
 
 ## Git — `internal/gitsrc`
 
@@ -89,19 +122,26 @@ People and roles *(users.manage)*
 | `POST /git/github/finish` *(repos.manage)* | `{code, state}` as GitHub sent them back to the panel's address → `{item}`; continue at `item.manageUrl`. 400 `github_start_unknown`: too old, used already, or somebody else's |
 | `POST /git/github/refresh` *(repos.manage)* | `{installationId?}` → `{connected}`: asks GitHub where the apps are installed. `connected` is the account with that installation, or `""` |
 | `POST /git/accounts` *(repos.manage)* | the way with a token, for scripts and for accounts from before 0.3: `{provider: "github", token, accountId?}` → `{item, warnings: [Text]}`; the token is checked with GitHub first. Warns about classic tokens with wide scopes. `accountId` gives that account a new token (400 `token_other_account` when it is somebody else's). Without it a second token of the same person is a second account, because GitHub limits fine-grained tokens to one owner; only an account whose token no longer works is renewed by itself |
+| … for other servers | `{provider: "gitlab"\|"gitea"\|"ghe", baseUrl?, token}` → the same. `gitea` is also Forgejo; `baseUrl` may be left out for gitlab.com. `{provider: "git", accountId, token}` renews the key of a repository that was added by address |
 | `DELETE /git/accounts/:id` *(repos.manage)* | → `{left}`: also ends the access on GitHub. `left` is the page where the person can delete the empty app, `""` for a token |
 | `GET /git/accounts/:id/repos?q=&page=` *(repos.manage)* | → `{items: [{fullName, private, defaultBranch, description, pushedAt, connectedId}], nextPage}`; `connectedId` is empty for a connected repository that has no working account, so that it can be added again with this one |
 | `GET /repos` | → `{items: [Repo + {level, apps: n}]}` only what the role may see |
-| `POST /repos` *(repos.manage)* | `{accountId, fullName}` or `{cloneUrl}` for a public https address → `{item}` |
-| `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, help: Text}}` |
+| `PUT /git/accounts/:id/follow` *(repos.manage)* | `{on: bool}`: add repositories that appear there from now on by themselves → `{on}` |
+| `POST /repos` *(repos.manage)* | `{accountId, fullName}`, `{cloneUrl}` for a public https address, `{cloneUrl, username, token}` for a private one on any Git server, or `{cloneUrl}` with an SSH address → `{item}`. With an SSH address `item.publicKey` is the deploy key to add on the Git server, and `item.ready` stays false until it was checked |
+| `POST /repos/many` *(repos.manage)* | `{accountId, fullNames: [string]}` or `{accountId, all: true}` → `{added: n, failed: [{fullName, error}]}` |
+| `POST /repos/:id/key` *(manage)* | a new deploy key; the old one stops working here at once → `{item}` |
+| `POST /repos/:id/key/check` *(manage)* | `{trust?: bool}` tries the key → `{item}`. The first check remembers the server's identity (`item.hostKey` is its fingerprint); `trust` accepts a new one after the server was set up again |
+| `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, auto: bool, help: Text}}`; `auto`: Gocker can create it by itself |
 | `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900 |
 | `DELETE /repos/:id` *(manage)* | 409 `repo_in_use` |
 | `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}], defaultBranch}`, the main branch first |
-| `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text]}` |
-| `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook on GitHub → `{}` |
+| `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text], compose: Outline\|null}`; `Outline`: `{file, services: [{name, image, ports}], service, port, variables: [string]}`, `service` and `port` are a guess at the part that answers visitors |
+| `POST /repos/:id/webhook`, `DELETE` *(manage)* | create or remove the webhook on the Git server → `{}`. `{byHand: true}` → `{url, secret}` for servers where the person adds it; the secret is shown once |
 | `POST /repos/:id/check` *(use)* | check the branches now → `{moved: [{branch, sha}], deployed: n}` |
 
-`POST /hooks/git/:repoId` (outside `/api/v1`): GitHub's webhook, checked with HMAC-SHA256.
+`POST /hooks/git/:repoId` (outside `/api/v1`): the webhook of GitHub, GitLab, Gitea or any server that signs the same way; checked with HMAC-SHA256, on GitLab with its secret token.
+
+Addresses in private networks are refused unless Gocker was started with `GOCKER_ALLOW_PRIVATE_GIT=1`.
 
 ### Code that is sent
 
@@ -116,23 +156,34 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 
 ## Apps — `internal/deploy`
 
-`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, code: {name, size, files, createdAt}|null, guarded: bool, paused: bool, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`. `guarded`: a password or certain addresses are needed to open it. `paused`: visitors see the maintenance page.
+`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, code: {name, size, files, createdAt}|null, guarded: bool, paused: bool, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null, trial: Trial|null, copiesUp, serverName, unchecked: bool}`.
+`guarded`: a password or certain addresses are needed to open it. `paused`: visitors see the maintenance page.
+`copies` is how many times the app should run, `copiesUp` how many of them get visitors right now. `serverId` and `serverName` are the machine, `""` for this one; `unchecked` when that machine does not answer, so that `state` is only what was known last.
+`Trial`: `{version: Deployment, percent, from: [address], key, startedAt, running: bool}`, a new version beside the live one. Whoever opens the app with `?gocker-try=<key>` gets it.
 `state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
 `Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (it does not work yet, or not at the moment; Cloudflare may need many minutes for a new address, and it fails after an hour), `open`, `failed` (`problem` says why).
 
 | Route | Body → answer |
 |---|---|
 | `GET /apps` | → `{items: [AppView]}` |
-| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, beforeCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `source: "upload"` takes `uploadId` from `POST /uploads` in place of `repoId` and `branch`; 409 `upload_gone` when it was used or removed. `driver: "process"` needs *host.run*. `beforeCmd` runs once inside every new version before it starts, for example a database migration; when it fails or takes longer than an hour, the version does not go live (not for `driver: "compose"`, and not when an app goes back to an earlier version or moves). An `image` called `gocker/…` is refused: those are the images built here for other apps |
+| `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, serverId?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, beforeCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume], compose?: {file, service, trusted, text, project}}` → `{item, deployment}`; deploys at once. `source: "upload"` takes `uploadId` from `POST /uploads` in place of `repoId` and `branch`; 409 `upload_gone` when it was used or removed. `driver: "process"` needs *host.run*. `beforeCmd` runs once inside every new version before it starts, for example a database migration; when it fails or takes longer than an hour, the version does not go live (not for `driver: "compose"`, and not when an app goes back to an earlier version or moves). `driver: "compose"` runs several containers: `file` and `service` choose the compose file of a repository and the part that answers visitors, `text` is the file itself with `source: "compose"`, `project` takes over one that runs already. `trusted` lets it use the machine itself and needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
 | `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
-| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST`, `tags: [string]` (at most 10) and `noIndex: bool` (the proxy adds `X-Robots-Tag: noindex, nofollow`) → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
+| `PATCH /apps/:id` *(manage)* | the changeable fields of `POST`, `tags: [string]` (at most 10), `copies: 1–10` and `noIndex: bool` (the proxy adds `X-Robots-Tag: noindex, nofollow`) → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
 | `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. `build: true` on a secret passes it to the build of a container too, as a BuildKit secret that leaves no trace in the image; without the field the stored choice stays. 409 `secrets_need_buildkit` in the deployment when Docker has no buildx. Without `items` 400 `missing_items`; `[]` removes everything. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine. `shared` names the shared variable that gives value and secrecy: only people with *settings.manage* may choose one (403 `share_right`); missing in PUT, it stays as long as the value does not change |
 | `GET /variables` *(settings.manage)* | shared variables → `{items: [{key, value ("" for a secret), secret, updatedAt, used: how many apps, apps: [{id, name}]}]}` |
 | `PUT /variables/:key` *(settings.manage)* | `{value, secret}` adds or changes one → `{item}`; `value: null` keeps the old one. Apps get the new value with their next version |
 | `DELETE /variables/:key` *(settings.manage)* | 409 `in_use` while an app uses it |
 | `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; without `items` 400 `missing_items`; needs *host.run* too for `driver: "process"` |
-| `POST /apps/:id/deploy` *(use)* | `{commitSha?, uploadId?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters. `uploadId` is newer code from `POST /uploads?appId=`: it takes the place of the older one and needs *manage*. 409 `upload_gone`, `code_not_sent`; the deployment fails with `code_missing` when the code is not on this machine any more |
+| `POST /apps/:id/deploy` *(use)* | `{commitSha?, uploadId?, trial?: bool}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters. `uploadId` is newer code from `POST /uploads?appId=`: it takes the place of the older one and needs *manage*. 409 `upload_gone`, `code_not_sent`; the deployment fails with `code_missing` when the code is not on this machine any more. `trial` starts the version beside the live one; only for apps with a web page that keep no data and run on the panel's machine, not for compose apps |
+| `PATCH /apps/:id/trial` *(use)* | `{percent?: 0–100, from?: [address or network]}`: who gets the version on trial → `{trial: Trial}` |
+| `POST /apps/:id/trial/open`, `DELETE /apps/:id/trial` *(use)* | open it to everybody, or take it back |
+| `POST /compose/read` *(apps.create)* | `{text}` → `Outline`; reads a compose file without starting anything |
+| `GET /compose/found?serverId=` *(host.run)* | projects that somebody started with `docker compose` → `{items}` |
+| `GET /apps/:id/compose` *(manage)*, `PUT` *(manage)* | `{text}`; PUT answers `{needsDeploy: bool}`. Not for read-only keys, because the file can hold passwords; 409 `in_repository` when it lies there |
+| `GET /apps/:id/services` *(view)* | the containers of a compose app → `{items: [{service, image, state: "running"\|"restarting"\|"done"\|"stopped", exitCode, restarts, startedAt, ports}]}` |
+| `POST /apps/:id/move` *(manage, apps.create)* | `{serverId}` moves the app with its data to another machine → `{deployment}`. With stored data it stands still meanwhile; the copy is compared before the app starts there |
+| `GET /apps/:id/left` *(manage)*, `DELETE` *(manage)* *confirm* | data that stayed on machines where the app ran before → `{items: [{serverId, name: Text, at}]}` |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
 | `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |
 | `GET /apps/:id/deployments?limit=30` *(view)* | → `{items: [Deployment + {createdByName, canRollback}]}` |
@@ -140,9 +191,10 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 | `GET /deployments/:id` *(view)* | → `{item, log: string}` (last 256 KB) |
 | `GET /deployments/:id/stream` *(view)* | live: `log` `{line}`, `status` `Deployment`, `end` `{}`; starts with the lines so far |
 | `POST /deployments/:id/cancel` *(use)* | → `{}` |
-| `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
+| `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}`; `copy=2` shows the second copy, `service=` one part of a compose app |
+| `GET /apps/:id/traffic?range=1h\|24h\|7d\|30d` *(view)* | visits, by `internal/traffic` → `{stepSeconds, points: [Visits], total: Visits, versions: [Visits + {deployment}], paths: [Visits + {path}]}`; `Visits`: `{at, requests, refused (400–499), failed (500 and more), bytes, p50, p95, p99}`, the last three in milliseconds. `versions` holds those that ran side by side, `paths` the slowest pages of the last hours. No addresses of visitors are kept |
 | `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps; `state: "deleted"` when one is gone |
-| `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
+| `GET /apps/:id/domains`, `POST` *(manage)* `{host, https?, service?, port?, via?, replace?}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | `via: "record"` makes the DNS record at Cloudflare, `"tunnel"` leads the name through the permanent tunnel; `replace` allows what the name leads to now to be overwritten. `service` and `port` choose the part of a compose app. Any name under which the panel itself is opened answers 409 `domain_taken` |
 | `POST /apps/:id/domains/ip` *(manage)* | `{address?}` gives the app a name that holds an IP address, e.g. `blog.203-0-113-7.sslip.io` → `{item, url}`; from then on a domain like others. Without `address` the public IPv4 address of the machine is used; 400 `address_unknown` when Gocker cannot see one, `bad_address` |
 | `POST /apps/:id/domains/:domainId/check` *(use)* | → `{ok: bool, message: Text, found: [string], expected: [string]}` looks the name up in DNS and tries for a certificate again soon |
 | `GET /apps/:id/guard`, `PATCH` *(manage)* | who may open the app → `{item: {password: bool, from: [string], both: bool, blocked: [string], open: [string], perMinute, address, server, user}}`. `PATCH` takes the same fields, with `password` as text (6 to 72 bytes, `""` takes it away); what is not sent stays. `from` alone: only these addresses or networks. With a password they need none, or also need it when `both` is true. `blocked` never get in, `open` pages (`/health`, `/hooks/*`) need nothing, `perMinute` is the limit for one visitor (0 or 10 to 100000). `address` is the address the question came from, empty on the machine itself; `server` is set when visitors come directly to another server: there `perMinute` does not work and the browser also asks for the name `user`. 400 `bad_password`, `bad_address`, `everybody`, `bad_page`, `everything`, `bad_limit`, `too_many` |
@@ -151,6 +203,44 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 | `DELETE /apps/:id/share` *(manage)* | closes it → `{}`. It also ends with the app, with its web page and when Gocker stops |
 | `GET /catalog` | → `{items: [{id, name, category: "app"\|"database", description: Text, icon, web: bool, memoryMb, fields: [{key, label: Text, help: Text, secret: bool, generated: bool, default}]}]}` |
 | `GET /proxy` *(settings.manage)*, `PUT /proxy` *(settings.manage)* | `{http, https, httpProblem: Text, httpsProblem: Text, email, publicIps: [string], certificates: [{host, expiresAt, error}]}`; the problems say why a port could not be opened and are empty when all is well; PUT `{email}` |
+| `GET /redirects` *(settings.manage)*, `POST`, `DELETE /redirects/:id` | names that only lead somewhere else: `{host, target, https?, keepPath?, permanent?}`, all three true when left out; at most 200. Items also have `problem: Text` of the certificate |
+
+## Private images — `internal/registry`
+
+All *(settings.manage)*. `GET /registries` → `{items: [{id, host, username, createdAt}]}`; `PUT /registries` *confirm* `{host, username, password}` tries the sign-in and keeps it, one per address; `DELETE /registries/:id` *confirm*. A password is never returned and only sent to its own registry.
+
+## Cloudflare — `internal/cloudflare`
+
+All *(settings.manage)*.
+
+| Route | Body → answer |
+|---|---|
+| `GET /cloudflare` | → `{connected: bool, zones: [{name, account, tunnel: "off"\|"connecting"\|"open"\|"failed", problem: Text}], everyone: bool, panel: {name, address, on, secure}, problem?: Text}` |
+| `PUT /cloudflare` *confirm* | `{token}`, made at Cloudflare with Zone:Read, DNS:Edit and Cloudflare Tunnel:Edit; checked before it is kept. 400 `no_zones` |
+| `DELETE /cloudflare` *confirm* | forgets it and closes the tunnel; DNS records stay |
+| `PUT /cloudflare/everyone` | `{on}`: whoever manages an app may use these domains |
+| `PUT /cloudflare/panel` *(`*`)* *confirm* | `{on, replace}`: the panel's private name leads to its private address, with a real certificate |
+
+## Terminal — `internal/terminal`
+
+| Route | Body → answer |
+|---|---|
+| `GET /terminal` *(`*`)*, `PUT` *(`*`)* *confirm* | `{machine: bool, user, everything: bool}`: may the command line of this machine be opened, and whose it is. Off until somebody turns it on |
+| `POST /terminal/tickets` *confirm* | `{appId}` with *manage* on the app, `{appId, service}` for a part of a compose app, `{server}` for another machine or `{}` for this one (both `*`) → `{ticket}`, good once and for a moment |
+| `GET /terminal/ws` | WebSocket. The first message is `{ticket, rows, cols}` as text; then binary messages are what is typed and shown, a text message `{rows, cols}` is a new size. Before it closes, the server sends `{end, code}`. Ends after 30 minutes without anything happening, and when the person's rights change |
+
+## Logs elsewhere — `internal/drain`
+
+All *(settings.manage)*. Every new line of an app's log goes to a service; secret values are replaced first.
+
+| Route | Body → answer |
+|---|---|
+| `GET /log-targets` | → `{items: [{id, name, kind, address, apps: [id], audit: bool, enabled, createdAt, hasSecret, state: {sentAt, sent, lost, failing, error}\|null}]}`; no `apps` = all of them |
+| `POST /log-targets`, `PUT /log-targets/:id` *confirm* | `{name, kind: "loki"\|"http"\|"syslog", address, secret?, apps, audit, enabled}` → `{id}`; a changed address or kind needs the secret again. `audit` also sends the activity list and needs *audit.view* |
+| `DELETE /log-targets/:id` *confirm* | lines are no longer sent; what arrived there stays |
+| `POST /log-targets/:id/test` | sends one line now; 502 `not_delivered` with what the other side said |
+
+Lines of apps wait in memory, at most 5,000 per place. Entries of the activity list wait in the database: each one is sent, in order, until the place takes it. They come as app `gocker`, service `audit`, and the line is JSON: `{id, who, ip, action, targetKind, targetId, detail}`.
 
 ## Monitoring — `internal/metrics`, `internal/alerts`
 
@@ -166,16 +256,16 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 
 `Sample`: `{at, cpu (0-100 of the whole machine), memUsed, diskUsed, netRx, netTx, diskRead, diskWrite (bytes per second), load1}`; for apps `cpu` is 100 per core and `diskUsed`, `load1` are 0. `diskRead` and `diskWrite` count whole disks, and stay 0 where the system or the engine does not count them. `load1` is 0 on Windows.
 
-## Logs to other services — `internal/drain`
+## Checks of addresses — `internal/uptime`
 
-| Route *(settings.manage)* | Body → answer |
+All *(alerts.manage)*. Gocker opens an address regularly and tells people through the channels when it stops answering, answers wrongly or its certificate ends soon.
+
+| Route | Body → answer |
 |---|---|
-| `GET /log-targets` | → `{items: [{id, name, kind, address, apps: [id], audit: bool, enabled, createdAt, hasSecret, state: {sentAt, sent, lost, failing, error}\|null}]}`; no `apps` = all of them |
-| `POST /log-targets` *confirm*, `PUT /log-targets/:id` *confirm* | `{name, kind: "http"\|"loki"\|"syslog", address, secret?, apps, audit, enabled}` → `{id}`. A missing `secret` stays as it is, but 400 `secret_again` with another address. `audit` also sends the activity list and needs *audit.view* |
-| `DELETE /log-targets/:id` *confirm* | → `{}` |
-| `POST /log-targets/:id/test` | sends one line; 502 `not_delivered` tells what the other side said |
-
-Lines of apps wait in memory, at most 5,000 per place. Entries of the activity list wait in the database: each one is sent, in order, until the place takes it. They come as app `gocker`, service `audit`, and the line is JSON: `{id, who, ip, action, targetKind, targetId, detail}`.
+| `GET /checks` | → `{items: [{id, name, url, method, every, timeout, expect, keyword, fails, enabled, status, since, failed, error, lastAt, lastMs, certUntil, createdAt, up}]}`; `up` is percent of the last 24 hours, -1 without any |
+| `POST /checks`, `PUT /checks/:id`, `DELETE /checks/:id` | `{name, url, method: "GET"\|"HEAD", every: 30–3600 seconds, timeout: 1–30, expect: 0 or 200–599, keyword, fails: 1–10, enabled}`; `expect: 0` accepts everything that is not an error |
+| `POST /checks/:id/run` | looks now → `{ok: bool, error, ms}` |
+| `GET /checks/:id/history?range=1h\|24h\|7d\|30d` | → `{stepSeconds, points: [{at, total, bad, ms}], up, incidents: [{id, startedAt, endedAt, error}]}` |
 
 ## Security check — `internal/security`
 
@@ -270,6 +360,32 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 | `DELETE /backups/:id` *(backups.manage)* *confirm* | → `{}` |
 
 Every route with an ID also needs *manage* on that backup's app, or `*` for a panel backup; otherwise it answers 404. Backups of a deleted app belong to `*`. `error` is a sentence in the person's language and can also be a note on a finished backup. Refusals are 409 with a code such as `backup_busy`, `no_storage`, `no_space`, `volume_missing`, `backup_damaged`.
+
+### Copies elsewhere
+
+All *(`*`)*, because the panel's own backup goes there with every secret in it. Copies are encrypted with a passphrase before they leave the machine.
+
+| Route | Body → answer |
+|---|---|
+| `GET /backups/remote` | → `{on: bool, settings?: {endpoint, region, bucket, folder, accessKey, apps: bool, keep}, copies: [{id, kind, appName, size, status, error, createdAt, nextAt, here: bool}]}`; `here`: the file is on this machine too |
+| `PUT /backups/remote` *confirm* | the settings with `secret` and `passphrase` (`""` = as it is); any storage that speaks S3. Reading, writing and deleting are tried first |
+| `DELETE /backups/remote` *confirm* | forgets the storage; the copies there stay |
+| `POST /backups/remote/scan` | looks for copies of another or an earlier panel → `{found: n}` |
+| `POST /backups/remote/copies/:id/fetch` *confirm*, `…/retry`, `DELETE …` *confirm* | bring one back to this machine, send it again now, delete it there |
+
+### Moving the panel to another computer
+
+| Route | Body → answer |
+|---|---|
+| `GET /move` *(`*`)* | → `{step, apps: [name], stay: [name], far: n, possible: bool, app?, part?, of?, since?, size?, problem?, arrival?}`; `step` is `""`, `"stop"`, `"data"`, `"pack"` or `"ready"`. `stay` cannot come along, `far` run on other servers and go on all the time |
+| `POST /move` *(`*`)* *confirm* | `{passphrase}` (12 characters or more) stops the apps of this computer and packs everything into one encrypted file |
+| `GET /move/file` *(`*`)* *confirm* | the file, once `step` is `"ready"` |
+| `DELETE /move` *(`*`)* | calls it off; the apps start again |
+| `POST /move/rest` *(`*`)* *confirm* | puts this panel to rest: it looks after nothing until `gocker wake` |
+| `POST /move/arrival`, `DELETE /move/arrival` *(`*`)* | on the new computer: try the apps again that did not start, or take the note off the page |
+| `GET /setup/move` *open* | → `{possible: bool, waiting: bytes, problem?: Text}`; only while the panel has no owner |
+| `POST /setup/move` *open* | the file as the request's body, with the setup code in `X-Setup-Token` |
+| `POST /setup/move/open` *open* | `{token, passphrase}` → `{from, apps: n}`; then the panel starts again with everything in it |
 
 ## Code scan — `internal/scan`
 

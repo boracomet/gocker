@@ -9,28 +9,33 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 ![The overview page: every app with its state, address and version](docs/img/overview.webp)
 
-- **Your code, online by itself.** Connect GitHub, choose a repository, done. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
+- **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
 - **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
-- **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n.
-- **Domains with free certificates**, renewed by themselves. The web server is built in.
+- **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and images from private registries.
+- **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer.
+- **Several copies of an app** share its visitors and answer for each other. A new version can first go to a few of them.
+- **Domains with free certificates**, renewed by themselves. The web server is built in. If your domain is at Cloudflare, Gocker can make the DNS records and a permanent tunnel for you.
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
 - **Not for everybody?** Give an app a password, let only certain addresses in, block others, or limit how often one visitor may ask. No change to the app itself.
 - **A maintenance page in your own words.** Switch it on while you work; the app keeps running behind it, and you still get in.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
-- **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app. Password check, activity list, API keys.
-- **Resources, warnings and a security check** in plain words, with the command to copy for every fix.
+- **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app, or your company's own sign-in (OpenID Connect). Password check, activity list, and API keys that can be limited to a few apps.
+- **Resources, visits, warnings and a security check** in plain words, with the command to copy for every fix. Gocker can also watch any address and tell you when it stops answering.
+- **A command line in the browser**, the files inside an app, commands at fixed times, and logs and the activity list sent on to Loki, syslog or another service. Prometheus and Grafana can read what Gocker measures.
 - **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
-- **Backups** of the panel and of app data, every day if you like.
+- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage.
+- **Small or shared database.** Everything sits in one SQLite file; one setting puts it into PostgreSQL instead.
+- **New versions of Gocker** come from the releases on GitHub and install themselves. If one does not start, the one from before comes back.
 - **Nine languages**: English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Light and dark.
 
 ## How much memory it needs
 
 ![Idle memory: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
 
-Measured on 22 December 2026 on identical fresh Linux machines (Ubuntu 24.04, 2 processors, 8 GB, Docker 28), each product installed with its own official command, ten minutes of rest, then five minutes of samples. Two machines per product, averages:
+Measured on 22 December 2026 with version 0.1 on identical fresh Linux machines (Ubuntu 24.04, 2 processors, 8 GB, Docker 28), each product installed with its own official command, ten minutes of rest, then five minutes of samples. Two machines per product, averages:
 
 | Linux with Docker, idle | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
@@ -45,7 +50,7 @@ Measured on 22 December 2026 on identical fresh Linux machines (Ubuntu 24.04, 2 
 | Memory (the number Activity Monitor shows) | **18 MB** | made for Linux servers, do not run directly on macOS |
 | Processor, percent of one core | **under 0.1 %** | |
 
-What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Dokploy and Coolify also do things Gocker does not, such as several servers and Docker Compose. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then and was not measured again yet. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you can do with it
 
@@ -115,7 +120,15 @@ Turn off "Publish new code by itself" and let your pipeline decide. The command 
 
 This needs a panel your pipeline can reach. If yours is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.
 
-### 10. Work in your own language
+### 10. Give a busy app its own server
+
+Open **Servers → Add a server** and type its address, user and password. Gocker shows the fingerprint of the server before it sends anything, uses the password once to leave a key there, and installs Docker when it is missing. Then open the app, choose **Move to another machine**, and it goes there with its data. Visitors can go straight to that server, or keep coming through this one.
+
+### 11. Move everything from your laptop to a server
+
+You tried it out at home and it is time for a real server. Under **Settings → Panel**, choose **Move the panel to another computer**: Gocker packs the panel, your apps and their data into one encrypted file. Open that file in the new panel instead of creating an account. The old panel rests from then on; `gocker wake` brings it back if you change your mind.
+
+### 12. Work in your own language
 
 Everybody chooses their language in the panel: the menus, the error messages, the mails and the terminal follow. Visitors see waiting and error pages in the language of their browser.
 
@@ -125,7 +138,7 @@ Everybody chooses their language in the panel: the menus, the error messages, th
 
 ## Install
 
-You need Docker (or Podman) for container apps. Gocker tells you how to get it when it is missing.
+You need Docker (or Podman) for container apps. When it is not running or not there, the panel shows a button for it: on a Mac or Windows PC it opens or installs Docker Desktop or, on a Mac, OrbStack; on a Linux server it installs Docker's own packages. Nothing is installed before you press it.
 
 One script for every system. Run it again to update.
 
@@ -187,19 +200,25 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker setup-token` | show the first sign-in address again |
 | `gocker reset-password <email>`, `gocker disable-2fa <email>` | when somebody is locked out |
 | `gocker backup <file>`, `gocker restore <file>` | the panel's own data and encryption key |
+| `gocker wake` | bring a panel back that rests because it moved to another computer |
 
 | Variable | Default | |
 |---|---|---|
 | `GOCKER_ADDR` | `127.0.0.1:7878` | where the panel listens |
 | `GOCKER_DATA` | installed for the machine: `/var/lib/gocker`, FreeBSD `/var/db/gocker`, Windows `C:\ProgramData\Gocker`; else your configuration folder | everything Gocker stores |
+| `GOCKER_DB` | a file in the data folder | keep the data in PostgreSQL: `postgres://name:password@host/database`. What is in the file moves there at the next start |
 | `GOCKER_HTTP`, `GOCKER_HTTPS` | installed for the machine: `:80`, `:443`; else `127.0.0.1:8080`, `off` | where apps answer; own domains need both open to the internet |
 | `GOCKER_HTTPS_PORT` | `443` | the port visitors use for https, when it is another one |
 | `GOCKER_FRONT` | | addresses of web servers that pass visitors on to Gocker, e.g. `127.0.0.1, 10.0.0.0/8`; only they are believed about who the visitor is |
 | `GOCKER_SECRET` | a key file in the data folder | passphrase that protects stored secrets, for people who start Gocker without `service install` |
+| `GOCKER_ALLOW_PRIVATE_GIT` | | `1` lets Gocker fetch code from a Git server in your own network |
+| `GOCKER_BACKUP_PASSPHRASE` | | for `gocker restore` with an encrypted backup |
 
 ## Good to know
 
-- One panel manages one machine. Not supported: several servers, Docker Compose projects, private image registries, Git submodules and LFS, mailbox hosting (Gocker sends mail, it does not receive it), a terminal in the browser, visitor statistics and uptime checks, permanent Cloudflare tunnels with your own domain (only the temporary addresses).
+- Not supported: Git submodules and LFS, and mailbox hosting (Gocker sends mail, it does not receive it).
+- Several copies of an app run on one machine, not spread over several, and only when the app keeps no data in its own folders. Compose projects run once.
+- While an app with stored data moves to another machine it stands still, and so do the apps of a computer while its panel moves.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.

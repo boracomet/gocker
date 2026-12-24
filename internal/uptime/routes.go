@@ -315,8 +315,8 @@ func (s *Service) history(c *gin.Context) {
 	}
 	rows.Close()
 	for i, v := range points {
-		if v.Total > 0 {
-			points[i].Ms = v.Ms / v.Total
+		if good := v.Total - v.Bad; good > 0 {
+			points[i].Ms = v.Ms / good
 		}
 	}
 	troubles, err := s.incidents(ctx, x.ID, p.Locale)
