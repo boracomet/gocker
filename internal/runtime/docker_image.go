@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -196,14 +197,55 @@ func (d *Docker) pullImage(ctx context.Context, e *engine, ref string, log io.Wr
 	}
 	m := strings.ToLower(a.Message)
 	switch {
-	case strings.Contains(m, "toomanyrequests") || strings.Contains(m, "rate limit"):
+	case tooMany(m):
 		return errPullLimit.With(err)
 	case strings.Contains(m, "no matching manifest") || strings.Contains(m, "no image found in manifest list"):
 		return errImagePlatform.With(err)
-	case strings.Contains(m, "not found") || strings.Contains(m, "manifest unknown") || strings.Contains(m, "denied") || strings.Contains(m, "unauthorized") || strings.Contains(m, "does not exist"):
+	case strings.Contains(m, "not found") || strings.Contains(m, "manifest unknown") || strings.Contains(m, "denied") || strings.Contains(m, "unauthorized") || strings.Contains(m, "403 forbidden") || strings.Contains(m, "does not exist"):
 		return errImageMissing.With(err)
 	}
 	return errPullFailed.With(err)
+}
+
+// tooMany reports whether a registry said that somebody downloads too much. Engines hand its answer on in several ways.
+func tooMany(message string) bool {
+	m := strings.ToLower(message)
+	return strings.Contains(m, "toomanyrequests") || strings.Contains(m, "too many requests") || strings.Contains(m, "rate limit")
+}
+
+// limitWatch passes on what a build says and notices when it ended because of tooMany. A program inside the build may
+// say the same about another place, so only the last word of the builder itself counts.
+type limitWatch struct {
+	io.Writer
+	line []byte
+	hit  bool
+}
+
+func (l *limitWatch) Write(p []byte) (int, error) {
+	for rest := p; len(rest) > 0; {
+		one, after, whole := bytes.Cut(rest, []byte("\n"))
+		if len(l.line) < 8<<10 {
+			l.line = append(l.line, one...)
+		}
+		if rest = after; whole {
+			l.look()
+		}
+	}
+	return l.Writer.Write(p)
+}
+
+func (l *limitWatch) look() {
+	if bytes.Contains(l.line, []byte("failed to solve")) {
+		l.hit = tooMany(string(l.line))
+	}
+	l.line = l.line[:0]
+}
+
+// limited reports whether the build ended with err because a registry allows no more downloads.
+func (l *limitWatch) limited(err error) bool {
+	l.look()
+	var a *apiError // from the builder of the engine
+	return l.hit || errors.As(err, &a) && tooMany(a.Message)
 }
 
 // RemoveArtifact deletes an image this panel built or downloaded. Images the person had before stay.

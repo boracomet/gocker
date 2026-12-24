@@ -238,7 +238,9 @@ func TestDockerPull(t *testing.T) {
 		"manifest for x:9 not found: manifest unknown":                                                                "image_not_found",
 		`{"errorDetail":{"message":"no matching manifest for linux/arm64 in the manifest list entries"},"error":"x"}`: "image_wrong_platform",
 		"toomanyrequests: You have reached your unauthenticated pull rate limit":                                      "registry_limit",
-		`{"errorDetail":{"message":"dial tcp: lookup registry: no such host"},"error":"x"}`:                           "pull_failed",
+		`failed to resolve reference "docker.io/library/mongo:8.0": unexpected status from HEAD request to https://registry-1.docker.io/v2/library/mongo/manifests/8.0: 429 Too Many Requests`: "registry_limit",
+		`failed to resolve reference "ghcr.io/me/mine:1": unexpected status from HEAD request to https://ghcr.io/v2/me/mine/manifests/1: 403 Forbidden`:                                        "image_not_found",
+		`{"errorDetail":{"message":"dial tcp: lookup registry: no such host"},"error":"x"}`:                                                                                                    "pull_failed",
 	} {
 		f.pullStream = message
 		_, err := d.Pull(bg, "mine:1", &log)
@@ -255,6 +257,31 @@ func TestDockerPull(t *testing.T) {
 	for _, good := range []string{"nginx", "ghcr.io/a/b_c:1.0-x", "localhost:5000/a", "a/b@sha256:" + strings.Repeat("0", 64), "x__y:1"} {
 		if !imagePattern.MatchString(good) {
 			t.Errorf("%q was refused", good)
+		}
+	}
+}
+
+// The docker command only ends with a number; why is in the last lines it prints.
+func TestLimitWatch(t *testing.T) {
+	const npm = "#9 12.1 npm error 429 Too Many Requests - GET https://registry.npmjs.org/react\n"
+	for said, want := range map[string]bool{
+		npm + "ERROR: failed to build: failed to solve: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1\n":                                                                                                                                 false,
+		"#2 ERROR: failed to copy: 429 Too Many Requests\n------\nERROR: failed to solve: node:22: failed to resolve source metadata for docker.io/library/node:22: unexpected status from GET request to https://registry-1.docker.io/v2/: 429 Too Many Requests\n": true,
+		npm + "target web: failed to solve: node:22: toomanyrequests: You have reached your unauthenticated pull rate limit":                                                                                                                                         true, // without an end
+		strings.Repeat("x", 20<<10) + "\nnothing of the kind\n": false,
+	} {
+		var out bytes.Buffer
+		w := &limitWatch{Writer: &out}
+		for part := range slices.Chunk([]byte(said), 7) {
+			if n, err := w.Write(part); n != len(part) || err != nil {
+				t.Fatal(n, err)
+			}
+		}
+		if out.String() != said {
+			t.Error("the log is not the same any more")
+		}
+		if got := w.limited(errors.New("exit status 1")); got != want {
+			t.Errorf("%v after %q", got, said[max(0, len(said)-200):])
 		}
 	}
 }
@@ -305,6 +332,9 @@ func TestDockerBuildThroughAPI(t *testing.T) {
 	if !strings.HasSuffix(log.String(), "npm run build\nThe command returned 1\n") {
 		t.Errorf("log %q", log.String())
 	}
+	f.buildReply = `{"errorDetail":{"message":"toomanyrequests: You have reached your unauthenticated pull rate limit."},"error":"x"}`
+	_, err = d.Build(bg, buildRequest(t), &log)
+	wantCode(t, err, "registry_limit")
 	secret := buildRequest(t)
 	secret.Secrets = map[string]string{"NPM_TOKEN": "very-private"}
 	f.queries["POST /build"] = ""

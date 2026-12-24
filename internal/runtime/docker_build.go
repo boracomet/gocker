@@ -95,10 +95,11 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		defer close(sent)
 		pw.CloseWithError(writeContext(ctx, pw, root, dockerfile, skip))
 	}()
+	said := &limitWatch{Writer: log}
 	if docker != "" {
-		err = buildWithCLI(ctx, docker, host, job, pr, log)
+		err = buildWithCLI(ctx, docker, host, job, pr, said)
 	} else {
-		err = e.build(ctx, job, pr, log)
+		err = e.build(ctx, job, pr, said)
 	}
 	pr.Close() // ends the sender when the build stopped early
 	<-sent
@@ -108,6 +109,8 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 		return "", ctx.Err()
 	case needsBuildKit(err):
 		return "", errNeedsBuildKit.With(err)
+	case said.limited(err):
+		return "", errPullLimit.With(err)
 	default:
 		if known := d.engineError(err); known != err {
 			return "", known

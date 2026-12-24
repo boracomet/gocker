@@ -349,9 +349,13 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 		return v, err
 	}
 	env := []string{"DOCKER_CONFIG=" + workDir, "BUILDX_NO_DEFAULT_ATTESTATIONS=1", "BUILDKIT_PROGRESS=plain"}
-	err = w.run(ctx, "compose build", append(env, late(f, r.Env)...), log, log,
+	said := &limitWatch{Writer: log}
+	err = w.run(ctx, "compose build", append(env, late(f, r.Env)...), said, said,
 		composeCommand(p, append([]string{"-f", workDir + "/final.json", "--env-file", "/dev/null", "build"}, builds...)...)...)
 	if code := (*exitError)(nil); errors.As(err, &code) {
+		if said.limited(err) {
+			return v, errPullLimit.With(err)
+		}
 		return v, errBuildFailed.With(err)
 	}
 	return v, err

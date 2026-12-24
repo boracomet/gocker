@@ -46,14 +46,14 @@ var (
 		"This name stands for images that Gocker builds itself for its apps. Please choose another image.",
 		"Bu ad, Gocker'ın uygulamalar için kendisinin hazırladığı imajlara ayrılmıştır. Lütfen başka bir imaj seçin."))
 	errImageMissing = core.Bad("image", "image_not_found", core.T(
-		"We could not find this image. Check the name and the version; private images cannot be used yet.",
-		"Bu imajı bulamadık. Adını ve sürümünü kontrol edin; özel imajlar henüz kullanılamıyor."))
+		"We could not find this image. Check the name and the version. If it is a private one, an administrator adds its registry under Settings → Private images first.",
+		"Bu imajı bulamadık. Adını ve sürümünü kontrol edin. Özel bir imajsa bir yönetici önce deposunu Ayarlar → Özel imajlar bölümüne ekler."))
 	errImagePlatform = core.Bad("image", "image_wrong_platform", core.T(
 		"This image is not made for this machine's processor. Choose another version of it.",
 		"Bu imaj bu makinenin işlemcisi için hazırlanmamış. Başka bir sürümünü seçin."))
 	errPullLimit = &core.Error{Status: 503, Code: "registry_limit", Message: core.T(
-		"The image registry does not allow more downloads right now. Try again in an hour.",
-		"İmaj deposu şu anda daha fazla indirmeye izin vermiyor. Bir saat sonra tekrar deneyin.")}
+		"The image registry does not allow more downloads right now. Try again in an hour. With a sign-in for it under Settings → Private images, more is usually allowed.",
+		"İmaj deposu şu anda daha fazla indirmeye izin vermiyor. Bir saat sonra tekrar deneyin. Ayarlar → Özel imajlar bölümüne bu deponun hesabını eklerseniz genellikle daha fazlasına izin verilir.")}
 	errPullFailed = &core.Error{Status: 503, Code: "pull_failed", Message: core.T(
 		"The image could not be downloaded. Check this machine's internet connection and try again.",
 		"İmaj indirilemedi. Bu makinenin internet bağlantısını kontrol edip tekrar deneyin.")}
