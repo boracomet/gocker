@@ -101,7 +101,7 @@ func TestRealStartup(t *testing.T) {
 
 	type state struct {
 		Possible, Service, On, Ask, Settling bool
-		Program, Data, Command, Linger       string
+		Program, Data, Command, Start        string
 		Why, Problem                         struct{ EN string }
 	}
 	var v state
@@ -186,7 +186,7 @@ func TestRealStartup(t *testing.T) {
 		t.Errorf("status: %s", s)
 	}
 	b.call("PUT", "/startup", m{"on": false}, &v, 200)
-	if v.On || !v.Service || !answers() {
+	if v.On || !v.Service || !answers() || !strings.Contains(v.Start, "service start") {
 		t.Fatalf("off means off after the next start, not now: %+v", v)
 	}
 	if s := status(); !strings.Contains(s, "running") || !strings.Contains(s, "gocker service enable") {

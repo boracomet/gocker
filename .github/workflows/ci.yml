@@ -254,7 +254,9 @@ jobs:
           $sudo "$gocker" service uninstall
       - name: A panel in a terminal becomes a service, then its automatic start is switched off
         shell: bash
-        run: GOCKER_SERVICE_TEST=1 go test -count=1 -timeout 8m -v -run TestRealStartup ./cmd/gocker
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then rm -rf "$PROGRAMFILES/Gocker" "$PROGRAMDATA/Gocker"; fi # of the steps before
+          GOCKER_SERVICE_TEST=1 go test -count=1 -timeout 8m -v -run TestRealStartup ./cmd/gocker
       - name: The same for the whole machine
         if: runner.os != 'Windows'
         run: |

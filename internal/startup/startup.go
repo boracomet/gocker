@@ -20,6 +20,7 @@ type State struct {
 	Possible bool      `json:"possible"` // the panel can change it
 	Why      core.Text `json:"why"`      // why not
 	Command  string    `json:"command"`  // what a person can type instead, or "" when nothing helps
+	Start    string    `json:"start"`    // the command that opens it by hand when it did not start with the computer
 	Service  bool      `json:"service"`  // the system runs this panel; otherwise it ends with its terminal
 	On       bool      `json:"on"`       // it starts with the computer
 	SignIn   bool      `json:"signIn"`   // only when its owner signs in there, not before

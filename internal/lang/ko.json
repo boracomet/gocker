@@ -831,6 +831,7 @@
 "Gocker cannot warn you by mail or send a password reset link.": "Gocker가 메일로 경고하거나 비밀번호 재설정 링크를 보낼 수 없어요.",
 "Gocker changes nothing by itself. Run the commands on the server.": "Gocker는 스스로 아무것도 바꾸지 않아요. 명령은 서버에서 실행하세요.",
 "Gocker checks the branch {0} by itself, so nothing else is needed.": "Gocker가 {0} 브랜치를 스스로 확인하므로 다른 것은 필요 없어요.",
+"Gocker could not move into the background, so it runs as before. The system says: {0}": "Gocker를 백그라운드로 옮기지 못해서 이전처럼 실행되고 있어요. 시스템 메시지: {0}",
 "Gocker could not read its own database just now.": "Gocker가 방금 자체 데이터베이스를 읽을 수 없었어요.",
 "Gocker could not save the code on this machine. Check that the disk is not full.": "Gocker가 이 컴퓨터에 코드를 저장하지 못했어요. 디스크가 꽉 차지 않았는지 확인하세요.",
 "Gocker could not use its folder for certificates. The disk may be full, or Gocker may not write there. Free some space or correct the rights of its data folder. We try again by ourselves.": "Gocker가 인증서 폴더를 사용할 수 없었어요. 디스크가 꽉 찼거나 Gocker에 쓰기 권한이 없을 수 있어요. 공간을 비우거나 데이터 폴더의 권한을 고치세요. 자동으로 다시 시도해요.",

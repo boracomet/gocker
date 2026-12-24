@@ -46,7 +46,7 @@ export function startupCard(first, signal) {
       h('div', null, v.service ? status('ok', t('Runs in the background', 'Arka planda çalışıyor')) : status('warn', t('Runs in a terminal and ends together with it', 'Bir terminalde çalışıyor ve onunla birlikte kapanır'))),
       v.possible ? on : [h('p', { class: 'muted' }, tx(v.why)), v.command && command(v.command)],
       v.possible && !v.service && h('p', { class: 'small muted' }, t('Turning this on also moves Gocker into the background, so that closing the terminal no longer ends it.', 'Bunu açmak Gocker’ı arka plana da geçirir; terminali kapatmak artık onu kapatmaz.')),
-      v.service && !v.on && h('div', { class: 'stack-s' }, h('p', { class: 'small muted' }, t('It runs now, but stays off after the computer was restarted. Then you open it with this command on that computer:', 'Şu an çalışıyor ama bilgisayar yeniden başlayınca kapalı kalır. O zaman o bilgisayarda bu komutla açarsınız:')), command('gocker service start')),
+      v.service && !v.on && h('div', { class: 'stack-s' }, h('p', { class: 'small muted' }, t('It runs now, but stays off after the computer was restarted. Then you open it with this command on that computer:', 'Şu an çalışıyor ama bilgisayar yeniden başlayınca kapalı kalır. O zaman o bilgisayarda bu komutla açarsınız:')), command(v.start)),
       v.service && v.on && v.linger && h('div', { class: 'stack-s' }, h('p', { class: 'small muted' }, t('To have it open before you sign in, run this once on that computer:', 'Siz oturum açmadan önce de açılması için o bilgisayarda bunu bir kez çalıştırın:')), command(v.linger)));
   }
   draw(first);

@@ -125,8 +125,12 @@ func (b Boot) Set(on bool) error {
 	case "linux-openrc":
 		if on {
 			_, err = b.do("rc-update", "add", name, "default")
-		} else {
-			_, err = b.do("rc-update", "--all", "del", name)
+			break
+		}
+		in, _ := filepath.Glob(b.root + "/etc/runlevels/*/" + name)
+		for _, f := range in { // "--all" removes it as well, but then counts every other level as a failure
+			_, one := b.do("rc-update", "del", name, filepath.Base(filepath.Dir(f)))
+			err = errors.Join(err, one)
 		}
 	case "linux-procd":
 		_, err = b.do("/etc/init.d/"+name, pick("enable", "disable"))

@@ -831,6 +831,7 @@
 "Gocker cannot warn you by mail or send a password reset link.": "Gocker 无法通过邮件提醒您，也无法发送密码重置链接。",
 "Gocker changes nothing by itself. Run the commands on the server.": "Gocker 不会自行改动任何东西。请在服务器上运行这些命令。",
 "Gocker checks the branch {0} by itself, so nothing else is needed.": "Gocker 会自行检查分支 {0}，无需其他设置。",
+"Gocker could not move into the background, so it runs as before. The system says: {0}": "Gocker 无法转入后台，因此仍按原来的方式运行。系统提示：{0}",
 "Gocker could not read its own database just now.": "Gocker 刚才读不到自己的数据库。",
 "Gocker could not save the code on this machine. Check that the disk is not full.": "Gocker 无法将代码保存到这台机器。请检查磁盘是否已满。",
 "Gocker could not use its folder for certificates. The disk may be full, or Gocker may not write there. Free some space or correct the rights of its data folder. We try again by ourselves.": "Gocker 无法使用它的证书文件夹。可能是磁盘已满，或 Gocker 没有写入权限。请腾出空间或修正数据文件夹的权限。我们会自动重试。",

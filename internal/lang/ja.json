@@ -831,6 +831,7 @@
 "Gocker cannot warn you by mail or send a password reset link.": "Gockerは、警告やパスワード再設定のリンクをメールで送れません。",
 "Gocker changes nothing by itself. Run the commands on the server.": "Gockerは自分では何も変更しません。コマンドはサーバーで実行してください。",
 "Gocker checks the branch {0} by itself, so nothing else is needed.": "Gockerがブランチ{0}を自分で確認するので、ほかに必要なことはありません。",
+"Gocker could not move into the background, so it runs as before. The system says: {0}": "Gockerを裏側に移せなかったため、これまでどおり動いています。システムからのメッセージ: {0}",
 "Gocker could not read its own database just now.": "Gockerは今、自分のデータベースを読み取れませんでした。",
 "Gocker could not save the code on this machine. Check that the disk is not full.": "Gockerはこのマシンにコードを保存できませんでした。ディスクがいっぱいでないか確認してください。",
 "Gocker could not use its folder for certificates. The disk may be full, or Gocker may not write there. Free some space or correct the rights of its data folder. We try again by ourselves.": "Gockerが証明書用のフォルダーを使えませんでした。ディスクがいっぱいか、Gockerに書き込み権限がない可能性があります。空き容量を増やすか、データフォルダーの権限を直してください。自動でもう一度試します。",

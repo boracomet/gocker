@@ -308,7 +308,7 @@ All *(`*`)*. A panel that a service of the system runs can start with the machin
 
 | | |
 |---|---|
-| `GET /startup` | → `{system, possible: bool, why: Text, command, service: bool, on: bool, signIn: bool, linger, program, data, ask: bool, busy: Text, problem: Text, settling: bool}`. `why` says why the panel cannot change it here and `command` what to type instead. `service`: the system runs this panel. `signIn`: it opens when its owner signs in, not before; `linger` is the command that changes that on Linux. `program` and `data` are where those go when they lie in a folder that does not last. `ask`: nobody has decided yet. `problem`: why the last move into the background did not work |
+| `GET /startup` | → `{system, possible: bool, why: Text, command, start, service: bool, on: bool, signIn: bool, linger, program, data, ask: bool, busy: Text, problem: Text, settling: bool}`. `why` says why the panel cannot change it here and `command` what to type instead. `start` opens it by hand when it did not start with the machine. `service`: the system runs this panel. `signIn`: it opens when its owner signs in, not before; `linger` is the command that changes that on Linux. `program` and `data` are where those go when they lie in a folder that does not last. `ask`: nobody has decided yet. `problem`: why the last move into the background did not work |
 | `PUT /startup` *confirm* | `{on: bool}` → the same answer. With `settling` the panel ends right after it, moves into the background and answers again in a few seconds under the same address; when it cannot, it goes on in the terminal as before and `problem` says why. Off changes nothing about the panel that runs now. 409 `startup_impossible` |
 
 ## Files of an app — `internal/files`

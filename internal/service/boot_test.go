@@ -67,7 +67,6 @@ func TestBootSet(t *testing.T) {
 		{"darwin-launchd", false, "launchctl enable system/gocker", "launchctl disable system/gocker"},
 		{"linux-systemd", false, "systemctl enable gocker.service", "systemctl disable gocker.service"},
 		{"linux-systemd", true, "systemctl --user enable gocker.service", "systemctl --user disable gocker.service"},
-		{"linux-openrc", false, "rc-update add gocker default", "rc-update --all del gocker"},
 		{"linux-procd", false, "/etc/init.d/gocker enable", "/etc/init.d/gocker disable"},
 	} {
 		s := &system{}
@@ -151,6 +150,11 @@ func TestBootOfOldSystems(t *testing.T) {
 	}
 	if on, err := b.On(); !on || err != nil {
 		t.Fatal(on, err)
+	}
+	s := &system{}
+	b.run = s.run
+	if err := errors.Join(b.Set(false), b.Set(true)); err != nil || !slices.Equal(s.ran, []string{"rc-update del gocker default", "rc-update add gocker default"}) {
+		t.Fatalf("%v after %q", err, s.ran)
 	}
 }
 

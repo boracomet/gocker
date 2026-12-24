@@ -108,7 +108,7 @@ func startupState(cfg config.Config) startup.State {
 		st.On, st.Service = on, byService()
 	}
 	if st.Service {
-		st.Possible = true
+		st.Possible, st.Start = true, startCommand()
 		return st
 	}
 	switch {
@@ -172,6 +172,21 @@ func lasting(exe string) string {
 // personalServices reports whether somebody without administrator rights can have services here.
 func personalServices(platform string) bool {
 	return platform == "linux-systemd" && exec.Command("systemctl", "--user", "show-environment").Run() == nil
+}
+
+// startCommand starts the service from a new terminal, where the program may not be found by its name.
+func startCommand() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "gocker service start"
+	}
+	if runtime.GOOS == "windows" {
+		return "& '" + strings.ReplaceAll(exe, "'", "''") + "' service start"
+	}
+	if exe = gservice.ShellQuote(exe) + " service start"; !ownService() {
+		return "sudo " + exe
+	}
+	return exe
 }
 
 // installCommand does by hand what the panel may not: with the folder and the addresses of today.
@@ -320,6 +335,15 @@ func settle(ctx context.Context, cfg config.Config) (problem error) {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
+}
+
+// whyStayed tells people why settle failed.
+func whyStayed(err error) core.Text {
+	var e *core.Error
+	if errors.As(err, &e) {
+		return e.Message
+	}
+	return core.Tf("Gocker could not move into the background, so it runs as before. The system says: %s", "Gocker arka plana geçemedi, bu yüzden eskisi gibi çalışıyor. Sistemin söylediği: %s", err.Error())
 }
 
 // placeProgram copies this program to where it can stay. A Gocker that lies there already comes back when all fails.

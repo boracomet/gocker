@@ -831,6 +831,7 @@
 "Gocker cannot warn you by mail or send a password reset link.": "Gocker ne peut pas vous alerter par e-mail ni envoyer de lien de réinitialisation de mot de passe.",
 "Gocker changes nothing by itself. Run the commands on the server.": "Gocker ne change rien tout seul. Lancez les commandes sur le serveur.",
 "Gocker checks the branch {0} by itself, so nothing else is needed.": "Gocker vérifie la branche {0} tout seul, rien d’autre n’est nécessaire.",
+"Gocker could not move into the background, so it runs as before. The system says: {0}": "Gocker n'a pas pu passer en arrière-plan, il tourne donc comme avant. Le système indique : {0}",
 "Gocker could not read its own database just now.": "Gocker n’a pas pu lire sa propre base de données à l’instant.",
 "Gocker could not save the code on this machine. Check that the disk is not full.": "Gocker n’a pas pu enregistrer le code sur cette machine. Vérifiez que le disque n’est pas plein.",
 "Gocker could not use its folder for certificates. The disk may be full, or Gocker may not write there. Free some space or correct the rights of its data folder. We try again by ourselves.": "Gocker n’a pas pu utiliser son dossier des certificats. Le disque est peut-être plein, ou Gocker n’a pas le droit d’y écrire. Libérez de la place ou corrigez les droits de son dossier de données. Nous réessayons automatiquement.",

@@ -141,7 +141,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 				return nil
 			}
 			slog.Error("the panel could not move into the background", "err", err)
-			stayed = httpx.Message(err)
+			stayed = whyStayed(err)
 			if held, err = lockWithin(cfg.DataDir, stopLimit); err != nil {
 				return err
 			}
