@@ -1,6 +1,7 @@
 # How much memory do Gocker, Dokploy and Coolify need while nobody uses them? Each one gets a fresh machine,
 # is installed the way its own documentation says, and is measured with the same script. By hand only
-# (Actions → Benchmark → Run workflow). The results are in docs/BENCHMARK.md.
+# (Actions → Benchmark → Run workflow). With "apps" the same three apps are installed in each of them first, and the
+# apps and the Docker engine are measured next to the panel. The results are in docs/BENCHMARK.md.
 name: Benchmark
 on:
   workflow_dispatch:
@@ -8,13 +9,17 @@ on:
       products:
         description: Which ones to measure
         default: '["gocker", "dokploy", "coolify"]'
+      apps:
+        description: Install WordPress, n8n and Uptime Kuma in each of them first
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   idle:
-    name: ${{ matrix.product }} (${{ matrix.round }})
+    name: ${{ matrix.product }}${{ inputs.apps && ' with apps' || '' }} (${{ matrix.round }})
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +52,9 @@ jobs:
           docker system prune -af > /dev/null
           sync
           echo "DISK=$(python3 -c 'import os; s=os.statvfs("/"); print((s.f_blocks-s.f_bfree)*s.f_frsize)')" >> "$GITHUB_ENV"
+      - name: What the machine uses before
+        if: inputs.apps
+        run: echo "USED=$(python3 bench/measure.py used --settle 60)" | tee -a "$GITHUB_ENV"
       - name: Install Gocker
         if: matrix.product == 'gocker'
         env:
@@ -57,14 +65,24 @@ jobs:
         run: curl -fsSL https://dokploy.com/install.sh | sudo ADVERTISE_ADDR="$(hostname -I | cut -d' ' -f1)" sh
       - name: Install Coolify # https://coolify.io/docs/start-with-self-hosted
         if: matrix.product == 'coolify'
-        run: curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash
+        run: |
+          if [ "${{ inputs.apps }}" = true ]; then # the account that owns the apps; without them nobody has one
+            password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
+            set -- ROOT_USERNAME=maker ROOT_USER_EMAIL=maker@example.com ROOT_USER_PASSWORD="$password"
+          fi
+          curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo env "$@" bash
+      - name: Install the apps
+        if: inputs.apps
+        run: sudo python3 bench/fill.py ${{ matrix.product }}
       - name: Measure
         run: |
+          set -o pipefail
           case ${{ matrix.product }} in
             gocker) set -- --unit gocker --url http://127.0.0.1:7878/healthz ;;
             dokploy) set -- --url http://127.0.0.1:3000 ;;
             coolify) set -- --url http://127.0.0.1:8000 ;;
           esac
+          if [ "${{ inputs.apps }}" = true ]; then set -- "$@" --apps bench/apps --used-before "$USED"; fi
           sudo python3 bench/measure.py ${{ matrix.product }} "$@" --disk-before "$DISK" | tee result.json
           { echo '```json'; cat result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: What the memory of Gocker is made of
@@ -72,6 +90,16 @@ jobs:
         run: |
           sudo awk '/^[0-9a-f]+-[0-9a-f]+ /{kind=($6=="" ? "its own data" : $6~/gocker/ ? "the program, " $2 : "other")} /^Pss:/{sum[kind]+=$2} END{for (k in sum) printf "%7.1f MB  %s\n", sum[k]/1024, k}' \
             "/proc/$(systemctl show -p MainPID --value gocker)/smaps" | sort -rn | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Do the apps still answer
+        if: inputs.apps
+        run: python3 bench/fill.py check
       - name: What was running
         if: always()
         run: docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'; docker image ls --digests; docker stats --no-stream
+      - name: The largest programs, and what an app says that does not answer
+        if: always() && inputs.apps
+        run: |
+          free -m
+          ps -eo rss,comm,cgroup --sort -rss | head -n 45
+          python3 bench/fill.py check || for c in $(docker ps -aq); do docker inspect -f '== {{.Name}} {{.State.Status}} {{.State.ExitCode}}' "$c"; docker logs --tail 25 "$c" 2>&1; done
+          [ "${{ matrix.product }}" != gocker ] || sudo journalctl -u gocker --no-pager | tail -n 40

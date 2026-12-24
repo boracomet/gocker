@@ -2,6 +2,8 @@
 """Measures what a self-hosted panel costs while nobody uses it. Linux with cgroup v2, run as root.
 
     measure.py NAME [--unit SYSTEMD_UNIT] [--url URL] [--settle SECONDS] [--for SECONDS] [--disk-before BYTES]
+    measure.py NAME --apps FOLDER [--used-before BYTES] [...]    with apps installed, see below
+    measure.py used [--settle SECONDS]                           only the memory in use on the whole machine, in bytes
 
 Every running container and every named systemd unit counts, so run it on a machine with nothing else in Docker.
 The numbers come from the kernel, the same ones for every product:
@@ -11,8 +13,13 @@ The numbers come from the kernel, the same ones for every product:
   cpu     usage_usec of cpu.stat over the whole measurement, in percent of one core
 
 The Docker engine itself is reported apart, because every product shares it with your apps.
+
+With --apps the containers whose images stand in the compose files of FOLDER are the apps, and every other one belongs
+to the panel. Panel, apps and engine are reported apart and together, and so is the memory in use on the whole machine
+(MemTotal minus MemAvailable), which also has what the kernel and the rest of the system need. --used-before is that
+number from before the installation.
 """
-import argparse, json, os, platform, statistics, subprocess, time, urllib.error, urllib.request
+import argparse, json, os, pathlib, platform, re, statistics, subprocess, time, urllib.error, urllib.request
 
 
 def sh(*args):
@@ -81,6 +88,81 @@ def answers(url):
         return False
 
 
+def meminfo():
+    return {k: int(v.split()[0]) * 1024 for k, v in (line.split(":") for line in open("/proc/meminfo"))}
+
+
+def used():
+    m = meminfo()
+    return m["MemTotal"] - m["MemAvailable"]
+
+
+def mb(n):
+    return round(n / 1024 / 1024, 1)
+
+
+def machine():
+    return (f"{platform.release()} {platform.machine()}, {os.cpu_count()} CPUs, "
+            f"{round(os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 1024**3, 1)} GB, "
+            f"Docker {sh('docker', 'version', '-f', '{{.Server.Version}}')}")
+
+
+def disk(o):
+    s = os.statvfs("/")
+    return mb((s.f_blocks - s.f_bfree) * s.f_frsize - o.disk_before)
+
+
+def with_apps(o, seen):
+    """The same samples, for the panel, the apps and the engine, each for itself and together."""
+    def bare(image):
+        return image.split("@")[0].removeprefix("docker.io/").removeprefix("library/")
+
+    images = [m for f in sorted(pathlib.Path(o.apps).glob("*.yaml")) for m in re.findall(r"^\s+image: (\S+)", f.read_text(), re.M)]
+    running = sorted(bare(what) for _, what in seen.values() if bare(what) in images)
+    if running != sorted(images):
+        raise SystemExit(f"these apps should run, once each: {sorted(images)}; these do: {running}")
+    groups = {"panel": {}, "apps": {}, "docker_engine": {}}
+    for n, (p, what) in seen.items():
+        groups["apps" if bare(what) in images else "panel"][n] = p
+    groups["docker_engine"] = {u: p for u in ("docker", "containerd") if (p := unit(u))}
+    paths = {n: p for g in groups.values() for n, p in g.items()}
+    cpu = lambda: {n: stat(p, "cpu.stat", "usage_usec") for n, p in paths.items()}
+
+    begun = lambda: {tuple(line.split()) for line in sh("docker", "inspect", "-f", "{{.Config.Image}} {{.State.StartedAt}}", *sh("docker", "ps", "-q").split()).splitlines()}
+
+    before, samples, cpu0, start = begun(), [], cpu(), time.time()
+    while True:
+        samples.append(({n: (memory(p), pss(p)) for n, p in paths.items()}, used()))
+        if time.time() - start >= o.length:
+            break
+        time.sleep(15)
+    took, cpu1 = time.time() - start, cpu()
+    changed = sorted({image for image, _ in before ^ begun()})
+    if any(bare(image) in images for image in changed):
+        raise SystemExit(f"an app started again during the measurement: {changed}")
+
+    def row(names):
+        middle = lambda i: mb(statistics.median(sum(s[n][i] for n in names) for s, _ in samples))
+        return {"pss_mb": middle(1), "memory_mb": middle(0),
+                "memory_max_mb": mb(max(sum(s[n][0] for n in names) for s, _ in samples)),
+                "cpu_percent_of_one_core": round(sum(cpu1[n] - cpu0[n] for n in names) / 1e6 / took * 100, 2)}
+
+    whole = statistics.median(u for _, u in samples)
+    info = meminfo()
+    return {
+        "name": o.name + ", with apps",
+        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "machine": machine(),
+        **{g: row(names) for g, names in groups.items()},
+        "together": row(paths),
+        "whole_machine_mb": {"used": mb(whole)} | ({"before": mb(o.used_before), "more_than_before": mb(whole - o.used_before)} if o.used_before else {}),
+        "swap_mb": mb(info["SwapTotal"] - info["SwapFree"]),
+        "samples": len(samples),
+        "containers_that_came_or_went": changed,
+        "parts": {g: {n: {"what": seen[n][1] if n in seen else "systemd unit", **row([n])} for n in sorted(names)} for g, names in groups.items()},
+    }
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("name")
@@ -89,7 +171,14 @@ def main():
     a.add_argument("--settle", type=int, default=600)
     a.add_argument("--for", dest="length", type=int, default=300)
     a.add_argument("--disk-before", type=int)
+    a.add_argument("--apps")
+    a.add_argument("--used-before", type=int)
     o = a.parse_args()
+
+    if o.name == "used":
+        time.sleep(o.settle)
+        print(statistics.median_low([used() for _ in range(5) if not time.sleep(2)]))
+        return
 
     until = time.time() + 600
     while o.url and not answers(o.url):
@@ -101,6 +190,12 @@ def main():
     seen = parts(o.unit)
     if not seen:
         raise SystemExit("nothing to measure")
+    if o.apps:
+        out = with_apps(o, seen)
+        if o.disk_before:
+            out["disk_mb"] = disk(o)
+        print(json.dumps(out, indent=2))
+        return
     engine = [p for p in (unit("docker"), unit("containerd")) if p]
     samples, cpu0, start = [], {n: stat(p, "cpu.stat", "usage_usec") for n, (p, _) in seen.items()}, time.time()
     while True:
@@ -112,13 +207,10 @@ def main():
     if set(parts(o.unit)) != set(seen):
         print("note: containers came or went during the measurement:", set(parts(o.unit)) ^ set(seen), flush=True)
 
-    mb = lambda n: round(n / 1024 / 1024, 1)
     out = {
         "name": o.name,
         "date": time.strftime("%Y-%m-%d", time.gmtime()),
-        "machine": f"{platform.release()} {platform.machine()}, {os.cpu_count()} CPUs, "
-        f"{round(os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 1024**3, 1)} GB, "
-        f"Docker {sh('docker', 'version', '-f', '{{.Server.Version}}')}",
+        "machine": machine(),
         "memory_mb": mb(statistics.median(sum(v[0] for v in s.values()) for s in samples)),
         "memory_max_mb": mb(max(sum(v[0] for v in s.values()) for s in samples)),
         "pss_mb": mb(statistics.median(sum(v[1] for v in s.values()) for s in samples)),
@@ -133,8 +225,7 @@ def main():
         },
     }
     if o.disk_before:
-        s = os.statvfs("/")
-        out["disk_mb"] = mb((s.f_blocks - s.f_bfree) * s.f_frsize - o.disk_before)
+        out["disk_mb"] = disk(o)
     print(json.dumps(out, indent=2))
 
 
