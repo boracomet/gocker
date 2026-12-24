@@ -192,6 +192,7 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 | `POST /apps/:id/trial/open` *(use)* | → `{deployment}`: it takes the place of the live one at once, without starting anything anew. 409 while a newer version is being built or when it does not answer |
 | `DELETE /apps/:id/trial` *(use)* | → `{deployment}`: everybody gets the live version again, the other one ends as `canceled` |
 | `POST /compose/read` *(apps.create)* | `{text}` → `Outline`; reads a compose file without starting anything |
+| `POST /command/read` *(apps.create)* | `{command}` → what a pasted `docker run` command asks for: `{name, image, port, env, volumes, memoryMb, cpuMilli, compose, notes}`, without starting anything. `compose` is empty when an app from an image can do all of it; otherwise it holds the same as a compose file |
 | `GET /compose/found?serverId=` *(host.run)* | projects that somebody started with `docker compose` → `{items}` |
 | `GET /apps/:id/compose` *(manage)*, `PUT` *(manage)* | `{text}`; PUT answers `{needsDeploy: bool}`. Not for read-only keys, because the file can hold passwords; 409 `in_repository` when it lies there |
 | `GET /apps/:id/services` *(view)* | the containers of a compose app → `{items: [{service, image, state: "running"\|"restarting"\|"done"\|"stopped", exitCode, restarts, startedAt, ports}]}` |

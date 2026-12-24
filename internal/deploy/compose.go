@@ -128,6 +128,22 @@ func (s *Service) readCompose(c *gin.Context) {
 	httpx.OK(c, o)
 }
 
+// readCommand reads a pasted "docker run" command without starting anything.
+func (s *Service) readCommand(c *gin.Context) {
+	var b struct {
+		Command string `json:"command"`
+	}
+	if !httpx.Bind(c, &b) {
+		return
+	}
+	r, err := compose.ReadRun(b.Command)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, r)
+}
+
 // foundProjects lists compose projects on a machine that run without this panel.
 func (s *Service) foundProjects(c *gin.Context) {
 	ctx := c.Request.Context()

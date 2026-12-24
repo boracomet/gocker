@@ -1,7 +1,7 @@
 // The "new app" wizard: what → which one → a few details, everything else has a sensible answer.
 import { get, post } from '../api.js';
 import { t, tx, bytes } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, dialog, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
@@ -25,7 +25,7 @@ export default async function newapp({ query, signal, refresh }) {
         { value: 'folder', icon: 'folder', title: t('A folder on this computer', 'Bu bilgisayardaki bir klasör'), text: t('Drop it here or send a zip file. No GitHub needed.', 'Buraya bırakın ya da zip gönderin. GitHub gerekmez.'), disabled: !docker?.available && !from.process },
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
-        { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you already have one, like nginx:1.29.', 'Elinizde hazır varsa, örneğin nginx:1.29.'), disabled: !docker?.available },
+        { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you have one, like nginx:1.29, or a docker run command.', 'Elinizde nginx:1.29 gibi bir imaj ya da bir docker run komutu varsa.'), disabled: !docker?.available },
         { value: 'compose', icon: 'stack', title: t('A compose file', 'Bir compose dosyası'), text: from.process ? t('Several containers that belong together, new or already running.', 'Birbirine ait birkaç konteyner; yeni ya da zaten çalışan.') : t('Several containers that belong together.', 'Birbirine ait birkaç konteyner.'), disabled: !docker?.available },
       ], null, (v) => ({ git, folder, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()));
   }
@@ -56,11 +56,24 @@ export default async function newapp({ query, signal, refresh }) {
     } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
   }
 
-  function image() {
-    const env = envEditor(), [port, web] = portAndWeb(80);
-    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await publish({ name: v.name, source: 'image', image: v.image.trim(), serverId: at(v), port: v.port, web: v.web, env: env.get() })) },
-      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { maxlength: 60 }), machine(), projectField(), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
+  function image(run) {
+    const env = envEditor(secrets(run?.env)), [port, web] = portAndWeb(run?.port || 80, run && { web: !!run.port }), { volumes = [], memoryMb, cpuMilli } = run || {};
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await publish({ name: v.name, source: 'image', image: v.image.trim(), serverId: at(v), port: v.port, web: v.web, env: env.get(), volumes, memoryMb, cpuMilli })) },
+      run ? readFrom(run) : h('div', null, btn(t('I have a docker run command', 'Elimde bir docker run komutu var'), command, { kind: 's' })),
+      field('image', t('Image', 'İmaj'), { value: run?.image, mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { value: run?.name, maxlength: 60 }), machine(), projectField(), port, web, h('details', { open: run?.env.length > 0 }, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
   }
+  const secrets = (env = []) => env.map((v) => ({ ...v, secret: /PASS|SECRET|TOKEN|KEY/i.test(v.key) }));
+
+  // Many programs tell people to start them with "docker run …". The command fills the form; nothing starts before they look at it.
+  async function command() {
+    const run = await dialog(t('Paste a docker run command', 'docker run komutunu yapıştırın'), (close) => form({ footClass: 'dlg-foot', label: t('Next', 'İleri'), cancel: () => close(), onsubmit: async (v) => close(await post('/command/read', { command: v.command })) },
+      h('p', { class: 'muted' }, t('Gocker reads it and fills in the form. You can look at everything before it starts.', 'Gocker komutu okuyup formu doldurur. Başlamadan önce her şeye bakabilirsiniz.')),
+      field('command', t('Command', 'Komut'), { rows: 8, mono: true, placeholder: 'docker run -d -p 8080:80 -v data:/data nginx:1.29' })));
+    if (!run) return;
+    if (run.compose) describe(run.compose, await post('/compose/read', { text: run.compose }), { run });
+    else image(run);
+  }
+  const readFrom = (run) => (run.notes.length > 0 || run.volumes.length > 0) && note('info', run.volumes.length > 0 && h('p', null, t('Gocker keeps what the app stores in {0}.', 'Uygulamanın {0} içinde sakladıklarını Gocker korur.', run.volumes.map((v) => v.path).join(', '))), run.notes.map((n) => h('p', null, tx(n))));
 
   // A project of several containers: from a pasted file, or one that runs already.
   function compose(kept = {}) {
@@ -82,14 +95,15 @@ export default async function newapp({ query, signal, refresh }) {
     look();
   }
   function describe(text, outline, kept, project) {
-    const env = envEditor((outline.variables || []).map((key) => ({ key, value: '', secret: /PASS|SECRET|TOKEN|KEY/i.test(key) })));
-    fill(body, back(t('Back', 'Geri'), () => compose(kept)), h('section', { class: 'card' }, h('h2', null, project ? t('Take over {0}', '{0} devralınsın', project.project) : t('A few details', 'Birkaç ayrıntı')), form({ class: 'narrow', label: project ? t('Take over', 'Devral') : t('Publish', 'Yayınla'), onsubmit: async (v) => {
+    const env = envEditor((outline.variables || []).map((key) => ({ key, value: '', secret: /PASS|SECRET|TOKEN|KEY/i.test(key), ...secrets(kept.run?.env).find((v) => v.key === key) })));
+    fill(body, back(t('Back', 'Geri'), () => kept.run ? image() : compose(kept)), h('section', { class: 'card' }, h('h2', null, project ? t('Take over {0}', '{0} devralınsın', project.project) : t('A few details', 'Birkaç ayrıntı')), form({ class: 'narrow', label: project ? t('Take over', 'Devral') : t('Publish', 'Yayınla'), onsubmit: async (v) => {
       const service = v.composeService;
-      created(await publish({ name: v.name, source: 'compose', serverId: kept.serverId || '', port: service ? v.port : 0, web: !!service, env: env.get(), compose: project ? { project: project.project, service } : { text, service, trusted: !!v.trusted } }));
+      created(await publish({ name: v.name, source: 'compose', serverId: kept.serverId || at(v), port: service ? v.port : 0, web: !!service, env: env.get(), compose: project ? { project: project.project, service } : { text, service, trusted: !!v.trusted } }));
     } },
       project ? note('info', h('strong', null, t('Its containers are started anew once, which takes some seconds.', 'Konteynerleri bir kez yeniden başlatılır, bu birkaç saniye sürer.')), h('p', null, t('Gocker keeps its own copy of the compose file; change it here from now on. Deleting the app later only makes Gocker forget it: the containers go on.', 'Gocker compose dosyasının kendi kopyasını saklar; bundan sonra onu burada değiştirin. Uygulamayı ileride silerseniz Gocker onu yalnızca unutur, konteynerler çalışmaya devam eder.')))
         : h('p', { class: 'muted' }, t('Found: {0}', 'Bulunanlar: {0}', outline.services.map((s) => s.name).join(', '))),
-      field('name', t('Name', 'Ad'), { value: project?.project, maxlength: 60 }), serviceFields(outline.services, outline.service, outline.port), projectField(),
+      kept.run && [readFrom(kept.run), h('details', null, h('summary', null, t('The same as a compose file', 'Compose dosyası olarak')), h('pre', { class: 'log', style: 'min-height:0' }, text)), machine()],
+      field('name', t('Name', 'Ad'), { value: project?.project || kept.run?.name, maxlength: 60 }), serviceFields(outline.services, outline.service, outline.port), projectField(),
       h('details', { open: outline.variables?.length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), h('p', { class: 'small muted' }, t('The compose file reads them as ${NAME}.', 'Compose dosyası bunları ${AD} biçiminde okur.')), env.el),
       !project && from.process && h('details', null, h('summary', null, t('Advanced', 'Gelişmiş')), trustBox(false)))));
   }

@@ -23,7 +23,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/events` | live messages for browsers |
 | `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
-| `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change |
+| `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
 | `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly |
 | `internal/registry` | sign-ins for private images |
