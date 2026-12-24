@@ -447,6 +447,16 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 					return err
 				}
 			}
+			if err := each(`SELECT key, value FROM settings WHERE key='`+core.SettingBuilds+`'`, func(key, v string) error {
+				var b core.BuildsOn
+				if err := json.Unmarshal([]byte(v), &b); err != nil || b.On != id {
+					return err
+				}
+				raw, _ := json.Marshal(core.BuildsOn{On: core.BuildsOnPanel}) // it still makes the versions for the others
+				return do(`UPDATE settings SET value=? WHERE key=?`, string(raw), key)
+			}); err != nil {
+				return err
+			}
 			return do(`DELETE FROM servers WHERE id=?`, id)
 		}); err != nil {
 			return err

@@ -135,6 +135,7 @@ func movingPanel(t *testing.T) (*world, *atomic.Int32, string) {
 	for id, key := range map[string]string{"srv_far": "ssh-ed25519 AAAAfar", "srv_near": farKey} {
 		w.exec(`INSERT INTO servers (id, name, host, port, username, host_key, created_at) VALUES (?, ?, '203.0.113.7', 22, 'root', ?, 1)`, id, id, key)
 	}
+	must(t, w.st.SetSetting(t.Context(), core.SettingBuilds, core.BuildsOn{On: "srv_near"}))
 	again := w.movable()
 	if v := w.move(); v.Step != "" || v.Far != 2 || len(v.Stay) != 1 || len(v.Apps) != 4 {
 		t.Fatalf("before: %+v", v)
@@ -333,6 +334,10 @@ func TestMove(t *testing.T) {
 	engine = readFile(t, to.dir, engineName)
 	if adopted != 0 || servers != 1 || near != "" || farArtifact == "" || oldArtifact != "" || turn != 1 || engine != `{"panel":"pnl_old","pulled":[]}` {
 		t.Errorf("adopted %d, servers %d, near %q, far %q, old %q, turn %d, engine %s", adopted, servers, near, farArtifact, oldArtifact, turn, engine)
+	}
+	var builds core.BuildsOn // the new computer made the versions as a server, and goes on doing so
+	if _, err := to.st.Setting(t.Context(), core.SettingBuilds, &builds); err != nil || builds.On != core.BuildsOnPanel {
+		t.Errorf("versions are made on %q, %v", builds.On, err)
 	}
 	var trial string // without the live version it was compared with, it is over
 	var trials int

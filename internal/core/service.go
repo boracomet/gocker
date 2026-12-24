@@ -120,6 +120,17 @@ type Deployer interface {
 // panel with that number looks after it: two at once would remove what the other one starts.
 const SettingTurn = "servers.turn"
 
+// SettingBuilds is the settings key of the machine that makes the versions. Its value is a BuildsOn.
+const SettingBuilds = "apps.builds"
+
+// BuildsOn says where versions are made: "" where the app runs, BuildsOnPanel on the panel's own machine, else on this
+// server.
+type BuildsOn struct {
+	On string `json:"on"`
+}
+
+const BuildsOnPanel = "panel"
+
 // DeployRequest asks for a new deployment.
 type DeployRequest struct {
 	AppID     string

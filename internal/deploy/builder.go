@@ -14,18 +14,10 @@ import (
 // Making a version out of code needs far more memory than running it. So one strong machine can do that for all of
 // them, and the finished version is copied to the machine its app runs on.
 
-// SettingBuilds is the settings key of the machine that makes the versions.
-const SettingBuilds = "apps.builds"
-
-// buildsOn says where that happens: "" where the app runs, "panel" on the panel's own machine, else on this server.
-type buildsOn struct {
-	On string `json:"on"`
-}
-
-const onPanel = "panel"
+type buildsOn core.BuildsOn
 
 func (b buildsOn) server() string {
-	if b.On == onPanel {
+	if b.On == core.BuildsOnPanel {
 		return ""
 	}
 	return b.On
@@ -33,7 +25,7 @@ func (b buildsOn) server() string {
 
 // buildsOn returns the setting. A server that was removed since does not count any more.
 func (s *Service) buildsOn(ctx context.Context) (b buildsOn, err error) {
-	_, err = s.st.Setting(ctx, SettingBuilds, &b)
+	_, err = s.st.Setting(ctx, core.SettingBuilds, &b)
 	if err == nil && b.On != "" && s.o.Drivers.Get(core.Place(core.DriverDocker, b.server())) == nil {
 		b.On = ""
 	}
@@ -135,10 +127,10 @@ func (s *Service) putBuilds(c *gin.Context) {
 			return
 		}
 	}
-	if err := s.st.SetSetting(ctx, SettingBuilds, b); err != nil {
+	if err := s.st.SetSetting(ctx, core.SettingBuilds, b); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, httpx.User(c), "builds.update", "settings", SettingBuilds, map[string]any{"on": b.On})
+	s.o.Audit.Record(ctx, httpx.User(c), "builds.update", "settings", core.SettingBuilds, map[string]any{"on": b.On})
 	httpx.OK(c, b)
 }

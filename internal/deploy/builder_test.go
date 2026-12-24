@@ -10,7 +10,7 @@ import (
 
 func (b *bench) buildOn(on string) {
 	b.t.Helper()
-	b.must(b.st.SetSetting(context.Background(), SettingBuilds, buildsOn{On: on}))
+	b.must(b.st.SetSetting(context.Background(), core.SettingBuilds, buildsOn{On: on}))
 }
 
 func TestVersionsAreMadeOnTheChosenMachine(t *testing.T) {
@@ -30,7 +30,7 @@ func TestVersionsAreMadeOnTheChosenMachine(t *testing.T) {
 	if b.move(app.ID, "srv_far"); strings.Count(there.history(), "build") != 1 {
 		t.Errorf("a move made it again: %s", there.history())
 	}
-	b.buildOn(onPanel)
+	b.buildOn(core.BuildsOnPanel)
 	if d = b.live(app.ID); d.ServerID != "srv_far" || strings.Count(here.history(), "build") != 1 || !strings.Contains(there.history(), "load "+d.Artifact) {
 		t.Errorf("%+v, here %s, there %s", d, here.history(), there.history())
 	}
@@ -39,7 +39,7 @@ func TestVersionsAreMadeOnTheChosenMachine(t *testing.T) {
 func TestVersionsAreMadeWhereTheAppRuns(t *testing.T) {
 	for name, change := range map[string]func(b *bench, here, there *farDriver){
 		"nothing chosen":       func(b *bench, _, _ *farDriver) { b.buildOn("") },
-		"its own machine":      func(b *bench, _, _ *farDriver) { b.buildOn(onPanel) },
+		"its own machine":      func(b *bench, _, _ *farDriver) { b.buildOn(core.BuildsOnPanel) },
 		"a removed server":     func(b *bench, _, _ *farDriver) { b.buildOn("srv_gone") },
 		"another processor":    func(b *bench, _, there *farDriver) { b.buildOn("srv_far"); there.machine.Platform = "linux/arm64" },
 		"the same one, really": func(b *bench, here, there *farDriver) { b.buildOn("srv_far"); there.machine = here.machine },
