@@ -139,12 +139,15 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
-	NoIndex bool // ask search engines to leave the pages out
+	NoIndex bool     // ask search engines to leave the pages out
+	Also    []string // where the other copies of the app answer; only together with Target
 
 	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app
 
 	Inside string // on a server: name and port of the app inside the container network there, "" while it is stopped
+
+	InsideAlso []string // the same for its other copies
 }
 
 // Trial is a new version of an app that runs beside the live one and gets a part of its visitors.

@@ -124,7 +124,17 @@ func handler(r core.Route) []object {
 	if r.NoIndex { // deferred: it counts whatever the app itself says
 		out = append(out, object{"handler": "headers", "response": object{"deferred": true, "set": object{"X-Robots-Tag": []string{"noindex, nofollow"}}}})
 	}
-	return append(out, object{"handler": "reverse_proxy", "upstreams": []object{{"dial": r.Inside}}})
+	to := object{"handler": "reverse_proxy", "upstreams": []object{{"dial": r.Inside}}}
+	if n := len(r.InsideAlso); n > 0 { // a visitor stays with one copy, unless that one cannot be reached
+		up := []object{{"dial": r.Inside}}
+		for _, at := range r.InsideAlso {
+			up = append(up, object{"dial": at})
+		}
+		to["upstreams"] = up
+		to["load_balancing"] = object{"selection_policy": object{"policy": "ip_hash"}, "retries": n}
+		to["health_checks"] = object{"passive": object{"fail_duration": "10s"}}
+	}
+	return append(out, to)
 }
 
 // escape keeps Caddy from reading {…} in a text as a placeholder.

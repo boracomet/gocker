@@ -412,6 +412,13 @@ func TestFrontConfig(t *testing.T) {
 	if strings.Count(s, "X-Robots-Tag") != 1 || !strings.Contains(s, `"response":{"deferred":true,"set":{"X-Robots-Tag":["noindex, nofollow"]}}},{"handler":"reverse_proxy","upstreams":[{"dial":"dddddddddddd:80"}]}`) {
 		t.Errorf("only the hidden app must be hidden: %s", s)
 	}
+	if strings.Contains(s, "load_balancing") {
+		t.Errorf("one copy needs no choice: %s", s)
+	}
+	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, ""))
+	if !strings.Contains(two, `"upstreams":[{"dial":"aaaaaaaaaaaa:80"},{"dial":"bbbbbbbbbbbb:80"}]`) || !strings.Contains(two, `"retries":1`) || !strings.Contains(two, `"fail_duration":"10s"`) {
+		t.Errorf("two copies: %s", two)
+	}
 	if strings.Contains(s, "<b>") || strings.Contains(s, "ffffffffffff") || !strings.Contains(s, `\\{x}`) {
 		t.Error(s)
 	}

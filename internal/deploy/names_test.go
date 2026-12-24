@@ -220,6 +220,18 @@ func TestFollow(t *testing.T) {
 		defer b.drv.mu.Unlock()
 		return b.drv.whole[second.InstanceID]
 	})
+	// So is a copy that starts beside it.
+	b.copies(app.ID, 2)
+	b.reconcile(bg)
+	copied := b.copiesOf(app.ID)
+	if len(copied) != 1 {
+		t.Fatalf("copies: %+v", copied)
+	}
+	b.until("the copy is read", func() bool {
+		b.drv.mu.Lock()
+		defer b.drv.mu.Unlock()
+		return b.drv.whole[copied[0].ID]
+	})
 	cancel()
 	<-ended
 }

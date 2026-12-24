@@ -33,7 +33,7 @@ func open(t *testing.T) *Store {
 
 func TestAppRoundTrip(t *testing.T) {
 	s, ctx := open(t), context.Background()
-	a := core.App{ID: "app_1", Slug: "blog", Name: "Blog", Source: core.SourceImage, Driver: core.DriverDocker, Image: "nginx", Port: 80, Web: true, Desired: core.StateRunning, CreatedBy: "user_1", CreatedAt: 1, UpdatedAt: 1}
+	a := core.App{ID: "app_1", Slug: "blog", Name: "Blog", Source: core.SourceImage, Driver: core.DriverDocker, Image: "nginx", Port: 80, Copies: 1, Web: true, Desired: core.StateRunning, CreatedBy: "user_1", CreatedAt: 1, UpdatedAt: 1}
 	if err := s.CreateApp(ctx, a, []core.EnvVar{{Key: "TOKEN", Value: "hunter2", Secret: true}}, []core.Volume{{Name: "data", Path: "/data"}}); err != nil {
 		t.Fatal(err)
 	}

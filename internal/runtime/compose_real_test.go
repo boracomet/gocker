@@ -431,6 +431,7 @@ func TestRealAdopt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
+	t.Logf("it is at %q, the engine says %q", in.Addr, run("port", name+"-box"))
 	eventually(t, "it answers", func() bool { _, body := get(t, "http://"+in.Addr); return strings.Contains(body, "old project") })
 	if got := run("exec", name+"-box", "sh", "-c", "echo $SAYS $OTHER; cat /keep/file"); got != "hello panel\ndata\n" {
 		t.Errorf("inside: %q", got)
@@ -459,7 +460,8 @@ func TestRealAdopt(t *testing.T) {
 	if err := c.RemoveArtifact(bg, artifact); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := get(t, "http://"+in.Addr); code != http.StatusOK {
-		t.Errorf("after forgetting it answers with %d", code)
+	at := strings.TrimSpace(run("port", name+"-box", "80")) // another one than before, because the file asks for any
+	if code, _ := get(t, "http://"+at); code != http.StatusOK {
+		t.Errorf("after forgetting it answers with %d at %q", code, at)
 	}
 }

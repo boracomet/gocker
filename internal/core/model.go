@@ -49,6 +49,7 @@ type App struct {
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
 	Tags        Tags   `json:"tags"`
 	NoIndex     bool   `json:"noIndex"` // ask search engines to leave its pages out
+	Copies      int    `json:"copies"`  // how many times it runs, at least 1
 	Desired     string `json:"desired"` // running or stopped
 	CurrentID   string `json:"currentDeploymentId"`
 	CreatedBy   string `json:"createdBy"`

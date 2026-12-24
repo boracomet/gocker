@@ -79,6 +79,9 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex,
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
+		if all := to.everywhere(); len(to.copies) > 0 {
+			routes[at[a.ID]].Target, routes[at[a.ID]].Also = all[0], all[1:]
+		}
 		if t, ok := trials[a.ID]; ok && t.Key != "" && a.ServerID == "" {
 			routes[at[a.ID]].Trial = &core.Trial{Target: to.second, Version: t.DeploymentID, Live: a.CurrentID, Key: t.Key, Percent: t.Percent, From: t.From}
 		}
@@ -92,6 +95,14 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 					name = core.InsideName(a.ID, a.Compose.Service)
 				}
 				r.Inside = net.JoinHostPort(name, strconv.Itoa(a.Port))
+			}
+			for _, c := range to.copies {
+				if len(c.ID) >= 12 {
+					r.InsideAlso = append(r.InsideAlso, net.JoinHostPort(c.ID[:12], strconv.Itoa(a.Port)))
+				}
+			}
+			if r.Inside == "" && len(r.InsideAlso) > 0 {
+				r.Inside, r.InsideAlso = r.InsideAlso[0], r.InsideAlso[1:]
 			}
 			farAt[a.ID] = len(far[a.ServerID])
 			far[a.ServerID] = append(far[a.ServerID], r)

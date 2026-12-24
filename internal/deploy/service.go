@@ -97,6 +97,8 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
+	soon chan struct{} // the periodic check should look now
+
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
 }
@@ -123,6 +125,7 @@ func New(o Options) *Service {
 		down:     map[string]core.Text{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
+		soon:     make(chan struct{}, 1),
 
 		routeStale: true, // the proxy knows nothing yet
 	}
@@ -164,6 +167,8 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			s.reconcile(ctx)
+		case <-s.soon:
 			s.reconcile(ctx)
 		}
 	}

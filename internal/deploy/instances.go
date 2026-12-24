@@ -49,6 +49,7 @@ func (s *Service) change(ctx context.Context, appID string, fn func(ctx context.
 
 // acquireIdle takes the lane, but does not wait for a deployment that is on its way.
 func (s *Service) acquireIdle(ctx context.Context, l *lane) error {
+	s.makeWay(l)
 	look := time.NewTicker(200 * time.Millisecond)
 	defer look.Stop()
 	for {
@@ -88,7 +89,11 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 		if t != nil { // up starts it again; if it could not be stopped, it just goes on
 			_ = s.halt(ctx, drv, second.InstanceID, s.tm.grace)
 		}
-		return s.up(ctx, drv, app, cur)
+		if err := s.up(ctx, drv, app, cur); err != nil {
+			return err
+		}
+		s.renewCopies(ctx, drv, app, core.Instance{ID: cur.InstanceID, Addr: cur.InstanceAddr})
+		return nil
 	})
 }
 
@@ -126,6 +131,9 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 	if err != nil {
 		slog.Warn("version on trial not started, trying again later", "app", app.ID, "err", err)
 	}
+	if app.Copies > 1 {
+		s.checkSoon()
+	}
 	return nil
 }
 
@@ -145,7 +153,9 @@ func (s *Service) Stop(ctx context.Context, appID string) error {
 			return err
 		}
 		s.hideTrial(app.ID)
+		copies := s.setCopies(app.ID, nil)
 		s.point(ctx, app.ID, core.Instance{})
+		s.endCopies(ctx, drv, copies)
 		if t != nil { // it comes back when the app is started
 			if err := s.halt(ctx, drv, second.InstanceID, s.tm.grace); err != nil {
 				slog.Warn("version on trial still runs, trying again later", "app", app.ID, "err", err)
