@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one part: machines, standby, postgres or windows"
+        description: "Only one part: machines, standby, wall, postgres or windows"
         default: ""
   workflow_call:
     inputs:
@@ -126,6 +126,24 @@ jobs:
             for i in $(seq 60); do docker exec $n gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
           done
           GOCKER_STANDBY_TEST=one,two go test -count=1 -timeout 25m -v -run TestRealStandby ./cmd/gocker || { docker unpause one || true; for n in one two; do echo "== $n"; docker exec $n cat /gocker.log; done; exit 1; }
+
+  wall:
+    name: The firewall in a real Linux
+    if: inputs.only == '' || inputs.only == 'wall'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Somebody knocks from outside, with Docker and ufw beside the rules
+        run: |
+          sudo apt-get install -y -q nftables ufw > /dev/null
+          go test -c -o "$RUNNER_TEMP/wall.test" ./internal/shield
+          cd internal/shield && sudo GOCKER_WALL_TEST=1 "$RUNNER_TEMP/wall.test" -test.timeout 12m -test.v -test.run TestRealWall || { sudo nft list table inet gocker || true; sudo ufw status || true; exit 1; }
 
   databases:
     name: Backups of real databases
