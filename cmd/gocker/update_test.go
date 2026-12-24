@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -78,15 +77,7 @@ func TestRealUpdate(t *testing.T) {
 	out.Store([2]string{"v9.0.1", good})
 	hub := publish(t, &out)
 
-	free := func() string {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer l.Close()
-		return l.Addr().String()
-	}
-	addr, front, data := free(), free(), filepath.Join(dir, "data")
+	addr, front, data := freeAddr(t), freeAddr(t), filepath.Join(dir, "data")
 	env := append(os.Environ(), "GOCKER_DATA="+data, "GOCKER_ADDR="+addr, "GOCKER_HTTP="+front, "GOCKER_HTTPS=off", "GOCKER_UPDATE_API="+hub, "GOCKER_DB=", "GOCKER_SECRET=")
 	log, err := os.Create(filepath.Join(dir, "log"))
 	if err != nil {
