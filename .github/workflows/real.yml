@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Only one of them: recipes, catalog or share"
+        description: "Only one of them: recipes, catalog, share, podman, vault or git"
         default: ""
   schedule:
     - cron: "17 3 * * 1"
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-${{ github.ref }}
+  group: real-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:
@@ -90,3 +90,98 @@ jobs:
         env:
           GOCKER_SHARE_TEST: "1"
         run: go test -count=1 -timeout 55m -v -run TestRealAddress ./internal/share
+
+  podman:
+    name: Podman as ${{ matrix.who }}
+    if: inputs.only == '' || inputs.only == 'podman'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        who: [root, user]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start Podman's service
+        run: |
+          podman version
+          if [ "${{ matrix.who }}" = root ]; then
+            sudo mkdir -p /run/podman
+            sudo sh -c 'podman system service -t 0 unix:///run/podman/podman.sock > /tmp/podman.log 2>&1 &'
+            at=/run/podman/podman.sock
+          else
+            at=$RUNNER_TEMP/podman.sock
+            podman system service -t 0 "unix://$at" > /tmp/podman.log 2>&1 &
+          fi
+          for i in $(seq 30); do sudo test -S "$at" && break; sleep 0.5; done
+          sudo chmod 755 "$(dirname "$at")"; sudo chmod 666 "$at"
+          echo "DOCKER_HOST=unix://$at" >> "$GITHUB_ENV"
+          curl -fs --unix-socket "$at" http://d/version
+      - name: Containers, networks and the network of previews
+        env:
+          GOCKER_DOCKER_TEST: "1"
+        run: go test -count=1 -timeout 15m -v -run 'TestRealDocker|TestRealApart' ./internal/runtime || { sudo tail -50 /tmp/podman.log; exit 1; }
+
+  vault:
+    name: Secrets from ${{ matrix.image }}
+    if: inputs.only == '' || inputs.only == 'vault'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["hashicorp/vault:2.2", "hashicorp/vault:1.20", "openbao/openbao:2.7"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Write and read
+        run: |
+          docker run -d --name vault -p 127.0.0.1:8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=gocker-test -e BAO_DEV_ROOT_TOKEN_ID=gocker-test "${{ matrix.image }}"
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:8200/v1/sys/health && break; sleep 0.5; done
+          GOCKER_VAULT_TEST=http://127.0.0.1:8200 go test -count=1 -v -run TestRealVault ./internal/vault || { docker logs vault; exit 1; }
+
+  git:
+    name: Requests on ${{ matrix.image }}
+    if: inputs.only == '' || inputs.only == 'git'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["gitea/gitea:28-rootless", "gitea/gitea:1.24-rootless", "gitlab/gitlab-ce:latest", "github.com"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Read real pull requests
+        if: matrix.image == 'github.com'
+        env:
+          GOCKER_GITHUB_TEST: ${{ github.token }}
+        run: go test -count=1 -v -run TestRealGitHub ./internal/gitsrc
+      - name: Gitea
+        if: startsWith(matrix.image, 'gitea/')
+        run: |
+          docker run -d --name forge -p 127.0.0.1:8929:3000 -e GITEA__security__INSTALL_LOCK=true -e GITEA__database__DB_TYPE=sqlite3 -e GITEA__server__ROOT_URL=http://127.0.0.1:8929/ "${{ matrix.image }}"
+          for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:8929/api/v1/version && break; sleep 0.5; done
+          docker exec forge gitea admin user create --username maker --random-password --email maker@example.com --admin --must-change-password=false > /dev/null
+          token=$(docker exec forge gitea admin user generate-access-token --username maker --scopes all --raw | tail -1)
+          GOCKER_FORGE_TEST=gitea GOCKER_FORGE_URL=http://127.0.0.1:8929 GOCKER_FORGE_TOKEN=$token go test -count=1 -v -run TestRealForge ./internal/gitsrc || { docker logs --tail 80 forge; exit 1; }
+      - name: GitLab # needs some minutes to start
+        if: startsWith(matrix.image, 'gitlab/')
+        run: |
+          docker run -d --name forge -p 127.0.0.1:8929:8929 --shm-size 256m -e GITLAB_OMNIBUS_CONFIG="external_url 'http://127.0.0.1:8929'; puma['worker_processes'] = 0; prometheus_monitoring['enable'] = false" "${{ matrix.image }}"
+          for i in $(seq 180); do [ "$(docker inspect -f '{{.State.Health.Status}}' forge)" = healthy ] && break; sleep 5; done
+          token=$(docker exec forge gitlab-rails runner "puts User.find_by_username('root').personal_access_tokens.create!(scopes: ['api', 'sudo'], name: 'test', expires_at: 2.days.from_now).token" | tail -1)
+          GOCKER_FORGE_TEST=gitlab GOCKER_FORGE_URL=http://127.0.0.1:8929 GOCKER_FORGE_TOKEN=$token go test -count=1 -v -run TestRealForge ./internal/gitsrc || { docker logs --tail 80 forge; exit 1; }
