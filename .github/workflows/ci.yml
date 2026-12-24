@@ -50,7 +50,7 @@ jobs:
   machines:
     name: Two machines
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +67,12 @@ jobs:
           for i in $(seq 60); do docker exec far docker info > /dev/null 2>&1 && break; sleep 1; done
           export GOCKER_SERVER_TEST="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' far)"
           go test -count=1 -timeout 10m -v -run TestRealServer ./internal/servers/
+      - name: An app runs on both, one of them freezes, and apps call each other across
+        if: always()
+        env:
+          GOCKER_SERVER_PASSWORD: only-for-this-test
+          GOCKER_SPREAD_TEST: far
+        run: go test -count=1 -timeout 14m -v -run TestRealSpread ./cmd/gocker
       - name: The panel itself moves there, with an app and its data
         if: always() # it needs only the machine, not that the step before went well
         run: |
