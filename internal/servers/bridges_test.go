@@ -170,7 +170,11 @@ func TestBridges(t *testing.T) {
 
 	// After the connection broke the door opens again by itself.
 	d.drop()
+	broke := time.Now()
 	eventually(t, "the door after a broken connection", func() bool { got, err := walk(b); return err == nil && got == "api" })
+	if d := time.Since(broke); d >= bridgeAgain {
+		t.Errorf("apps on two machines did not reach each other for %v", d)
+	}
 
 	// What an app needs that is about to start is there at once, and stays although it does not run yet.
 	must(t, w.s.Cross(ctx, id, []core.Bridge{{Server: id, AppID: "app_api", Slug: "api", Port: 80}}))

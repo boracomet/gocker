@@ -26,7 +26,8 @@ import (
 
 const (
 	bridgeLook  = 5 * time.Minute  // between two looks at bridges that stand
-	bridgeAgain = 10 * time.Second // after something failed
+	bridgeSoon  = time.Second      // after the first failure: a door notices a broken connection before the connection does
+	bridgeAgain = 10 * time.Second // after the next ones
 	bridgeHold  = 15 * time.Minute // an app that is only just being started has a claim to its bridges
 	bridgeTime  = 3 * time.Minute  // to build those of one machine; the first time an image is downloaded
 	longestPath = 100              // of a socket, the systems allow a little more
@@ -165,11 +166,14 @@ func (s *Service) tendBank(b *bank, now bool) {
 			b.tended = false
 			s.mu.Unlock()
 		}()
+		again := bridgeSoon
 		for {
 			wait := bridgeLook
 			if err := s.span(ctx, b); err != nil && ctx.Err() == nil {
 				slog.Warn("bridges to apps on other machines not ready, trying again", "server", b.id, "err", err)
-				wait = bridgeAgain
+				wait, again = again, bridgeAgain
+			} else {
+				again = bridgeSoon
 			}
 			t := time.NewTimer(wait)
 			select {
