@@ -29,6 +29,7 @@ const (
 type link struct {
 	name   func() string // what people call the server
 	signer func() (ssh.Signer, error)
+	via    func(ctx context.Context) (net.Conn, error) // the way to the server, nil = straight
 
 	mu       sync.Mutex
 	at       target
@@ -96,6 +97,11 @@ func openWith(ctx context.Context, t target, check ssh.HostKeyCallback, algorith
 	if err != nil {
 		return nil, err
 	}
+	return greet(ctx, conn, t, check, algorithms, auth...)
+}
+
+// greet begins SSH on a connection and closes it when that does not work.
+func greet(ctx context.Context, conn net.Conn, t target, check ssh.HostKeyCallback, algorithms []string, auth ...ssh.AuthMethod) (*ssh.Client, error) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	c, chans, reqs, err := ssh.NewClientConn(conn, t.addr(), &ssh.ClientConfig{
 		User: t.User, Auth: auth, HostKeyCallback: check, HostKeyAlgorithms: algorithms, ClientVersion: "SSH-2.0-Gocker",
@@ -154,7 +160,11 @@ func (l *link) connect(ctx context.Context) (*ssh.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err = open(ctx, t, ssh.PublicKeys(key))
+	if l.via != nil {
+		c, err = l.openVia(ctx, t, ssh.PublicKeys(key))
+	} else {
+		c, err = open(ctx, t, ssh.PublicKeys(key))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

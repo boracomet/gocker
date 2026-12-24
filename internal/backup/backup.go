@@ -39,6 +39,11 @@ type Options struct {
 	Newcomer func(c *gin.Context, token string) bool
 	// Arrived is told about every app that runs here after such a move.
 	Arrived func(app core.App)
+
+	Neighbors Neighbors // for a standby, nil = none is possible
+	Ports     []string  // where visitors arrive here
+	Direct    bool      // these are the usual ones, 80 and 443
+	Version   string    // of the program
 }
 
 var _ httpx.Module = (*Service)(nil)
@@ -63,6 +68,9 @@ type Service struct {
 	closed    bool
 	inUse     map[string]bool // backups whose files a job is working with
 	restoring string          // the backup that is being put back or tried
+
+	beside standbyState
+	soon   chan struct{} // the standby should hear from us now
 
 	leaving     *leaving  // a move to another computer that was begun
 	moveProblem core.Text // why the last one did not get far
@@ -93,6 +101,9 @@ type timings struct {
 	moment     time.Duration // between two looks at the log of a database
 	late       time.Duration // so much later than it happened something may appear in there
 	stretch    time.Duration // between two beginnings of a history
+	news       time.Duration // between two signs of life for the standby
+	fresh      time.Duration // between two copies for it
+	trouble    time.Duration // after so long people hear that it is not up to date
 }
 
 // New prepares the module and changes nothing: the command line uses it beside a running panel.
@@ -110,9 +121,9 @@ func New(o Options) *Service {
 			again: 5 * time.Second, stopLimit: 30 * time.Minute, startLimit: 2 * time.Hour,
 			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute, retry: 2 * time.Second,
 			leave: 500 * time.Millisecond, look: time.Second, wake: 5 * time.Minute,
-			moment: time.Minute, late: 2 * time.Second, stretch: 10 * time.Minute,
+			moment: time.Minute, late: 2 * time.Second, stretch: 10 * time.Minute, news: 15 * time.Second, fresh: time.Minute, trouble: 30 * time.Minute,
 		},
-		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), inUse: map[string]bool{},
+		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), soon: make(chan struct{}, 1), inUse: map[string]bool{},
 		histories: map[string]*history{}, nudge: make(chan struct{}, 1), copies: make(chan struct{}, 1),
 	}
 	s.base, s.cancel = context.WithCancel(context.Background())
@@ -141,6 +152,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.launch(s.send)
 	s.launch(s.arrive)
 	s.launch(s.followAll)
+	s.launch(s.keepStandby)
 	for ctx.Err() == nil {
 		s.tick(s.base)
 		wait := time.NewTimer(untilNextHour(s.now()))

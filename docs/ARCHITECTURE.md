@@ -131,6 +131,20 @@ A version is made where its app runs, unless a machine was chosen for that under
 
 `POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
 
+## A standby panel
+
+Gocker on one of the servers can wait for the panel's machine to fail (`internal/backup/standby.go` on the panel, `watch.go` over there). It has no account and looks after nothing. The panel reaches it through the SSH connection it has anyway, at 127.0.0.1:7878 of that server; no port is opened and there is no third machine.
+
+Every 15 seconds the panel gives a sign of life. When its log of changes or its list of versions has grown, it also sends a copy: its own backup, the files of compose projects and the code that people sent. Files are named by their SHA-256, so only what is new goes over. The standby opens every copy as if it were to use it, and refuses one that it could not. It keeps the last good one, readable only for its own account, because the encryption key is part of it: whoever is root on that server can read the secrets of the panel. The data of apps is not copied.
+
+Silence alone is not enough to take over. It has to last as long as people chose, counted only while the standby runs; the ports at which the panel's machine answered its visitors when the standby was set up have to be silent too, three times; and the standby has to reach another server or a public address, so that it does not take its own broken line for a failure. For that it opens a connection to 1.1.1.1, 8.8.8.8 or 9.9.9.9 and closes it again when no other server answers. While something of the panel's machine still answers, it asks once a minute. After more than a day it leaves the decision to people (`gocker takeover`).
+
+Taking over changes the database, not the apps (`takeover.go`). The machine that failed becomes a server of the new panel, one that does not answer at the moment. That is why setting up a standby already tries from over there to sign in here. Copies of apps on other machines go on; apps that ran only on the lost machine wait for it with all their data, and nobody starts them elsewhere with an empty volume. The new panel takes the next turn, so the servers listen to it. DNS records that Gocker looks after are changed.
+
+When the old machine comes back, its panel asks its standby first, hears that it was replaced and rests, without touching a container. Between the start and that answer both run for some seconds; the turn keeps the old one away from the servers. If the two machines cannot see each other but both can be reached, both are a panel until the line is back, and what was changed on the old one in that time is lost. `gocker wake` turns everything around again.
+
+A standby cannot read the data of a newer Gocker, so it installs the newest version as soon as the panel is ahead of it (`internal/update/follow.go`), with the same checks and the same way back. It does so only while it hears the panel, because a restart begins to count the silence anew.
+
 ## Back to a moment
 
 PostgreSQL writes every change into its log before it changes its files, so a full copy of the files and the log from there on hold every moment since. `internal/backup/moments.go` asks the running database once a minute how long its log is and copies the new part with `head` and `tail`, through the same way as every other command in a container. It needs no restart, no second program and no open port, and works on other servers too. The full copy comes from `pg_basebackup`; there is a new one after a week, or after a day when a lot was written.

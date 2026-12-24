@@ -447,10 +447,17 @@ All *(`*`)*, because the panel's own backup goes there with every secret in it. 
 | `GET /backups/move/file` *(`*`)* *confirm* | the file, once `step` is `"ready"` |
 | `DELETE /backups/move` *(`*`)* | calls it off; the apps start again |
 | `POST /backups/move/rest` *(`*`)* *confirm* | puts this panel to rest: it looks after nothing until `gocker wake` |
+| `GET /backups/standby` *(`*`)* | → `{on, possible, server?, after?, host?, port?, user?, contact?, copied?, size?, version?, problem?}`; `after` are minutes, 0 = only by hand |
+| `GET /backups/standby/look?server=` *(`*`)* | → `{command, host}`: lets the panel in on its own machine, and the address of that one as the server sees it. Without `server` only the command |
+| `POST /backups/standby` *(`*`)* *confirm* | `{server, token?, host, port?, user?, after?}` makes the Gocker on a server the standby. `token` is its setup code; without it the panel asks there itself |
+| `PUT /backups/standby` *(`*`)* *confirm* | `{after}` |
+| `DELETE /backups/standby` *(`*`)* *confirm* | lets it go; 409 `standby_silent` when it does not answer, `?force=1` does it anyway |
 | `POST /backups/move/arrival`, `DELETE /backups/move/arrival` *(`*`)* | on the new computer: try the apps again that did not start, or take the note off the page |
 | `GET /setup/move` *open* | → `{possible: bool, waiting: bytes, problem?: Text}`; only while the panel has no owner |
 | `POST /setup/move` *open* | the file as the request's body, with the setup code in `X-Setup-Token` |
 | `POST /setup/move/open` *open* | `{token, passphrase}` → `{from, apps: n}`; then the panel starts again with everything in it |
+| `POST /setup/standby` *open* | another panel makes this Gocker its standby, with the setup code of this one; only while the panel has no owner |
+| `POST /standby/news`, `POST /standby/end` *open* | between a panel and its standby, with the secret of the two: the sign of life, and letting it go. A standby answers also `POST /standby/copy` and `PUT /standby/file/:sum`, and 503 with a page for people to everything else. A panel that was replaced hears 409 `replaced` |
 
 ## Security scan — `internal/scan`
 

@@ -132,6 +132,9 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer done()
+	if at, err := installed(cfg); err == nil && backup.StandsBy(at.DataDir) {
+		return errors.New(say("this Gocker stands by for a panel on another machine, so it needs no account", "bu Gocker başka bir makinedeki panelin yedeği, hesaba gerek yok"))
+	}
 	token, needed, err := s.SetupToken(ctx)
 	if err != nil {
 		return err

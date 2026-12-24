@@ -28,7 +28,7 @@ func (s *Service) arrivalView(ctx context.Context, a arrival, locale string) gin
 		}
 		apps = append(apps, gin.H{"id": v.ID, "name": app.Name, "state": v.State, "run": v.Run, "error": v.Error.In(locale)})
 	}
-	return gin.H{"from": a.From, "at": a.At, "done": a.Done, "apps": apps}
+	return gin.H{"from": a.From, "at": a.At, "done": a.Done, "apps": apps, "standby": a.Standby, "server": a.Old}
 }
 
 // arrive gives the apps that came with a move their data and publishes them here, one after another.
@@ -39,6 +39,11 @@ func (s *Service) arrive(ctx context.Context) {
 		return
 	}
 	defer s.give()
+	if a.Standby && !a.Told { // first of all: what follows may have to wait for Docker
+		a.Told = true
+		logIf("arrival not saved", s.keep(ctx, settingArrival, a))
+		s.tookOver(ctx, a)
+	}
 	deadline := time.Now().Add(s.tm.bootLimit) // Docker may still be starting
 	if a.Front {
 		if err := s.dropFront(ctx, deadline); err != nil {
@@ -47,10 +52,14 @@ func (s *Service) arrive(ctx context.Context) {
 		a.Front = false
 		logIf("arrival not saved", s.keep(ctx, settingArrival, a))
 	}
+	if a.Woken {
+		logIf("arrival not removed", s.drop(ctx, settingArrival))
+		return
+	}
 	failed := 0
 	for i := range a.Apps {
 		v := &a.Apps[i]
-		if v.State == "done" {
+		if v.State == "done" || a.Standby && v.State == "failed" { // that one waits for somebody to decide
 			continue
 		}
 		err := s.bringUp(ctx, &a, v, deadline)

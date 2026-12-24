@@ -443,3 +443,62 @@ func TestByItself(t *testing.T) {
 		t.Error(told.events)
 	}
 }
+
+// A standby takes the newest version as soon as the panel is ahead of it, and proves that it works without a panel.
+func TestFollow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the new program is a shell script")
+	}
+	w := newWorld(t)
+	script := fmt.Sprintf("#!/bin/sh\necho gocker v1.1.0 test/test schema %d\n", store.Steps())
+	hub := newGitHub(t, "v1.1.0", script, "")
+	g := w.begin("v1.0.0")
+	write := func(_ context.Context, to io.Writer) error { _, err := io.WriteString(to, "copy"); return err }
+	for _, panel := range []string{"v1.0.0", "v0.9.0", "dev", ""} {
+		if n, err := g.Follow(t.Context(), hub.URL, panel, write); n != nil || err != nil {
+			t.Errorf("panel %q: %v, %v", panel, n, err)
+		}
+	}
+	if hub.asked != 0 {
+		t.Error("it asks although it need not")
+	}
+	n, err := g.Follow(t.Context(), hub.URL, "v1.1.0", write)
+	if err != nil || n == nil || n.version != "v1.1.0" {
+		t.Fatal(n, err)
+	}
+	w.has(g.path(copyName), "copy")
+	if err := g.End(n, nil); err != nil || w.starts != 1 {
+		t.Fatal(err, w.starts)
+	}
+	w.has(w.exe, script)
+
+	next := w.begin("v1.1.0")
+	before := settling
+	t.Cleanup(func() { settling = before })
+	settling = timings{settled: time.Millisecond, limit: 20 * time.Millisecond, tick: time.Millisecond}
+	if err := next.Settle(t.Context(), func(context.Context) error { return errors.New("silent") }); err == nil {
+		t.Error("a program that does not answer is good enough")
+	}
+	if err := next.Settle(t.Context(), func(context.Context) error { return nil }); err != nil || next.Fresh() {
+		t.Error("it is not final", err)
+	}
+
+	// One that was tried and came back is not tried again, and one that is not published yet is waited for.
+	g.st = &state{Phase: undone, From: "v1.0.0", To: "v1.1.0", Exe: w.exe}
+	if n, err := g.Follow(t.Context(), hub.URL, "v1.1.0", write); n != nil || !errors.Is(err, errDoesNotRun) {
+		t.Error(n, err)
+	}
+	g.st = nil
+	older := newGitHub(t, "v1.1.0", "#!/bin/sh\necho gocker v1.1.0 test/test\n", "")
+	if n, err := g.Follow(t.Context(), older.URL, "v1.1.0", write); n != nil || !errors.Is(err, errCannotRead) {
+		t.Error(n, err)
+	}
+	older.program = "" // whoever downloads it again finds something else
+	if n, err := g.Follow(t.Context(), older.URL, "v1.1.0", write); n != nil || !errors.Is(err, errDoesNotRun) {
+		t.Error(n, err)
+	}
+	hub.tag = "v1.0.0"
+	if n, err := g.Follow(t.Context(), hub.URL, "v1.2.0", write); n != nil || !errors.Is(err, errNothing) {
+		t.Error(n, err)
+	}
+}

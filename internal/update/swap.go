@@ -45,6 +45,7 @@ type Guard struct {
 	exe                   string // "" when it is unknown
 	st                    *state
 	restart               func(exe string) error
+	useless               string // a version that a standby tried and that does not work here
 }
 
 // Next is a new program that is ready to take over.
