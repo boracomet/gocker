@@ -6,18 +6,19 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
 	var compose string
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile)
 	if err != nil || a.Driver != core.DriverCompose {
 		return a, err
 	}
@@ -92,8 +93,8 @@ func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vo
 
 // UpdateApp saves the settings a person can change. State columns (desired, current_id) are left alone.
 func (s *Store) UpdateApp(ctx context.Context, a core.App) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, before_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, copies=?, updated_at=?, compose=? WHERE id=?`,
-		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), core.Now(), composeJSON(a), a.ID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, before_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, copies=?, updated_at=?, compose=?, from_file=? WHERE id=?`,
+		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), core.Now(), composeJSON(a), a.FromFile, a.ID)
 	return err
 }
 
@@ -283,6 +284,32 @@ func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volum
 	return nil
 }
 
+func versionScope(deploymentID string) string { return "version_settings:" + deploymentID }
+
+// SetVersionSettings keeps what gocker.yaml said in the code of a version.
+func (s *Store) SetVersionSettings(ctx context.Context, deploymentID, text string) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error { return s.putVersionSettings(ctx, tx, deploymentID, text) })
+}
+
+func (s *Store) putVersionSettings(ctx context.Context, tx *sql.Tx, deploymentID, text string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO version_settings (deployment_id, text_enc) VALUES (?,?) ON CONFLICT (deployment_id) DO UPDATE SET text_enc=excluded.text_enc`,
+		deploymentID, s.Box.Seal(versionScope(deploymentID), text))
+	return err
+}
+
+// VersionSettings returns it, "" when there was no such file.
+func (s *Store) VersionSettings(ctx context.Context, deploymentID string) (string, error) {
+	var sealed string
+	err := s.DB.QueryRowContext(ctx, `SELECT text_enc FROM version_settings WHERE deployment_id=?`, deploymentID).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.Box.Open(versionScope(deploymentID), sealed)
+}
+
 func fileScope(appID, path string) string { return "app_file:" + appID + ":" + path }
 
 // ConfigFiles returns the files people wrote for an app, with their content.
@@ -369,7 +396,10 @@ func (s *Store) CreateDeployment(ctx context.Context, d *core.Deployment) error 
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO deployments (id, app_id, number, status, trigger, branch, commit_sha, commit_message, commit_author, artifact, created_by, created_at, server_id, trial) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			d.ID, d.AppID, d.Number, d.Status, d.Trigger, d.Branch, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Artifact, d.CreatedBy, d.CreatedAt, d.ServerID, d.Trial)
-		return err
+		if err != nil || d.Settings == "" {
+			return err
+		}
+		return s.putVersionSettings(ctx, tx, d.ID, d.Settings)
 	})
 }
 

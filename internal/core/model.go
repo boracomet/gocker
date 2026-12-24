@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -27,36 +29,37 @@ const (
 
 // App is one thing Gocker keeps running.
 type App struct {
-	ID          string `json:"id"`
-	Slug        string `json:"slug"` // unique, DNS-safe; also its host name inside the Docker network
-	Name        string `json:"name"`
-	Source      string `json:"source"`
-	Driver      string `json:"driver"`
-	ServerID    string `json:"serverId"` // "" = this machine
-	RepoID      string `json:"repoId"`
-	Branch      string `json:"branch"`
-	RootDir     string `json:"rootDir"` // folder inside the repository, "" for the top
-	BuildMethod string `json:"buildMethod"`
-	Dockerfile  string `json:"dockerfile"` // path inside RootDir
-	BuildCmd    string `json:"buildCmd"`
-	RunCmd      string `json:"runCmd"`
-	BeforeCmd   string `json:"beforeCmd"` // runs once in a new version before it starts, "" = nothing
-	Image       string `json:"image"`
-	TemplateID  string `json:"templateId"`
-	Port        int    `json:"port"`       // port the app listens on; 0 = no port
-	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
-	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
-	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
-	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
-	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
-	Tags        Tags   `json:"tags"`
-	NoIndex     bool   `json:"noIndex"` // ask search engines to leave its pages out
-	Copies      int    `json:"copies"`  // how many times it runs, at least 1
-	Desired     string `json:"desired"` // running or stopped
-	CurrentID   string `json:"currentDeploymentId"`
-	CreatedBy   string `json:"createdBy"`
-	CreatedAt   int64  `json:"createdAt"`
-	UpdatedAt   int64  `json:"updatedAt"`
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"` // unique, DNS-safe; also its host name inside the Docker network
+	Name        string  `json:"name"`
+	Source      string  `json:"source"`
+	Driver      string  `json:"driver"`
+	ServerID    string  `json:"serverId"` // "" = this machine
+	RepoID      string  `json:"repoId"`
+	Branch      string  `json:"branch"`
+	RootDir     string  `json:"rootDir"` // folder inside the repository, "" for the top
+	BuildMethod string  `json:"buildMethod"`
+	Dockerfile  string  `json:"dockerfile"` // path inside RootDir
+	BuildCmd    string  `json:"buildCmd"`
+	RunCmd      string  `json:"runCmd"`
+	BeforeCmd   string  `json:"beforeCmd"` // runs once in a new version before it starts, "" = nothing
+	Image       string  `json:"image"`
+	TemplateID  string  `json:"templateId"`
+	Port        int     `json:"port"`       // port the app listens on; 0 = no port
+	Web         bool    `json:"web"`        // speaks HTTP: gets an address through the proxy
+	HealthPath  string  `json:"healthPath"` // "" = only check that the port opens
+	AutoDeploy  bool    `json:"autoDeploy"` // deploy when the branch moves
+	MemoryMB    int     `json:"memoryMb"`   // 0 = no limit
+	CPUMilli    int     `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
+	Tags        Tags    `json:"tags"`
+	FromFile    Covered `json:"fromFile"` // the settings that the live version takes from gocker.yaml in its code
+	NoIndex     bool    `json:"noIndex"`  // ask search engines to leave its pages out
+	Copies      int     `json:"copies"`   // how many times it runs, at least 1
+	Desired     string  `json:"desired"`  // running or stopped
+	CurrentID   string  `json:"currentDeploymentId"`
+	CreatedBy   string  `json:"createdBy"`
+	CreatedAt   int64   `json:"createdAt"`
+	UpdatedAt   int64   `json:"updatedAt"`
 
 	Compose Compose `json:"compose"` // only with DriverCompose
 }
@@ -109,6 +112,41 @@ func (t *Tags) UnmarshalJSON(b []byte) error {
 	var list []string
 	err := json.Unmarshal(b, &list)
 	*t = Tags(strings.Join(list, ","))
+	return err
+}
+
+// Covered holds the settings that a file in the code decides, and under each name the value people chose in the panel:
+// it counts again as soon as the file is silent. It is JSON, so that an App can be compared with ==.
+type Covered string
+
+// Names lists the settings, sorted.
+func (c Covered) Names() []string {
+	var all map[string]json.RawMessage
+	if c != "" {
+		_ = json.Unmarshal([]byte(c), &all) // written by Gocker itself
+	}
+	return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(all))))
+}
+
+// Has tells whether the file decides this setting.
+func (c Covered) Has(name string) bool { return slices.Contains(c.Names(), name) }
+
+// MarshalJSON gives away only the names.
+func (c Covered) MarshalJSON() ([]byte, error) { return json.Marshal(c.Names()) }
+
+// UnmarshalJSON reads those, as the command line does.
+func (c *Covered) UnmarshalJSON(b []byte) error {
+	var names []string
+	if err := json.Unmarshal(b, &names); err != nil || len(names) == 0 {
+		*c = ""
+		return err
+	}
+	all := map[string]any{}
+	for _, n := range names {
+		all[n] = nil
+	}
+	raw, err := json.Marshal(all)
+	*c = Covered(raw)
 	return err
 }
 
@@ -183,6 +221,7 @@ type Deployment struct {
 	Artifact      string `json:"artifact"` // image reference or release folder
 	InstanceID    string `json:"-"`
 	InstanceAddr  string `json:"-"` // host:port the proxy sends traffic to
+	Settings      string `json:"-"` // only for a new one: what gocker.yaml said in the code it takes over
 	Error         Text   `json:"error"`
 	CreatedBy     string `json:"createdBy"` // user ID, or "" for automatic ones
 	CreatedAt     int64  `json:"createdAt"`

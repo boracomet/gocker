@@ -154,7 +154,11 @@ func (r *rollout) bring(ctx context.Context) error {
 			return err
 		}
 		r.d.Artifact = cur.Artifact
-		return nil
+		text, err := r.s.st.VersionSettings(ctx, cur.ID)
+		if err != nil {
+			return err
+		}
+		return r.follow(ctx, text)
 	}
 	if r.app.HasCode() {
 		err := copied()

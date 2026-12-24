@@ -25,6 +25,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
 | `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
+| `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
@@ -55,7 +56,7 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 ## How a deployment works
 
 1. A request is queued. One deployment per app runs at a time, at most 2 builds overall (1 on machines with less than 2 GB of memory). A newer request replaces one that is still waiting.
-2. The code is checked out into `<data>/work/<deployment>` and built into an artifact (an image, or a release folder for the process driver).
+2. The code is checked out into `<data>/work/<deployment>` and built into an artifact (an image, or a release folder for the process driver). When the code holds a [gocker.yaml](APP-FILE.md), its text is kept with this version, and `InstanceSpec`s for it are made from it: `Service.complete` lays it over the settings of the panel each time something starts, so a version that is gone back to, repaired, copied or moved uses the file it was built with. When a version goes live, `keepSettings` writes the outcome into the app, and the values of the panel under it into `App.FromFile`.
 3. An app may have a command that comes before a new version (`beforeCmd`). It runs once with the new artifact, the app's variables, config files and volumes: next to the old instance when the app has no volumes, after the old one was stopped when it has. If it ends with an error, nothing else happens and the old version stays (or is started again).
 4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
 5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.

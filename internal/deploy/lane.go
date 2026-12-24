@@ -152,8 +152,12 @@ func (s *Service) Rollback(ctx context.Context, appID, deploymentID, userID stri
 	if !canRollback(app, old) {
 		return nil, errNoRollback
 	}
+	settings, err := s.st.VersionSettings(ctx, old.ID)
+	if err != nil {
+		return nil, err
+	}
 	return s.enqueue(ctx, app, core.Deployment{
-		Trigger: core.TriggerRollback, CreatedBy: userID, Artifact: old.Artifact,
+		Trigger: core.TriggerRollback, CreatedBy: userID, Artifact: old.Artifact, Settings: settings,
 		Branch: old.Branch, CommitSHA: old.CommitSHA, CommitMessage: old.CommitMessage, CommitAuthor: old.CommitAuthor,
 	})
 }

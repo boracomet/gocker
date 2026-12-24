@@ -190,7 +190,7 @@ func (s *Service) makeLive(ctx context.Context, d core.Deployment) (left *core.D
 	if t != nil && old.ID != d.ID {
 		left = &old
 	}
-	return left, s.st.Tx(ctx, func(tx *sql.Tx) error {
+	err = s.st.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=? WHERE app_id=? AND status=? AND id<>?`,
 			core.DeployReplaced, d.AppID, core.DeployLive, d.ID); err != nil {
 			return err
@@ -210,6 +210,12 @@ func (s *Service) makeLive(ctx context.Context, d core.Deployment) (left *core.D
 		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=?, server_id=? WHERE id=?`, d.ID, core.StateRunning, core.Now(), d.ServerID, d.AppID)
 		return err
 	})
+	if err == nil {
+		if err := s.keepSettings(ctx, d); err != nil { // the version is live all the same
+			slog.Error("settings from gocker.yaml not kept", "app", d.AppID, "deployment", d.ID, "err", err)
+		}
+	}
+	return left, err
 }
 
 // OpenTrial gives the version on trial to everybody. It already runs, so nobody waits.

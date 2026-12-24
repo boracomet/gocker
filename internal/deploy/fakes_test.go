@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -250,9 +251,19 @@ func (f *fakeDriver) ids() []string {
 	return out
 }
 
-type fakeSource struct{}
+// fakeSource has code with nothing in it but, when set, the file gocker.yaml.
+type fakeSource struct {
+	mu   sync.Mutex
+	file string
+}
 
-func (fakeSource) Checkout(_ context.Context, _, branch, sha, _ string, log io.Writer) (core.Commit, error) {
+func (f *fakeSource) set(file string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.file = file
+}
+
+func (f *fakeSource) Checkout(_ context.Context, _, branch, sha, dir string, log io.Writer) (core.Commit, error) {
 	if branch == "gone" {
 		return core.Commit{}, errors.New("secret internal reason")
 	}
@@ -260,6 +271,16 @@ func (fakeSource) Checkout(_ context.Context, _, branch, sha, _ string, log io.W
 		sha = "abcdef1234"
 	}
 	_, _ = io.WriteString(log, "checked out "+sha+"\n")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return core.Commit{}, err
+	}
+	if f.file != "" {
+		if err := os.WriteFile(filepath.Join(dir, "gocker.yaml"), []byte(f.file), 0o600); err != nil {
+			return core.Commit{}, err
+		}
+	}
 	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
 }
 
@@ -297,7 +318,7 @@ func (f *fakeCode) Unpack(_ context.Context, app, dir string, log io.Writer) (co
 		return core.Commit{}, core.Conflict("code_missing", core.T("missing", "eksik"))
 	}
 	_, _ = io.WriteString(log, "unpacked "+f.apps[app]+"\n")
-	return core.Commit{Message: f.apps[app]}, nil
+	return core.Commit{Message: f.apps[app]}, os.Mkdir(dir, 0o700)
 }
 func (f *fakeCode) TidyUploads(context.Context) {
 	f.mu.Lock()
@@ -382,6 +403,7 @@ func (f fakeProxy) Status() ProxyStatus {
 
 // bench is a service with fakes around it.
 type bench struct {
+	git fakeSource
 	*Service
 	t      *testing.T
 	drv    *fakeDriver
@@ -428,7 +450,7 @@ func newBench(t *testing.T) *bench {
 // open builds a service like cmd/gocker does, with short waiting times. Its background work ends with the test.
 func (b *bench) open(st *store.Store, dir string) *Service {
 	s := New(Options{
-		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: fakeSource{}, Code: b.code, Router: b.router,
+		Store: st, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b.drv, core.DriverProcess: b.drv}), Source: &b.git, Code: b.code, Router: b.router,
 		Proxy: fakeProxy{}, Bus: events.New(), Notify: b.notes, Audit: st, DataDir: dir,
 		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
 	})

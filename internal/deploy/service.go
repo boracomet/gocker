@@ -204,6 +204,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/apps/:id/env", s.getEnv)
 	api.PUT("/apps/:id/env", s.putEnv)
 	api.PUT("/apps/:id/volumes", s.putVolumes)
+	api.GET("/apps/:id/file", s.getAppFile)
 	api.GET("/apps/:id/configs", s.getConfigs)
 	api.PUT("/apps/:id/configs", s.putConfigs)
 	api.GET("/apps/:id/guard", s.getGuard)

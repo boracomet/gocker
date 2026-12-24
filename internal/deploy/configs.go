@@ -183,13 +183,3 @@ func apart(files []core.ConfigFile, vols []core.Volume, p string) error {
 	}
 	return nil
 }
-
-// withFiles adds what people wrote here to the description of a version that is about to start.
-func (s *Service) withFiles(ctx context.Context, spec core.InstanceSpec) (core.InstanceSpec, error) {
-	if spec.App.Driver == core.DriverCompose {
-		return spec, nil
-	}
-	var err error
-	spec.Files, err = s.st.ConfigFiles(ctx, spec.App.ID)
-	return spec, err
-}

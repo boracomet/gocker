@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boracomet/gocker/internal/appfile"
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
@@ -24,6 +25,7 @@ type rollout struct {
 	job    *job
 	d      core.Deployment
 	app    core.App
+	file   appfile.File // the settings that came with its code
 	env    []core.EnvVar
 	vols   []core.Volume
 	data   bool // two copies must not run at the same time
@@ -234,7 +236,11 @@ func (r *rollout) artifact(ctx context.Context) error {
 		err = r.bring(ctx)
 	case r.d.Artifact != "":
 		r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
-		return nil
+		text, err := r.s.st.VersionSettings(ctx, r.d.ID)
+		if err != nil {
+			return err
+		}
+		return r.follow(ctx, text)
 	case r.app.HasCode() || r.app.Source == core.SourceCompose:
 		err = r.build(ctx)
 	default:
@@ -299,6 +305,15 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 	if err := r.step(ctx, core.DeployBuilding); err != nil {
 		return err
 	}
+	if r.app.Driver != core.DriverCompose { // its own file says all of that
+		text, err := appfile.Read(dir, r.app.RootDir)
+		if err != nil {
+			return err
+		}
+		if err := r.follow(ctx, text); err != nil {
+			return err
+		}
+	}
 	r.say(core.T("Building", "Hazırlanıyor"))
 	env, secrets := r.buildEnv()
 	mark := ""
@@ -328,7 +343,7 @@ func publicByName(key string) bool {
 func (r *rollout) buildEnv() (env, secrets map[string]string) {
 	env, secrets = map[string]string{}, map[string]string{}
 	var kept []string
-	for _, v := range r.env {
+	for _, v := range r.file.WithEnv(r.env) {
 		switch {
 		case !v.Secret || r.app.Driver != core.DriverDocker || publicByName(v.Key):
 			env[v.Key] = v.Value

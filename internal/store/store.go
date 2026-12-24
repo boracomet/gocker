@@ -145,6 +145,10 @@ CREATE TABLE uploads ( -- code that people sent themselves; the files are in the
   name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX uploads_app ON uploads(app_id);
+ALTER TABLE apps ADD COLUMN from_file TEXT NOT NULL DEFAULT ''; -- the settings that gocker.yaml decides, with the values from the panel
+CREATE TABLE version_settings ( -- what gocker.yaml said in the code of a version
+  deployment_id TEXT PRIMARY KEY REFERENCES deployments(id) ON DELETE CASCADE, text_enc TEXT NOT NULL
+) STRICT;
 CREATE TABLE app_files ( -- files that people wrote in the panel for an app
   app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, path TEXT NOT NULL, content_enc TEXT NOT NULL, secret INTEGER NOT NULL,
   PRIMARY KEY (app_id, path)
