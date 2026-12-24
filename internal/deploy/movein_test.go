@@ -133,7 +133,7 @@ func TestMoveIn(t *testing.T) {
 	if got, want := strings.Join(tasks, "\n"), "tools: tidy [ui] 0 4 * * * false\nweb: pg_dump -h "+db.Slug+" db [] 0 3 * * * true"; got != want {
 		t.Errorf("tasks\n%s\nwant\n%s", got, want)
 	}
-	if web, _ := json.Marshal(got["web"]); !strings.Contains(string(web), "“odd” could not be added. Not a time.") || !strings.Contains(string(web), "came along: 1.") || !strings.Contains(string(web), "or they run twice") {
+	if web, _ := json.Marshal(got["web"]); !strings.Contains(string(web), "“odd (0 3 L * *)” could not be added. Not a time.") || !strings.Contains(string(web), "came along: 1.") || !strings.Contains(string(web), "or they run twice") {
 		t.Errorf("%s", web)
 	}
 	if tools, _ := json.Marshal(got["tools"]); !strings.Contains(string(tools), "came along: 1.") || strings.Contains(string(tools), "run twice") {

@@ -429,7 +429,7 @@ func (s *Service) bringTasks(ctx context.Context, p *core.Principal, a *arrival,
 			t.Command = swapName(swapHost(t.Command, from, to), from, to)
 		}
 		if err := s.o.Tasks(ctx, p, a.app, t); err != nil {
-			why := core.Tf("The scheduled task “%s” could not be added.", "“%s” zamanlanmış görevi eklenemedi.", cmp.Or(t.Name, t.Command))
+			why := core.Tf("The scheduled task “%s” could not be added.", "“%s” zamanlanmış görevi eklenemedi.", strings.TrimSpace(t.Name+" ("+t.Schedule+")"))
 			if e := (*core.Error)(nil); errors.As(err, &e) {
 				why = core.Join(" ", why, e.Message)
 			} else {
