@@ -96,7 +96,7 @@ func TestRealDumps(t *testing.T) {
 				code, err := drv.Exec(t.Context(), in.ID, core.ExecSpec{Cmd: []string{"sh", "-c", script}, Stdout: &out, Stderr: &out})
 				if err != nil {
 					said := []byte("nothing")
-					if r, err := drv.Logs(t.Context(), in.ID, core.LogOptions{Tail: 80}); err == nil {
+					if r, err := drv.Logs(t.Context(), in.ID, core.LogOptions{Tail: 200}); err == nil {
 						said, _ = io.ReadAll(r)
 						_ = r.Close()
 					}

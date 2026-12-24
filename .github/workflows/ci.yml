@@ -28,7 +28,8 @@ env:
   GOFLAGS: -tags=nomsgpack # leaves out a data format that Gocker never speaks, 6 MB of the program
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}
+  # One part alone can run several times at once, to catch what goes wrong only now and then.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.only != '' && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
