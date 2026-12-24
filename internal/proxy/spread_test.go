@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -105,5 +108,43 @@ func TestAnotherCopyAnswers(t *testing.T) {
 	}
 	if w := send(several(t, refuses, refuses), 1, "GET", 0); w.Code != http.StatusBadGateway {
 		t.Fatalf("no copy at all: %d", w.Code)
+	}
+}
+
+// Docker answers for a container that has just ended: it takes the connection and closes it at once, often before
+// the request was written. Go has several errors for that, depending on who was faster.
+func TestAnotherCopyAnswersWhenTheDoorCloses(t *testing.T) {
+	door, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer door.Close()
+	go func() {
+		for {
+			c, err := door.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				time.Sleep(20 * time.Microsecond)
+				_ = c.Close()
+			}()
+		}
+	}()
+	p := several(t, door.Addr().String(), backend(t, says("here")))
+	var failed atomic.Int64
+	var visitors sync.WaitGroup
+	for n := range 4 { // the moment is met only when several come at once
+		visitors.Go(func() {
+			for i := range 1000 {
+				if w := ask(p, "GET", "http://blog.test/", from(fmt.Sprintf("198.%d.%d.%d", 51+n, i/250, i%250+1))); w.Body.String() != "here" {
+					failed.Add(1)
+				}
+			}
+		})
+	}
+	visitors.Wait()
+	if failed.Load() > 0 {
+		t.Fatalf("%d of 4000 visitors saw an error", failed.Load())
 	}
 }
