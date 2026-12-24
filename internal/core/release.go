@@ -16,6 +16,7 @@ const (
 const (
 	WaitsForApproval = "approval"
 	WaitsForFreeze   = "freeze"
+	WaitsForSwitch   = "switch" // the data of another panel on this machine is not here yet
 )
 
 // Release says who lets a new version of an app go live, and when none does.

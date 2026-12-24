@@ -403,7 +403,10 @@ func (n *fakeNotifier) kinds() (out []string) {
 
 type fakeProxy struct{ noTLS bool }
 
-func (fakeProxy) Retry(string) {}
+func (fakeProxy) Retry(string)                                 {}
+func (fakeProxy) Yield(bool)                                   {}
+func (fakeProxy) Listening() bool                              { return true }
+func (fakeProxy) TakeCerts(all map[string][]byte) (int, error) { return len(all), nil }
 
 func (f fakeProxy) Status() ProxyStatus {
 	if f.noTLS {

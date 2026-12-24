@@ -74,6 +74,7 @@ type Proxy struct {
 	certs     *certs
 	http      side
 	https     side
+	turn      turn
 	log       *log.Logger
 	requests  *crowd      // running requests
 	visits    *meter      // of apps that limit them

@@ -235,9 +235,10 @@ const (
 	TriggerPoll     = "poll" // found by checking the branch
 	TriggerRollback = "rollback"
 	TriggerCreate   = "create"
-	TriggerConfig   = "config" // settings or variables changed
-	TriggerMove     = "move"   // to another machine
-	TriggerArrive   = "arrive" // together with the panel
+	TriggerConfig   = "config"   // settings or variables changed
+	TriggerMove     = "move"     // to another machine
+	TriggerArrive   = "arrive"   // together with the panel
+	TriggerTakeover = "takeover" // from another panel on this machine
 )
 
 // Deployment is one attempt to put a version of an app live.

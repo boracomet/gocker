@@ -15,7 +15,7 @@ func (r *rollout) first(ctx context.Context) error {
 		return nil
 	}
 	switch r.d.Trigger {
-	case core.TriggerRollback, core.TriggerMove, core.TriggerArrive:
+	case core.TriggerRollback, core.TriggerMove, core.TriggerArrive, core.TriggerTakeover:
 		r.say(core.T("The command before a new version is left out: this version ran before.",
 			"Yeni sürümden önceki komut atlanıyor: bu sürüm daha önce çalışmıştı."))
 		return nil

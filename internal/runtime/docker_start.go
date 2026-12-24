@@ -56,6 +56,8 @@ type (
 		Entrypoint       []string `json:",omitempty"`
 		Cmd              []string `json:",omitempty"`
 		Env              []string `json:",omitempty"`
+		User             string   `json:",omitempty"`
+		WorkingDir       string   `json:",omitempty"`
 		Labels           labels
 		ExposedPorts     map[string]struct{} `json:",omitempty"`
 		HostConfig       hostConfig
@@ -68,7 +70,7 @@ type (
 // The rest of Docker's default set stays, because images like postgres and nginx start as root and then step down.
 var droppedCaps = []string{"MKNOD", "NET_RAW", "AUDIT_WRITE", "SETFCAP"}
 
-func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cores int, folders []string) createRequest {
+func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, img image, cores int, folders []string) createRequest {
 	r := createRequest{
 		Image:  s.Artifact,
 		Labels: panelLabels(panel, labels{labelApp: s.App.ID, labelDeployment: s.DeploymentID}),
@@ -86,7 +88,7 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cor
 	if e.podman { // it knows no file count
 		r.HostConfig.LogConfig.Config = map[string]string{"max-size": "10m"}
 	}
-	if s.App.RunCmd != "" {
+	if s.App.RunCmd != "" && !img.adopted(panel) { // that one has the right command already
 		// Instead of the image's entrypoint: that one could take the command as its own arguments.
 		r.Entrypoint, r.Cmd = []string{"sh", "-c"}, []string{s.App.RunCmd}
 	}
@@ -206,7 +208,7 @@ func (d *Docker) Sandbox(ctx context.Context, s core.InstanceSpec) (string, func
 	if err != nil {
 		return "", nil, err
 	}
-	r := d.createRequest(e, panel, s, e.cores(ctx, s.App), nil)
+	r := d.createRequest(e, panel, s, img, e.cores(ctx, s.App), nil)
 	r.Labels = panelLabels(panel, labels{labelHelper: helperSandbox})
 	r.HostConfig.NetworkMode = "none"
 	r.ExposedPorts, r.HostConfig.PortBindings, r.HostConfig.RestartPolicy, r.NetworkingConfig = nil, nil, nil, nil
@@ -331,7 +333,7 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 			fresh = append(fresh, v)
 		}
 	}
-	r := d.createRequest(e, panel, s, cores, folders)
+	r := d.createRequest(e, panel, s, img, cores, folders)
 	if change != nil {
 		change(panel, &r)
 	}

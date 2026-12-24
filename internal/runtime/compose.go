@@ -251,6 +251,9 @@ func (c *Compose) Build(ctx context.Context, r core.BuildRequest, log io.Writer)
 	images, err := c.build(ctx, r, base, log)
 	if err != nil {
 		_ = os.Remove(base + ".tar.gz")
+		for _, name := range images.Built { // some may be there already
+			_ = c.d.RemoveArtifact(context.WithoutCancel(ctx), images.Images[name])
+		}
 		return "", err
 	}
 	if err := writeJSON(base+".json", images); err != nil {
@@ -304,11 +307,23 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 	if err := known(r.App, f, serve); err != nil {
 		return v, err
 	}
+	var builds []string // the services that compose has to build now
 	for _, name := range f.Services() {
+		tag := strings.Trim(notInTag.ReplaceAllString(strings.ToLower(name), "-"), "-")
+		own := r.App.Slug + strings.TrimSuffix("-"+tag, "-")
+		if id := r.Adopt[name]; id != "" {
+			fmt.Fprintf(log, "%s: using the image that runs on this machine already\n", name)
+			if v.Images[name], err = c.d.adopt(ctx, r.App, id, r.DeploymentID, own, !f.Built(name)); err != nil {
+				return v, err
+			}
+			if strings.HasPrefix(v.Images[name], imagePrefix) { // no registry has it
+				v.Built = append(v.Built, name)
+			}
+			continue
+		}
 		if f.Built(name) {
-			tag := strings.Trim(notInTag.ReplaceAllString(strings.ToLower(name), "-"), "-")
-			v.Images[name] = imagePrefix + r.App.Slug + strings.TrimSuffix("-"+tag, "-") + ":" + strconv.Itoa(r.Number) + "-" + core.NewSecret(10)
-			v.Built = append(v.Built, name)
+			v.Images[name] = imagePrefix + own + ":" + strconv.Itoa(r.Number) + "-" + core.NewSecret(10)
+			v.Built, builds = append(v.Built, name), append(builds, name)
 			continue
 		}
 		fmt.Fprintf(log, "%s: downloading %s\n", name, f.Image(name))
@@ -316,7 +331,7 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 			return v, err
 		}
 	}
-	if len(v.Built) == 0 {
+	if len(builds) == 0 {
 		return v, nil
 	}
 	if err := f.Wire(compose.Setup{Literal: true, Kept: true, Images: v.Images, Service: labelService,
@@ -335,7 +350,7 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 	}
 	env := []string{"DOCKER_CONFIG=" + workDir, "BUILDX_NO_DEFAULT_ATTESTATIONS=1", "BUILDKIT_PROGRESS=plain"}
 	err = w.run(ctx, "compose build", append(env, late(f, r.Env)...), log, log,
-		composeCommand(p, append([]string{"-f", workDir + "/final.json", "--env-file", "/dev/null", "build"}, v.Built...)...)...)
+		composeCommand(p, append([]string{"-f", workDir + "/final.json", "--env-file", "/dev/null", "build"}, builds...)...)...)
 	if code := (*exitError)(nil); errors.As(err, &code) {
 		return v, errBuildFailed.With(err)
 	}

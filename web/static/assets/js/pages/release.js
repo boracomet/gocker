@@ -30,7 +30,7 @@ export function waitingNote(a, refresh, link) {
     await post(path + '/cancel');
     refresh();
   };
-  const why = !asks ? t('It goes live by itself on {0}.', '{0} tarihinde kendiliğinden yayına girer.', dateTime(until || Date.now()))
+  const why = d.waitsFor === 'switch' ? t('It starts by itself when the data of the old panel is here.', 'Eski panelin verileri gelince kendiliğinden başlar.') : !asks ? t('It goes live by itself on {0}.', '{0} tarihinde kendiliğinden yayına girer.', dateTime(until || Date.now()))
     : mayApprove ? t('It goes live when you agree.', 'Siz onaylayınca yayına girer.')
       : own ? t('You asked for it, so somebody else who manages the app has to agree.', 'Bu sürümü siz istediniz, bu yüzden uygulamayı yöneten başka birinin onaylaması gerekiyor.')
         : t('It goes live when somebody who manages the app agrees.', 'Uygulamayı yöneten biri onaylayınca yayına girer.');

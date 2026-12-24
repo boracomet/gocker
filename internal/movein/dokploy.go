@@ -42,6 +42,10 @@ type dokployThing struct {
 	BitbucketBranch, BitbucketBuildPath  text
 	CustomGitURL                         text `json:"customGitUrl"`
 	CustomGitBranch, CustomGitBuildPath  text
+	CustomGitSSHKeyID                    text       `json:"customGitSSHKeyId"`
+	CustomGitSSHKey                      dokployKey `json:"customGitSSHKey"` // older versions send it along
+	ServerID                             text       `json:"serverId"`
+	Server                               struct{ Name text }
 	Gitlab                               *struct {
 		GitlabURL text `json:"gitlabUrl"`
 	}
@@ -61,6 +65,8 @@ type dokployThing struct {
 	// Visitors of the app have to sign in with one of these.
 	Security []json.RawMessage
 }
+
+type dokployKey struct{ PrivateKey text }
 
 type dokployDomain struct {
 	Host, HTTPS, Path, Port, ServiceName, DomainType text
@@ -144,6 +150,18 @@ func readDokploy(ctx context.Context, c *client, want func(string) bool) (Result
 			return nil
 		}
 		x.fill(i, places[n].engine, places[n].shared)
+		if x.ServerID != "" {
+			i.Server = cmp.Or(x.Server.Name, x.ServerID).s()
+		}
+		if x.SourceType != "git" || i.Repo == "" || x.CustomGitSSHKeyID == "" {
+			return nil
+		}
+		if x.CustomGitSSHKey.PrivateKey == "" {
+			if err := c.extra(ctx, "/sshKey.one?"+url.Values{"sshKeyId": {x.CustomGitSSHKeyID.s()}}.Encode(), &x.CustomGitSSHKey); err != nil {
+				return err
+			}
+		}
+		i.RepoKey = string(x.CustomGitSSHKey.PrivateKey)
 		return nil
 	})
 }
@@ -183,9 +201,7 @@ func (x dokployThing) fill(i *Item, engine string, shared map[string]map[string]
 	for _, m := range x.Mounts {
 		switch to := m.MountPath.s(); {
 		case i.Kind == KindCompose:
-			i.note(core.T(
-				"The old panel made some of its files. They stay behind: add them under Files before you publish it.",
-				"Bazı dosyalarını eski panel oluşturmuş. Onlar gelmez: yayınlamadan önce Dosyalar bölümünden ekleyin."))
+			i.note(noteMade)
 		case m.Type == "file":
 			i.addFile(to, string(m.Content))
 		default:
@@ -313,6 +329,6 @@ func (i *Item) resolve(env []core.EnvVar, shared map[string]map[string]string) {
 		v.Secret = v.Secret || private(v.Key, v.Value)
 	}
 	if len(open) > 0 {
-		i.note(core.Tf("These variables point to values we could not find. Fill them in: %s.", "Şu değişkenler bulamadığımız değerlere işaret ediyor. Onları doldurun: %s.", some(open)))
+		i.note(noteOpen(open))
 	}
 }

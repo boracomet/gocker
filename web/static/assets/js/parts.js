@@ -1,4 +1,5 @@
 // Pieces that several pages about apps share.
+import { get } from './api.js';
 import { t, tx, ago, duration, around, bytes } from './i18n.js';
 import { h, fill, btn, status, dialog, toast, note, form, field, check, card, chart } from './ui.js';
 import { icon } from './icons.js';
@@ -14,8 +15,8 @@ export const deployState = (d) => status(...({
 }[d.status] || ['', d.status]));
 export const isBusy = (d) => ['queued', 'building', 'starting'].includes(d?.status);
 
-export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği'), move: t('moved', 'taşındı'), arrive: t('with the panel', 'panelle birlikte') })[d.trigger] || d.trigger;
-export const deployTitle = (d) => d.trigger === 'move' ? t('Moved to another machine', 'Başka makineye taşındı') : d.trigger === 'arrive' && !d.commitMessage ? t('Came here with the panel', 'Panelle birlikte geldi') : d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
+export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği'), move: t('moved', 'taşındı'), arrive: t('with the panel', 'panelle birlikte'), takeover: t('from the old panel', 'eski panelden') })[d.trigger] || d.trigger;
+export const deployTitle = (d) => d.trigger === 'move' ? t('Moved to another machine', 'Başka makineye taşındı') : d.trigger === 'arrive' && !d.commitMessage ? t('Came here with the panel', 'Panelle birlikte geldi') : d.trigger === 'takeover' ? t('Taken over from the old panel', 'Eski panelden devralındı') : d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
 export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
@@ -115,3 +116,17 @@ export const traffic = (points, o, network, disk) => [
   [disk, t('Disk traffic over time', 'Zamana göre disk trafiği'), t('read', 'okunan'), 'diskRead', t('written', 'yazılan'), 'diskWrite'],
 ].filter(([, , , a, , b]) => points.some((p) => p[a] || p[b])).map(([title, label, one, a, two, b]) =>
   card(title, chart(points, [{ label: one, get: (p) => p[a] }, { label: two, color: 2, get: (p) => p[b] }], { ...o, min: 10240, format: (v) => bytes(v) + '/s', label })));
+
+// Another panel on this machine: pages/takeover.js converts the whole server.
+export const panelName = (panel) => ({ coolify: 'Coolify', dokploy: 'Dokploy' })[panel] || panel;
+export const lookTakeover = (signal) => get('/takeover', { signal }).catch((e) => { if (e.name === 'AbortError' || e.status === 401) throw e; return null; }); // the other pages do not depend on it
+// takeoverCard leads to that page while a conversion is going on; with offer also before and after one.
+export function takeoverCard(r, offer) {
+  const s = r?.state, phase = s?.phase, wait = { asking: t('Some apps could not be prepared', 'Bazı uygulamalar hazırlanamadı'), live: t('Open your sites and say whether all is well.', 'Sitelerinizi açın ve her şeyin yolunda olup olmadığını söyleyin.'), failed: t('The conversion did not work out', 'Dönüştürme olmadı') }[phase];
+  const box = (title, text, label, kind) => h('section', { class: 'card flush' }, h('div', { class: 'list' }, h('div', null, h('span', { class: 'tile warm' }, icon('flow')), h('div', { class: 'grow' }, h('h2', null, title), h('p', { class: 'muted' }, text)), btn(label, null, { href: '#/takeover', kind }))));
+  if (wait) return box(t('The conversion of this server waits for you', 'Bu sunucunun dönüştürülmesi sizi bekliyor'), wait, t('Show', 'Göster'), 'primary');
+  if (['preparing', 'switching', 'returning'].includes(phase)) return box(phase === 'returning' ? t('Everything is going back', 'Her şey geri dönüyor') : t('This server is being converted', 'Bu sunucu dönüştürülüyor'), t('It goes on by itself, also when you leave.', 'Siz ayrılsanız da kendiliğinden devam eder.'), t('Show', 'Göster'));
+  if (!offer) return null;
+  if (phase === 'done') return s.commands.length > 0 && box(t('This server runs on Gocker now', 'Bu sunucu artık Gocker ile çalışıyor'), t('Remove what is left of {0}', '{0} panelinden kalanları kaldırın', panelName(s.panel)), t('Show', 'Göster'));
+  return r?.found.length > 0 && box(t('{0} runs on this machine', 'Bu makinede {0} çalışıyor', r.found.map((f) => panelName(f.panel)).join(' + ')), t('All its apps move into Gocker in one go, with their data and addresses. One click brings everything back.', 'Bütün uygulamaları, verileri ve adresleriyle birlikte tek seferde Gocker’a geçer. Tek tıkla her şey geri gelir.'), t('Convert the whole server', 'Bütün sunucuyu dönüştür'), 'primary');
+}

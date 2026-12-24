@@ -39,6 +39,11 @@ func (s *Service) gate(ctx context.Context, d core.Deployment) (string, time.Tim
 	switch d.Trigger {
 	case core.TriggerRollback, core.TriggerMove, core.TriggerArrive:
 		return "", time.Time{}, nil
+	case core.TriggerTakeover:
+		if s.taken.letsGo(d.AppID) {
+			return "", time.Time{}, nil
+		}
+		return core.WaitsForSwitch, time.Time{}, nil
 	}
 	all, err := s.st.Releases(ctx, d.AppID)
 	r, there := all[d.AppID]
@@ -68,10 +73,14 @@ func (r *rollout) wait(ctx context.Context, why string, until time.Time) error {
 		return err
 	}
 	ctx = context.WithoutCancel(ctx)
-	if why == core.WaitsForApproval {
+	switch why {
+	case core.WaitsForSwitch:
+		r.say(core.T("This version is ready. It starts as soon as the data of the old panel is here.",
+			"Bu sürüm hazır. Eski panelin verileri gelir gelmez başlar."))
+	case core.WaitsForApproval:
 		r.say(core.T("This version is ready. It goes live when somebody who manages the app agrees.",
 			"Bu sürüm hazır. Uygulamayı yöneten biri onayladığında yayına girer."))
-	} else {
+	default:
 		r.say(core.Tf("This version is ready. Nothing goes live before %s; then it does so by itself.",
 			"Bu sürüm hazır. %s öncesinde hiçbir şey yayına girmez; o saatte kendiliğinden girer.", until.Format(minute)))
 	}

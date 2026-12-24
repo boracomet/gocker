@@ -234,7 +234,7 @@ func (i *Item) addVolume(name, from, to string) {
 		return
 	}
 	if strings.HasSuffix(to, "docker.sock") {
-		i.note(core.T("It could steer Docker itself on the old machine. An app here cannot.", "Eski makinede Docker'ın kendisini yönetebiliyordu. Buradaki bir uygulama bunu yapamaz."))
+		i.note(noteDocker)
 		return
 	}
 	if to = path.Clean(to); slices.ContainsFunc(i.Volumes, func(v core.Volume) bool { return v.Path == to }) {
@@ -242,7 +242,7 @@ func (i *Item) addVolume(name, from, to string) {
 	}
 	i.Volumes = append(i.Volumes, core.Volume{Name: i.volumeName(name, to), Path: to})
 	if from != "" {
-		i.note(core.Tf("%s was the folder %s of the old machine. Here it is storage of its own.", "%s, eski makinedeki %s klasörüydü. Burada kendi depolaması olur.", to, from))
+		i.note(noteFolder(to, from))
 	}
 }
 
@@ -298,6 +298,12 @@ var (
 	noteStatic = core.T(
 		"It was a site of plain pages. Check the result after the first publishing.",
 		"Düz sayfalardan oluşan bir siteydi. İlk yayından sonra sonuca bakın.")
+	noteMade = core.T(
+		"The old panel made some of its files. They stay behind: add them under Files before you publish it.",
+		"Bazı dosyalarını eski panel oluşturmuş. Onlar gelmez: yayınlamadan önce Dosyalar bölümünden ekleyin.")
+	noteDocker = core.T(
+		"It could steer Docker itself on the old machine. An app here cannot.",
+		"Eski makinede Docker'ın kendisini yönetebiliyordu. Buradaki bir uygulama bunu yapamaz.")
 	blockedTyped = core.T(
 		"Its Dockerfile was typed into the old panel. Put it into a folder or a repository and make a new app from that.",
 		"Dockerfile'ı eski panele yazılmış. Onu bir klasöre ya da depoya koyup oradan yeni bir uygulama açın.")
@@ -308,6 +314,14 @@ var (
 		"The old panel does not say where its code comes from.",
 		"Eski panel, kodunun nereden geldiğini söylemiyor.")
 )
+
+func noteFolder(to, from string) core.Text {
+	return core.Tf("%s was the folder %s of the old machine. Here it is storage of its own.", "%s, eski makinedeki %s klasörüydü. Burada kendi depolaması olur.", to, from)
+}
+
+func noteOpen(names []string) core.Text {
+	return core.Tf("These variables point to values we could not find. Fill them in: %s.", "Şu değişkenler bulamadığımız değerlere işaret ediyor. Onları doldurun: %s.", some(names))
+}
 
 func blockedEngine(name string) core.Text {
 	return core.Tf("Gocker has no ready-made %s. Make an app from its image instead.", "Gocker'da hazır %s yok. Bunun yerine imajından bir uygulama açın.", name)

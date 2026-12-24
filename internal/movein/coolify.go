@@ -39,6 +39,8 @@ type coolifyApp struct {
 	Before           text `json:"pre_deployment_command"`
 	After            text `json:"post_deployment_command"`
 	Login            text `json:"is_http_basic_auth_enabled"`
+	PrivateKeyID     text `json:"private_key_id"`
+	Options          text `json:"custom_docker_run_options"`
 }
 
 type coolifyDatabase struct {
@@ -144,6 +146,12 @@ func readCoolify(ctx context.Context, c *client, want func(string) bool) (Result
 		}
 		out.Items = append(out.Items, i)
 	}
+	if err := coolifyServers(ctx, c, out.Items); err != nil {
+		return out, err
+	}
+	if err := coolifyKeys(ctx, c, apps, out.Items[first:], want); err != nil {
+		return out, err
+	}
 	// The other questions, one app at a time.
 	silent := make([]bool, len(out.Items))
 	err = each(ctx, len(out.Items)-first, func(ctx context.Context, n int) error {
@@ -172,6 +180,60 @@ func readCoolify(ctx context.Context, c *client, want func(string) bool) (Result
 		out.Notes = append(out.Notes, noteHidden)
 	}
 	return out, nil
+}
+
+// coolifyServers finds the apps that run on other machines than the panel itself.
+func coolifyServers(ctx context.Context, c *client, items []Item) error {
+	var servers []struct {
+		ID, UUID, Name, IP text
+		Own                text `json:"is_coolify_host"`
+	}
+	if err := c.extra(ctx, "/servers", &servers); err != nil {
+		return err
+	}
+	for _, s := range servers {
+		if s.ID == "0" || s.Own.yes() || s.IP == "host.docker.internal" {
+			continue
+		}
+		var there []struct{ UUID text }
+		if err := c.extra(ctx, "/servers/"+url.PathEscape(s.UUID.s())+"/resources", &there); err != nil {
+			return err
+		}
+		for _, x := range there {
+			for n := range items {
+				if items[n].ID == x.UUID.s() {
+					items[n].Server = cmp.Or(s.Name, s.IP, s.UUID).s()
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// coolifyKeys asks for the private keys with which repositories are read.
+func coolifyKeys(ctx context.Context, c *client, apps []coolifyApp, items []Item, want func(string) bool) error {
+	var keys []struct {
+		ID      text
+		Private text `json:"private_key"`
+	}
+	asked := false
+	for n, a := range apps {
+		if a.PrivateKeyID == "" || items[n].Source != core.SourceGit || !want(items[n].ID) {
+			continue
+		}
+		if !asked {
+			if err := c.extra(ctx, "/security/keys", &keys); err != nil {
+				return err
+			}
+			asked = true
+		}
+		for _, k := range keys {
+			if k.ID == a.PrivateKeyID {
+				items[n].RepoKey = string(k.Private)
+			}
+		}
+	}
+	return nil
 }
 
 // coolifyPlaces names the project and the environment behind every number of an environment.
@@ -221,6 +283,10 @@ func (a coolifyApp) item() Item {
 	}
 	if a.Mappings != "" {
 		i.note(notePorts)
+	}
+	if a.Options != "" {
+		i.note(core.Tf("The old panel started it with special options for Docker: %s. They do not come along.",
+			"Eski panel onu Docker için özel seçeneklerle başlatıyordu: %s. Bunlar gelmez.", a.Options.s()))
 	}
 	if pack == "dockerimage" {
 		i.Source, i.Image = core.SourceImage, a.ImageName.s()

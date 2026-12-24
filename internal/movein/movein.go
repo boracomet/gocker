@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,11 +41,13 @@ type Item struct {
 	Project     string
 	Environment string
 	Host        string // what other apps call it over there
+	Server      string // of the other panel on which it runs, "" for the machine of the panel itself
 
 	Source   string // as in core.App
 	Template string // of a database
 	Image    string
 	Repo     string // address of the repository, for core.SourceGit
+	RepoKey  string `json:"-"` // the private key it is read with, when the old panel hands it out; never logged or shown
 	Compose  Compose
 	App      core.App // the other settings
 	Env      []core.EnvVar
@@ -54,12 +57,29 @@ type Item struct {
 
 	Notes   []core.Text // what is different here or still to do
 	Blocked core.Text   // why it cannot come along
+
+	folder, root string // where the old panel keeps the files of a compose project, and what its relative paths begin at
 }
 
 // Compose is what an item of several containers has on top.
 type Compose struct {
 	File string // in the repository
 	Text string
+}
+
+func (i *Item) places(panel string) {
+	switch {
+	case i.Kind != KindCompose || i.Host == "":
+	case panel == Dokploy:
+		i.folder = "/etc/dokploy/compose/" + i.Host
+		i.root = path.Join(i.folder, "code", path.Dir(i.Compose.File))
+	case i.Source == core.SourceGit:
+		i.folder = "/data/coolify/applications/" + i.Host
+		i.root = i.folder
+	default:
+		i.folder = "/data/coolify/services/" + i.Host
+		i.root = i.folder
+	}
 }
 
 func (i *Item) note(t core.Text) {
@@ -146,6 +166,7 @@ func Read(ctx context.Context, panel, address, key string, want func(id string) 
 		return Result{}, err
 	}
 	for n := range out.Items {
+		out.Items[n].places(panel)
 		if i := &out.Items[n]; i.Kind == KindApp && !i.App.Web { // the port is often only the panel's default, and nothing listens there
 			i.App.Port, i.App.HealthPath = 0, ""
 		}
@@ -193,6 +214,15 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// extra asks for something an app can do without: the key may not be allowed to see it, or the panel does not know it.
+func (c *client) extra(ctx context.Context, path string, out any) error {
+	err := c.get(ctx, path, out)
+	if errors.Is(err, errMissing) || errors.Is(err, errKey) || errors.Is(err, errOther) {
+		return nil
+	}
+	return err
 }
 
 func (c *client) once(ctx context.Context, path string, out any) (wait time.Duration, err error) {

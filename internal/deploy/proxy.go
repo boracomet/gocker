@@ -17,6 +17,11 @@ const SettingProxyEmail = "proxy.email"
 type ProxyInfo interface {
 	Status() ProxyStatus
 	Retry(host string) // try for a certificate again soon, because a person asked
+
+	// Another panel on this machine may have the ports for visitors until its apps are here.
+	Yield(on bool)
+	Listening() bool
+	TakeCerts(all map[string][]byte) (n int, err error)
 }
 
 // ProxyStatus is where the proxy listens and which certificates it holds.

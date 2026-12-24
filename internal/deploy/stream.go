@@ -270,11 +270,21 @@ func (s *Service) streamEvents(c *gin.Context) {
 	p := httpx.User(c)
 	news, stop := s.o.Bus.Subscribe(events.TopicPanel) // before the answer starts, so nothing after it is missed
 	defer stop()
+	var taken <-chan events.Message // of the conversion of another panel; only for whoever may start one
+	if p.Can(core.CapSettings) && p.Can(core.CapHostRun) {
+		ch, end := s.o.Bus.Subscribe(topicTakeover)
+		defer end()
+		taken = ch
+	}
 	s.live(c, func(ctx context.Context, send func(events.Message) bool) {
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case m := <-taken:
+				if !send(m) {
+					return
+				}
 			case m := <-news:
 				v, ok := m.Data.(PanelStatus)
 				if !ok || p.LevelOn(v.app) < core.LevelView {
