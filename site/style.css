@@ -133,7 +133,7 @@ th:nth-child(2), td:nth-child(2) { color: #ffc48a; font-weight: 700; }
 .cut { position: relative; height: 34px; margin-bottom: 2.050rem; } .cut::before { content: ""; position: absolute; inset: 50% 0 auto .8rem; border-top: 4px dashed var(--bed-2); }
 .cut span { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #c4431f; color: #fff; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2.500rem, 5vw, 4.500rem); } .pair > div { display: flex; flex-direction: column; } .pair p { margin: 1rem 0 1.700rem; max-width: 54ch; } .pair h2 { font-size: clamp(1.700rem, 2.600vw, 2.150rem); }
-.pair .panel { box-shadow: none; flex: 1; }
+.pair .panel { box-shadow: none; flex: 1; } .row + .vers { border-top: 1px solid var(--line); padding-block: .3rem; }
 .row, summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.400rem; } .row { border-top: 1px solid var(--line); } .row b, summary b { font-weight: 600; } .off b { color: var(--card-ink-2); font-weight: 500; }
 .panel em { flex: none; padding: .2rem .7rem; border-radius: 99px; font-style: normal; font-weight: 580; font-size: .88rem; background: var(--off-bg); color: var(--card-ink-2); } .panel em.ok { background: var(--ok-bg); color: var(--ok); } .panel em.warn { background: var(--warn-bg); color: var(--warn); }
 summary { cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; } details { padding-bottom: .2rem; } details .cmd { margin: 0 1.400rem .7rem; }

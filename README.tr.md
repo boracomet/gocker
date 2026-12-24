@@ -84,6 +84,7 @@ gocker create shop .    # bulunduğunuz klasörden uygulama oluşturur; Git depo
 gocker deploy shop .    # ona yeni kodu gönderir
 gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 1 olur
 gocker logs blog
+gocker connect shop-db   # veritabanı DBeaver, psql ve benzerleri için 127.0.0.1'de; internete port açılmaz
 gocker rollback blog
 gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret

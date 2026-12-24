@@ -181,6 +181,7 @@ gocker create shop .    # makes an app from the folder you are in; no Git reposi
 gocker deploy shop .    # sends newer code for it
 gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
+gocker connect shop-db   # a database on 127.0.0.1 for DBeaver, psql and others; no port is opened to the internet
 gocker rollback blog
 gocker share blog       # a temporary address on the internet; --stop closes it
 gocker env blog set API_KEY --secret
