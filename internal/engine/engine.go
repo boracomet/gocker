@@ -278,7 +278,7 @@ func command(ctx context.Context, out *job, env []string, name string, args ...s
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 5 * time.Second
-	for _, v := range os.Environ() {
+	for _, v := range core.Environ() {
 		if !strings.HasPrefix(v, "GOCKER_") { // passwords can be in there
 			cmd.Env = append(cmd.Env, v)
 		}

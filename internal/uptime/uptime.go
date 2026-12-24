@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -289,7 +288,7 @@ func reason(err error, seconds int) core.Text {
 		return core.T("Its certificate has expired.", "Sertifikasının süresi dolmuş.")
 	case errors.As(err, &cert):
 		return core.T("Its certificate is not valid for this name.", "Sertifikası bu ad için geçerli değil.")
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case core.Refused(err):
 		return core.T("Nothing listens at this address.", "Bu adreste dinleyen bir program yok.")
 	}
 	slog.Debug("site check failed", "err", err)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -66,10 +67,11 @@ func TestPackVersion(t *testing.T) {
 	}
 }
 
-// TestUnpackScript runs the script of the workshop with the shell of this machine.
+// TestUnpackScript runs the script of the workshop with the shell of this machine. The workshop is a Linux container,
+// also on Windows, whose own paths the script never sees.
 func TestUnpackScript(t *testing.T) {
 	sh, err := exec.LookPath("sh")
-	if err != nil {
+	if err != nil || goruntime.GOOS == "windows" {
 		t.Skip("no shell")
 	}
 	for _, tool := range []string{"comm", "tar", "sort"} {
@@ -128,7 +130,7 @@ func TestUnpackScript(t *testing.T) {
 
 func TestLinkScript(t *testing.T) {
 	sh, err := exec.LookPath("sh")
-	if err != nil {
+	if err != nil || goruntime.GOOS == "windows" {
 		t.Skip("no shell")
 	}
 	top := writeFiles(t, t.TempDir(), map[string]string{"a/b/c": "1"})
