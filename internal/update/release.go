@@ -32,8 +32,8 @@ const (
 
 var (
 	errNoAccess = &core.Error{Code: "update_no_access", Status: http.StatusBadGateway, Message: core.T(
-		"GitHub shows us no published version of Gocker. While its repository is private, connect a GitHub account that may read it: Code (GitHub) in the menu.",
-		"GitHub bize Gocker'ın yayınlanmış bir sürümünü göstermiyor. Deposu özel olduğu sürece onu okuyabilen bir GitHub hesabı bağlayın: menüde Kodlar (GitHub).")}
+		"GitHub shows us no published version of Gocker. While its repository is private, connect a GitHub account that may read it: “Code” in the menu.",
+		"GitHub bize Gocker'ın yayınlanmış bir sürümünü göstermiyor. Deposu özel olduğu sürece onu okuyabilen bir GitHub hesabı bağlayın: menüde “Kodlar”.")}
 	errOffline = &core.Error{Code: "update_offline", Status: http.StatusBadGateway, Message: core.T(
 		"GitHub could not be reached. We will try again later.", "GitHub'a ulaşılamadı. Daha sonra yeniden denenecek.")}
 	errBusyGitHub = &core.Error{Code: "update_later", Status: http.StatusBadGateway, Message: core.T(

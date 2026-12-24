@@ -211,6 +211,8 @@ type ghRepo struct {
 	DefaultBranch string    `json:"default_branch"`
 	Description   string    `json:"description"`
 	PushedAt      time.Time `json:"pushed_at"`
+
+	URL string `json:"-"` // for git, when it is not on github.com
 }
 
 func (g *github) repo(ctx context.Context, token, full string) (ghRepo, error) {

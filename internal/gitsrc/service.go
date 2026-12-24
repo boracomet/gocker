@@ -145,6 +145,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/repos/:id/webhook", s.withRepo(core.LevelManage, s.createWebhook))
 	api.DELETE("/repos/:id/webhook", s.withRepo(core.LevelManage, s.removeWebhook))
 	api.POST("/repos/:id/check", s.withRepo(core.LevelUse, s.checkNow))
+	api.POST("/repos/:id/key", s.withRepo(core.LevelManage, s.renewKey))
+	api.POST("/repos/:id/key/check", s.withRepo(core.LevelManage, s.checkKey))
 }
 
 // withRepo loads the repository of a route and checks the level. Without "view" the answer

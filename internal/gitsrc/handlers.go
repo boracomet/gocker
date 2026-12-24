@@ -40,6 +40,8 @@ func (s *Service) addRepo(c *gin.Context) {
 		AccountID string `json:"accountId"`
 		FullName  string `json:"fullName"`
 		CloneURL  string `json:"cloneUrl"`
+		Username  string `json:"username"` // for a private repository of any other Git server
+		Token     string `json:"token"`
 	}
 	if !httpx.Bind(c, &in) {
 		return
@@ -47,9 +49,12 @@ func (s *Service) addRepo(c *gin.Context) {
 	var r core.Repo
 	var remote string
 	var err error
-	if in.CloneURL != "" {
-		r, err = s.findPublic(c.Request.Context(), in.CloneURL)
-	} else {
+	switch {
+	case in.CloneURL != "" && in.Token != "":
+		r, err = s.findWithPassword(c.Request.Context(), in.CloneURL, in.Username, in.Token)
+	case in.CloneURL != "":
+		r, err = s.findByAddress(c.Request.Context(), in.CloneURL)
+	default:
 		r, remote, err = s.findOnAccount(c.Request.Context(), in.AccountID, in.FullName)
 	}
 	if err != nil {
@@ -64,13 +69,28 @@ func (s *Service) addRepo(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": v})
 }
 
-// findPublic checks a pasted address by asking the server for its branches.
-func (s *Service) findPublic(ctx context.Context, raw string) (core.Repo, error) {
+// findByAddress takes a pasted address: of a public repository, of a private one on a server where an account is
+// connected, or an SSH address, whose key is still to be added there.
+func (s *Service) findByAddress(ctx context.Context, raw string) (core.Repo, error) {
 	a, err := parseAddress(raw)
 	if err != nil {
 		return core.Repo{}, err
 	}
-	l, err := s.git.refs(ctx, a.URL)
+	if isSSH(a.URL) {
+		return core.Repo{Provider: a.Provider, FullName: a.FullName, CloneURL: a.URL, DefaultBranch: "main", Private: true}, nil
+	}
+	r, err := s.findPublic(ctx, s.git, a)
+	if err != nil && a.Provider != providerGitHub {
+		if known, found, ferr := s.findKnown(ctx, a); found || ferr != nil {
+			return known, ferr
+		}
+	}
+	return r, err
+}
+
+// findPublic checks an address by asking the server for its branches.
+func (s *Service) findPublic(ctx context.Context, git *gitHost, a address) (core.Repo, error) {
+	l, err := git.refs(ctx, a.URL)
 	if err != nil {
 		return core.Repo{}, err
 	}
@@ -80,41 +100,46 @@ func (s *Service) findPublic(ctx context.Context, raw string) (core.Repo, error)
 			return core.Repo{}, err
 		}
 	}
+	b, err := mainBranch(l)
+	return core.Repo{Provider: a.Provider, FullName: a.FullName, CloneURL: a.URL, DefaultBranch: b}, err
+}
+
+func mainBranch(l refList) (string, error) {
 	if len(l.Branches) == 0 {
-		return core.Repo{}, errRepoEmpty
+		return "", errRepoEmpty
 	}
 	if l.Default == "" || l.Branches[l.Default] == "" {
 		names := sortedBranches(l.Branches, "main")
 		l.Default = names[0].Name
 	}
 	if checkBranch(l.Default) != nil {
-		return core.Repo{}, errNotGit("unusable default branch")
+		return "", errNotGit("unusable default branch")
 	}
-	return core.Repo{Provider: a.Provider, FullName: a.FullName, CloneURL: a.URL, DefaultBranch: l.Default}, nil
+	return l.Default, nil
 }
 
 func (s *Service) findOnAccount(ctx context.Context, accountID, full string) (core.Repo, string, error) {
 	full = strings.TrimSpace(full)
 	if accountID == "" {
-		return core.Repo{}, "", core.Bad("accountId", "account_missing", core.T("Please choose a GitHub account, or enter the address of a public repository.", "Lütfen bir GitHub hesabı seçin ya da herkese açık bir deponun adresini yazın."))
+		return core.Repo{}, "", core.Bad("accountId", "account_missing", core.T("Please choose an account, or enter the address of a repository.", "Lütfen bir hesap seçin ya da bir deponun adresini yazın."))
 	}
-	if !validGitHubName(full) {
+	if _, err := parseAddress("https://example.com/" + full); err != nil || !strings.Contains(full, "/") {
 		return core.Repo{}, "", core.Bad("fullName", "repo_name_invalid", core.T("The repository name should look like owner/name.", "Depo adı sahip/ad biçiminde olmalı."))
 	}
-	token, err := s.accountToken(ctx, accountID)
+	src, err := s.source(ctx, accountID)
 	if err != nil {
 		s.noteAccount(ctx, accountID, err)
 		return core.Repo{}, "", err
 	}
-	g, err := s.gh.repo(ctx, token, full)
+	g, err := s.lookUp(ctx, src, full)
 	if err == nil {
-		err = s.readable(ctx, token, g)
+		err = s.readable(ctx, src, g)
 	}
 	s.noteAccount(ctx, accountID, err)
 	if err != nil {
 		return core.Repo{}, "", err
 	}
-	r, err := onAccount(accountID, g)
+	r, err := onAccount(src, g)
 	return r, remoteID(g), err
 }
 
@@ -155,7 +180,7 @@ func (s *Service) deleteRepo(c *gin.Context, r repoRow) {
 	if r.WebhookOn {
 		// The repository is gone from Gocker either way; calls from a hook left behind are ignored.
 		if err := s.dropRemoteHook(ctx, r); err != nil {
-			logWarn("webhook left on GitHub", r.FullName, err)
+			logWarn("webhook left on the Git server", r.FullName, err)
 		}
 	}
 	httpx.OK(c, nil)
@@ -186,7 +211,7 @@ func sortedBranches(m map[string]string, first string) []branchView {
 
 func (s *Service) listBranches(c *gin.Context, r repoRow) {
 	ctx := c.Request.Context()
-	token, err := s.repoToken(ctx, r.Repo)
+	token, git, err := s.reach(ctx, r.Repo)
 	var m map[string]string
 	standard := ""
 	switch {
@@ -197,7 +222,7 @@ func (s *Service) listBranches(c *gin.Context, r repoRow) {
 		}
 	default:
 		var l refList
-		l, err = s.git.refs(ctx, r.CloneURL)
+		l, err = git.refs(ctx, r.CloneURL)
 		m, standard = l.Branches, l.Default
 	}
 	s.noteAccount(ctx, r.AccountID, err)

@@ -418,7 +418,7 @@ func TestPublicGitHubRepository(t *testing.T) {
 		t.Errorf("%+v, %v", c, err)
 	}
 	msg := b.wantFail("POST", "/repos/"+out.Item.ID+"/webhook", "", 409, "webhook_not_possible")
-	if !strings.Contains(msg.EN, "account") || !strings.Contains(msg.EN, "every minute") {
+	if !strings.Contains(msg.EN, "every minute") {
 		t.Errorf("%+v", msg)
 	}
 }

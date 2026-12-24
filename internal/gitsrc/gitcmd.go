@@ -26,8 +26,8 @@ const (
 )
 
 var errGitMissing = core.Unavailable("git_not_installed", core.T(
-	"This repository is not on GitHub, so Gocker needs the program “git” to download it. Install git on this machine (https://git-scm.com/downloads) and try again.",
-	"Bu depo GitHub'da değil; Gocker'ın onu indirmek için “git” programına ihtiyacı var. Bu makineye git kurun (https://git-scm.com/downloads) ve tekrar deneyin."))
+	"Gocker needs the program “git” to download this repository. Install git on this machine (https://git-scm.com/downloads) and try again.",
+	"Gocker'ın bu depoyu indirmek için “git” programına ihtiyacı var. Bu makineye git kurun (https://git-scm.com/downloads) ve tekrar deneyin."))
 
 func findGit() (string, error) {
 	p, err := exec.LookPath("git")
@@ -79,25 +79,34 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 	if newest {
 		sha = head
 	}
-	u, err := url.Parse(refs.URL)
-	if err != nil {
-		return fail(err)
-	}
-	ips, err := g.resolvePublic(ctx, u.Hostname())
-	if err != nil {
-		return fail(hostError(u.Hostname(), err))
-	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-
 	meta := filepath.Join(dir, ".git")
-	run := gitRun{bin: bin, dir: dir, conf: gitConfig(u, ips), env: g.gitEnv(meta)}
+	run := gitRun{bin: bin, dir: dir, env: g.gitEnv(meta)}
+	place, overSSH := splitSSH(refs.URL)
+	if overSSH {
+		more, err := g.sshEnv(place)
+		if err != nil {
+			return fail(err)
+		}
+		run.conf, run.env = gitConfig(nil, nil), append(run.env, more...)
+	} else {
+		u, err := url.Parse(refs.URL)
+		if err != nil {
+			return fail(err)
+		}
+		ips, err := g.resolvePublic(ctx, u.Hostname())
+		if err != nil {
+			return fail(hostError(u.Hostname(), err))
+		}
+		run.conf = gitConfig(u, ips)
+	}
 	defer func() {
 		if rerr := os.RemoveAll(meta); err == nil && rerr != nil {
 			c, note, err = fail(errDiskWrite.With(rerr))
 		}
 	}()
-	if !g.allowPrivate {
+	if !overSSH && (!g.allowPrivate || g.secret != "") { // over SSH, our own stand-in checks where it goes
 		// Older versions ignore http.curloptResolve and would look the name up again, past our check.
 		if v, err := run.output(ctx, "version"); err != nil || !gitKnowsResolve(v) {
 			return fail(errOldGit.With(errors.Join(errors.New(oneLine(v, 80)), err)))
@@ -206,11 +215,15 @@ func gitConfig(u *url.URL, ips []netip.Addr) []string {
 		"core.hooksPath=/dev/null", "core.fsmonitor=false", "core.askPass=", "credential.helper=",
 		"core.protectNTFS=true", "core.protectHFS=true", "core.longpaths=true", "core.autocrlf=false",
 		"core.symlinks=" + strconv.FormatBool(runtime.GOOS != "windows"),
-		"protocol.allow=never", "protocol.https.allow=always",
+		"protocol.allow=never",
 		"http.followRedirects=false", "http.sslVerify=true", "http.lowSpeedLimit=1000", "http.lowSpeedTime=60",
 		"submodule.recurse=false", "gc.auto=0", "maintenance.auto=false", "advice.detachedHead=false",
 		"fetch.unpackLimit=1", // keeps the download in one file, which fetch watches
 	}
+	if u == nil {
+		return append(conf, "protocol.ssh.allow=always")
+	}
+	conf = append(conf, "protocol.https.allow=always")
 	if _, err := netip.ParseAddr(u.Hostname()); err != nil && len(ips) > 0 {
 		port := u.Port()
 		if port == "" {
@@ -236,6 +249,9 @@ func (g *gitHost) gitEnv(meta string) []string {
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_ALLOW_PROTOCOL=https", "GIT_PROTOCOL_FROM_USER=0",
 		"GIT_LFS_SKIP_SMUDGE=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_PAGER=cat", "LC_ALL=C",
+	}
+	if g.secret != "" { // not as an argument, which every user of the machine could read
+		env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: "+g.header())
 	}
 	keep := []string{"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "DEVELOPER_DIR"}
 	if g.allowPrivate {

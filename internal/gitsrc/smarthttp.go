@@ -28,8 +28,9 @@ const (
 	contentAsk   = "application/x-git-upload-pack-request"
 )
 
-// gitHost talks to any Git server over HTTPS without credentials.
+// gitHost talks to any Git server.
 type gitHost struct {
+	access
 	client       *http.Client
 	allowPrivate bool
 	lookup       func(ctx context.Context, network, host string) ([]netip.Addr, error)
@@ -43,6 +44,9 @@ func newGitHost(rt http.RoundTripper, allowPrivate bool, lookup func(context.Con
 		client: &http.Client{Transport: rt, Timeout: hostTimeout, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) > 3 || r.URL.Scheme != "https" || r.URL.User != nil {
 				return errors.New("unexpected redirect")
+			}
+			if via[0].Header.Get("Authorization") != "" && r.URL.Host != via[0].URL.Host {
+				return errors.New("redirect to another server, which must not see the token")
 			}
 			return nil
 		}},
@@ -59,16 +63,18 @@ type refList struct {
 // refs asks for the newest commits. want names the branches of interest; none means all of them.
 // This is the first step of a normal "git fetch" (gitprotocol-http), so it needs no API and no git program.
 func (g *gitHost) refs(ctx context.Context, repoURL string, want ...string) (refList, error) {
-	u, err := url.Parse(repoURL)
-	if err != nil {
-		return refList{}, err
+	host, ask := "", g.askRefs
+	if p, ok := splitSSH(repoURL); ok {
+		host, ask = p.host, g.askRefsSSH
+	} else if u, err := url.Parse(repoURL); err == nil {
+		host = u.Hostname()
 	}
-	l, err := g.askRefs(ctx, repoURL, want)
+	l, err := ask(ctx, repoURL, want)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return refList{}, ctx.Err()
 		}
-		return refList{}, hostError(u.Hostname(), err)
+		return refList{}, hostError(host, err)
 	}
 	return l, nil
 }
@@ -79,7 +85,7 @@ func (g *gitHost) askRefs(ctx context.Context, repoURL string, want []string) (r
 		return refList{}, err
 	}
 	defer resp.Body.Close()
-	if err := checkAnswer(resp, contentRefs); err != nil {
+	if err := g.checkAnswer(resp, contentRefs); err != nil {
 		return refList{}, err
 	}
 	l := refList{Branches: map[string]string{}}
@@ -123,6 +129,9 @@ func (g *gitHost) send(ctx context.Context, method, target string, body []byte) 
 	}
 	r.Header.Set("User-Agent", "git/2 gocker") // some servers only answer to names that start with git/
 	r.Header.Set("Git-Protocol", "version=2")
+	if g.secret != "" {
+		r.Header.Set("Authorization", g.header())
+	}
 	if body != nil {
 		r.Header.Set("Content-Type", contentAsk)
 		r.Header.Set("Accept", contentReply)
@@ -136,12 +145,14 @@ func errNotGit(why string) error {
 		"Bu adreste bir Git deposu yok. Adresi tarayıcıda açın ve “Clone” ya da “Code” düğmesindeki HTTPS adresini kopyalayın.")).With(errors.New(why))
 }
 
-func checkAnswer(resp *http.Response, contentType string) error {
+func (g *gitHost) checkAnswer(resp *http.Response, contentType string) error {
 	switch s := resp.StatusCode; {
+	case g.secret != "" && (s == http.StatusUnauthorized || s == http.StatusForbidden || s == http.StatusNotFound):
+		return noAccess(s).With(fmt.Errorf("status %d", s))
 	case s == http.StatusUnauthorized || s == http.StatusForbidden || s == http.StatusNotFound:
 		return core.Bad("cloneUrl", "repo_not_public", core.T(
-			"This repository does not exist or is private. Check the address. For a private repository, connect a GitHub account.",
-			"Bu depo yok ya da özel. Adresi kontrol edin. Özel bir depo için GitHub hesabı bağlayın.")).With(fmt.Errorf("status %d", s))
+			"This repository does not exist or is private. Check the address. For a private repository, connect an account, or use its SSH address.",
+			"Bu depo yok ya da özel. Adresi kontrol edin. Özel bir depo için hesap bağlayın ya da deponun SSH adresini kullanın.")).With(fmt.Errorf("status %d", s))
 	case s == http.StatusTooManyRequests || s >= 500:
 		return fmt.Errorf("status %d", s) // becomes "could not reach"
 	case s != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), contentType):
@@ -164,8 +175,8 @@ func readCaps(p *pktReader) (format string, err error) {
 	return "", errPkt
 }
 
-// lsRefs is the version 2 command that lists branches; the server filters for us.
-func (g *gitHost) lsRefs(ctx context.Context, l *refList, format string, want []string) error {
+// askLsRefs is the version 2 command that lists branches; the server filters for us.
+func askLsRefs(format string, want []string) []byte {
 	var b bytes.Buffer
 	pkt := func(s string) { fmt.Fprintf(&b, "%04x%s\n", len(s)+5, s) }
 	pkt("command=ls-refs")
@@ -182,15 +193,22 @@ func (g *gitHost) lsRefs(ctx context.Context, l *refList, format string, want []
 		pkt("ref-prefix " + headsPrefix + w)
 	}
 	b.WriteString("0000")
-	resp, err := g.send(ctx, http.MethodPost, l.URL+"/git-upload-pack", b.Bytes())
+	return b.Bytes()
+}
+
+func (g *gitHost) lsRefs(ctx context.Context, l *refList, format string, want []string) error {
+	resp, err := g.send(ctx, http.MethodPost, l.URL+"/git-upload-pack", askLsRefs(format, want))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if err := checkAnswer(resp, contentReply); err != nil {
+	if err := g.checkAnswer(resp, contentReply); err != nil {
 		return err
 	}
-	p := &pktReader{r: io.LimitReader(resp.Body, maxRefsBody)}
+	return l.readLsRefs(&pktReader{r: io.LimitReader(resp.Body, maxRefsBody)}, want)
+}
+
+func (l *refList) readLsRefs(p *pktReader, want []string) error {
 	for {
 		line, kind, err := p.next()
 		if err != nil {

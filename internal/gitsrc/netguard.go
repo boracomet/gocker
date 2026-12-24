@@ -53,12 +53,25 @@ func publicAddr(ip netip.Addr) bool {
 	return true
 }
 
-// guardedTransport checks the address at the moment of connecting, so a DNS answer
+// guardedDialer checks the address at the moment of connecting, so a DNS answer
 // that changes between a check and the connection cannot get around it.
-func guardedTransport(allowPrivate bool) *http.Transport {
+func guardedDialer(allowPrivate bool) *net.Dialer {
 	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	if !allowPrivate {
+		d.Control = func(_, addr string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(addr)
+			if err != nil || !publicAddr(ap.Addr()) {
+				return errPrivateAddress
+			}
+			return nil
+		}
+	}
+	return d
+}
+
+func guardedTransport(allowPrivate bool) *http.Transport {
 	t := &http.Transport{
-		DialContext:           d.DialContext,
+		DialContext:           guardedDialer(allowPrivate).DialContext,
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
@@ -67,14 +80,6 @@ func guardedTransport(allowPrivate bool) *http.Transport {
 	}
 	if allowPrivate {
 		t.Proxy = http.ProxyFromEnvironment
-		return t
-	}
-	d.Control = func(_, addr string, _ syscall.RawConn) error {
-		ap, err := netip.ParseAddrPort(addr)
-		if err != nil || !publicAddr(ap.Addr()) {
-			return errPrivateAddress
-		}
-		return nil
 	}
 	return t
 }
