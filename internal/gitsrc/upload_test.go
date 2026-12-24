@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func tree(t *testing.T, packed []byte) map[string]string {
 			}
 		case d.Type()&fs.ModeSymlink != 0:
 			to, _ := os.Readlink(p)
-			out[name] = "-> " + filepath.ToSlash(to)
+			out[name] = "-> " + to
 		default:
 			b, err := os.ReadFile(p)
 			out[name] = string(b)
@@ -250,8 +251,12 @@ func TestCleanUpRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want %s", name, err, c.want)
 		}
 	}
-	if _, packed, err := clean(t, zipped(t, ok, file{name: "p/a/l", link: "../index.html"}), false); err != nil || tree(t, packed)["a/l"] != "-> ../index.html" {
-		t.Errorf("a link inside is fine: %v", err)
+	want := "-> ../index.html"
+	if runtime.GOOS == "windows" { // as with Git there: a small file that holds the place
+		want = "../index.html"
+	}
+	if _, packed, err := clean(t, zipped(t, ok, file{name: "p/a/l", link: "../index.html"}), false); err != nil || tree(t, packed)["a/l"] != want {
+		t.Errorf("a link inside is fine: %q %v", tree(t, packed)["a/l"], err)
 	}
 }
 
