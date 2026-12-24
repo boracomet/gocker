@@ -126,6 +126,7 @@ ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in sh
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
+ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side

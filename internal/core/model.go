@@ -40,6 +40,7 @@ type App struct {
 	Dockerfile  string `json:"dockerfile"` // path inside RootDir
 	BuildCmd    string `json:"buildCmd"`
 	RunCmd      string `json:"runCmd"`
+	BeforeCmd   string `json:"beforeCmd"` // runs once in a new version before it starts, "" = nothing
 	Image       string `json:"image"`
 	TemplateID  string `json:"templateId"`
 	Port        int    `json:"port"`       // port the app listens on; 0 = no port

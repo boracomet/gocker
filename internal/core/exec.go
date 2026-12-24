@@ -25,6 +25,13 @@ type ExecSpec struct {
 	Resize <-chan TermSize
 }
 
+// Preparer is a Driver that can run a command in a new version before the version itself starts.
+type Preparer interface {
+	// Prepare runs cmd once with a shell and returns its exit code. The command has what the version will have: its
+	// files, variables, folders and network. Nothing of it runs on afterwards, also when ctx ends first.
+	Prepare(ctx context.Context, s InstanceSpec, cmd string, out io.Writer) (code int, err error)
+}
+
 // TermSize is the size of a terminal in characters.
 type TermSize struct {
 	Rows uint `json:"rows"`

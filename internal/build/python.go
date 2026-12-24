@@ -115,8 +115,8 @@ func detectPython(s source) (Plan, bool) {
 			}
 		}
 		p.Notes = append(p.Notes, core.T(
-			"Add your domain to ALLOWED_HOSTS in Django's settings. To update the database on every start, put python manage.py migrate && before the start command.",
-			"Alan adınızı Django ayarlarındaki ALLOWED_HOSTS listesine ekleyin. Her başlangıçta veritabanını güncellemek için başlatma komutunun önüne python manage.py migrate && yazın."))
+			"Add your domain to ALLOWED_HOSTS in Django's settings.",
+			"Alan adınızı Django ayarlarındaki ALLOWED_HOSTS listesine ekleyin."), migrationNote("python manage.py migrate --noinput"))
 	} else if target, _ := pythonApp(s, pyFastAPI); target != "" {
 		p.Label = "Python (FastAPI)"
 		server = uvicorn(target)

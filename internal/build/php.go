@@ -68,6 +68,9 @@ func detectPHP(s source) (Plan, bool) {
 		p.Notes = append(p.Notes, core.T(
 			"Laravel needs APP_KEY. Create one with php artisan key:generate --show and add it to the app's variables.",
 			"Laravel için APP_KEY gerekir. php artisan key:generate --show komutuyla bir anahtar oluşturup uygulamanın değişkenlerine ekleyin."))
+		if s.isDir("database/migrations") {
+			p.Notes = append(p.Notes, migrationNote("php artisan migrate --force"))
+		}
 	} else if _, ok := c.Require["symfony/framework-bundle"]; ok {
 		p.Label, symfony = "PHP (Symfony)", true
 	}

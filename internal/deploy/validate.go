@@ -65,7 +65,7 @@ func checkApp(a *core.App) error {
 	for _, f := range []struct {
 		name string
 		cmd  *string
-	}{{"buildCmd", &a.BuildCmd}, {"runCmd", &a.RunCmd}} {
+	}{{"buildCmd", &a.BuildCmd}, {"runCmd", &a.RunCmd}, {"beforeCmd", &a.BeforeCmd}} {
 		*f.cmd = strings.TrimSpace(*f.cmd)
 		if len(*f.cmd) > maxCommand || hasControl(*f.cmd) || !utf8.ValidString(*f.cmd) {
 			return core.Bad(f.name, "bad_command", core.Tf(
@@ -110,7 +110,7 @@ func checkPort(a *core.App) error {
 
 // checkCompose checks an app of several containers. What its file may ask for is looked at when it is built.
 func checkCompose(a *core.App) error {
-	a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.Image, a.MemoryMB, a.CPUMilli = "", "", "", "", "", 0, 0
+	a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.MemoryMB, a.CPUMilli = "", "", "", "", "", "", 0, 0
 	c := &a.Compose
 	if a.HasCode() {
 		if err := checkFolder(a); err != nil {

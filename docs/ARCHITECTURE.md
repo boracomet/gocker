@@ -55,9 +55,10 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 
 1. A request is queued. One deployment per app runs at a time, at most 2 builds overall (1 on machines with less than 2 GB of memory). A newer request replaces one that is still waiting.
 2. The code is checked out into `<data>/work/<deployment>` and built into an artifact (an image, or a release folder for the process driver).
-3. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
-4. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
-5. The newest 5 artifacts of an app are kept for rollbacks.
+3. An app may have a command that comes before a new version (`beforeCmd`). It runs once with the new artifact, the app's variables and its volumes: next to the old instance when the app has no volumes, after the old one was stopped when it has. If it ends with an error, nothing else happens and the old version stays (or is started again).
+4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
+5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
+6. The newest 5 artifacts of an app are kept for rollbacks.
 
 ## Access
 

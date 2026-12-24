@@ -3,12 +3,14 @@ package runtime
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -119,23 +121,99 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, cor
 
 // Start creates and starts a container. If anything fails, nothing is left behind.
 func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance, error) {
-	if err := checkSpec(s); err != nil {
+	m, err := d.assemble(ctx, s, nil)
+	if err != nil {
 		return core.Instance{}, err
 	}
+	var stopped []string // other versions of the app
+	fail := func(err error) (core.Instance, error) {
+		m.undo(stopped)
+		return core.Instance{}, d.startError(err)
+	}
+	if stopped, err = d.stopWriters(ctx, m.e, m.panel, s.App.ID, m.id, m.folders); err != nil {
+		return fail(err)
+	}
+	if err := m.e.call(ctx, http.MethodPost, "/containers/"+m.id+"/start", nil, nil, nil); err != nil {
+		return fail(err)
+	}
+	c, err := m.e.inspect(context.WithoutCancel(ctx), m.id)
+	if err != nil {
+		return fail(err)
+	}
+	return d.here(c.instance()), nil
+}
+
+// longest is for requests whose real limit is the context.
+const longest = 24 * time.Hour
+
+// Prepare runs a command in a container that is like those of the app, except that nobody can reach it.
+func (d *Docker) Prepare(ctx context.Context, s core.InstanceSpec, cmd string, out io.Writer) (int, error) {
+	m, err := d.assemble(ctx, s, func(panel string, r *createRequest) {
+		r.Entrypoint, r.Cmd = []string{"sh", "-c"}, []string{cmd}
+		r.Labels = panelLabels(panel, labels{labelHelper: "before"})
+		r.ExposedPorts, r.HostConfig.PortBindings, r.HostConfig.RestartPolicy, r.NetworkingConfig = nil, nil, nil, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	d.mu.Lock()
+	d.helpers[m.id] = true // so that nobody takes it for one that was left behind
+	d.mu.Unlock()
+	defer d.dropHelper(ctx, m.e, m.id)
+	if err := m.e.call(ctx, http.MethodPost, "/containers/"+m.id+"/start", nil, nil, nil); err != nil {
+		m.undo(nil) // the storage too, when it is new
+		if err = d.startError(err); errors.Is(err, errCommandMissing) {
+			return 0, errNoShell.With(err)
+		}
+		return 0, err
+	}
+	said, err := d.openLogs(ctx, m.e, container{ID: m.id}, false, false, url.Values{"follow": {"1"}, "tail": {"all"}})
+	if err == nil {
+		_, err = io.Copy(out, said) // until the command ends
+		said.Close()
+	}
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("docker: the output of a command was not read to its end", "app", s.App.ID, "err", err)
+	}
+	var end struct{ StatusCode int }
+	err = m.e.callWithin(ctx, longest, http.MethodPost, "/containers/"+m.id+"/wait", nil, nil, &end)
+	if ctx.Err() != nil { // a moment to finish what it is writing
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+		defer cancel()
+		_ = m.e.callWithin(bg, stopTimeout, http.MethodPost, "/containers/"+m.id+"/stop", url.Values{"t": {"5"}}, nil, nil)
+		return 0, ctx.Err()
+	}
+	return end.StatusCode, d.engineError(err)
+}
+
+// assembled is a container that was created with everything it needs and does not run yet.
+type assembled struct {
+	e       *engine
+	panel   string
+	id      string
+	folders []string               // in which the image itself keeps data
+	undo    func(stopped []string) // removes what was created and starts the containers in stopped again
+}
+
+// assemble creates a container for s. change may alter what is asked of the engine. If anything fails, nothing is left.
+func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(panel string, r *createRequest)) (m assembled, err error) {
+	if err := checkSpec(s); err != nil {
+		return m, err
+	}
 	if !imagePattern.MatchString(s.Artifact) {
-		return core.Instance{}, errArtifactMissing
+		return m, errArtifactMissing
 	}
 	e, panel, err := d.connect(ctx)
 	if err != nil {
-		return core.Instance{}, err
+		return m, err
 	}
 	img, err := d.artifact(ctx, e, panel, s)
 	if err != nil {
-		return core.Instance{}, err
+		return m, err
 	}
 	folders := img.dataFolders(s.Volumes)
 	if err := d.ensureNetwork(ctx, e, panel); err != nil {
-		return core.Instance{}, d.engineError(err)
+		return m, d.engineError(err)
 	}
 	cores := 0
 	if s.App.CPUMilli > 0 {
@@ -146,16 +224,10 @@ func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance,
 	}
 
 	// From here on things are created. Cleaning up must work even when the person has cancelled.
-	bg := context.WithoutCancel(ctx)
 	var fresh, empty []core.Volume // created a moment ago; those without content still belong to root
-	var stopped []string           // other versions of the app
 	id := ""
-	ok := false
-	defer func() {
-		if ok {
-			return
-		}
-		bg, cancel := context.WithTimeout(bg, stopTimeout)
+	undo := func(stopped []string) {
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 		defer cancel()
 		if id != "" {
 			_ = e.remove(bg, id)
@@ -168,11 +240,16 @@ func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance,
 				slog.Warn("docker: could not start the earlier version again", "app", s.App.ID, "err", err)
 			}
 		}
+	}
+	defer func() {
+		if err != nil {
+			undo(nil)
+		}
 	}()
 	for _, v := range s.Volumes {
 		created, err := e.ensureVolume(ctx, panel, s.App.ID, v.Name)
 		if err != nil {
-			return core.Instance{}, d.engineError(err)
+			return m, d.engineError(err)
 		}
 		if !created {
 			continue
@@ -180,7 +257,7 @@ func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance,
 		fresh = append(fresh, v)
 		filled, err := d.takeOver(ctx, e, panel, s.App.ID, v)
 		if err != nil {
-			return core.Instance{}, d.startError(err)
+			return m, d.startError(err)
 		}
 		if !filled {
 			empty = append(empty, v)
@@ -190,31 +267,24 @@ func (d *Docker) Start(ctx context.Context, s core.InstanceSpec) (core.Instance,
 		v := core.Volume{Name: autoVolume(f), Path: f}
 		created, err := e.ensureVolume(ctx, panel, s.App.ID, v.Name)
 		if err != nil {
-			return core.Instance{}, d.engineError(err)
+			return m, d.engineError(err)
 		}
 		if created { // the engine fills it from the image, with the right owner
 			fresh = append(fresh, v)
 		}
 	}
-	id, err = e.create(ctx, "gocker-"+s.App.Slug+"-"+core.NewSecret(5), d.createRequest(e, panel, s, cores, folders))
+	r := d.createRequest(e, panel, s, cores, folders)
+	if change != nil {
+		change(panel, &r)
+	}
+	id, err = e.create(ctx, "gocker-"+s.App.Slug+"-"+core.NewSecret(5), r)
 	if err != nil {
-		return core.Instance{}, d.startError(err)
+		return m, d.startError(err)
 	}
 	if err := e.giveVolumes(ctx, id, empty); err != nil {
-		return core.Instance{}, d.startError(err)
+		return m, d.startError(err)
 	}
-	if stopped, err = d.stopWriters(ctx, e, panel, s.App.ID, id, folders); err != nil {
-		return core.Instance{}, d.startError(err)
-	}
-	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
-		return core.Instance{}, d.startError(err)
-	}
-	c, err := e.inspect(bg, id)
-	if err != nil {
-		return core.Instance{}, d.startError(err)
-	}
-	ok = true
-	return d.here(c.instance()), nil
+	return assembled{e: e, panel: panel, id: id, folders: folders, undo: undo}, nil
 }
 
 // artifact returns the image of an instance. A downloaded one that somebody cleaned up is downloaded again; one

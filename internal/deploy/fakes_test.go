@@ -39,6 +39,7 @@ type fakeDriver struct {
 	whole     map[string]bool                                // instances whose log was read from the beginning
 	graces    map[string]time.Duration                       // how long each stopped instance was given
 	trouble   func(ctx context.Context, op, id string) error // what goes wrong before a request is carried out
+	first     func(ctx context.Context, s core.InstanceSpec, cmd string, out io.Writer) (int, error)
 }
 
 // hang is an engine that takes a request and never answers.
@@ -114,6 +115,16 @@ func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instanc
 	}
 	f.inst[i.ID], f.specs[i.ID] = i, s
 	return *i, nil
+}
+func (f *fakeDriver) Prepare(ctx context.Context, s core.InstanceSpec, cmd string, out io.Writer) (int, error) {
+	f.mu.Lock()
+	f.note("first %s", cmd)
+	do := f.first
+	f.mu.Unlock()
+	if do == nil {
+		return 0, nil
+	}
+	return do(ctx, s, cmd, out)
 }
 func (f *fakeDriver) Stop(ctx context.Context, id string, grace time.Duration) error {
 	if err := f.before(ctx, "stop", id); err != nil {
@@ -421,7 +432,7 @@ func (b *bench) open(st *store.Store, dir string) *Service {
 		PublicIPs: func(context.Context) []string { return []string{"203.0.113.7"} },
 	})
 	s.tm = timing{health: 400 * time.Millisecond, healthTick: 5 * time.Millisecond, settle: 10 * time.Millisecond,
-		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second,
+		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second, before: 5 * time.Second,
 		ask: 5 * time.Second, launch: 5 * time.Second, remove: 5 * time.Second, prune: 5 * time.Second, logLook: time.Hour}
 	b.t.Cleanup(func() { s.shutdown(); s.wg.Wait() })
 	return s

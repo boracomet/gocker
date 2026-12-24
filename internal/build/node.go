@@ -369,6 +369,9 @@ func detectNode(s source) (Plan, bool) {
 			"This app belongs to a workspace, so the packages of the whole workspace are installed. If shared packages must be built before the app, enter a build command that does both, for example npx turbo run build.",
 			"Bu uygulama bir çalışma alanının parçası, bu yüzden tüm çalışma alanının paketleri kurulur. Ortak paketlerin uygulamadan önce derlenmesi gerekiyorsa ikisini de yapan bir derleme komutu yazın, örneğin npx turbo run build."))
 	}
+	if p.StaticDir == "" && pkg.has("prisma") && s.isDir("prisma/migrations") {
+		p.Notes = append(p.Notes, migrationNote(pm.exec+"prisma migrate deploy"))
+	}
 	nodeRecipe(s, pkg, pm, &p)
 	p.recipe.spa = fw.spa
 	if fw.env != "" {

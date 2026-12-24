@@ -20,6 +20,7 @@ type patchBody struct {
 	Dockerfile  *string `json:"dockerfile"`
 	BuildCmd    *string `json:"buildCmd"`
 	RunCmd      *string `json:"runCmd"`
+	BeforeCmd   *string `json:"beforeCmd"`
 	Image       *string `json:"image"`
 	Port        *int    `json:"port"`
 	Web         *bool   `json:"web"`
@@ -57,6 +58,7 @@ func (b patchBody) apply(a *core.App) {
 		set(&a.Image, b.Image)
 	}
 	set(&a.RunCmd, b.RunCmd)
+	set(&a.BeforeCmd, b.BeforeCmd)
 	set(&a.Port, b.Port)
 	set(&a.Web, b.Web)
 	set(&a.HealthPath, b.HealthPath)
@@ -87,6 +89,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"dockerfile", old.Dockerfile != now.Dockerfile, true},
 		{"buildCmd", old.BuildCmd != now.BuildCmd, true},
 		{"runCmd", old.RunCmd != now.RunCmd, true},
+		{"beforeCmd", old.BeforeCmd != now.BeforeCmd, false}, // it is for the next version
 		{"image", old.Image != now.Image, true},
 		{"port", old.Port != now.Port, true},
 		{"web", old.Web != now.Web, false},
@@ -111,7 +114,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 
 // otherProgram tells whether a change makes an app that may use the machine start something else.
 func otherProgram(old, now core.App) bool {
-	return old.Compose.File != now.Compose.File || (now.Compose.Trusted && !old.Compose.Trusted) || old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd
+	return old.Compose.File != now.Compose.File || (now.Compose.Trusted && !old.Compose.Trusted) || old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd || old.BeforeCmd != now.BeforeCmd
 }
 
 func (s *Service) patchApp(c *gin.Context) {

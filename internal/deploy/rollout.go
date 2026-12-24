@@ -104,10 +104,15 @@ func (r *rollout) do(ctx context.Context) error {
 		return err
 	}
 	r.free()
+	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
+	if !r.data { // what is live goes on meanwhile, and stays looked after
+		if err := r.first(ctx); err != nil {
+			return err
+		}
+	}
 	if err := r.enter(ctx); err != nil {
 		return err
 	}
-	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if err := r.step(ctx, core.DeployStarting); err != nil {
 		return err
 	}
@@ -426,6 +431,11 @@ func (r *rollout) comeBack(ctx context.Context, cause error) error {
 
 // start runs the new version and waits until it works. When it does not, nothing of it is left.
 func (r *rollout) start(ctx context.Context) (core.Instance, error) {
+	if r.data { // only now, because the old version has let go of the data
+		if err := r.first(ctx); err != nil {
+			return core.Instance{}, err
+		}
+	}
 	r.say(core.T("Starting the new version", "Yeni sürüm başlatılıyor"))
 	inst, err := r.s.launchTo(ctx, r.drv, core.InstanceSpec{
 		App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols,
