@@ -84,6 +84,7 @@ type neighbor struct {
 		Image, User, WorkingDir string
 		Entrypoint, Cmd, Env    []string
 		Labels                  labels
+		ExposedPorts            map[string]struct{}
 		StopTimeout             *int // seconds, -1 = without end
 	}
 	HostConfig struct {
@@ -234,9 +235,16 @@ func (n neighbor) describe(img theirImage) core.Neighbor {
 			}
 		}
 	}
+	for key := range n.Config.ExposedPorts {
+		port, protocol, _ := strings.Cut(key, "/")
+		inside, _ := strconv.Atoi(port)
+		if inside > 0 && !slices.ContainsFunc(out.Ports, func(p core.NeighborPort) bool { return p.Port == inside && p.Protocol == protocol }) {
+			out.Ports = append(out.Ports, core.NeighborPort{Port: inside, Protocol: protocol})
+		}
+	}
 	slices.SortFunc(out.Mounts, func(a, b core.NeighborMount) int { return strings.Compare(a.Path, b.Path) })
 	slices.SortFunc(out.Ports, func(a, b core.NeighborPort) int {
-		return cmp.Or(a.HostPort-b.HostPort, strings.Compare(a.Protocol, b.Protocol), strings.Compare(a.HostIP, b.HostIP))
+		return cmp.Or(a.HostPort-b.HostPort, a.Port-b.Port, strings.Compare(a.Protocol, b.Protocol), strings.Compare(a.HostIP, b.HostIP))
 	})
 	return out
 }

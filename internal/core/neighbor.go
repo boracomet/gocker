@@ -33,10 +33,10 @@ type NeighborMount struct {
 	ReadOnly bool
 }
 
-// NeighborPort is a port of a Neighbor that is open on this machine.
+// NeighborPort is a port of a Neighbor.
 type NeighborPort struct {
 	HostIP   string
-	HostPort int
+	HostPort int // on this machine; 0 when only other containers reach it
 	Port     int
 	Protocol string // tcp or udp
 }

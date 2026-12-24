@@ -165,7 +165,7 @@ func picture(digests, entrypoint, cmd, env []string, l labels) theirImage {
 func TestNeighbors(t *testing.T) {
 	s, d := newStreet(t)
 	s.pictures["sha256:pg"] = picture(nil, []string{"entry.sh"}, []string{"postgres"}, []string{"PATH=/bin", "PGDATA=/data", "LANG=C"}, nil)
-	db := s.moveIn("db", true, `{"Image":"sha256:pg","Config":{"Image":"postgres:17","Entrypoint":["entry.sh"],"Cmd":["postgres","-c","x=1"],"Env":["PATH=/bin","PGDATA=/other","LANG=C","POSTGRES_PASSWORD=a=b"],"Labels":{"coolify.managed":"true"}},
+	db := s.moveIn("db", true, `{"Image":"sha256:pg","Config":{"Image":"postgres:17","Entrypoint":["entry.sh"],"Cmd":["postgres","-c","x=1"],"Env":["PATH=/bin","PGDATA=/other","LANG=C","POSTGRES_PASSWORD=a=b"],"Labels":{"coolify.managed":"true"},"ExposedPorts":{"5432/tcp":{},"8008/tcp":{}}},
 		"HostConfig":{"RestartPolicy":{"Name":"on-failure","MaximumRetryCount":3}},
 		"NetworkSettings":{"Ports":{"5432/tcp":[{"HostIp":"0.0.0.0","HostPort":"5433"},{"HostIp":"::","HostPort":"5433"}],"9/udp":null},"Networks":{"coolify":{"IPAddress":"10.0.1.2"},"six":{"GlobalIPv6Address":"fd00::2"}}},
 		"Mounts":[{"Type":"volume","Name":"pg","Source":"/var/lib/docker/volumes/pg/_data","Destination":"/data","RW":true},{"Type":"tmpfs","Destination":"/tmp"},{"Type":"bind","Source":"/srv/conf","Destination":"/conf","RW":false}]}`)
@@ -193,7 +193,7 @@ func TestNeighbors(t *testing.T) {
 	if want := []core.NeighborMount{{Kind: core.MountBind, Source: "/srv/conf", Path: "/conf", ReadOnly: true}, {Kind: core.MountVolume, Name: "pg", Source: "/var/lib/docker/volumes/pg/_data", Path: "/data"}}; !slices.Equal(n.Mounts, want) {
 		t.Errorf("mounts %+v", n.Mounts)
 	}
-	if want := []core.NeighborPort{{HostIP: "0.0.0.0", HostPort: 5433, Port: 5432, Protocol: "tcp"}, {HostIP: "::", HostPort: 5433, Port: 5432, Protocol: "tcp"}}; !slices.Equal(n.Ports, want) {
+	if want := []core.NeighborPort{{Port: 8008, Protocol: "tcp"}, {HostIP: "0.0.0.0", HostPort: 5433, Port: 5432, Protocol: "tcp"}, {HostIP: "::", HostPort: 5433, Port: 5432, Protocol: "tcp"}}; !slices.Equal(n.Ports, want) {
 		t.Errorf("ports %+v", n.Ports)
 	}
 	if !maps.Equal(n.Networks, map[string]string{"coolify": "10.0.1.2", "six": "fd00::2"}) {

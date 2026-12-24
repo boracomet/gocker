@@ -14,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // theirKey is a key as another panel keeps it, in the older PEM form, with the line of its public half.
@@ -66,7 +67,11 @@ func TestAdoptWithTheKeyOfTheOldPanel(t *testing.T) {
 	}
 	var stored, audit string
 	b.scan(&stored, `SELECT key_enc FROM repos WHERE id=?`, r.ID)
-	b.scan(&audit, `SELECT group_concat(detail) FROM audit_log`)
+	all := `group_concat(detail)`
+	if storetest.Postgres() {
+		all = `string_agg(detail, ',')`
+	}
+	b.scan(&audit, `SELECT `+all+` FROM audit_log`)
 	if stored == "" || strings.Contains(stored+audit, "PRIVATE KEY") {
 		t.Errorf("the key is not kept secret: %q %q", stored, audit)
 	}
