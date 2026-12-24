@@ -63,6 +63,7 @@ cloudflare.New(cloudflare.Options{…})    // proves names to the certificate au
 traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
 terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers}); files.New(…); tasks.New(…)
 drain.New(drain.Options{Store, Audit, Confirm, Follow})      // Follow: deploy.Service.Follow, the live lines of every app
+shield.New(shield.Options{Store, Audit, Notify, Confirm, Dir, Machine})   // proxy.Options.Shield asks it about every visitor; Machine is how it reaches nft
 update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(version, handler)
 ```
 
@@ -72,6 +73,7 @@ update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(versio
 
 - `core.Principal.LevelOn(app)` decides what somebody may do with an app. No package keeps its own copy of the rule.
 - `tunnel.Service.PanelNames() []string` returns every name under which the panel is opened (`hosts` and `panelHost`). `deploy.Options.PanelNames func() []string` takes the place of `PanelHost`; no app may take one of these names.
+- A token with `Principal.Full` passes `auth.RequireConfirm()`, others never do. Routes behind `sessionOnly` (people, passwords, two-step sign-in, passkeys, tokens, sign-in settings) refuse every token, so a key can never make itself stronger or lock its owner out. New routes that could do that belong behind `sessionOnly`.
 - `mail.Options`, `tunnel.Options` and `backup.Options` have `Confirm gin.HandlerFunc` (from `auth.RequireConfirm()`). When it is nil, the routes marked *confirm* refuse.
 - `auth.Options.Public func() bool` tells whether the panel is open to the internet. Then everybody with `*` needs the two-step sign-in, whatever the setting says.
 - The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.

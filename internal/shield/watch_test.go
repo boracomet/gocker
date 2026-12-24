@@ -16,6 +16,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 type told struct{ events []core.Event }
@@ -28,7 +29,7 @@ func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 
 func service(t *testing.T) (*Service, *clock, *told) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "gocker.db"), nil)
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "gocker.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

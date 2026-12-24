@@ -138,7 +138,13 @@ ALTER TABLE deployments ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE app_trials ( -- the version of an app that runs beside the live one, and who gets it
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
   key_enc TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL
-) STRICT;
+) STRICT;`
+
+// TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
+const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
+
+// protection came with 0.3 as well, as a step of its own: panels built from the code before it already had the others.
+const protection = `
 ALTER TABLE api_tokens ADD COLUMN full_rights INTEGER NOT NULL DEFAULT 0; -- also what needs the password in the panel
 CREATE TABLE shield_bans ( -- addresses that get no answer; kept for a week after the end, so that the next one lasts longer
   address TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, app_id TEXT NOT NULL DEFAULT '',
@@ -152,12 +158,9 @@ CREATE TABLE shield_counts ( -- requests that were stopped, per hour
   at INTEGER NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (at, what)
 ) STRICT;`
 
-// TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
-const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
-
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, version03}
+var migrations = []string{schema, passkeys, githubApps, version03, protection}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

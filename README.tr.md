@@ -15,6 +15,8 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur; şirketinizin kendi girişi (OpenID Connect) de bağlanabilir. Parola kontrolü, hareket listesi, API anahtarları.
 - **Kaynak takibi, ziyaretler, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla. Gocker istediğiniz bir adresi izler ve yanıt vermeyince size haber verir.
+- **Uzmanlık istemeyen güvenlik duvarı.** Saldırganlar ve parola deneyenler kendiliğinden dışarıda kalır, siteler istediğiniz ülkelere kapanır, Gocker gerçek ziyaretçi kalabalığını saldırıdan ayırır. Linux'ta gereksiz portları da kapatır; yeni kurallar önce bir dakika denenir, kendinizi dışarıda bırakamazsınız.
+- **İsterseniz Claude yönetir.** Claude'a ya da başka bir asistana uygulama parolası gibi ona özel bir anahtar verin: yalnızca baksın, çalışsın ya da tam yetkili olsun. Sonra ne istediğinizi söyleyin.
 - **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri Loki, syslog ya da başka bir hizmete gönderme.
 - **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
@@ -99,6 +101,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 | `gocker setup-token` | ilk giriş adresini yeniden gösterir |
 | `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
 | `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |
+| `gocker firewall off` | kendi kurallarınız sizi dışarıda bırakırsa bütün portları yeniden açar |
 | `gocker wake` | başka bir bilgisayara taşındığı için dinlenen paneli geri getirir |
 
 | Değişken | Varsayılan | |
