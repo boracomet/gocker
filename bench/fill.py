@@ -4,7 +4,8 @@
     fill.py gocker|coolify|dokploy  makes an account, installs the apps of bench/apps and waits until they answer
     fill.py check                   only asks whether they answer
 
-Run it as root, on a machine that you throw away afterwards: the passwords and the key are made here and not kept.
+Run it as root, on a machine that you throw away afterwards. The passwords and the key are made here and not kept; the
+lines that begin with ::add-mask:: show them, and GitHub hides these. Coolify needs its first account from its installer.
 Every product gets the same compose files. Each app gets a name under example.test and is visited through the web
 server of the product on port 80, as a visitor would.
 """

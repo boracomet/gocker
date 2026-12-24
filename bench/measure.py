@@ -157,7 +157,7 @@ def with_apps(o, seen):
         "machine": machine(),
         **{g: row(names) for g, names in groups.items()},
         "together": row(paths),
-        "whole_machine_mb": {"used": mb(whole)} | ({"before": mb(o.used_before), "more_than_before": mb(whole - o.used_before)} if o.used_before else {}),
+        "whole_machine_mb": {"used": mb(whole)} | ({"before": mb(o.used_before)} if o.used_before else {}),
         "sessions_of_root_pss_mb": mb(statistics.median(s for _, _, s in samples)),
         "swap_mb": mb(info["SwapTotal"] - info["SwapFree"]),
         "samples": len(samples),
