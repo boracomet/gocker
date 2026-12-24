@@ -363,6 +363,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	streams, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
 	srv := &http.Server{Handler: handler, BaseContext: func(net.Listener) context.Context { return streams }, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug)}
+	visitors := listen.NewPolite(srv)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -377,14 +378,14 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}
 	}} {
 		wg.Go(func() { f(ctx) })
 	}
-	go func() { failed <- srv.Serve(main) }()
+	go func() { failed <- visitors.Serve(main, srv.Serve) }()
 	defer time.AfterFunc(15*time.Second, listen.Rest).Stop() // the proxy has opened its ports by then
 	slog.Info("Gocker is running", "version", version, "panel", "http://"+cfg.PanelAddr, "data", cfg.DataDir)
 	if token, needed, err := people.SetupToken(ctx); err != nil {
@@ -408,7 +409,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	sctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	time.AfterFunc(time.Second, cut)
-	_ = srv.Shutdown(sctx)
+	_ = visitors.Shutdown(sctx)
 	_ = srv.Close()
 	wg.Wait()
 	if errors.Is(err, http.ErrServerClosed) {
@@ -419,7 +420,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 
 // extraListeners opens the panel on the tunnel's address too. That address only exists while the tunnel
 // is up, so binding is tried again until it works.
-func extraListeners(ctx context.Context, srv *http.Server, tun *tunnel.Service) {
+func extraListeners(ctx context.Context, srv *http.Server, visitors *listen.Polite, tun *tunnel.Service) {
 	open := map[string]net.Listener{}
 	defer func() {
 		for _, l := range open {
@@ -442,7 +443,7 @@ func extraListeners(ctx context.Context, srv *http.Server, tun *tunnel.Service) 
 			}
 			open[a] = l
 			slog.Info("the panel also listens on the tunnel", "addr", a)
-			go func() { _ = srv.Serve(l) }()
+			go func() { _ = visitors.Serve(l, srv.Serve) }()
 		}
 		for a, l := range open {
 			if !want[a] {

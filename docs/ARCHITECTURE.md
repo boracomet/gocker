@@ -18,7 +18,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/lang` | the languages: one file each, read only when somebody uses it |
 | `internal/httpx` | the guarded Gin engine: address and host checks, origin check, sign-in, errors, live streams |
 | `internal/store` | the database: SQLite in a file or PostgreSQL, schema, shared queries, the move from one to the other |
-| `internal/config`, `internal/listen` | the few settings needed before the database opens; the open ports, which go over to the new program during an update |
+| `internal/config`, `internal/listen` | the few settings needed before the database opens; the open ports, which go over to the new program during an update, and an end for a web server that answers everybody who is already in (`Shutdown` of Go drops a request that arrives right after it) |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
 | `internal/events` | live messages for browsers |
 | `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |

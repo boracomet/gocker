@@ -191,6 +191,7 @@ func TestRealUpdate(t *testing.T) {
 
 	// Somebody who opens the panel all the time notices a pause, but no error (Windows cannot do that).
 	var asked, refused atomic.Int64
+	var why atomic.Value
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
@@ -204,6 +205,7 @@ func TestRealUpdate(t *testing.T) {
 			asked.Add(1)
 			if r, err := once.Get("http://" + addr + "/healthz"); err != nil {
 				refused.Add(1)
+				why.Store(time.Now().UTC().Format("15:04:05.000 ") + err.Error())
 			} else {
 				_ = r.Body.Close()
 			}
@@ -214,7 +216,7 @@ func TestRealUpdate(t *testing.T) {
 	}
 	wait("the new version is there to stay", func() bool { s := look(); return s.Version == "v9.0.1" && s.Last != nil && s.Last.OK })
 	if n := refused.Load(); n > 0 && runtime.GOOS != "windows" {
-		t.Errorf("%d of %d visitors were turned away", n, asked.Load())
+		t.Errorf("%d of %d visitors were turned away, the last one at %v", n, asked.Load(), why.Load())
 	}
 	if b, err := exec.Command(exe, "version").Output(); err != nil || !strings.Contains(string(b), "v9.0.1") {
 		t.Errorf("%s %v", b, err)

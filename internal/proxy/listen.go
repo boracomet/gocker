@@ -74,18 +74,23 @@ func (p *Proxy) Run(ctx context.Context) error {
 		// By default one connection may run 250 requests and send 1 MB that no app has asked for yet.
 		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: 100, MaxReceiveBufferPerConnection: 256 << 10, MaxReceiveBufferPerStream: 256 << 10},
 	}
+	visitors := listen.NewPolite(srv)
 	var wg sync.WaitGroup
 	if p.http.on() {
-		wg.Go(func() { p.listen(ctx, &p.http, srv.Serve) })
+		wg.Go(func() { p.listen(ctx, &p.http, func(l net.Listener) error { return visitors.Serve(l, srv.Serve) }) })
 	}
 	if p.https.on() {
-		wg.Go(func() { p.listen(ctx, &p.https, func(l net.Listener) error { return srv.ServeTLS(l, "", "") }) })
+		wg.Go(func() {
+			p.listen(ctx, &p.https, func(l net.Listener) error {
+				return visitors.Serve(l, func(l net.Listener) error { return srv.ServeTLS(l, "", "") })
+			})
+		})
 		wg.Go(func() { p.certs.run(ctx) })
 	}
 	<-ctx.Done()
 	p.certs.stop()
 	grace, cancel := context.WithTimeout(base, p.grace)
-	_ = srv.Shutdown(grace)
+	_ = visitors.Shutdown(grace)
 	cancel()
 	cut() // ends WebSockets, which Shutdown does not know about
 	_ = srv.Close()
