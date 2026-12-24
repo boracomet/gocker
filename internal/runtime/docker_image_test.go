@@ -159,6 +159,21 @@ func TestImagesOfAnApp(t *testing.T) {
 			t.Errorf("%s: %q, want %q", ref, got, want)
 		}
 	}
+	for _, c := range []struct {
+		name string
+		tags []string
+		want string
+	}{
+		{"postgres", []string{"postgres@sha256:" + strings.Repeat("a", 64), "postgres:latest", "other/postgres:9", "postgres:18"}, "postgres:18"},
+		{"postgres", []string{"docker.io/library/postgres:17", "postgres:latest"}, "postgres:17"}, // the way Podman writes it
+		{"registry.example.com:5000/a", []string{"registry.example.com:5000/a:2"}, "registry.example.com:5000/a:2"},
+		{"postgres", nil, "postgres"}, // the tag belongs to a newer image now
+		{"postgres:16", []string{"postgres:16-alpine"}, "postgres:16"},
+	} {
+		if got := withTag(c.name, c.tags); got != c.want {
+			t.Errorf("%s with %v: %q", c.name, c.tags, got)
+		}
+	}
 	part := func(id, service, image string, running bool) composePart {
 		var x composePart
 		x.ID, x.Config.Image, x.State.Running = id, image, running

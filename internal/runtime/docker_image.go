@@ -65,6 +65,7 @@ func reservedName(name string) bool {
 type image struct {
 	ID          string `json:"Id"`
 	RepoDigests []string
+	RepoTags    []string
 	Config      struct {
 		Labels     labels
 		Volumes    map[string]struct{}
@@ -252,11 +253,35 @@ func (d *Docker) RemoveArtifact(ctx context.Context, ref string) error {
 
 // Images implements core.Imager.
 func (d *Docker) Images(ctx context.Context, id string) ([]core.Image, error) {
-	_, c, err := d.owned(ctx, id)
+	e, c, err := d.owned(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return []core.Image{{Container: c.ID, Name: writtenName(c.Config.Image)}}, nil
+	name := writtenName(c.Config.Image)
+	if name != "" {
+		if i, err := e.image(ctx, c.Config.Image); err == nil {
+			name = withTag(name, i.RepoTags)
+		}
+	}
+	return []core.Image{{Container: c.ID, Name: name}}, nil
+}
+
+// withTag puts the version back that we left out when we wrote down the exact content. The engine still knows it, as
+// long as the tag has not moved on to a newer image.
+func withTag(name string, tags []string) string {
+	if short, _ := splitImage(name); short != name {
+		return name
+	}
+	found := name
+	for _, t := range tags {
+		if strings.Contains(t, "@") { // newer engines list the content here too
+			continue
+		}
+		if of, tag := splitImage(t); plainName(of) == plainName(name) && (found == name || strings.HasSuffix(found, ":latest")) {
+			found = name + ":" + tag
+		}
+	}
+	return found
 }
 
 // writtenName is the name of an image without the digest we added, and "" for our own ones and for those that have

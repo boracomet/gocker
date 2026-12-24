@@ -42,12 +42,11 @@ func TestRealImages(t *testing.T) {
 		"busybox:1.37":                    {"", "", nil, 0},
 	} {
 		t.Run(strings.NewReplacer("/", "-", ":", "-").Replace(image), func(t *testing.T) {
-			ref := image
-			if exec.Command("docker", "image", "inspect", image).Run() != nil {
-				var err error
-				if ref, err = d.Pull(ctx, image, io.Discard); err != nil {
-					t.Fatal(err)
-				}
+			var ref string
+			if pinned, err := exec.Command("docker", "image", "inspect", "-f", "{{index .RepoDigests 0}}", image).Output(); err == nil {
+				ref = strings.TrimSpace(string(pinned)) // as Pull writes it, without asking the registry again
+			} else if ref, err = d.Pull(ctx, image, io.Discard); err != nil {
+				t.Fatal(err)
 			}
 			id := core.NewID("app")
 			in, err := d.Start(ctx, core.InstanceSpec{
