@@ -189,6 +189,8 @@ function Install-Gocker {
     $tr = "$env:GOCKER_LANG" -like 'tr*'
     function Pick($en, $turkish) { if ($tr) { $turkish } else { $en } }
     function Quiet { $ErrorActionPreference = 'SilentlyContinue'; $global:LASTEXITCODE = 1; & $exe @args 2>$null | Out-Null; $LASTEXITCODE -eq 0 }
+    # A virus scanner may hold a program for a moment that has just ended or arrived. Windows does not move it then.
+    function Move-Patiently($from, $to) { foreach ($i in 1..40) { try { Move-Item $from $to -ErrorAction Stop; return } catch { if ($i -eq 40 -or -not (Test-Path $from)) { throw } }; Start-Sleep -Milliseconds 250 } }
     function Wait-Panel { foreach ($i in 1..30) { if (Quiet healthcheck) { return $true }; Start-Sleep 1 }; $false }
     if ($env:OS -ne 'Windows_NT') { throw 'On this system run the script with sh.' }
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -239,15 +241,15 @@ function Install-Gocker {
         $copy = Join-Path $tmp 'before-update.tar.gz'
         try {
             if ($service) { Stop-Service gocker; Quiet backup $copy | Out-Null }
-            if (Test-Path $exe) { Move-Item $exe $old }
-            Move-Item $new $exe
+            if (Test-Path $exe) { Move-Patiently $exe $old }
+            Move-Patiently $new $exe
             if ($service) { Start-Service gocker }
             if ($answered -and -not (Wait-Panel)) { throw 'no answer' }
         } catch {
             $undo = Test-Path $old
             if ($undo) {
-                if (Test-Path $exe) { Move-Item $exe $new }
-                Move-Item $old $exe
+                if (Test-Path $exe) { Move-Patiently $exe $new }
+                Move-Patiently $old $exe
             }
             if ($service) {
                 Stop-Service gocker -ErrorAction SilentlyContinue

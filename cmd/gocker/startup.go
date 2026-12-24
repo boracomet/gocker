@@ -359,19 +359,19 @@ func placeProgram(exe, to string) (back func() error, err error) {
 	if err := os.WriteFile(tmp, raw, 0o755); err != nil {
 		return nil, err
 	}
-	kept := os.Rename(to, old)
+	kept := gservice.Rename(to, old)
 	if kept != nil && !errors.Is(kept, fs.ErrNotExist) {
 		return nil, errors.Join(kept, os.Remove(tmp))
 	}
-	if err := os.Rename(tmp, to); err != nil {
+	if err := gservice.Rename(tmp, to); err != nil {
 		if kept == nil {
-			err = errors.Join(err, os.Rename(old, to))
+			err = errors.Join(err, gservice.Rename(old, to))
 		}
 		return nil, err
 	}
 	return func() error {
 		if kept == nil {
-			return os.Rename(old, to)
+			return gservice.Rename(old, to)
 		}
 		return os.Remove(to)
 	}, nil

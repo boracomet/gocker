@@ -83,9 +83,9 @@ func Move(from, to string) (back func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return nil, err
 	}
-	first := os.Rename(from, to)
+	first := Rename(from, to)
 	if first == nil {
-		return func() error { return os.Rename(to, from) }, nil
+		return func() error { return Rename(to, from) }, nil
 	}
 	if runtime.GOOS == "windows" {
 		return nil, first
