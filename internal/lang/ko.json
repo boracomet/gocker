@@ -2529,7 +2529,7 @@
 "The option {0} has no value.": "{0} 옵션에 값이 없어요.",
 "The organisation of this repository does not allow this token. GitHub says: “{0}”. Create a token that follows its rules, for example one that ends within a year.": "이 저장소의 조직은 이 토큰을 허용하지 않아요. GitHub의 메시지: “{0}”. 조직의 규칙에 맞는 토큰을 만드세요. 예를 들면 1년 안에 만료되는 토큰이에요.",
 "The organisation of this repository wants the token to be approved for its single sign-on. Open your tokens on GitHub, choose “Configure SSO” next to this one and approve the organisation.": "이 저장소의 조직은 토큰이 SSO 승인을 받기를 요구해요. GitHub에서 토큰 목록을 열고, 이 토큰 옆의 “Configure SSO”를 눌러 조직을 승인하세요.",
-"The other panel allows this key only a few requests. Try again in some minutes, or make a key there without that limit.": "다른 패널이 이 키로는 적은 수의 요청만 허용해요. 몇 분 뒤에 다시 시도하거나, 그곳에서 제한이 없는 키를 새로 만드세요.",
+"The other panel allows this key only a few requests, and they are used up for now. Make a key there without that limit, or try again later.": "다른 패널이 이 키로는 적은 수의 요청만 허용하는데, 지금은 모두 썼어요. 그곳에서 제한이 없는 키를 새로 만들거나 나중에 다시 시도하세요.",
 "The other panel does not accept this key. Copy it again, or make a new one there.": "다른 패널이 이 키를 받아들이지 않아요. 다시 복사하거나 그곳에서 새로 만드세요.",
 "The other panel does not answer at this address. Is it running, and does this machine reach it?": "다른 패널이 이 주소에서 응답하지 않아요. 실행 중인가요? 이 컴퓨터에서 연결할 수 있나요?",
 "The other panel holds more than {0} apps. Use a key that sees only some of them.": "다른 패널에 앱이 {0}개보다 많아요. 일부만 볼 수 있는 키를 쓰세요.",

@@ -2529,7 +2529,7 @@
 "The option {0} has no value.": "选项 {0} 没有值。",
 "The organisation of this repository does not allow this token. GitHub says: “{0}”. Create a token that follows its rules, for example one that ends within a year.": "这个仓库所属的组织不允许使用此 token。GitHub 的提示是：“{0}”。请创建符合其规定的 token，例如有效期不超过一年的。",
 "The organisation of this repository wants the token to be approved for its single sign-on. Open your tokens on GitHub, choose “Configure SSO” next to this one and approve the organisation.": "这个仓库所属的组织要求 token 通过单点登录授权。请在 GitHub 上打开您的 token 列表，点击该 token 旁的“Configure SSO”，并授权该组织。",
-"The other panel allows this key only a few requests. Try again in some minutes, or make a key there without that limit.": "另一个面板只允许此密钥发送少量请求。请过几分钟再试，或在那里创建一个没有此限制的密钥。",
+"The other panel allows this key only a few requests, and they are used up for now. Make a key there without that limit, or try again later.": "另一个面板只允许此密钥发送少量请求，目前次数已用完。请在那里创建一个没有此限制的密钥，或稍后再试。",
 "The other panel does not accept this key. Copy it again, or make a new one there.": "另一个面板不接受此密钥。请重新复制，或在那里新建一个。",
 "The other panel does not answer at this address. Is it running, and does this machine reach it?": "另一个面板在此地址没有响应。它在运行吗？本机能连接到它吗？",
 "The other panel holds more than {0} apps. Use a key that sees only some of them.": "另一个面板中的应用超过 {0} 个。请使用只能看到其中一部分的密钥。",
