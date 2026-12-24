@@ -2713,6 +2713,7 @@
 "The clock of this server seems to be wrong, so it cannot talk to Let's Encrypt safely. Correct the date and time and let the system set them automatically. We try again by ourselves.": "本服务器的时钟似乎不准，因此无法与 Let's Encrypt 安全通信。请校正日期和时间，并让系统自动设置。我们会自动重试。",
 "The code of this app is not on this machine any more, for example because the panel was restored from a backup. Send the folder again.": "这个应用的代码已经不在这台机器上了，例如因为面板是从备份恢复的。请重新发送文件夹。",
 "The code seems to listen on 127.0.0.1 or localhost only. Inside a container nobody can reach it there: listen on 0.0.0.0 and on the port in the PORT variable.": "代码似乎只监听 127.0.0.1 或 localhost。在容器里这样别人访问不到：请监听 0.0.0.0，端口使用 PORT 变量中的值。",
+"The code that was sent for these apps is not in this copy, because it is too large or missing: {0}. Keep those folders yourself.": "以下应用发送的代码不在此副本中，因为它太大或已缺失：{0}。请自行保管这些文件夹。",
 "The code you sent is not here any more: it was used already or waited for more than a day. Please send it again.": "您发送的代码已经不在这里了：它已被使用，或者等待超过了一天。请重新发送。",
 "The command before a new version is left out: this version ran before.": "跳过新版本之前运行的命令：这个版本以前运行过。",
 "The command before the new version could not be run, so the new version did not go online. Please try again.": "新版本之前的命令无法运行，因此新版本没有上线。请重试。",

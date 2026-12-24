@@ -356,7 +356,7 @@ func (s *Service) gather(ctx context.Context, m *manifest, files map[string]stri
 		}
 	}
 	own := filepath.Join(work, panelName)
-	if err := createFile(own, func(w io.Writer) error { _, err := s.writePanel(ctx, w, work); return err }); err != nil {
+	if err := createFile(own, func(w io.Writer) error { _, err := s.writePanel(ctx, w, work, noCode); return err }); err != nil {
 		return err
 	}
 	v, err := describe(ctx, own)

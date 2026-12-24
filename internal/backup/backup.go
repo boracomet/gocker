@@ -2,8 +2,8 @@
 // owner likes, and puts them back.
 //
 // A backup is a tar.gz that starts with manifest.json, which names every other file with its size and
-// SHA-256. A panel backup holds a snapshot of the database and the encryption key. An app backup holds one
-// tar per volume, exactly as the driver wrote it.
+// SHA-256. A panel backup holds a snapshot of the database, the encryption key and the code
+// that people sent for their apps. An app backup holds one tar per volume, exactly as the driver wrote it.
 package backup
 
 import (

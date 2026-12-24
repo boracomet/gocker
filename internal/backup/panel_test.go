@@ -312,7 +312,7 @@ func TestRestorePanelRefuses(t *testing.T) {
 		"changed size":             {want: errDamaged, change: func(m *manifest, f []entry) []entry { m.Files[0].Size++; return f }},
 		"endless size":             {want: errNoSpace(0, 0), change: func(m *manifest, f []entry) []entry { m.Files[0].Size = 1 << 60; return f }},
 		"app backup":               {want: errOtherKind, change: func(m *manifest, f []entry) []entry { m.Kind = kindApp; return f }},
-		"newer format":             {want: errNewerFormat, change: func(m *manifest, f []entry) []entry { m.Version++; return f }},
+		"newer format":             {want: errNewerFormat, change: func(m *manifest, f []entry) []entry { m.Version += 2; return f }},
 		"not a database": {want: errNewerPanel, change: func(m *manifest, f []entry) []entry {
 			f[0].body = []byte("hello")
 			seal(m, f)

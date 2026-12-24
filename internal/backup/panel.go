@@ -21,6 +21,15 @@ import (
 
 // WriteBackup writes a backup of the panel to w. It is safe while the panel runs, also in another process.
 func (s *Service) WriteBackup(ctx context.Context, w io.Writer) error {
+	return s.panelTo(ctx, w, allCode)
+}
+
+// WriteState is WriteBackup without the code that people sent, for a copy that will only be used on this machine.
+func (s *Service) WriteState(ctx context.Context, w io.Writer) error {
+	return s.panelTo(ctx, w, noCode)
+}
+
+func (s *Service) panelTo(ctx context.Context, w io.Writer, room int64) error {
 	root, err := s.openFolder()
 	if err != nil {
 		return err
@@ -31,7 +40,7 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	defer clean()
-	_, err = s.writePanel(ctx, w, filepath.Join(s.folder, work))
+	_, err = s.writePanel(ctx, w, filepath.Join(s.folder, work), room)
 	return err
 }
 
@@ -62,31 +71,51 @@ func (s *Service) keyFile(ctx context.Context) ([]byte, error) {
 	return raw, nil
 }
 
-// writePanel reports whether the archive contains the encryption key.
-func (s *Service) writePanel(ctx context.Context, w io.Writer, work string) (hasKey bool, err error) {
+// writePanel returns what people have to know about the archive. room is for the code they sent, in bytes.
+func (s *Service) writePanel(ctx context.Context, w io.Writer, work string, room int64) (note core.Text, err error) {
 	size, err := s.st.Size(ctx)
 	if err != nil {
-		return false, err
+		return note, err
 	}
 	if err := s.need(s.folder, 2*size); err != nil { // the snapshot and the archive
-		return false, err
+		return note, err
 	}
 	m := newManifest(kindPanel, s.now())
 	m.KeyCheck = s.st.Box.Seal(keyScope, keyWord)
-	if err := s.snapshot(ctx, filepath.Join(work, dbName)); err != nil {
-		return false, fmt.Errorf("database snapshot: %w", err)
+	var code *codeHeld
+	for try := 1; ; try++ {
+		if err := s.snapshot(ctx, filepath.Join(work, dbName)); err != nil {
+			return note, fmt.Errorf("database snapshot: %w", err)
+		}
+		held, gone, err := s.holdCode(ctx, filepath.Join(work, dbName), room)
+		if err == nil && gone && try == 1 { // newer code may just have taken its place
+			held.Close()
+			if err := os.Remove(filepath.Join(work, dbName)); err != nil {
+				return note, err
+			}
+			continue
+		}
+		defer held.Close()
+		if err != nil {
+			return note, fmt.Errorf("sent code: %w", err)
+		}
+		code = held
+		break
+	}
+	if err := s.need(s.folder, size+code.size); err != nil {
+		return note, err
 	}
 	names := []string{dbName}
 
 	key, err := s.keyFile(ctx)
 	if err != nil {
-		return false, err
+		return note, err
 	}
 	m.Key, m.Note = keyFromEnv, textKeyMissing
 	if key != nil {
 		m.Key, m.Note = keyFromFile, textKeyInside
 		if err := os.WriteFile(filepath.Join(work, keyName), key, 0o600); err != nil {
-			return false, err
+			return note, err
 		}
 		names = append(names, keyName)
 	}
@@ -95,21 +124,40 @@ func (s *Service) writePanel(ctx context.Context, w io.Writer, work string) (has
 	engine, err := readSmall(filepath.Join(s.o.DataDir, engineName))
 	if err == nil {
 		if err := os.WriteFile(filepath.Join(work, engineName), engine, 0o600); err != nil {
-			return false, err
+			return note, err
 		}
 		names = append(names, engineName)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return note, err
 	}
 
 	for _, name := range names {
 		f, err := describe(ctx, filepath.Join(work, name))
 		if err != nil {
-			return false, err
+			return note, err
 		}
 		m.Files = append(m.Files, f)
 	}
-	return key != nil, pack(ctx, w, m, func(i int) (io.ReadCloser, error) { return os.Open(filepath.Join(work, names[i])) }, nil)
+	for i, f := range code.files {
+		v, err := measure(ctx, code.names[i], f)
+		if err != nil {
+			return note, err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return note, err
+		}
+		m.Files = append(m.Files, v)
+	}
+	if len(code.files) > 0 {
+		m.Version = codeVersion
+	}
+	m.Left = code.left
+	return panelNote(&m), pack(ctx, w, m, func(i int) (io.ReadCloser, error) {
+		if i >= len(names) {
+			return io.NopCloser(code.files[i-len(names)]), nil
+		}
+		return os.Open(filepath.Join(work, names[i]))
+	}, nil)
 }
 
 // onlyToday removes what must not come back with a restore. Backups that are running: this one would be cleaned up as
@@ -162,9 +210,13 @@ func describe(ctx context.Context, name string) (manifestFile, error) {
 		return manifestFile{}, err
 	}
 	defer f.Close()
+	return measure(ctx, filepath.Base(name), f)
+}
+
+func measure(ctx context.Context, name string, r io.Reader) (manifestFile, error) {
 	h := sha256.New()
-	n, err := io.Copy(h, ctxReader{ctx, f})
-	return manifestFile{Name: filepath.Base(name), Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, err
+	n, err := io.Copy(h, ctxReader{ctx, r})
+	return manifestFile{Name: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, err
 }
 
 func readSmall(name string) ([]byte, error) {

@@ -14,13 +14,13 @@ import (
 func (s *Service) runBackup(ctx context.Context, r *record, app core.App, patience time.Duration) error {
 	var notBack, err error
 	if r.Kind == kindPanel {
-		var hasKey bool
+		var note core.Text
 		err = s.save(r, func(w io.Writer, work string) (err error) {
-			hasKey, err = s.writePanel(ctx, w, work)
+			note, err = s.writePanel(ctx, w, work, dailyCode)
 			return err
 		})
-		if err == nil && !hasKey {
-			r.Note = textKeyMissing
+		if err == nil {
+			r.Note = note
 		}
 	} else {
 		notBack, err = s.backupApp(ctx, r, app, patience)

@@ -17,6 +17,7 @@ const (
 
 	formatVersion = 1
 	dumpVersion   = 2 // an app backup with dumps: older programs must not take their files for volumes
+	codeVersion   = 2 // a panel backup with code that people sent: older programs would call it damaged
 	manifestName  = "manifest.json"
 	dbName        = "gocker.db"
 	keyName       = "secret.key"
@@ -41,6 +42,7 @@ type manifest struct {
 	Key      string    `json:"key,omitempty"`      // where the encryption key was: "file" or "environment"
 	KeyCheck string    `json:"keyCheck,omitempty"` // a sealed word that only opens with the right key
 	Note     core.Text `json:"note,omitzero"`
+	Left     []string  `json:"left,omitempty"` // apps whose sent code is not among the files
 
 	App   *manifestApp   `json:"app,omitempty"`  // app backups only
 	Move  *manifestMove  `json:"move,omitempty"` // packages for another computer only
@@ -95,11 +97,12 @@ func volumeFile(volume string) string { return "volumes/" + volume + ".tar" }
 // check decides whether a manifest describes a backup of this kind. The names of all files come from
 // here on: nothing an archive says is ever used as a path.
 func (m *manifest) check(kind string) error {
-	if m.Version > dumpVersion || m.Kind != kindApp && m.Version > formatVersion {
+	if newest := map[string]int{kindApp: dumpVersion, kindPanel: codeVersion}[m.Kind]; m.Version > max(newest, formatVersion) {
 		return errNewerFormat
 	}
 	dumps := m.Version == dumpVersion && m.Kind == kindApp && m.App != nil && engines[m.App.Engine].dump != nil
-	if m.Version != formatVersion && !dumps || m.Kind == "" || len(m.Files) == 0 {
+	code := m.Version == codeVersion && m.Kind == kindPanel
+	if m.Version != formatVersion && !dumps && !code || m.Kind == "" || len(m.Files) == 0 {
 		return errDamaged
 	}
 	if m.Kind != kind {
@@ -131,7 +134,7 @@ var codeFile = lazyre.New(`^uploads/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.tar\.gz$`)
 var versionFile = lazyre.New(`^compose/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json|\.tar\.gz)$`)
 
 func (m *manifest) expects(f manifestFile) bool {
-	if m.Version == dumpVersion {
+	if m.Kind == kindApp && m.Version == dumpVersion {
 		return f.Dump != "" && f.Volume == "" && len(f.Dump) <= 256 && dumpFile.MatchString(f.Name)
 	}
 	if m.Kind == kindApp {
@@ -140,6 +143,9 @@ func (m *manifest) expects(f manifestFile) bool {
 	if m.Kind == kindMove {
 		slug, _, _ := nameParts(f.Name)
 		return f.Name == panelName || slug != "" || versionFile.MatchString(f.Name) || codeFile.MatchString(f.Name)
+	}
+	if m.Version == codeVersion && codeFile.MatchString(f.Name) {
+		return true
 	}
 	return f.Name == dbName || (f.Name == keyName || f.Name == engineName) && f.Size <= maxSmallFile
 }

@@ -99,10 +99,15 @@ func PutPanelBackLocked(archivePath, dataDir, source string) (note core.Text, er
 // openPanel unpacks a panel backup into the folder tmp and checks everything that can be known before a file is replaced.
 func (s *Service) openPanel(ctx context.Context, f io.Reader, tmp string) (*manifest, error) {
 	m, err := unpack(ctx, f, kindPanel,
-		func(m *manifest) error { return s.need(tmp, m.size()) },
-		// The name is one of three that check allows.
+		func(m *manifest) error {
+			if err := s.need(tmp, m.size()); err != nil {
+				return err
+			}
+			return os.MkdirAll(filepath.Join(tmp, "uploads"), 0o700)
+		},
+		// The name is one of three that check allows, or that of sent code.
 		func(v manifestFile, in io.Reader) error {
-			return createFile(filepath.Join(tmp, v.Name), func(w io.Writer) error {
+			return createFile(filepath.Join(tmp, filepath.FromSlash(v.Name)), func(w io.Writer) error {
 				_, err := io.Copy(w, in)
 				return err
 			})
@@ -265,6 +270,18 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 	if !keepEngine {
 		old = append(old, engineName)
 	}
+	stays := map[string]bool{} // code that need not be put back
+	for _, f := range m.Files {
+		if !codeFile.MatchString(f.Name) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Join(dataDir, "uploads"), 0o700); err != nil {
+			return err
+		}
+		if stays[f.Name] = codeStays(context.Background(), dataDir, f); !stays[f.Name] {
+			old = append(old, f.Name)
+		}
+	}
 	suffix := keptSuffix
 	for _, name := range old {
 		if exists(filepath.Join(dataDir, name+keptSuffix)) { // kept by an earlier restore, and maybe still needed
@@ -286,7 +303,7 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 		return nil
 	}
 	for _, name := range old {
-		path := filepath.Join(dataDir, name)
+		path := filepath.Join(dataDir, filepath.FromSlash(name))
 		if err := move(path, path+suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -297,11 +314,16 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 		}
 	}
 	for _, f := range m.Files {
-		to := filepath.Join(dataDir, f.Name)
-		if f.Name == engineName && keepEngine || f.Name == dbName && fill != nil {
+		name := filepath.FromSlash(f.Name)
+		if f.Name == engineName && keepEngine || f.Name == dbName && fill != nil || stays[f.Name] {
 			continue
 		}
-		if err := move(filepath.Join(from, f.Name), to); err != nil {
+		if err := move(filepath.Join(from, name), filepath.Join(dataDir, name)); err != nil {
+			return err
+		}
+	}
+	if len(stays) > 0 {
+		if err := syncDir(filepath.Join(dataDir, "uploads")); err != nil {
 			return err
 		}
 	}

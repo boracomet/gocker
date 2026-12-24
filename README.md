@@ -209,7 +209,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker service enable` / `disable` | start with the machine, or not; also in the panel under Settings, Panel |
 | `gocker setup-token` | show the first sign-in address again |
 | `gocker reset-password <email>`, `gocker disable-2fa <email>` | when somebody is locked out |
-| `gocker backup <file>`, `gocker restore <file>` | the panel's own data and encryption key |
+| `gocker backup <file>`, `gocker restore <file>` | the panel's own data, its encryption key and the code you sent as a folder |
 | `gocker firewall off` | open every port again, when your own rules shut you out |
 | `gocker wake` | bring a panel back that rests because it moved to another computer, or because its standby took over |
 | `gocker takeover` | on a standby: become the panel now |

@@ -323,7 +323,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	fresh := update.New(update.Options{
 		Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Version: version, Guard: guard, API: os.Getenv("GOCKER_UPDATE_API"),
 		Tokens: git.Tokens, Busy: busy,
-		Backup:  func(ctx context.Context, w io.Writer) error { return copies.WriteBackup(ctx, w) },
+		Backup:  func(ctx context.Context, w io.Writer) error { return copies.WriteState(ctx, w) },
 		Healthy: func(ctx context.Context) error { return healthcheck(ctx, cfg) },
 		Restart: func(n *update.Next) { replace(n, nil) },
 		Failed:  func(err error) { replace(nil, err) },

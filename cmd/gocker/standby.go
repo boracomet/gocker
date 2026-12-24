@@ -75,7 +75,7 @@ func follow(ctx context.Context, cfg config.Config, guard *update.Guard, w *back
 					return err
 				}
 				defer st.Close()
-				return backup.New(backup.Options{Store: st, DataDir: cfg.DataDir}).WriteBackup(ctx, to)
+				return backup.New(backup.Options{Store: st, DataDir: cfg.DataDir}).WriteState(ctx, to)
 			})
 		})
 		if ctx.Err() != nil {

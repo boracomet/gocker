@@ -2713,6 +2713,7 @@
 "The clock of this server seems to be wrong, so it cannot talk to Let's Encrypt safely. Correct the date and time and let the system set them automatically. We try again by ourselves.": "このサーバーの時計がずれているようで、Let's Encryptと安全に通信できません。日付と時刻を直して、システムが自動で設定するようにしてください。自動でもう一度試します。",
 "The code of this app is not on this machine any more, for example because the panel was restored from a backup. Send the folder again.": "このアプリのコードはもうこのマシンにありません。たとえば、パネルをバックアップから復元した場合などです。フォルダーをもう一度送ってください。",
 "The code seems to listen on 127.0.0.1 or localhost only. Inside a container nobody can reach it there: listen on 0.0.0.0 and on the port in the PORT variable.": "コードは127.0.0.1かlocalhostだけで待ち受けているようです。コンテナ内では、そこには誰も接続できません。0.0.0.0で、PORT変数のポートを使って待ち受けてください。",
+"The code that was sent for these apps is not in this copy, because it is too large or missing: {0}. Keep those folders yourself.": "次のアプリの送信されたコードは、大きすぎるか見つからないため、このコピーに含まれていません：{0}。これらのフォルダーはご自身で保管してください。",
 "The code you sent is not here any more: it was used already or waited for more than a day. Please send it again.": "送ったコードはもうここにありません。すでに使われたか、1日以上たっています。もう一度送ってください。",
 "The command before a new version is left out: this version ran before.": "新しいバージョンの前のコマンドは省略します。このバージョンは以前に動いていました。",
 "The command before the new version could not be run, so the new version did not go online. Please try again.": "新しいバージョンの前のコマンドを実行できなかったため、新しいバージョンは公開されませんでした。もう一度お試しください。",

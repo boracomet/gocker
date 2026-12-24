@@ -115,7 +115,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 | `gocker service enable` / `disable` | makineyle birlikte açılsın ya da açılmasın; panelde de Ayarlar, Panel bölümünde |
 | `gocker setup-token` | ilk giriş adresini yeniden gösterir |
 | `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
-| `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |
+| `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi, şifreleme anahtarı ve klasör olarak gönderdiğiniz kod |
 | `gocker firewall off` | kendi kurallarınız sizi dışarıda bırakırsa bütün portları yeniden açar |
 | `gocker wake` | başka bir bilgisayara taşındığı ya da yedeği devraldığı için dinlenen paneli geri getirir |
 | `gocker takeover` | yedek panelde: hemen asıl panel olur |

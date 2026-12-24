@@ -99,8 +99,8 @@ func (s *Service) read(ctx context.Context, r *record) (*manifest, error) {
 	if err == nil && r.Kind == kindApp && m.App == nil {
 		return nil, errDamaged
 	}
-	if err == nil && m.Key == keyFromEnv {
-		r.Note = textKeyMissing
+	if err == nil && r.Kind == kindPanel {
+		r.Note = panelNote(m)
 	}
 	return m, err
 }

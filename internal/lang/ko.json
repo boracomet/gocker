@@ -2713,6 +2713,7 @@
 "The clock of this server seems to be wrong, so it cannot talk to Let's Encrypt safely. Correct the date and time and let the system set them automatically. We try again by ourselves.": "서버의 시계가 틀린 것 같아 Let's Encrypt와 안전하게 통신할 수 없어요. 날짜와 시간을 고치고 시스템이 자동으로 맞추게 하세요. 자동으로 다시 시도해요.",
 "The code of this app is not on this machine any more, for example because the panel was restored from a backup. Send the folder again.": "이 앱의 코드가 더 이상 이 컴퓨터에 없어요. 예를 들어 패널을 백업에서 복원했을 수 있어요. 폴더를 다시 보내세요.",
 "The code seems to listen on 127.0.0.1 or localhost only. Inside a container nobody can reach it there: listen on 0.0.0.0 and on the port in the PORT variable.": "코드가 127.0.0.1이나 localhost에서만 요청을 받는 것 같아요. 컨테이너 안에서는 아무도 접속할 수 없어요. 0.0.0.0의 PORT 변수에 있는 포트에서 받도록 하세요.",
+"The code that was sent for these apps is not in this copy, because it is too large or missing: {0}. Keep those folders yourself.": "다음 앱의 보낸 코드는 너무 크거나 없어서 이 사본에 들어 있지 않아요: {0}. 이 폴더들은 직접 보관하세요.",
 "The code you sent is not here any more: it was used already or waited for more than a day. Please send it again.": "보낸 코드가 더 이상 여기에 없어요. 이미 사용했거나 하루 넘게 지났어요. 다시 보내 주세요.",
 "The command before a new version is left out: this version ran before.": "새 버전 전에 실행할 명령은 건너뛰어요. 이 버전은 전에 실행된 적이 있어요.",
 "The command before the new version could not be run, so the new version did not go online. Please try again.": "새 버전 전의 명령을 실행하지 못해서 새 버전이 공개되지 않았어요. 다시 시도해 주세요.",
