@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one job: standby"
+        description: "Only one job: standby or postgres"
         default: ""
   workflow_call:
     inputs:
@@ -139,7 +139,7 @@ jobs:
 
   postgres:
     name: Tests with PostgreSQL
-    if: inputs.only == ''
+    if: inputs.only == '' || inputs.only == 'postgres'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:

@@ -536,10 +536,10 @@ func (s *Service) giveWay() {
 
 // changeMark changes whenever somebody changes something, or a new version of an app goes live.
 func (s *Service) changeMark(ctx context.Context) (string, error) {
-	var a, d, f, u int64
-	err := s.st.DB.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(id),0) FROM audit_log), (SELECT COALESCE(MAX(rowid),0) FROM deployments),
-		(SELECT COALESCE(MAX(finished_at),0) FROM deployments), (SELECT COUNT(*) FROM uploads)`).Scan(&a, &d, &f, &u)
-	return fmt.Sprintf("%d.%d.%d.%d", a, d, f, u), err
+	var a, n, d, f, u int64
+	err := s.st.DB.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(id),0) FROM audit_log), (SELECT COUNT(*) FROM deployments), (SELECT COALESCE(MAX(created_at),0) FROM deployments),
+		(SELECT COALESCE(MAX(finished_at),0) FROM deployments), (SELECT COUNT(*) FROM uploads)`).Scan(&a, &n, &d, &f, &u)
+	return fmt.Sprintf("%d.%d.%d.%d.%d", a, n, d, f, u), err
 }
 
 // copyToStandby sends what the standby does not have yet, at most once a minute, less often when it is a lot of work;
