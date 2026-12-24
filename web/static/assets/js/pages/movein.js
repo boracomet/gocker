@@ -84,7 +84,7 @@ export default async function movein({ signal }) {
   function done(list, keys, before) {
     const came = list.filter((i) => i.appId), bad = list.filter((i) => !i.appId), steps = came.filter((i) => i.steps.length), names = came.flatMap((i) => i.domains);
     const one = (i) => h('div', { style: 'align-items:flex-start' }, icon(kinds[i.kind]?.[0] || 'rocket'), h('div', { class: 'grow', style: 'min-width:0' },
-      h('div', { class: 'row', style: 'gap:.5rem' }, i.appId ? h('a', { class: 'break', href: '#/apps/' + i.appId, target: '_blank' }, h('strong', null, i.name)) : h('strong', { class: 'break' }, i.name), i.appId ? i.error ? status('warn', t('Look at it', 'Bir bakın')) : i.kind === 'database' ? status('ok', t('Starting', 'Başlıyor')) : status('', t('Waits for you', 'Sizi bekliyor')) : status('bad', t('Did not come', 'Gelmedi'))),
+      h('div', { class: 'row', style: 'gap:.5rem' }, i.appId ? h('a', { class: 'break', href: '#/apps/' + i.appId, target: '_blank' }, h('strong', null, i.name)) : h('strong', { class: 'break' }, i.name), i.appId ? i.error ? status('warn', t('Please look at it', 'Bir bakın')) : i.kind === 'database' ? status('ok', t('Starting', 'Başlıyor')) : status('', t('Waits for you', 'Sizi bekliyor')) : status('bad', t('Did not come', 'Gelmedi'))),
       (i.error || i.problem) && h('p', { class: 'small', style: 'margin:.2rem 0 0' }, i.error ? tx(i.error) : i.problem), notes(i.notes)));
     const step = (title, ...c) => h('li', null, h('div', { class: 'stack-s' }, h('h3', null, title), c));
     fill(body,
