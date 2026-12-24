@@ -18,6 +18,7 @@ import (
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -38,12 +39,23 @@ type Options struct {
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
 	Servers Servers // nil = there are none
+
+	// For the greeting. What is nil is not told.
+	Metrics Metrics
+	Tally   func(ctx context.Context, server string) (all, running, broken int, err error) // the apps of a machine, "" is this one
+}
+
+// Metrics knows how this machine and the apps are doing.
+type Metrics interface {
+	Machine(ctx context.Context) core.MachineState
+	AppUsage() []metrics.AppUsage
 }
 
 // Servers are the other machines on which a command line can be opened.
 type Servers interface {
 	Name(id string) string // "" when there is no such server
 	Shell(ctx context.Context, id string, s core.ExecSpec) (int, error)
+	Machine(id string) (state core.MachineState, ok bool)
 }
 
 // Service implements httpx.Module.
@@ -375,7 +387,8 @@ func (s *Service) serve(c *gin.Context) {
 		s.o.Audit.Record(context.WithoutCancel(ctx), p, what, kind, target, detail)
 	}
 	log("terminal.open", nil)
-	spec := core.ExecSpec{Stdin: in, Stdout: out{line, conn, touch}, TTY: true, Size: limit(hi.TermSize), Resize: sizes}
+	spec := core.ExecSpec{Stdin: in, TTY: true, Size: limit(hi.TermSize), Resize: sizes}
+	spec.Stdout = s.greet(ctx, t, p.Locale, spec.Size, out{line, conn, touch})
 	code, err := s.shell(ctx, t, spec)
 	why := context.Cause(ctx)
 	if errors.Is(why, errGone) {

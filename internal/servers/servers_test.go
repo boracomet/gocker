@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/files"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/runtime"
 	"github.com/boracomet/gocker/internal/secret"
@@ -122,13 +124,15 @@ func must(t *testing.T, err error) {
 }
 
 // join adds d to the panel the way the page does.
-func (w *world) join(d *sshd) *server {
+func (w *world) join(d *sshd) *server { w.Helper(); return w.joinAs("Far", d) }
+
+func (w *world) joinAs(name string, d *sshd) *server {
 	w.Helper()
 	seen := w.ok("POST", "/servers/look", map[string]any{"host": d.host, "port": d.port})
 	if seen["fingerprint"] != ssh.FingerprintSHA256(d.key) {
 		w.Fatal(seen)
 	}
-	r := w.ok("POST", "/servers", map[string]any{"name": "Far", "host": d.host, "port": d.port, "user": "root", "hostKey": seen["hostKey"], "password": d.password})
+	r := w.ok("POST", "/servers", map[string]any{"name": name, "host": d.host, "port": d.port, "user": "root", "hostKey": seen["hostKey"], "password": d.password})
 	return w.s.get(r["item"].(map[string]any)["id"].(string))
 }
 
@@ -349,6 +353,159 @@ func TestShellOnServer(t *testing.T) {
 	}
 	if _, err := w.s.Shell(t.Context(), "srv_none", core.ExecSpec{}); !errors.Is(err, errGone) {
 		t.Error(err)
+	}
+}
+
+// Whatever shell an account has, it starts as after a login, and it understands how it is asked to.
+func TestQuietShell(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the servers are not Windows")
+	}
+	home := t.TempDir()
+	for _, name := range []string{".profile", ".bash_profile", ".zprofile"} {
+		must(t, os.WriteFile(filepath.Join(home, name), []byte("echo as after a login\n"), 0o600))
+	}
+	for _, name := range []string{"sh", "bash", "zsh", "dash", "ksh", "fish", "tcsh"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		cmd := exec.Command(path, "-c", quietShell) // as an SSH server does it
+		cmd.Env = []string{"HOME=" + home, "SHELL=" + path, "PATH=" + os.Getenv("PATH")}
+		cmd.Stdin = strings.NewReader("echo it works\nexit 3\n")
+		out, err := cmd.CombinedOutput()
+		if !strings.Contains(string(out), "it works") || cmd.ProcessState.ExitCode() != 3 {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
+		if n := strings.Count(string(out), "as after a login"); n != 1 && name != "fish" && name != "tcsh" { // they have files of their own
+			t.Errorf("%s: its profile was read %d times: %q", name, n, out)
+		}
+	}
+}
+
+func TestDisk(t *testing.T) {
+	w, d := newWorld(t), newSSHD(t)
+	v := w.join(d)
+	disk, err := w.s.Disk(t.Context(), v.row.ID)
+	var e *core.Error
+	if errors.As(err, &e) && e.Code == "server_no_files" {
+		t.Skip("no sftp-server here")
+	}
+	must(t, err)
+	home, err := disk.Home(t.Context())
+	must(t, err)
+	if want, _ := filepath.EvalSymlinks(d.home); home != want {
+		t.Errorf("%q, want %q", home, want)
+	}
+	if again, _ := w.s.Disk(t.Context(), v.row.ID); again != disk {
+		t.Error("a second conversation")
+	}
+	d.drop() // the network went away
+	for stop := time.Now().Add(3 * time.Second); time.Now().Before(stop); time.Sleep(5 * time.Millisecond) {
+		if again, err := w.s.Disk(t.Context(), v.row.ID); err == nil && again != disk {
+			if _, err := again.Home(t.Context()); err == nil {
+				disk = nil
+				break
+			}
+		}
+	}
+	if disk != nil {
+		t.Error("it did not come back")
+	}
+	d.noFiles = true
+	d.drop()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := w.s.Disk(t.Context(), v.row.ID); !errors.As(err, &e) || e.Code != "server_no_files" {
+		t.Error(err)
+	}
+	if _, err := w.s.Disk(t.Context(), "srv_none"); !errors.Is(err, errGone) {
+		t.Error(err)
+	}
+}
+
+// A file manager on top of real servers: from one to the other, within one, and away to the trash.
+func TestTransferBetweenServers(t *testing.T) {
+	w, a, b := newWorld(t), newSSHD(t), newSSHD(t)
+	va, vb := w.joinAs("A", a), w.joinAs("B", b)
+	da, err := w.s.Disk(t.Context(), va.row.ID)
+	var e *core.Error
+	if errors.As(err, &e) && e.Code == "server_no_files" {
+		t.Skip("no sftp-server here")
+	}
+	must(t, err)
+	homeA, err := da.Home(t.Context())
+	must(t, err)
+	db, err := w.s.Disk(t.Context(), vb.row.ID)
+	must(t, err)
+	homeB, err := db.Home(t.Context())
+	must(t, err)
+	big := strings.Repeat("0123456789abcdef", 1<<17)
+	must(t, os.MkdirAll(filepath.Join(homeA, "site", "deep"), 0o755))
+	must(t, os.WriteFile(filepath.Join(homeA, "site", "deep", "big"), []byte(big), 0o640))
+	must(t, os.Symlink("deep/big", filepath.Join(homeA, "site", "link")))
+
+	m := files.NewMachines(files.MachineOptions{Store: w.s.st, Servers: w.s, Audit: w.s.st, Confirm: func(*gin.Context) {}})
+	r := gin.New()
+	m.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}) }))
+	ask := func(in gin.H) {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		res := httptest.NewRecorder()
+		r.ServeHTTP(res, httptest.NewRequest("POST", "/files/transfers", bytes.NewReader(raw)))
+		if res.Code != 200 || !strings.Contains(res.Body.String(), `"id"`) {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+		for stop := time.Now().Add(20 * time.Second); m.Busy() && time.Now().Before(stop); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		res = httptest.NewRecorder()
+		r.ServeHTTP(res, httptest.NewRequest("GET", "/files/transfers", nil))
+		if strings.Contains(res.Body.String(), `"failed"`) || strings.Contains(res.Body.String(), `"running"`) {
+			t.Fatal(res.Body)
+		}
+	}
+	same := func(p string) {
+		t.Helper()
+		if raw, err := os.ReadFile(p); err != nil || string(raw) != big {
+			t.Errorf("%s: %d bytes, %v", p, len(raw), err)
+		}
+	}
+	ask(gin.H{"from": va.row.ID, "paths": []string{homeA + "/site"}, "to": vb.row.ID, "dir": homeB})
+	same(filepath.Join(homeB, "site", "deep", "big"))
+	same(filepath.Join(homeB, "site", "link"))
+	if i, err := os.Stat(filepath.Join(homeB, "site", "deep", "big")); err != nil || i.Mode() != 0o640 {
+		t.Errorf("%v %v", i, err)
+	}
+	ask(gin.H{"from": vb.row.ID, "paths": []string{homeB + "/site"}, "to": vb.row.ID, "dir": homeB, "conflict": "both"})
+	same(filepath.Join(homeB, "site (2)", "deep", "big"))
+	ask(gin.H{"from": vb.row.ID, "paths": []string{homeB + "/site (2)"}, "to": va.row.ID, "dir": homeA, "move": true})
+	same(filepath.Join(homeA, "site (2)", "deep", "big"))
+	if old, _ := filepath.Glob(filepath.Join(homeB, ".gocker-trash", "*", "site (2)", "deep", "big")); len(old) != 1 {
+		t.Errorf("the original is not in the trash: %q", old)
+	}
+	if _, err := os.Stat(filepath.Join(homeB, "site (2)")); err == nil {
+		t.Error("the original is still there")
+	}
+}
+
+func TestMachine(t *testing.T) {
+	w, d := newWorld(t), newSSHD(t)
+	v := w.join(d)
+	v.mu.Lock()
+	v.online, v.cpu, v.facts = true, 12, facts{os: "Ubuntu 24.04", cores: 4, uptime: 60, memTotal: 100, memUsed: 40, diskTotal: 10, diskUsed: 5}
+	v.mu.Unlock()
+	m, ok := w.s.Machine(v.row.ID)
+	if !ok || m.Name != v.name() || m.System != "Ubuntu 24.04" || m.Uptime != time.Minute || m.CPU != 12 || m.MemTotal != 0 || m.DiskUsed != 5 {
+		t.Errorf("%v %+v", ok, m) // how much memory is in use is not known, so nothing is said about it
+	}
+	v.mu.Lock()
+	v.online = false
+	v.mu.Unlock()
+	if _, ok := w.s.Machine(v.row.ID); ok {
+		t.Error("old figures of a server that is away")
+	}
+	if _, ok := w.s.Machine("srv_none"); ok {
+		t.Error("figures of a server that does not exist")
 	}
 }
 

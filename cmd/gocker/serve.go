@@ -270,9 +270,10 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
 	code := scan.New(scan.Options{Store: st, Source: git, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st})
-	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
+	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines, Metrics: usage, Tally: apps.Tally})
 	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
+	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequireConfirm(), Still: people.Still, DataDir: cfg.DataDir})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{
@@ -292,6 +293,8 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 			return core.T("A temporary address is open. It ends when Gocker starts again.", "Geçici bir adres açık. Gocker yeniden açılınca bu adres kapanır.")
 		case shells.Busy():
 			return core.T("Somebody works in a terminal.", "Biri terminalde çalışıyor.")
+		case disks.Busy():
+			return core.T("Files are being copied.", "Dosyalar kopyalanıyor.")
 		}
 		return core.Text{}
 	}
@@ -315,7 +318,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, jobs, inside, assistants, fresh, desk, start},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, jobs, inside, disks, assistants, fresh, desk, start},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -355,7 +358,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, jobs.Run, fresh.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, disks.Run, jobs.Run, fresh.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

@@ -41,6 +41,8 @@ type link struct {
 	closed   bool
 	turn     int   // of this panel, see core.SettingTurn
 	taken    error // another panel looks after the server
+
+	files disk
 }
 
 // target is where a server is and how to know it again.

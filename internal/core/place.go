@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Place names what runs an app and where: "docker" or "process" on this machine, "docker@srv_x" on a server that was
@@ -69,4 +70,17 @@ func (d *Drivers) All() map[string]Driver {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return maps.Clone(d.m)
+}
+
+// MachineState is how a machine is doing, as last measured.
+type MachineState struct {
+	Name   string
+	System string // "Ubuntu 24.04"
+	Cores  int
+	Uptime time.Duration // 0 = unknown
+	CPU    float64       // percent of all cores, -1 = unknown
+	Load   float64       // 0 = unknown
+
+	MemUsed, MemTotal   uint64 // a total of 0 = unknown
+	DiskUsed, DiskTotal uint64
 }

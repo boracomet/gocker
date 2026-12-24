@@ -382,6 +382,27 @@ func TestDriverAwayChangesNothing(t *testing.T) {
 	b.live(app.ID) // the refused delete did not lock the app
 }
 
+func TestTally(t *testing.T) {
+	b := newBench(t)
+	b.addApp(nil, nil, nil) // never published
+	b.live(b.addApp(nil, nil, nil).ID)
+	app := b.addApp(nil, nil, nil)
+	d := b.live(app.ID)
+	clock := time.Now()
+	b.now = func() time.Time { return clock }
+	for range 12 {
+		b.drv.with(func() { b.drv.inst[d.InstanceID].Running, b.drv.inst[d.InstanceID].ExitCode = false, 1 })
+		clock = clock.Add(15 * time.Second)
+		b.reconcile(bg)
+	}
+	if all, running, broken, err := b.Tally(bg, ""); all != 3 || running != 1 || broken != 1 || err != nil {
+		t.Errorf("%d apps, %d running, %d broken, %v", all, running, broken, err)
+	}
+	if all, _, _, err := b.Tally(bg, "srv_x"); all != 0 || err != nil {
+		t.Errorf("%d apps on a server that has none, %v", all, err)
+	}
+}
+
 func TestCrashLoopIsToldOnce(t *testing.T) {
 	b := newBench(t)
 	app := b.addApp(nil, nil, nil)

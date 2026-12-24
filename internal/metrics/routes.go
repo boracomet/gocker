@@ -39,8 +39,10 @@ type systemInfo struct {
 	Now           Sample  `json:"now"`
 }
 
-func (s *Service) system(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+func (s *Service) system(c *gin.Context) { httpx.OK(c, s.info(c.Request.Context())) }
+
+func (s *Service) info(ctx context.Context) systemInfo {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out := systemInfo{OS: runtime.GOOS, Arch: runtime.GOARCH, Cores: runtime.NumCPU(), DiskPath: s.dataDir}
 	out.Hostname, _ = os.Hostname()
@@ -56,7 +58,38 @@ func (s *Service) system(c *gin.Context) {
 	out.GockerMemory, out.GockerCPU = s.selfMem, s.selfCPU
 	out.Now = s.latest.Sample
 	s.mu.Unlock()
-	httpx.OK(c, out)
+	return out
+}
+
+// Machine tells in short how this machine is doing.
+func (s *Service) Machine(ctx context.Context) core.MachineState {
+	i := s.info(ctx)
+	m := core.MachineState{Name: i.Hostname, System: systemName(i.Platform), Cores: i.Cores, Uptime: time.Duration(i.UptimeSeconds) * time.Second, CPU: -1}
+	r, _ := s.Reading()
+	if r.CPUOK {
+		m.CPU = r.CPU
+	}
+	if r.LoadOK {
+		m.Load = r.Load1
+	}
+	if r.MemOK {
+		m.MemUsed, m.MemTotal = r.MemUsed, r.MemTotal
+	}
+	if r.DiskOK {
+		m.DiskUsed, m.DiskTotal = r.DiskUsed, r.DiskTotal
+	}
+	return m
+}
+
+// systemName writes "ubuntu 24.04" and "darwin 15.2" the way people know them.
+func systemName(platform string) string {
+	if version, ok := strings.CutPrefix(platform, "darwin"); ok {
+		return "macOS" + version
+	}
+	if platform == "" {
+		return ""
+	}
+	return strings.ToUpper(platform[:1]) + platform[1:]
 }
 
 func (s *Service) metrics(c *gin.Context) {

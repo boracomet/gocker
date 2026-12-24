@@ -27,6 +27,7 @@ type sshd struct {
 	password string
 	key      ssh.PublicKey
 	forbid   bool // forwarding
+	noFiles  bool
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -165,10 +166,15 @@ func (d *sshd) session(n ssh.NewChannel) {
 		return strconv.Itoa(int(binary.BigEndian.Uint32(raw[4:]))) + "x" + strconv.Itoa(int(binary.BigEndian.Uint32(raw)))
 	}
 	for r := range reqs {
-		switch r.Type {
+		kind, line := r.Type, ""
+		if kind == "exec" {
+			if line, _ = text(r.Payload); line == quietShell {
+				kind = "shell"
+			}
+		}
+		switch kind {
 		case "exec":
 			_ = r.Reply(true, nil)
-			line, _ := text(r.Payload)
 			cmd := exec.Command("sh", "-c", line)
 			cmd.Env = []string{"HOME=" + d.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + d.home}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
@@ -180,6 +186,21 @@ func (d *sshd) session(n ssh.NewChannel) {
 					end(0)
 				}
 			}()
+		case "subsystem":
+			program := ""
+			for _, p := range []string{"/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server", "/usr/lib/ssh/sftp-server"} {
+				if _, err := os.Stat(p); err == nil && !d.noFiles {
+					program = p
+				}
+			}
+			_ = r.Reply(program != "", nil)
+			if program == "" {
+				end(1)
+				continue
+			}
+			cmd := exec.Command(program)
+			cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout = d.home, []string{"HOME=" + d.home}, ch, ch
+			go func() { _ = cmd.Run(); end(0) }()
 		case "pty-req":
 			term, rest := text(r.Payload)
 			d.mu.Lock()
