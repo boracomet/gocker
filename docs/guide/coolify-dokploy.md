@@ -27,6 +27,8 @@ With five small apps and 50 MB of data the sites were away for 10 seconds coming
 
 Apps go on with the very version that ran before, so nothing has to be built first.
 
+Scheduled tasks come along since Gocker 0.3.2, with their command, time and service. They follow the clock of the machine Gocker runs on. One that does not fit here is named with its time, so that you can add it yourself.
+
 ### Before you start
 
 - The data is copied, so the disk needs room for a second copy, and 1 GB has to stay free. Gocker checks this first.
@@ -45,4 +47,6 @@ Wait a few days and make [a backup](backups.md). Then say that all is well, and 
 
 Is the old panel on another machine? Choose **New app → Bring them over**, type the address of the old panel and an API key from there. Gocker only reads, and the key is not stored.
 
-You then choose the apps. Variables and domains come along, and for the data you get the commands to copy it. Everything in the old panel keeps running until you switch it off yourself.
+You then choose the apps. Variables, domains and scheduled tasks come along, and for the data you get the commands to copy it. Everything in the old panel keeps running until you switch it off yourself.
+
+> Scheduled tasks run here as soon as the app does. Switch them off in the old panel then, or they run twice.

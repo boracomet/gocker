@@ -61,8 +61,9 @@
   <article>
 <p>Open <b>Backups</b> in the panel. <b>Back up now</b> makes one at once, and <b>Every day, by itself</b> does it from then on.</p>
 <h2 id="what-is-in-a-backup">What is in a backup</h2>
-<div class="table" tabindex="0"><table><thead><tr><th scope="col">Backup of</th><th scope="col">Holds</th></tr></thead><tbody><tr><th scope="row">The panel</th><td>Settings, people, the list of apps with their variables, and the encryption key</td></tr><tr><th scope="row">An app</th><td>Its storage folders</td></tr><tr><th scope="row">A database</th><td>Its data, saved while the database keeps running</td></tr></tbody></table></div>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Backup of</th><th scope="col">Holds</th></tr></thead><tbody><tr><th scope="row">The panel</th><td>Settings, people, the list of apps with their variables, the encryption key, and the code you sent as a folder or a zip file</td></tr><tr><th scope="row">An app</th><td>Its storage folders</td></tr><tr><th scope="row">A database</th><td>Its data, saved while the database keeps running</td></tr></tbody></table></div>
 <aside class="note"><p>A panel backup you download contains the encryption key. Guard it like a password.</p></aside>
+<p>The daily backup takes up to 200 MB of code you sent, the smallest first, and names the apps whose code did not fit. Keep those folders yourself, or use <code>gocker backup panel-backup.tar.gz</code>, which takes all of it. Code from a repository is not in the backup, because it comes from there again.</p>
 <p>Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under <b>Settings → Storage folders</b>.</p>
 <h2 id="a-copy-somewhere-else">A copy somewhere else</h2>
 <p>Backups on the same disk are lost when the disk breaks. Press <b>Connect a storage</b> and enter any storage that speaks S3. Copies are encrypted with a passphrase before they leave your machine.</p>
@@ -75,7 +76,7 @@
 <div class="code copyable"><pre tabindex="0"><code>sudo gocker service stop
 sudo gocker restore panel-backup.tar.gz
 sudo gocker service start</code></pre></div>
-<p>For an encrypted backup, set its passphrase in <code>GOCKER_BACKUP_PASSPHRASE</code>. Code that you sent as a folder is not part of the panel's backup, so keep that folder.</p>
+<p>For an encrypted backup, set its passphrase in <code>GOCKER_BACKUP_PASSPHRASE</code>. Code you sent as a folder comes back with it. The copy that Gocker makes by itself before an update leaves that code out.</p>
 <h2 id="back-to-any-moment">Back to any moment</h2>
 <p>Somebody deleted the wrong rows at 14:33? Take a PostgreSQL database back to 14:32 instead of last night. Turn it on under <b>Back to any moment</b> and choose how many days to keep, up to 30.</p>
 <ul><li>It works with PostgreSQL 13 or newer from the ready-made apps.</li><li>The moment is set up in a copy first, away from the database in use.</li><li>These moments stay on the panel's machine, and the last minute may be missing. Keep the daily backups as well.</li></ul>

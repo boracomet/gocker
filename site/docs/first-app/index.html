@@ -79,13 +79,18 @@
 <p>Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, n8n, Nextcloud, Gitea and Uptime Kuma. Passwords are made for you, and the data survives updates.</p>
 <p>Apps on one panel share a private network, so your code reaches a database by its name.</p>
 <h2 id="docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</h2>
-<ul><li><b>A compose file:</b> paste it or take it from a repository. Projects that already run on the machine can be taken over; their files and data stay where they are.</li><li><b>A container image</b>, such as <code>nginx:1.29</code>, also from a private registry.</li><li><b>A <code>docker run</code> command:</b> paste it, and Gocker fills in the form for you.</li></ul>
+<ul><li><b>A compose file:</b> paste it or take it from a repository. Projects that already run on the machine can be taken over; their files and data stay where they are.</li><li><b>A container image</b>, such as <code>nginx:1.29</code>, also from a private registry. Sign in to it under <b>Settings → Private images</b>.</li><li><b>A <code>docker run</code> command:</b> paste it, and Gocker fills in the form for you.</li></ul>
+<aside class="note"><p>Docker Hub and other registries limit how much you may download without an account. When that happens, Gocker says so. A sign-in under <b>Settings → Private images</b> helps.</p></aside>
+<h2 id="look-into-an-app">Look into an app</h2>
+<p>Open an app, and its tabs show what happens inside:</p>
+<ul><li><b>Live output:</b> what the app writes, as it happens.</li><li><b>Terminal:</b> a command line inside the container.</li><li><b>Files:</b> look at the files in the container and download them. Gocker marks the folders that outlive a new version.</li><li><b>Tasks:</b> commands that run every few minutes, every day or on your own schedule, such as a nightly report.</li></ul>
+<p>In a project with several containers you choose the service first.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul><li>Give the app <a href="/docs/domains/">your own domain</a>.</li><li>Learn how to <a href="/docs/versions/">go back to an earlier version</a>.</li><li>Turn on <a href="/docs/backups/">backups</a> before the app holds something you would miss.</li></ul>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/first-app.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/install/"><span>Before</span>Install Gocker</a><a rel="next" href="/docs/coolify-dokploy/"><span>Next</span>Move from Coolify or Dokploy</a></nav>
   </article>
-  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#code-from-github">Code from GitHub</a></li><li><a href="#a-folder-on-your-computer">A folder on your computer</a></li><li><a href="#languages-gocker-recognises">Languages Gocker recognises</a></li><li><a href="#ready-made-apps-and-databases">Ready-made apps and databases</a></li><li><a href="#docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</a></li><li><a href="#next-steps">Next steps</a></li></ul></nav>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#code-from-github">Code from GitHub</a></li><li><a href="#a-folder-on-your-computer">A folder on your computer</a></li><li><a href="#languages-gocker-recognises">Languages Gocker recognises</a></li><li><a href="#ready-made-apps-and-databases">Ready-made apps and databases</a></li><li><a href="#docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</a></li><li><a href="#look-into-an-app">Look into an app</a></li><li><a href="#next-steps">Next steps</a></li></ul></nav>
 </main>
 <footer>
   <div class="wrap">

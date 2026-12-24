@@ -67,6 +67,7 @@
 <div class="table" tabindex="0"><table><thead><tr><th scope="col">Step</th><th scope="col">Your sites</th></tr></thead><tbody><tr><th scope="row">Everything is prepared here</th><td>Stay online</td></tr><tr><th scope="row">The old apps stop, their data is copied, the new ones start</th><td>Are away for a moment</td></tr><tr><th scope="row">Every address is checked the way a visitor would open it</th><td>Are back, with the same addresses and passwords</td></tr></tbody></table></div>
 <p>With five small apps and 50 MB of data the sites were away for 10 seconds coming from Coolify 4.7.13, and for 16 seconds coming from Dokploy 0.31.13. More data takes longer. The page shows how long it was.</p>
 <p>Apps go on with the very version that ran before, so nothing has to be built first.</p>
+<p>Scheduled tasks come along since Gocker 0.3.2, with their command, time and service. They follow the clock of the machine Gocker runs on. One that does not fit here is named with its time, so that you can add it yourself.</p>
 <h3 id="before-you-start">Before you start</h3>
 <ul><li>The data is copied, so the disk needs room for a second copy, and 1 GB has to stay free. Gocker checks this first.</li><li>Containers you started by hand stay where they are. If visitors reached them through the old panel's web server, their addresses stop working. Gocker names them before it starts.</li><li>A private repository has to be connected under <b>Code</b> before its next version.</li></ul>
 <h3 id="bring-everything-back">Bring everything back</h3>
@@ -75,7 +76,8 @@
 <p>Wait a few days and make <a href="/docs/backups/">a backup</a>. Then say that all is well, and Gocker shows the commands that delete the old panel. It never runs them itself, and it leaves out folders and storage that something still uses.</p>
 <h2 id="bring-apps-one-by-one">Bring apps one by one</h2>
 <p>Is the old panel on another machine? Choose <b>New app → Bring them over</b>, type the address of the old panel and an API key from there. Gocker only reads, and the key is not stored.</p>
-<p>You then choose the apps. Variables and domains come along, and for the data you get the commands to copy it. Everything in the old panel keeps running until you switch it off yourself.</p>
+<p>You then choose the apps. Variables, domains and scheduled tasks come along, and for the data you get the commands to copy it. Everything in the old panel keeps running until you switch it off yourself.</p>
+<aside class="note"><p>Scheduled tasks run here as soon as the app does. Switch them off in the old panel then, or they run twice.</p></aside>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/coolify-dokploy.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/first-app/"><span>Before</span>Put your first app online</a><a rel="next" href="/docs/versions/"><span>Next</span>Versions, previews and going back</a></nav>
   </article>

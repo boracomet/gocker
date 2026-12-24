@@ -9,11 +9,13 @@ Open **Backups** in the panel. **Back up now** makes one at once, and **Every da
 
 | Backup of | Holds |
 |---|---|
-| The panel | Settings, people, the list of apps with their variables, and the encryption key |
+| The panel | Settings, people, the list of apps with their variables, the encryption key, and the code you sent as a folder or a zip file |
 | An app | Its storage folders |
 | A database | Its data, saved while the database keeps running |
 
 > A panel backup you download contains the encryption key. Guard it like a password.
+
+The daily backup takes up to 200 MB of code you sent, the smallest first, and names the apps whose code did not fit. Keep those folders yourself, or use `gocker backup panel-backup.tar.gz`, which takes all of it. Code from a repository is not in the backup, because it comes from there again.
 
 Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under **Settings → Storage folders**.
 
@@ -39,7 +41,7 @@ sudo gocker restore panel-backup.tar.gz
 sudo gocker service start
 ```
 
-For an encrypted backup, set its passphrase in `GOCKER_BACKUP_PASSPHRASE`. Code that you sent as a folder is not part of the panel's backup, so keep that folder.
+For an encrypted backup, set its passphrase in `GOCKER_BACKUP_PASSPHRASE`. Code you sent as a folder comes back with it. The copy that Gocker makes by itself before an update leaves that code out.
 
 ## Back to any moment
 

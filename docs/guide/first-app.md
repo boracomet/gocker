@@ -48,8 +48,21 @@ Apps on one panel share a private network, so your code reaches a database by it
 ## Docker Compose, an image or a docker run command
 
 - **A compose file:** paste it or take it from a repository. Projects that already run on the machine can be taken over; their files and data stay where they are.
-- **A container image**, such as `nginx:1.29`, also from a private registry.
+- **A container image**, such as `nginx:1.29`, also from a private registry. Sign in to it under **Settings → Private images**.
 - **A `docker run` command:** paste it, and Gocker fills in the form for you.
+
+> Docker Hub and other registries limit how much you may download without an account. When that happens, Gocker says so. A sign-in under **Settings → Private images** helps.
+
+## Look into an app
+
+Open an app, and its tabs show what happens inside:
+
+- **Live output:** what the app writes, as it happens.
+- **Terminal:** a command line inside the container.
+- **Files:** look at the files in the container and download them. Gocker marks the folders that outlive a new version.
+- **Tasks:** commands that run every few minutes, every day or on your own schedule, such as a nightly report.
+
+In a project with several containers you choose the service first.
 
 ## Next steps
 
