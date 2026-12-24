@@ -69,6 +69,11 @@ type Service struct {
 	looked time.Time // when somebody last had the page open
 
 	turn int // see core.SettingTurn
+
+	// Where tells at which address of this machine an app answers, "" when it does not. Set it before Run.
+	Where func(appID string) string
+	banks map[string]*bank // by server, "" is this machine
+	build func(server string) builder
 }
 
 // Row is a server as it is stored.
@@ -89,6 +94,8 @@ type server struct {
 	drv  *runtime.Docker
 	wake chan struct{}
 	stop context.CancelFunc
+
+	running context.Context // while the server is looked after, guarded by Service.mu
 
 	mu      sync.Mutex
 	row     Row
@@ -118,7 +125,7 @@ type point struct {
 
 // New reads the servers, so that apps on them can be looked after from the first moment.
 func New(o Options) (*Service, error) {
-	s := &Service{o: o, st: o.Store, all: map[string]*server{}}
+	s := &Service{o: o, st: o.Store, all: map[string]*server{}, banks: map[string]*bank{}}
 	if _, err := s.st.Setting(context.Background(), core.SettingTurn, &s.turn); err != nil {
 		return nil, err
 	}
@@ -181,7 +188,7 @@ func (s *Service) begin(v *server) {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.run)
-	v.stop = cancel
+	v.stop, v.running = cancel, ctx
 	s.wg.Go(func() { s.tend(ctx, v) })
 }
 
@@ -441,6 +448,7 @@ func (s *Service) forget(v *server) {
 	s.mu.Lock()
 	id := v.row.ID
 	delete(s.all, id)
+	delete(s.banks, id)
 	stop := v.stop
 	s.mu.Unlock()
 	s.o.Drivers.Drop(core.Place(core.DriverDocker, id))

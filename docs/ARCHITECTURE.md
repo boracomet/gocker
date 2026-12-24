@@ -25,7 +25,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
-| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly |
+| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, and makes the names of apps work across machines |
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |
@@ -89,6 +89,14 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 - **What nobody wants any more is removed**, but only containers and images, never stored data. The check looks at the machines of an app all the time, and at every other server each ten minutes, since an app can be taken off a machine while that is away. For an app that was deleted meanwhile, a line in `left_behind` remembers where it still runs.
 
 This keeps an app online when a server fails. It does not when the panel's own machine fails.
+
+## Names across machines
+
+Containers find each other by the short names of their apps, but only on one machine. Where an app names one that runs somewhere else, there is a bridge (`internal/servers/bridges.go`): a small nginx container that answers to that name in the network of the apps and passes every connection on to a door. The panel holds the door and takes each visitor to the place where the app runs at that moment, so nobody has to be told when it moves.
+
+- **On a server** the door is a socket in `~/.gocker/<server>`, a folder that only the account and root can open, and it leads through the SSH connection. So nothing listens on any network, no port has to be opened, and what goes over the internet is encrypted. On the panel's machine it is a socket in the data folder, or where containers cannot use one (Docker Desktop) a port of 127.0.0.1.
+- **Which ones are needed** is read from the variables and config files an app starts with (`internal/deploy/bridges.go`): the name of another app as a host, such as `postgres://…@main-database:5432`. They are up before the app starts. When one cannot be built the app starts all the same and its log says so. A name that stands only in the code of an app is not found. A bridge leads to the app's own port and no other.
+- **What this costs:** everything goes through the panel's machine, so a database on another machine answers slower than one beside the app, and while the panel restarts these connections break. A preview that must not reach the other apps gets no bridges. On its machine a bridge can be used by every app, as the app itself could if it ran there.
 
 ## Submodules and large files
 

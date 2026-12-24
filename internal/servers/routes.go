@@ -436,6 +436,9 @@ func (s *Service) remove(c *gin.Context) {
 		if err := v.drv.RemoveFront(bg); err != nil {
 			slog.Warn("front stays on a removed server", "server", r.Name, "err", err)
 		}
+		if err := s.endBridges(bg, v, r.ID); err != nil {
+			slog.Warn("bridges stay on a removed server", "server", r.Name, "err", err)
+		}
 		if line, err := s.publicKey(); err == nil {
 			if err := v.link.run(bg, unkeyScript(line), io.Discard); err != nil {
 				slog.Warn("the panel's key stays on a removed server", "server", r.Name, "err", err)

@@ -324,7 +324,7 @@ export default async function app({ params, signal, refresh }) {
       refresh();
     } }, h('p', null, t('It runs on {0}. Also on:', 'Çalıştığı yer: {0}. Ayrıca:', home)),
     places.map((p) => check('on-' + p.id, p.name, a.alsoOn.includes(p.id), !p.ready && t('Not ready at the moment', 'Şu anda hazır değil'))),
-    note('info', t('Everybody comes in through the machine of this panel, so that one has to stay on.', 'Herkes bu panelin makinesinden geçer, bu yüzden o makine açık kalmalıdır.'), a.serverId && a.domains?.length > 0 && ' ' + t('The DNS records of its domains have to show the address of that machine.', 'Alan adlarının DNS kaydı o makinenin adresini göstermelidir.'))));
+    note('info', t('Everybody comes in through the machine of this panel, and so does the way to a database on another machine. So that one has to stay on.', 'Herkes bu panelin makinesinden geçer, başka makinedeki bir veritabanına giden yol da. Bu yüzden o makine açık kalmalıdır.'), a.serverId && a.domains?.length > 0 && ' ' + t('The DNS records of its domains have to show the address of that machine.', 'Alan adlarının DNS kaydı o makinenin adresini göstermelidir.'))));
   }
 
   // Another machine is offered when there is one and this person may put apps there.

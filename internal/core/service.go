@@ -227,6 +227,22 @@ type Fronts interface {
 	Name(server string) string
 }
 
+// Bridge lets the apps of one machine reach an app of another one by its short name.
+type Bridge struct {
+	Server string // where the name is needed, "" = this machine
+	AppID  string // the app it leads to
+	Slug   string
+	Port   int
+}
+
+// Bridges is implemented by what knows the servers.
+type Bridges interface {
+	// Bridge says which are needed from now on. It does not wait for them.
+	Bridge(all []Bridge)
+	// Cross waits for those that an app needs on a server before it starts there.
+	Cross(ctx context.Context, server string, need []Bridge) error
+}
+
 // Redirect sends the visitors of a host to another address.
 type Redirect struct {
 	Target    string // "https://example.com" or with a path

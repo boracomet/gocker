@@ -140,6 +140,9 @@ func (s *Service) reconcile(ctx context.Context) {
 	s.routeMu.Unlock()
 	if changed || stale {
 		s.applyRoutes(ctx)
+	} else if now := s.now(); now.Sub(s.bridged).Abs() >= roamTime {
+		s.bridged = now
+		s.bridge(ctx)
 	}
 	for _, r := range repairs {
 		if !r.needed() || !s.fixSoon(r) {

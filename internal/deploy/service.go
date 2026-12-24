@@ -23,6 +23,7 @@ type Options struct {
 	Store     *store.Store
 	Drivers   *core.Drivers
 	Fronts    core.Fronts // of the servers, nil when there are none
+	Bridges   core.Bridges
 	Source    core.SourceFetcher
 	Code      core.CodeKeeper // code that people sent themselves
 	Changes   core.ChangeLister
@@ -101,6 +102,7 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	silent   string                     // the drivers in down when the routes were made
 	roamed   time.Time                  // the last look at every machine
+	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
 	looks    map[string]look // what the last look at the change requests of an app found

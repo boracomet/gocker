@@ -233,12 +233,13 @@ func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.Insta
 	if spec.App.Driver == core.DriverCompose { // its parts wait for each other
 		limit *= 3
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	spec, err := s.complete(ctx, spec)
 	if err != nil {
 		return core.Instance{}, err
 	}
+	s.cross(ctx, drv, spec, log)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	if t, ok := drv.(teller); ok && log != nil {
 		return t.StartLogged(ctx, spec, log)
 	}

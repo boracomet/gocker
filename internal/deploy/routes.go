@@ -38,6 +38,7 @@ func (s *Service) applyRoutes(ctx context.Context) {
 	if s.o.Fronts != nil {
 		s.o.Fronts.Apply(far)
 	}
+	s.bridge(ctx)
 }
 
 // routes returns the table of this machine, and those of the servers that receive their visitors themselves.

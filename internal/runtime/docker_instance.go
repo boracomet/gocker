@@ -259,7 +259,7 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 		if !f.Labels.ours(panel) || !containerID.MatchString(f.Id) {
 			continue
 		}
-		if f.Labels[labelFront] != "" || f.Labels[labelService] != "" {
+		if f.Labels[labelFront] != "" || f.Labels[labelService] != "" || f.Labels[labelBridge] != "" {
 			continue
 		}
 		if f.Labels[labelHelper] != "" {
