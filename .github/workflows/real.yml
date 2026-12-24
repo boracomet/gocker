@@ -234,7 +234,7 @@ jobs:
         run: |
           password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
           curl -fsSL https://dokploy.com/install.sh -o /tmp/install.sh
-          sudo ADVERTISE_ADDR="$(hostname -I | awk '{print $1}')" sh /tmp/install.sh > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; exit 1; }
+          sudo ADVERTISE_ADDR="$(hostname -I | awk '{print $1}')" sh /tmp/install.sh > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; sudo ss -tulnp; exit 1; } # it stops when somebody else has its ports
           at=http://127.0.0.1:3000
           for i in $(seq 120); do curl -fs -o /dev/null $at/api/health && break; sleep 2; done
           docker ps
