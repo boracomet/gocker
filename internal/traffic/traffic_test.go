@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
@@ -73,6 +75,16 @@ func TestTraffic(t *testing.T) {
 	}
 	if len(a.Paths) != 3 || a.Paths[0].Path != "/slow" || a.Paths[1].Path != "/posts/*" || a.Paths[1].Requests != 91 {
 		t.Errorf("%+v", a.Paths)
+	}
+	var page prom.Page
+	if err := s.Export(t.Context(), p, &page); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`requests_total{app="a",result="ok"} 91`, `requests_total{app="a",result="failed"} 5`, `response_bytes_total{app="a"} 1010`,
+		`response_seconds_bucket{app="a",le="0.01"} 95`, `response_seconds_bucket{app="a",le="+Inf"} 100`, `response_seconds_sum{app="a"} 6.725`} {
+		if !strings.Contains(page.String(), "gocker_app_"+want+"\n") {
+			t.Errorf("%s is missing in\n%s", want, page.String())
+		}
 	}
 	now = now.Add(time.Hour)
 	if _, _, ok := s.Recent("a"); ok {

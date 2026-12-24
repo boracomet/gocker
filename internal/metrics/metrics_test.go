@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/store/storetest"
@@ -353,5 +355,44 @@ func TestAppViewDoesNotShowTheMachine(t *testing.T) {
 		if total, _ := out["memoryTotal"].(float64); w.Code != c.code || total != c.total {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestPageForOtherPrograms(t *testing.T) {
+	st := testStore(t)
+	for _, id := range []string{"a", "b"} {
+		if err := st.CreateApp(t.Context(), core.App{ID: id, Slug: "slug-" + id, Name: id, Source: "image", Driver: "docker"}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(Options{Store: st, Drivers: core.NewDrivers(map[string]core.Driver{"docker": fakeDriver{list: []core.Instance{{ID: "1", AppID: "a", Running: true}, {ID: "2", AppID: "b", Running: true}}}})})
+	s.Export(func(_ context.Context, _ *core.Principal, out *prom.Page) error {
+		out.Gauge("more", "From elsewhere.", 1)
+		return nil
+	})
+	s.latest = Reading{Sample: Sample{At: 1, CPU: 25, MemUsed: 5}, CPUOK: true, MemOK: true, MemTotal: 10, Cores: 4}
+	s.sampleApps(t.Context())
+	gin.SetMode(gin.TestMode)
+	p := &core.Principal{UserID: "u", Grants: []core.Grant{{Kind: core.GrantApp, TargetID: "a", Level: core.LevelView}}}
+	r := gin.New()
+	s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, p) }))
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics/prometheus", nil))
+		return w
+	}
+	if w := get(); w.Code != 403 {
+		t.Error("without the right to see the machine:", w.Code)
+	}
+	p.Caps = []core.Cap{core.CapMonitoring}
+	w := get()
+	got := w.Body.String()
+	for _, want := range []string{"\ngocker_machine_cpu_ratio 0.25\n", "gocker_machine_memory_total_bytes 10\n", `gocker_app_memory_bytes{app="slug-a"} `, "\nmore 1\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "slug-b") || strings.Contains(got, "disk_total") || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain; version=0.0.4") {
+		t.Errorf("another app, or a number nobody measured: %v\n%s", w.Header(), got)
 	}
 }

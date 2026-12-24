@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/share"
 )
 
@@ -245,6 +246,42 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 		return stateRunning, core.T("It stopped a moment ago and is being started again.", "Az önce kapandı, yeniden başlatılıyor.")
 	}
 	return stateRunning, core.T("Running.", "Çalışıyor.")
+}
+
+// Export adds the state of the apps to the page for monitoring programs.
+func (s *Service) Export(ctx context.Context, p *core.Principal, out *prom.Page) error {
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		return err
+	}
+	targets := s.snapshotTargets()
+	for _, a := range apps {
+		if p.LevelOn(a) < core.LevelView {
+			continue
+		}
+		latest, err := s.latest(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		now, _ := s.condition(a, latest)
+		for _, state := range []string{stateRunning, stateStopped, stateDeploying, stateCrashed, stateFailed, stateNew} {
+			is := 0.0
+			if state == now {
+				is = 1
+			}
+			out.Gauge("gocker_app_state", "The state of an app is the one with 1.", is, "app", a.Slug, "state", state)
+		}
+		out.Gauge("gocker_app_copies", "How many copies of an app get visitors.", float64(len(targets[a.ID].everywhere())), "app", a.Slug)
+		if latest != nil && latest.FinishedAt > 0 {
+			out.Gauge("gocker_app_last_deployment_timestamp_seconds", "When the newest version was finished, whether it went live or not.", float64(latest.FinishedAt)/1000, "app", a.Slug)
+			failed := 0.0
+			if latest.Status == core.DeployFailed {
+				failed = 1
+			}
+			out.Gauge("gocker_app_last_deployment_failed", "1 when the newest version did not go live.", failed, "app", a.Slug)
+		}
+	}
+	return nil
 }
 
 // domainFor turns the stored problem into a sentence in the person's language.

@@ -127,6 +127,10 @@ ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas betwee
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
 ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
+ALTER TABLE api_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT ''; -- the only apps it is for, as JSON; '' = everything its person may do
+ALTER TABLE api_tokens ADD COLUMN level INTEGER NOT NULL DEFAULT 0; -- and the most it may do with them
+ALTER TABLE log_targets ADD COLUMN audit INTEGER NOT NULL DEFAULT 0; -- gets the activity list too
+ALTER TABLE log_targets ADD COLUMN audit_seen INTEGER NOT NULL DEFAULT 0; -- the last entry that arrived there
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side

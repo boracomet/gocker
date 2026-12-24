@@ -8,6 +8,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -75,6 +76,7 @@ type Service struct {
 	prime   time.Duration
 	wake    chan struct{} // a new watcher wants the faster pace
 	look    chan struct{} // somebody looks at the apps and wants newer figures
+	sources []prom.Source // see Export
 
 	mu       sync.Mutex
 	latest   Reading

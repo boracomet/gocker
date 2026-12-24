@@ -17,6 +17,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/store/storetest"
@@ -107,9 +108,22 @@ func TestDownAndUpAgain(t *testing.T) {
 		}
 	}
 	look("up", "")
+	page := func() string {
+		var out prom.Page
+		if err := w.s.Export(t.Context(), w.who, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := page(); !strings.Contains(got, `id="`+id+`"} 1`) || !strings.Contains(got, "gocker_check_response_seconds{") {
+		t.Error(got)
+	}
 	status.Store(503)
 	look("up", "") // once can be chance
 	look("down", core.EventSiteDown)
+	if got := page(); !strings.Contains(got, `id="`+id+`"} 0`) {
+		t.Error(got)
+	}
 	look("down", core.EventSiteDown)
 	status.Store(200)
 	look("up", core.EventSiteDown+" "+core.EventSiteUp)

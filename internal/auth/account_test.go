@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -434,5 +435,82 @@ func TestLocalTokenReplacesItsPredecessor(t *testing.T) {
 	}
 	if n := e.scan(`SELECT count(*) FROM api_tokens WHERE user_id = 'ayse'`); n != 2 {
 		t.Errorf("%d tokens, want 2", n)
+	}
+}
+
+// A key for some apps is worth nothing anywhere else, whoever made it.
+func TestTokenForSomeApps(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"app_blog", "app_shop", "app_api"} {
+		if err := e.s.store.CreateApp(t.Context(), core.App{ID: id, Slug: id[4:], Name: id[4:], Source: core.SourceImage, Driver: core.DriverDocker, CreatedBy: "ayse"}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := func(id string) core.App {
+		a, err := e.s.store.App(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	owner := e.login(e.addUser("ayse", core.RoleOwner))
+	for _, body := range []obj{
+		{"apps": []string{}, "level": "use"}, {"apps": []string{"app_gone"}, "level": "use"}, {"apps": []string{"app_blog", "app_blog"}, "level": "use"}, {"level": "use"},
+	} {
+		body["name"] = "x"
+		owner.want(400, "bad_apps", "POST", "/me/tokens", body)
+	}
+	owner.want(400, "bad_level", "POST", "/me/tokens", obj{"name": "x", "apps": []string{"app_blog"}})
+	owner.want(400, "bad_level", "POST", "/me/tokens", obj{"name": "x", "apps": []string{"app_blog"}, "level": "everything"})
+
+	who := func(token string) *core.Principal {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		p, err := e.s.Authenticate(r, "10.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	r := owner.want(200, "", "POST", "/me/tokens", obj{"name": "ci", "apps": []string{"app_blog", "app_shop"}, "level": "use"})
+	p := who(r.str("token"))
+	if p.LevelOn(app("app_blog")) != core.LevelUse || p.LevelOn(app("app_shop")) != core.LevelUse || p.LevelOn(app("app_api")) != core.LevelNone || p.RepoLevel("repo_1") != core.LevelNone {
+		t.Errorf("levels: %+v", p)
+	}
+	if p.IsOwner() || p.ReadOnly || len(p.Caps) != 0 || p.Can(core.CapAppsCreate) || !e.s.Still(t.Context(), p) {
+		t.Errorf("it kept rights of the owner: %+v", p)
+	}
+	ci := &client{e: e, bearer: r.str("token")}
+	ci.want(200, "", "GET", "/me", nil)
+	for _, route := range [][2]string{{"GET", "/users"}, {"GET", "/audit"}, {"GET", "/settings/security"}, {"GET", "/settings/oidc"}, {"DELETE", "/settings/oidc"}} {
+		ci.want(403, "forbidden", route[0], route[1], nil)
+	}
+	ci.want(403, "token_not_allowed", "GET", "/me/tokens", nil)
+	r = owner.want(200, "", "POST", "/me/tokens", obj{"name": "look", "apps": []string{"app_api"}, "level": "view", "readOnly": false})
+	if p := who(r.str("token")); !p.ReadOnly || p.LevelOn(app("app_api")) != core.LevelView {
+		t.Errorf("%+v", p)
+	}
+
+	// Never more than its person has, also when they have less later. An app that is gone takes its right along.
+	can := e.login(e.addUser("can", core.RoleDeveloper))
+	most := can.want(200, "", "POST", "/me/tokens", obj{"name": "all", "apps": []string{"app_blog"}, "level": "manage"}).str("token")
+	before := who(most)
+	if before.LevelOn(app("app_blog")) != core.LevelUse {
+		t.Errorf("more than its person: %+v", before)
+	}
+	e.exec(`UPDATE users SET role_id = 'viewer' WHERE id = 'can'`)
+	if p := who(most); p.LevelOn(app("app_blog")) != core.LevelView || e.s.Still(t.Context(), before) {
+		t.Errorf("the role changed, the key did not: %+v", p)
+	}
+	e.exec(`DELETE FROM apps WHERE id = 'app_blog'`)
+	if p := who(most); len(p.Grants) != 0 || len(p.Caps) != 0 {
+		t.Errorf("%+v", p)
+	}
+	list := owner.want(200, "", "GET", "/me/tokens", nil).items()
+	for _, x := range list {
+		if x := x.(obj); x["name"] == "ci" && (x["limited"] != true || x["level"] != "use" || len(x["apps"].([]any)) != 1) {
+			t.Errorf("%v", x)
+		}
 	}
 }

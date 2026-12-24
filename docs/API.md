@@ -56,7 +56,7 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `DELETE /me/oidc` *confirm* | → `{}` |
 | `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
 | `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
-| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, days}` (0 = never expires) → `{token, item}`; item `{id, name, readOnly, createdAt, lastUsedAt, expiresAt}` |
+| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, days, apps?, level?}` (0 days = never expires) → `{token, item}`; item `{id, name, readOnly, createdAt, lastUsedAt, expiresAt, limited, apps: [{id, name}], level}`. With `apps` (1 to 20 IDs) and `level` (`view`, `use` or `manage`) the key is for these apps only: it keeps none of the capabilities of its person, sees no other app and no repository, and never may more than its person does at that moment |
 
 People and roles *(users.manage)*
 
@@ -159,11 +159,23 @@ What was sent waits a day for its app and is then removed; at most 20 per person
 | `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}` |
 | `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}`; with `app`, `memoryTotal` and `diskTotal` are 0 for people without *monitoring.view* |
 | `GET /metrics/apps` | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit, netRx, netTx, diskRead, diskWrite}]}` only visible apps; the last four are bytes per second since the look before |
+| `GET /metrics/prometheus` *(monitoring.view)* | the text format of Prometheus, for other monitoring programs: `gocker_machine_*`, `gocker_self_*`, `gocker_app_*` (label `app` is the slug; only visible apps) and, with *alerts.manage*, `gocker_check_*`. Counters begin again when Gocker does. What was not measured is missing |
 | `GET /metrics/stream` *(monitoring.view)* | live: `sample` `Sample` every 2 seconds, sampled only while somebody watches |
 | `GET /alerts` *(monitoring.view)* | → `{rules: [{id, metric, threshold, forSeconds, appId, enabled, firing: bool, value}], history: [{ruleId, metric, appId, value, startedAt, resolvedAt}]}` |
 | `POST /alerts`, `PUT /alerts/:id`, `DELETE /alerts/:id` *(alerts.manage)* | `{metric: "cpu"\|"memory"\|"disk"\|"load", threshold, forSeconds, appId?, enabled}`; percent, `load` per core |
 
 `Sample`: `{at, cpu (0-100 of the whole machine), memUsed, diskUsed, netRx, netTx, diskRead, diskWrite (bytes per second), load1}`; for apps `cpu` is 100 per core and `diskUsed`, `load1` are 0. `diskRead` and `diskWrite` count whole disks, and stay 0 where the system or the engine does not count them. `load1` is 0 on Windows.
+
+## Logs to other services — `internal/drain`
+
+| Route *(settings.manage)* | Body → answer |
+|---|---|
+| `GET /log-targets` | → `{items: [{id, name, kind, address, apps: [id], audit: bool, enabled, createdAt, hasSecret, state: {sentAt, sent, lost, failing, error}\|null}]}`; no `apps` = all of them |
+| `POST /log-targets` *confirm*, `PUT /log-targets/:id` *confirm* | `{name, kind: "http"\|"loki"\|"syslog", address, secret?, apps, audit, enabled}` → `{id}`. A missing `secret` stays as it is, but 400 `secret_again` with another address. `audit` also sends the activity list and needs *audit.view* |
+| `DELETE /log-targets/:id` *confirm* | → `{}` |
+| `POST /log-targets/:id/test` | sends one line; 502 `not_delivered` tells what the other side said |
+
+Lines of apps wait in memory, at most 5,000 per place. Entries of the activity list wait in the database: each one is sent, in order, until the place takes it. They come as app `gocker`, service `audit`, and the line is JSON: `{id, who, ip, action, targetKind, targetId, detail}`.
 
 ## Security check — `internal/security`
 

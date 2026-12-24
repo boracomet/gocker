@@ -78,7 +78,7 @@ func (s *Service) Authenticate(r *http.Request, ip string) (*core.Principal, err
 		return nil, errMustTwoFactor
 	}
 	a.p.IP = ip
-	return a.p, loadGrants(r.Context(), s.store.DB, a.p)
+	return a.p, s.loadRights(r.Context(), a)
 }
 
 // access is a valid session or API token and the person it belongs to.
@@ -86,13 +86,16 @@ type access struct {
 	p                         *core.Principal // without grants, see loadGrants
 	twoFactor                 bool
 	lastUse, expires, confirm int64
+
+	only []string   // the apps an API token is for, nil = whatever its person may do
+	most core.Level // with them
 }
 
 const (
 	principalCols = `u.id, u.email, u.name, u.locale, u.role_id, ` + store.TwoFactorOn + `, r.caps`
 	sessionSelect = `SELECT s.last_seen_at, s.expires_at, s.confirmed_at, ` + principalCols + `
 		FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.id = u.role_id WHERE u.disabled = 0 AND s.id_hash = ?`
-	tokenSelect = `SELECT t.id, t.read_only, t.last_used_at, t.expires_at, ` + principalCols + `
+	tokenSelect = `SELECT t.id, t.read_only, t.last_used_at, t.expires_at, t.apps, t.level, ` + principalCols + `
 		FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN roles r ON r.id = u.role_id WHERE u.disabled = 0 AND `
 )
 
@@ -109,12 +112,40 @@ func (s *Service) loadSession(ctx context.Context, q querier, idHash string) (ac
 }
 
 func (s *Service) loadToken(ctx context.Context, where, value string) (access, error) {
-	a := access{p: &core.Principal{}}
-	err := a.scan(s.store.DB.QueryRowContext(ctx, tokenSelect+where, value), &a.p.TokenID, &a.p.ReadOnly, &a.lastUse, &a.expires)
+	a, only := access{p: &core.Principal{}}, ""
+	err := a.scan(s.store.DB.QueryRowContext(ctx, tokenSelect+where, value), &a.p.TokenID, &a.p.ReadOnly, &a.lastUse, &a.expires, &only, &a.most)
 	if err == nil && a.expires > 0 && a.expires <= s.now().UnixMilli() {
 		err = core.ErrUnauthorized
 	}
+	if err == nil && only != "" {
+		a.only = []string{}
+		err = json.Unmarshal([]byte(only), &a.only)
+	}
 	return a, err
+}
+
+// loadRights adds what somebody may do with single apps and repositories. A token for some apps keeps nothing of the
+// role but these apps: no right over the panel, no repository and no app that is made later. It never gets more than
+// its person has at this moment.
+func (s *Service) loadRights(ctx context.Context, a access) error {
+	if err := loadGrants(ctx, s.store.DB, a.p); err != nil || a.only == nil {
+		return err
+	}
+	grants := []core.Grant{}
+	for _, id := range a.only {
+		app, err := s.store.App(ctx, id)
+		if errors.Is(err, core.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if l := min(a.p.LevelOn(app), a.most); l > core.LevelNone {
+			grants = append(grants, core.Grant{Kind: core.GrantApp, TargetID: id, Level: l})
+		}
+	}
+	a.p.Caps, a.p.Grants = nil, grants
+	return nil
 }
 
 func (a *access) scan(row *sql.Row, first ...any) error {
