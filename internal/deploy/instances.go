@@ -460,6 +460,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	s.forgetApp(ctx, app.ID)
 	s.mu.Lock()
 	delete(s.lanes, app.ID)
+	delete(s.looks, app.ID)
 	s.mu.Unlock()
 	s.applyRoutes(ctx)
 	s.leadNoLonger(names)

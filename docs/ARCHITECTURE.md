@@ -78,6 +78,12 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
 
+## Previews of pull requests
+
+`internal/deploy/previews.go` asks `internal/gitsrc` once a minute, and soon after a webhook, which requests into an app's branch are open, and makes the previews fit: a missing one is created as an app of its own (`App.Preview`), one whose request is closed is deleted with its data. An answer that does not come closes nothing, and when the list is too long to be read to its end, each missing request is asked for by its number first.
+
+Nobody has looked at the code of a request yet, and it runs. So a preview gets no secret, no address with a password in it, no variable that contains the name of another app and no secret config file, unless somebody chose that for previews. This is decided each time a version starts (`Store.PreviewEnv`), so a secret that is added to the app later stays out as well. Requests from forks get no preview, because anybody can open one. Apps that run directly on the machine, or that may use it, cannot have any. Whoever may see an app sees its previews; a password in front of it stands in front of them too.
+
 ## Names and certificates
 
 A host is looked up in the table of the proxy as it is, then with its first part replaced by a star. A star never covers a name under which the panel is opened, because browsers would send the panel's cookies to the app.

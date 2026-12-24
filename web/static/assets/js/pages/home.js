@@ -4,6 +4,7 @@ import { h, fill, btn, card, meter, skeleton } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can } from '../main.js';
 import { arrivalHint } from './move.js';
+import { withoutPreviews } from './previews.js';
 import { appState, appIcon, deployState, deployTitle, deployMeta } from '../parts.js';
 
 export default async function home({ signal, refresh }) {
@@ -17,7 +18,7 @@ export default async function home({ signal, refresh }) {
     can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, new Promise((done) => setTimeout(done, 300))]),
     can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null,
   ]);
-  const items = apps.items, bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
+  const [items] = withoutPreviews(apps.items), bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
 
   const name = state.me.name.split(' ')[0];
   const [title, text] = !items.length ? [t('Hello {0}, what shall we put online?', 'Merhaba {0}, neyi yayına alalım?', name), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
@@ -101,7 +102,7 @@ export function watchUsage(signal) {
   look();
 }
 
-export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image, a.serverName && ' · ' + a.serverName))), a.tags.length > 0 && h('div', { class: 'row', style: 'gap:.35rem' }, a.tags.map((x) => h('span', { class: 'tag' }, x))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))), usageRow(a.id));
+export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + a.id }, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, appIcon(a), h('div', { class: 'grow' }, h('h3', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, a.preview.title || (a.url ? a.url.replace(/^https?:\/\//, '') : a.repoName || a.image), a.serverName && ' · ' + a.serverName))), a.tags.length > 0 && h('div', { class: 'row', style: 'gap:.35rem' }, a.tags.map((x) => h('span', { class: 'tag' }, x))), h('div', { class: 'between' }, appState(a), a.current && h('span', { class: 'small faint' }, t('version {0}', 'sürüm {0}', a.current.number))), usageRow(a.id));
 
 // Keeping "Only this machine" is a choice too. The access page remembers here that it was made.
 const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };

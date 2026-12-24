@@ -85,7 +85,7 @@ func (s *Service) checkFile(ctx context.Context, app *core.App, vols []core.Volu
 	if len(vols) > 0 && app.Copies > 1 {
 		return errDataCopies
 	}
-	files, err := s.st.ConfigFiles(ctx, app.ID)
+	files, err := s.st.StartFiles(ctx, *app)
 	for _, one := range files {
 		if err := apart(nil, vols, one.Path); err != nil {
 			return err
@@ -108,7 +108,7 @@ func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.In
 		return spec, err
 	}
 	spec.Env = f.WithEnv(spec.Env)
-	spec.Files, err = s.st.ConfigFiles(ctx, spec.App.ID)
+	spec.Files, err = s.st.StartFiles(ctx, spec.App)
 	return spec, err
 }
 

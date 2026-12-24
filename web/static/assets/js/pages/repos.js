@@ -55,7 +55,7 @@ export default async function repos({ params, query, signal, refresh }) {
     h('ol', { class: 'steps' },
       h('li', null, h('h3', null, t('Confirm the connection', 'Bağlantıyı onaylayın')), h('p', { class: 'muted' }, t('GitHub opens. Press “Create GitHub App” there.', 'GitHub açılır. Orada “Create GitHub App” düğmesine basın.'))),
       h('li', null, h('h3', null, t('Choose the repositories', 'Depoları seçin')), h('p', { class: 'muted' }, t('Press “Install” and choose all of them or only some. Then you come back here by yourself.', '“Install” düğmesine basıp hepsini ya da yalnızca bazılarını seçin. Sonra kendiliğinden buraya dönersiniz.')))),
-    h('p', { class: 'small muted' }, t('Gocker may only read the code. The connection belongs to you, and you can end it on GitHub at any time.', 'Gocker kodu yalnızca okuyabilir. Bağlantı size aittir, istediğiniz zaman GitHub\'da sonlandırabilirsiniz.')));
+    h('p', { class: 'small muted' }, t('Gocker may only read the code and its pull requests. The connection belongs to you, and you can end it on GitHub at any time.', 'Gocker kodu ve pull request’leri yalnızca okuyabilir. Bağlantı size aittir, istediğiniz zaman GitHub\'da sonlandırabilirsiniz.')));
   });
 
   // Accounts from before 0.3 were connected with a key. It can still be renewed.

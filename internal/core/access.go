@@ -140,9 +140,9 @@ func (p *Principal) EnvironmentLevel(e Environment) Level {
 // ProjectLevel is the access to a whole project.
 func (p *Principal) ProjectLevel(id string) Level { return p.level(GrantProject, id) }
 
-// GrantedOn is what the role gives on app a, whoever created it.
+// GrantedOn is what the role gives on app a, whoever created it. A preview belongs to those who have its app.
 func (p *Principal) GrantedOn(a App) Level {
-	return max(p.AppLevel(a.ID, a.RepoID), p.EnvironmentLevel(Environment{ID: a.EnvironmentID, ProjectID: a.ProjectID}))
+	return max(p.AppLevel(a.ID, a.RepoID), p.level(GrantApp, a.Preview.Of), p.EnvironmentLevel(Environment{ID: a.EnvironmentID, ProjectID: a.ProjectID}))
 }
 
 // LevelOn is what this person may do with app a. Whoever created an app manages it, but only as long as their

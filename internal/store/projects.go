@@ -157,11 +157,20 @@ func (s *Store) GivenEnv(ctx context.Context, environmentID string) ([]core.EnvV
 	return under(near, far), err
 }
 
-// StartEnv returns every variable an app starts with: its own, then those of its environment and its project.
+// StartEnv returns every variable an app starts with: its own, then those of its environment and its project. A preview
+// has its own, then those that the app it is a copy of lets it have.
 func (s *Store) StartEnv(ctx context.Context, app core.App) ([]core.EnvVar, error) {
 	own, err := s.Env(ctx, app.ID)
 	if err != nil {
 		return nil, err
+	}
+	if app.Preview.Of != "" {
+		from, rules, ok, err := s.sourceOf(ctx, app)
+		if err != nil || !ok {
+			return own, err
+		}
+		given, _, err := s.PreviewEnv(ctx, from, rules)
+		return under(own, given), err
 	}
 	given, err := s.GivenEnv(ctx, app.EnvironmentID)
 	return under(own, given), err

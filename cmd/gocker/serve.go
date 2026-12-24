@@ -232,7 +232,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	})
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
-		Store: st, Drivers: drivers, Source: git, Code: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
+		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
 		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)

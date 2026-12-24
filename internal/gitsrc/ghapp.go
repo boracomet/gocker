@@ -93,7 +93,7 @@ func (s *Service) startApp(c *gin.Context) {
 		target = githubWeb + "/organizations/" + in.Organisation + "/settings/apps/new"
 	}
 	back := panelAddress(c) + "/"
-	rights := gin.H{"contents": "read", "metadata": "read"}
+	rights := gin.H{"contents": "read", "metadata": "read", "pull_requests": "read"}
 	if s.hookBase() != "" { // only a panel that GitHub can reach has a use for webhooks
 		rights["repository_hooks"] = "write"
 	}

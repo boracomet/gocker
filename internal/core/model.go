@@ -65,6 +65,7 @@ type App struct {
 	UpdatedAt     int64   `json:"updatedAt"`
 
 	Compose Compose `json:"compose"` // only with DriverCompose
+	Preview Preview `json:"preview"` // only of a copy for a change request
 }
 
 // Project keeps apps together that belong together. Each environment is one place where they run, such as the live one

@@ -25,6 +25,7 @@ type Options struct {
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Source    core.SourceFetcher
 	Code      core.CodeKeeper // code that people sent themselves
+	Changes   core.ChangeLister
 	Router    core.Router
 	Proxy     ProxyInfo
 	Bus       *events.Bus
@@ -99,6 +100,9 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
+	looks    map[string]look // what the last look at the change requests of an app found
+	lookSoon chan struct{}   // look at them now
+
 	soon chan struct{} // the periodic check should look now
 
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
@@ -128,6 +132,8 @@ func New(o Options) *Service {
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
 		soon:     make(chan struct{}, 1),
+		looks:    map[string]look{},
+		lookSoon: make(chan struct{}, 1),
 
 		routeStale: true, // the proxy knows nothing yet
 	}
@@ -162,6 +168,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.recover(ctx)
 	close(s.ready)
 	s.reconcile(ctx)
+	s.spawn(s.watchChanges)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
 	var thawed, renewed time.Time
@@ -222,6 +229,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.PATCH("/apps/:id/notice", s.patchNotice)
 	api.GET("/apps/:id/release", s.getRelease)
 	api.PATCH("/apps/:id/release", s.patchRelease)
+	api.GET("/apps/:id/previews", s.getPreviews)
+	api.PUT("/apps/:id/previews", httpx.Need(core.CapAppsCreate), s.putPreviews)
 	api.GET("/projects", s.listProjects)
 	api.POST("/projects", httpx.Need(core.CapSettings), s.createProject)
 	api.PATCH("/projects/:id", s.renameGroup(true))

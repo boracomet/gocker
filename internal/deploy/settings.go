@@ -218,6 +218,13 @@ func (s *Service) getEnv(c *gin.Context) {
 		return
 	}
 	given, err := s.st.GivenEnv(c.Request.Context(), app.EnvironmentID)
+	if app.Preview.Of != "" { // what its app lets it have
+		if given, err = s.st.StartEnv(c.Request.Context(), app); err == nil {
+			given = slices.DeleteFunc(given, func(v core.EnvVar) bool {
+				return slices.ContainsFunc(env, func(o core.EnvVar) bool { return o.Key == v.Key })
+			})
+		}
+	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return

@@ -104,11 +104,18 @@ func (s *Service) deleteApp(c *gin.Context) {
 		return
 	}
 	ctx, data := c.Request.Context(), c.Query("data") == "1"
+	if app.Preview.Of != "" {
+		if err := s.skipRequest(ctx, app); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
 	if err := s.Delete(ctx, app, data); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	s.o.Audit.Record(ctx, p, "app.delete", "app", app.ID, map[string]any{"name": app.Name, "data": data})
+	s.LookAtChanges() // its previews go too, and a place may be free
 	httpx.OK(c, nil)
 }
 

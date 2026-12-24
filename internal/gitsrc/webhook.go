@@ -205,6 +205,7 @@ func (s *Service) receivePush(repoID string, body []byte) error {
 		s.lookAgain(s.state(repoID), true)
 		return nil
 	}
+	s.tellOfChanges() // a request may have come with it, or ended with the branch
 	branch, ok := strings.CutPrefix(p.Ref, headsPrefix)
 	if !ok || p.Deleted || !validSHA(p.After) || strings.Trim(p.After, "0") == "" || checkBranch(branch) != nil {
 		return nil // a tag, or a branch that was deleted

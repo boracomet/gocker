@@ -4,6 +4,7 @@ import { h, fill, btn, head, empty, keepFocus } from '../ui.js';
 import { can } from '../main.js';
 import { appCard, watchApps, watchUsage } from './home.js';
 import { allProjects } from './projects.js';
+import { withoutPreviews } from './previews.js';
 
 let query = '', tag = ''; // kept while the page refreshes itself
 
@@ -16,11 +17,12 @@ export default async function apps({ signal, refresh }) {
     if (!all.includes(tag)) tag = '';
     fill(tags, all.length > 0 && ['', ...all].map((x) => h('button', { type: 'button', class: 'btn s ' + (x === tag ? 'primary' : 'quiet'), 'aria-pressed': String(x === tag), onclick: (e) => { tag = x; const at = [...tags.children].indexOf(e.currentTarget); draw(); tags.children[at]?.focus(); } }, x || t('All', 'Tümü'))));
     tags.hidden = !all.length;
-    const found = items.filter((a) => (!tag || a.tags.includes(tag)) && [a.name, a.url, a.repoName, a.in, ...a.tags].join(' ').toLocaleLowerCase().includes(q));
+    const [found, previews] = withoutPreviews(items.filter((a) => (!tag || a.tags.includes(tag)) && [a.name, a.url, a.repoName, a.in, ...a.tags].join(' ').toLocaleLowerCase().includes(q)));
     const grid = (part) => h('div', { class: 'grid' }, part.map(appCard));
     const places = projects.flatMap((p) => p.environments.map((e) => [`${p.name} / ${e.name}`, found.filter((a) => a.environmentId === e.id)])).filter(([, part]) => part.length);
     const rest = found.filter((a) => !projects.some((p) => p.environments.some((e) => e.id === a.environmentId)));
-    fill(list, places.length ? [...places, [t('In no project', 'Hiçbir projede'), rest]].map(([name, part]) => part.length > 0 && h('section', { class: 'stack-s' }, h('h2', { class: 'break' }, name), grid(part))) : grid(found));
+    const section = ([name, part]) => part.length > 0 && h('section', { class: 'stack-s' }, h('h2', { class: 'break' }, name), grid(part));
+    fill(list, places.length ? [...places, [t('In no project', 'Hiçbir projede'), rest]].map(section) : grid(found), section([t('Previews of pull requests', 'Pull request önizlemeleri'), previews]));
     refocus();
   };
   // Only the list is drawn again, so typing in the search is not interrupted.

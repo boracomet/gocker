@@ -3,13 +3,11 @@ package deploy
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/boracomet/gocker/internal/appfile"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 )
@@ -62,6 +60,9 @@ func (s *Service) duplicate(ctx context.Context, p *core.Principal, from core.Ap
 	if from.Compose.Project != "" {
 		return made, errAdopted
 	}
+	if from.Preview.Of != "" {
+		return made, errIsPreview
+	}
 	if err := onHost(p, from); err != nil {
 		return made, err
 	}
@@ -70,12 +71,8 @@ func (s *Service) duplicate(ctx context.Context, p *core.Principal, from core.Ap
 			return made, err
 		}
 	}
-	d := draft{app: from}
-	if d.vols, err = s.st.Volumes(ctx, from.ID); err != nil {
-		return made, err
-	}
-	// What gocker.yaml decides comes with the code again, so the copy gets the settings from the panel.
-	if d.vols, err = (appfile.File{}).Apply(&d.app, d.vols); err != nil {
+	d, err := s.likeness(ctx, from)
+	if err != nil {
 		return made, err
 	}
 	if d.env, err = s.st.Env(ctx, from.ID); err != nil {
@@ -86,10 +83,9 @@ func (s *Service) duplicate(ctx context.Context, p *core.Principal, from core.Ap
 			return made, err
 		}
 	}
-	a, now := &d.app, core.Now()
-	a.ID, a.Name, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt = core.NewID("app"), b.Name, "", p.UserID, now, now
+	a := &d.app
+	a.Name, a.CreatedBy = b.Name, p.UserID
 	a.Desired = core.StateStopped // so new code does not start it either, until somebody publishes it
-	a.Copies, a.NoIndex = 1, true // two sites with the same pages confuse search engines
 	if b.Branch != "" && a.Source == core.SourceGit {
 		a.Branch = b.Branch
 	}
@@ -118,14 +114,8 @@ func (s *Service) copyRest(ctx context.Context, p *core.Principal, from, made co
 	if err != nil {
 		return err
 	}
-	guards, err := s.st.Guards(ctx, from.ID)
-	if err != nil {
+	if err := s.copyGuard(ctx, from, made); err != nil {
 		return err
-	}
-	if g, ok := guards[from.ID]; ok { // a copy is never more open than the app
-		if err := s.st.SetGuard(ctx, made.ID, g); err != nil {
-			return err
-		}
 	}
 	if from.Source == core.SourceUpload {
 		return s.o.Code.Copy(ctx, from.ID, made.ID, p.UserID)
@@ -149,9 +139,8 @@ func (s *Service) reaches(ctx context.Context, p *core.Principal, app core.App) 
 		if a.ID == app.ID {
 			continue
 		}
-		host := regexp.MustCompile(`(?:^|[@/,])` + regexp.QuoteMeta(a.Slug) + `(?:$|[:/,?])`)
 		for _, v := range env {
-			if host.MatchString(v.Value) {
+			if core.LeadsTo(v.Value, a.Slug) {
 				out = append(out, reaches{v.Key, a.Name})
 			}
 		}

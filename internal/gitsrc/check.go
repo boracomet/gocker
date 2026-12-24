@@ -269,17 +269,18 @@ func (s *Service) check(ctx context.Context, st *repoState, id string, q checkRe
 	if err != nil {
 		return res, err
 	}
-	follow := map[string]bool{} // branch → does an app follow it?
+	follow, lasting := map[string]bool{}, map[string]bool{} // branch → does an app follow it, and one that is no preview?
 	for _, a := range apps {
 		if b := branchOf(a, r.Repo); (q.manual || follows(a)) && (q.branch == "" || q.branch == b) {
 			follow[b] = follow[b] || follows(a)
+			lasting[b] = lasting[b] || a.Preview.Of == ""
 		}
 	}
 	if len(follow) == 0 {
 		if !q.manual {
 			return res, nil
 		}
-		follow[r.DefaultBranch] = false // nothing to update, but the person learns whether the connection works
+		follow[r.DefaultBranch], lasting[r.DefaultBranch] = false, true // nothing to update, but the person learns whether the connection works
 	}
 	// Read what we know before asking: if a webhook changes it meanwhile, our answer is the older one and loses.
 	known, err := s.heads(ctx, id)
@@ -305,7 +306,9 @@ func (s *Service) check(ctx context.Context, st *repoState, id string, q checkRe
 	for _, b := range names {
 		sha, was := fresh[b], known[b]
 		if sha == "" {
-			problem = errBranchMissing(b).Message
+			if lasting[b] { // else its request was just closed, and the preview goes too
+				problem = errBranchMissing(b).Message
+			}
 			continue
 		}
 		moved := was != "" && was != sha

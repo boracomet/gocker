@@ -196,6 +196,10 @@ ALTER TABLE new_grants RENAME TO role_grants;
 CREATE TABLE group_env ( -- variables that every app in a project or an environment gets
   owner TEXT NOT NULL, key TEXT NOT NULL, value_enc TEXT NOT NULL, secret INTEGER NOT NULL, build INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (owner, key)
+) STRICT;
+ALTER TABLE apps ADD COLUMN preview TEXT NOT NULL DEFAULT ''; -- of a copy for a change request: core.Preview as JSON
+CREATE TABLE app_previews ( -- apps that get a copy for every open change request
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, rules_enc TEXT NOT NULL -- core.PreviewRules as JSON
 ) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.

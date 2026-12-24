@@ -189,12 +189,12 @@ func TestConnectOnGitHub(t *testing.T) {
 	if name := m["name"].(string); !strings.HasPrefix(name, "Gocker ") || len(name) > 34 {
 		t.Errorf("name %q", name)
 	}
-	if rights["contents"] != "read" || rights["metadata"] != "read" || rights["repository_hooks"] != "write" || len(rights) != 3 {
+	if rights["contents"] != "read" || rights["metadata"] != "read" || rights["repository_hooks"] != "write" || rights["pull_requests"] != "read" || len(rights) != 4 {
 		t.Errorf("rights %v", rights)
 	}
 	b.base = "" // GitHub cannot reach this panel
 	action, _, m = b.start(`{"organisation":" Acme-Corp "}`, "https://panel.example.com")
-	if rights = m["default_permissions"].(map[string]any); len(rights) != 2 || action != "https://github.com/organizations/Acme-Corp/settings/apps/new" || m["redirect_url"] != "https://panel.example.com/" {
+	if rights = m["default_permissions"].(map[string]any); len(rights) != 3 || action != "https://github.com/organizations/Acme-Corp/settings/apps/new" || m["redirect_url"] != "https://panel.example.com/" {
 		t.Errorf("%s %v", action, m)
 	}
 	b.wantFail("POST", "/git/github/start", `{"organisation":"a/../b"}`, 400, "organisation_invalid")

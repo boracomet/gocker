@@ -22,6 +22,7 @@ const (
 	needMetadata need = iota // every token has it for the repositories it was given
 	needContents
 	needWebhooks
+	needChanges
 )
 
 // apiError is the technical side of a refused GitHub request. It is logged, never shown.
@@ -109,9 +110,18 @@ func permissionText(n need, token string) core.Text {
 				"This connection may not set up webhooks, because GitHub could not reach your panel when you made it. Gocker still checks the branch by itself. If you want webhooks, disconnect the account and connect GitHub again.",
 				"Bu bağlantının webhook kurma izni yok, çünkü siz bağlarken GitHub panelinize ulaşamıyordu. Gocker dalı yine kendisi kontrol eder. Webhook istiyorsanız hesabın bağlantısını kesip GitHub'ı yeniden bağlayın.")
 		}
+		if n == needChanges {
+			return core.T(
+				"This connection may not see pull requests, because it was made before Gocker could show previews. Disconnect the account and connect GitHub again.",
+				"Bu bağlantının pull request'leri görme izni yok, çünkü Gocker önizleme gösterebilmeden önce kuruldu. Hesabın bağlantısını kesip GitHub'ı yeniden bağlayın.")
+		}
 		return errAppNotFound.Message
 	}
 	switch n {
+	case needChanges:
+		return core.T(
+			"The GitHub token may not see the pull requests of this repository. Open the token on GitHub and set Repository permissions → Pull requests to “Read-only”.",
+			"GitHub anahtarının bu deponun pull request'lerini görme izni yok. GitHub'da anahtarı açıp Repository permissions → Pull requests iznini “Read-only” yapın.")
 	case needContents:
 		return core.T(
 			"The GitHub token may not read the code of this repository. Open the token on GitHub, set Repository permissions → Contents to “Read-only”, and make sure this repository is selected. If it belongs to an organisation, one of its owners may still have to approve the token.",

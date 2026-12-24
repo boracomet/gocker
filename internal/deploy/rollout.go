@@ -142,7 +142,11 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	if r.app, err = s.st.App(ctx, r.d.AppID); err != nil {
 		return err
 	}
-	behind, err := s.readShared(ctx, r.app.ID)
+	from := r.app.ID
+	if r.app.Preview.Of != "" { // its variables come from there
+		from = r.app.Preview.Of
+	}
+	behind, err := s.readShared(ctx, from)
 	if err != nil {
 		return err
 	}

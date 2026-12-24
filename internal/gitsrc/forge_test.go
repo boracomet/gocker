@@ -41,6 +41,7 @@ type site struct {
 	token string
 	hooks map[string]map[string]any
 	calls []string
+	more  map[string]any // answers to further questions, by path
 }
 
 func newSite(t *testing.T, b *bench, kind string) *site {
@@ -89,6 +90,8 @@ func (s *site) api(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !ok:
 		reply(404, nil)
+	case s.more[path] != nil:
+		reply(200, s.more[path])
 	case path == "/user":
 		reply(200, user)
 	case path == "/projects" || path == "/user/repos":
