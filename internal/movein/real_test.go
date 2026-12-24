@@ -195,6 +195,12 @@ func TestRealPanel(t *testing.T) {
 		t.Errorf("a wrong key: %v", err)
 	}
 
+	if spent := os.Getenv("GOCKER_MOVEIN_SPENT"); spent != "" { // a key that may not ask any more
+		if _, err := Read(ctx, which, at, spent, nil); err == nil || !strings.Contains(err.Error(), "panel_slow") {
+			t.Errorf("a key without requests left: %v", err)
+		}
+	}
+
 	run := func(cmd string) string {
 		t.Helper()
 		out, err := exec.CommandContext(ctx, "bash", "-ec", cmd).CombinedOutput()

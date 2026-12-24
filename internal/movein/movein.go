@@ -103,8 +103,8 @@ var (
 		"The other panel holds more than %d apps. Use a key that sees only some of them.",
 		"Öteki panelde %d uygulamadan fazlası var. Yalnızca bir kısmını gören bir anahtar kullanın.", maxItems))
 	errSlow = core.Unavailable("panel_slow", core.T(
-		"The other panel allows only a few requests at a time. Please try again in some minutes.",
-		"Öteki panel aynı anda az sayıda isteğe izin veriyor. Lütfen birkaç dakika sonra tekrar deneyin."))
+		"The other panel allows this key only a few requests. Try again in some minutes, or make a key there without that limit.",
+		"Öteki panel bu anahtarla az sayıda isteğe izin veriyor. Birkaç dakika sonra yeniden deneyin ya da orada bu sınırı olmayan bir anahtar oluşturun."))
 )
 
 // Read asks the panel for its apps. Only those that want tells are asked about in detail; the others keep just their

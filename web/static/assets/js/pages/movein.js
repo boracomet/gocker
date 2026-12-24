@@ -18,7 +18,7 @@ export default async function movein({ signal }) {
     const how = h('div');
     const tell = (panel) => fill(how, h('p', { class: 'small muted' }, panel === 'coolify'
       ? t('You make the key in Coolify under Keys & Tokens → API tokens, with the permissions read and read:sensitive. The API has to be switched on in its settings.', 'Anahtarı Coolify’da Keys & Tokens → API tokens bölümünde, read ve read:sensitive izinleriyle oluşturursunuz. API’nin ayarlardan açılmış olması gerekir.')
-      : t('You make the key in Dokploy under Settings → Profile → API/CLI Keys.', 'Anahtarı Dokploy’da Settings → Profile → API/CLI Keys bölümünde oluşturursunuz.')));
+      : t('You make the key in Dokploy under Settings → Profile → API/CLI Keys. Leave the limit of requests switched off there.', 'Anahtarı Dokploy’da Settings → Profile → API/CLI Keys bölümünde oluşturursunuz. Oradaki istek sınırını kapalı bırakın.')));
     tell(from.panel);
     fill(body, !docker?.available && note('warn', tx(docker?.problem) || t('Docker was not found. Apps from another panel need it.', 'Docker bulunamadı. Başka bir panelden gelen uygulamalar ona ihtiyaç duyar.')),
       card(null, form({ class: 'narrow', label: t('Show what is there', 'Orada ne var, göster'), onsubmit: async (v) => {

@@ -241,7 +241,13 @@ jobs:
           ask() { curl -sS -b /tmp/jar -c /tmp/jar -H "Origin: $at" -H 'Content-Type: application/json' "$@"; }
           ask -d "{\"email\":\"maker@example.com\",\"password\":\"$password\",\"name\":\"maker\",\"lastName\":\"test\"}" $at/api/auth/sign-up/email | cut -c1-300
           org=$(ask $at/api/auth/organization/list | jq -r '.[0].id')
-          ask -d "{\"name\":\"test\",\"metadata\":{\"organizationId\":\"$org\"}}" $at/api/user.createApiKey > /tmp/key.json
-          key=$(jq -r '.key // empty' /tmp/key.json); echo "::add-mask::$key"
+          key() { ask -d "{\"name\":\"test\",\"metadata\":{\"organizationId\":\"$org\"}$1}" $at/api/user.createApiKey > /tmp/key.json; jq -r '.key // empty' /tmp/key.json; }
+          key=$(key ',"rateLimitEnabled":false'); echo "::add-mask::$key"
           [ -n "$key" ] || { cat /tmp/key.json; exit 1; }
+          spent=$(key ''); echo "::add-mask::$spent" # a key with the limit it gets when nobody chooses one
+          for i in $(seq 40); do
+            code=$(curl -s -D /tmp/head -o /tmp/body -w '%{http_code}' -H "x-api-key: $spent" $at/api/project.all)
+            [ "$code" = 200 ] || { echo "request $i:"; cat /tmp/head; head -c 400 /tmp/body; break; }
+          done
+          [ "$code" = 429 ] && export GOCKER_MOVEIN_SPENT=$spent
           GOCKER_MOVEIN_TEST=dokploy GOCKER_MOVEIN_URL=$at GOCKER_MOVEIN_KEY=$key go test -count=1 -timeout 15m -v -run TestRealPanel ./internal/movein || { docker service ls; docker service logs --tail 40 dokploy; exit 1; }
