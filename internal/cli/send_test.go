@@ -104,6 +104,18 @@ func TestCreateFromFolder(t *testing.T) {
 	}
 }
 
+// homeLink is another way to write the home folder; where there are no links, the folder itself.
+func homeLink(t *testing.T) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link := filepath.Join(t.TempDir(), "me"); os.Symlink(home, link) == nil {
+		return link
+	}
+	return home
+}
+
 func TestCreateMakesNothing(t *testing.T) {
 	f := newFake(t)
 	signIn(t, f)
@@ -113,7 +125,7 @@ func TestCreateMakesNothing(t *testing.T) {
 	gocker(t, "create", "blog", dir).want(t, 1, "There is an app called Blog already", "gocker deploy blog")
 	gocker(t, "create", "Site", filepath.Join(dir, "none")).want(t, 1, "There is no folder or file called")
 	gocker(t, "create", "Site", empty).want(t, 1, "There are no files to send")
-	gocker(t, "create", "Site", os.Getenv("HOME")).want(t, 1, "is not the folder of a project")
+	gocker(t, "create", "Site", homeLink(t)).want(t, 1, "is not the folder of a project")
 	f.json("POST /uploads", arrived+`{"dockerfile":true}}`)
 	gocker(t, "create", "Site", dir, "--no-container").want(t, 1, "without a container")
 	f.json("POST /uploads", arrived+"null}")

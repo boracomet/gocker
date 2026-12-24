@@ -154,6 +154,16 @@ func (s *session) deployCode(ctx context.Context, app appView, from string, noWa
 	return s.publish(ctx, app, "/deploy", hurried(map[string]any{"uploadId": got.Item.ID}, anyway), noWait)
 }
 
+// isHome also knows the home folder by another spelling: Windows does not care for capitals, and a link may lead there.
+func isHome(folder os.FileInfo) bool {
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	home, err := os.Stat(dir)
+	return err == nil && os.SameFile(home, folder)
+}
+
 // sendCode sends a folder, or a packed file just as it is.
 func (s *session) sendCode(ctx context.Context, from, appID string) (sent, error) {
 	at, err := os.Stat(from)
@@ -170,7 +180,7 @@ func (s *session) sendCode(ctx context.Context, from, appID string) (sent, error
 	}
 	var body io.ReadCloser
 	if at.IsDir() {
-		if home, err := os.UserHomeDir(); abs == filepath.Dir(abs) || (err == nil && abs == filepath.Clean(home)) {
+		if abs == filepath.Dir(abs) || isHome(at) {
 			return sent{}, problem("whole_home", "%s is not the folder of a project. Go into your project first, or name its folder.", "%s bir projenin klasörü değil. Önce projenizin içine girin ya da klasörünü yazın.", word(abs))
 		}
 		files, err := scan.Files(ctx, abs, func(base string) bool { return gitsrc.LeftOut(base) || gitsrc.OwnEnv(base) })

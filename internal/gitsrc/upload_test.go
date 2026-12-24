@@ -73,7 +73,7 @@ func tree(t *testing.T, packed []byte) map[string]string {
 			}
 		case d.Type()&fs.ModeSymlink != 0:
 			to, _ := os.Readlink(p)
-			out[name] = "-> " + to
+			out[name] = "-> " + filepath.ToSlash(to)
 		default:
 			b, err := os.ReadFile(p)
 			out[name] = string(b)

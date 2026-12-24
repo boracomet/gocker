@@ -123,7 +123,7 @@ type result struct {
 // home gives a test its own configuration folder and an English terminal.
 func home(t *testing.T) {
 	dir := t.TempDir()
-	for _, v := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+	for _, v := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(v, dir)
 	}
 	for _, v := range []string{"GOCKER_URL", "GOCKER_TOKEN", "SUDO_UID"} {
