@@ -127,6 +127,7 @@ async function route() {
     shown = null;
     fill(main, view);
     fill(view, head(e.status === 404 ? t('Not found', 'Bulunamadı') : t('This page could not be opened', 'Bu sayfa açılamadı')), note('bad', e.message), h('div', { class: 'row' }, btn(t('Try again', 'Tekrar dene'), () => (e.reload ? location.reload() : route()), { icon: 'restart' }), btn(t('Go to overview', 'Genel bakışa git'), null, { href: '#/', kind: 'quiet' })));
+    document.title = view.querySelector('h1').textContent + ' · Gocker';
   }
 }
 

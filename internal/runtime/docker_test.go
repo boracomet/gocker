@@ -812,8 +812,13 @@ func TestDockerKeepsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.opts.Dial = func(context.Context) (net.Conn, error) { return nil, errors.New("not asked again") } // on Linux too
 	if apart, err := d.KeepsApart(bg); err != nil || apart {
 		t.Errorf("Docker Desktop: %v %v", apart, err)
+	}
+	off := NewDocker(DockerOptions{Host: "unix://" + filepath.Join(t.TempDir(), "none.sock"), Dir: t.TempDir()})
+	if apart, err := off.KeepsApart(bg); apart || (err != nil) != ownKernel(goruntime.GOOS) {
+		t.Errorf("while the engine is off: %v %v", apart, err)
 	}
 
 	f = newFakeEngine(t)

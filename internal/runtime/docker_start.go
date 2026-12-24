@@ -474,11 +474,14 @@ var errOldPodman = core.Unavailable("podman_too_old", core.T(
 // not so on a Mac or Windows, where a container reaches whatever listens on the computer itself, and with Docker
 // Desktop, which also lets it into other networks.
 func (d *Docker) KeepsApart(ctx context.Context) (bool, error) {
+	if d.opts.Dial == nil && !ownKernel(goruntime.GOOS) {
+		return false, nil // known also while the engine is off
+	}
 	e, _, err := d.connect(ctx)
 	if err != nil {
 		return false, err
 	}
-	return !e.desktop && (d.opts.Dial != nil || ownKernel(goruntime.GOOS)), nil
+	return !e.desktop, nil
 }
 
 // ownKernel tells whether containers run directly on this system, and not in a small virtual machine.
