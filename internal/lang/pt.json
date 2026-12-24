@@ -3774,6 +3774,7 @@
 "Visitors had to give a password. Set that again under Addresses → Who can open it.": "Os visitantes precisavam informar uma senha. Defina isso de novo em “Endereços → Quem pode abrir”.",
 "Visitors of this name then see that there is nothing.": "Os visitantes deste nome veem então que não há nada.",
 "Visitors reach the app, but without the lock symbol: Gocker cannot use the port for encrypted connections (443) on this machine.": "Os visitantes acessam o app, mas sem o símbolo do cadeado: o Gocker não consegue usar a porta de conexões criptografadas (443) nesta máquina.",
+"Visitors reach these containers through the web server of the old panel, but it does not know them as apps: {0}. They stay where they are, and their addresses stop working when Gocker takes over.": "Os visitantes chegam a estes contêineres pelo servidor web do painel antigo, mas ele não os conhece como aplicativos: {0}. Eles ficam onde estão, e seus endereços param de funcionar quando o Gocker assume.",
 "Visitors reach your apps only through Gocker's proxy.": "Os visitantes só chegam aos seus apps pelo proxy do Gocker.",
 "Visitors see": "Os visitantes veem",
 "Visitors see the maintenance page at the moment, not the app.": "No momento os visitantes veem a página de manutenção, não o app.",

@@ -115,7 +115,7 @@ func (s *street) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]any{}
 		for id, c := range s.containers {
 			if c.running || r.URL.Query().Get("all") == "1" {
-				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Names": []string{"/" + c.name}})
+				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Names": []string{"/" + c.name}, "Mounts": s.theirs[id]["Mounts"]})
 			}
 		}
 		reply(200, out)
@@ -184,6 +184,15 @@ func TestNeighbors(t *testing.T) {
 		t.Error("what an earlier run left behind is still there")
 	}
 	app, n, orphan, same := all[0], all[1], all[2], all[3]
+	mounts, err := d.MountsOfAll(bg)
+	if err != nil || len(mounts) != 6 {
+		t.Fatalf("%+v %v", mounts, err)
+	}
+	for _, m := range mounts {
+		if (m.Labels[labelApp] == "app_1") != (m.AppID == "app_1") || (m.ID == db) != (len(m.Mounts) > 0) {
+			t.Errorf("%+v", m)
+		}
+	}
 	if n.ID != db || n.Name != "db" || n.Image != "postgres:17" || n.ImageID != "sha256:pg" || !n.Running || n.Restart != "on-failure:3" || n.Service != "" || n.Labels["coolify.managed"] != "true" {
 		t.Errorf("%+v", n)
 	}

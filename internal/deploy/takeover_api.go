@@ -97,10 +97,11 @@ func (s *Service) getTakeover(c *gin.Context) {
 			found = append(found, v)
 		}
 	}
-	httpx.OK(c, gin.H{"found": found, "state": s.showTakeover(st)})
+	httpx.OK(c, gin.H{"found": found, "state": s.showTakeover(ctx, st)})
 }
 
-func (s *Service) showTakeover(st *takeState) any {
+func (s *Service) showTakeover(ctx context.Context, st *takeState) any {
+	s.lookAround(ctx)
 	s.taken.mu.Lock()
 	defer s.taken.mu.Unlock()
 	if st == nil || s.taken.state == nil {
@@ -206,6 +207,12 @@ func (s *Service) lookTakeover(c *gin.Context) {
 			v["blocked"] = h.Blocked
 		}
 		items = append(items, v)
+	}
+	if behind := r.found.Behind(r.old, r.all); len(behind) > 0 {
+		r.notes = append([]core.Text{core.Tf(
+			"Visitors reach these containers through the web server of the old panel, but it does not know them as apps: %s. They stay where they are, and their addresses stop working when Gocker takes over.",
+			"Ziyaretçiler şu konteynerlere eski panelin web sunucusu üzerinden ulaşıyor, ama panel onları uygulama olarak tanımıyor: %s. Oldukları yerde kalırlar ve Gocker devraldığında adresleri çalışmaz.",
+			strings.Join(behind, ", "))}, r.notes...)
 	}
 	if s.o.WebClosed != nil {
 		if closed := s.o.WebClosed(ctx); !closed.IsZero() {
@@ -314,7 +321,6 @@ func (s *Service) startTakeover(c *gin.Context) {
 	st := &takeState{Panel: b.Panel, Phase: takePreparing, StartedAt: core.Now(), By: p.UserID, Items: []*takeItem{}}
 	st.Panels = append(partsOf(r.old, r.found.Own), servicesOf(r.svc, r.found.OwnServices)...)
 	st.Fronts = append(partsOf(r.old, r.found.Proxy), servicesOf(r.svc, r.found.ProxyServices)...)
-	st.Held = r.found.Held(r.old, r.all)
 	needed := int64(0)
 	for _, h := range r.all {
 		i := &takeItem{ID: h.ID, Kind: h.Kind, Name: h.Name, Project: h.Project, Status: itemWaiting, Notes: []core.Text{}, Domains: []takeDomain{},
@@ -366,7 +372,7 @@ func (s *Service) startTakeover(c *gin.Context) {
 		httpx.Fail(c, errClosing)
 		return
 	}
-	httpx.OK(c, s.showTakeover(st))
+	httpx.OK(c, s.showTakeover(ctx, st))
 }
 
 func partOf(o core.Neighbor) oldPart {
@@ -411,6 +417,7 @@ func (s *Service) next(c *gin.Context, action, to string, from []string, fn func
 		return
 	}
 	right := false
+	s.lookAround(ctx)
 	if err := s.note(func(st *takeState) {
 		if right = slices.Contains(from, st.Phase); right {
 			st.Phase, s.taken.back, s.taken.cancel = to, false, nil
@@ -428,7 +435,7 @@ func (s *Service) next(c *gin.Context, action, to string, from []string, fn func
 		httpx.Fail(c, errClosing)
 		return
 	}
-	httpx.OK(c, s.showTakeover(st))
+	httpx.OK(c, s.showTakeover(ctx, st))
 }
 
 func (s *Service) goTakeover(c *gin.Context) {
@@ -448,7 +455,7 @@ func (s *Service) backTakeover(c *gin.Context) {
 	t.mu.Unlock()
 	if running {
 		s.o.Audit.Record(c.Request.Context(), httpx.User(c), "takeover.back", "panel", "", nil)
-		httpx.OK(c, s.showTakeover(t.state))
+		httpx.OK(c, s.showTakeover(c.Request.Context(), t.state))
 		return
 	}
 	s.next(c, "takeover.back", takeReturning, []string{takeAsking, takeLive, takeDone}, func() { s.giveBack(nil) })
@@ -514,12 +521,111 @@ func (st *takeState) view() gin.H {
 
 // keep lists what lies in the folder of the old panel and is still needed.
 func (st *takeState) keep() []string {
-	out := append([]string{}, st.Held.Paths...)
+	out := []string{}
+	if st.around != nil {
+		out = append(out, st.around.Paths...)
+	}
 	for _, i := range st.moving() {
 		out = append(out, i.Held.Paths...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// lookAround finds out what containers and apps use on this machine right now, before somebody is told what can be deleted.
+// Apps that were here before the conversion count, and so does what a person changed after it.
+func (s *Service) lookAround(ctx context.Context) {
+	t := &s.taken
+	t.mu.Lock()
+	if t.state == nil || (t.state.Phase != takeLive && t.state.Phase != takeDone) {
+		t.mu.Unlock()
+		return
+	}
+	panel, names, services, moved := t.state.Panel, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var volumes []string
+	add := func(parts []oldPart) {
+		for _, o := range parts {
+			if o.Service {
+				services[o.Name] = true
+			} else {
+				names[o.Name] = true
+			}
+		}
+	}
+	add(t.state.Panels)
+	add(t.state.Fronts)
+	for _, i := range t.state.Items {
+		add(i.Old)
+		moved[i.AppID] = true
+		for _, c := range i.Copies {
+			if c.From.Kind == core.MountVolume {
+				volumes = append(volumes, c.From.Name)
+			}
+		}
+	}
+	t.mu.Unlock()
+
+	held, err := s.usedAround(ctx, panel, volumes, moved, func(n core.Neighbor) bool {
+		return n.AppID == "" && (n.Service != "" && services[n.Service] || n.Service == "" && names[n.Name])
+	})
+	if err != nil {
+		slog.Warn("what is used on this machine could not be read, so nothing is offered for deletion", "err", err)
+		held = movein.Held{Paths: []string{movein.Folder(panel)}, Volumes: volumes}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.state != nil {
+		t.state.around = &held
+	}
+}
+
+// usedAround leaves out the containers that are old. volumes are the storage that somebody may be told to delete, and
+// moved are the apps of the conversion.
+func (s *Service) usedAround(ctx context.Context, panel string, volumes []string, moved map[string]bool, old func(core.Neighbor) bool) (movein.Held, error) {
+	n, err := s.neighborhood(ctx)
+	if err != nil {
+		return movein.Held{}, err
+	}
+	all, err := n.MountsOfAll(ctx)
+	if err != nil {
+		return movein.Held{}, err
+	}
+	held := movein.Mounted(panel, slices.DeleteFunc(slices.Clone(all), old)...)
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		return held, err
+	}
+	for _, a := range apps {
+		if !a.OnMachine() || (a.ServerID != "" && !slices.Contains(a.Others(), "")) {
+			continue
+		}
+		text, err := s.st.ComposeText(ctx, a.ID)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return held, err
+		}
+		env, err := s.st.Env(ctx, a.ID)
+		if err != nil {
+			return held, err
+		}
+		texts := []string{text, a.Compose.Folder, a.RunCmd, a.BeforeCmd, a.BuildCmd}
+		for _, v := range env {
+			texts = append(texts, v.Value)
+		}
+		held.Paths = append(held.Paths, movein.Uses(panel, texts...)...)
+		if moved[a.ID] {
+			continue // what it goes on with is known since its conversion
+		}
+		for _, name := range volumes {
+			if slices.ContainsFunc(texts, func(t string) bool { return strings.Contains(t, name) }) {
+				held.Volumes = append(held.Volumes, name)
+			}
+		}
+		// Nobody can tell what one from a repository asks for while it has no container.
+		if a.Driver == core.DriverCompose && text == "" && !slices.ContainsFunc(all, func(n core.Neighbor) bool { return n.AppID == a.ID }) {
+			held.Paths, held.Volumes = append(held.Paths, movein.Folder(panel)), append(held.Volumes, volumes...)
+		}
+	}
+	return held, nil
 }
 
 // commands remove the old panel. Only people run them, when they are sure.
@@ -530,6 +636,11 @@ func (st *takeState) commands() []gin.H {
 	}
 	var services, containers, volumes []string
 	used := map[string]bool{} // storage that an app here goes on with, or one that stayed in the old panel
+	if st.around != nil {
+		for _, name := range st.around.Volumes {
+			used[name] = true
+		}
+	}
 	for _, i := range st.Items {
 		for _, name := range i.Held.Volumes {
 			used[name] = true
@@ -568,6 +679,9 @@ func (st *takeState) commands() []gin.H {
 	}
 	say(core.T("Remove the services of the old panel", "Eski panelin servislerini kaldırın"), "sudo docker service rm", services)
 	say(core.T("Remove its containers", "Konteynerlerini kaldırın"), "sudo docker rm -f", containers)
+	if st.around == nil {
+		return out
+	}
 	say(core.T("Delete the old copy of the data. After this there is no way back.", "Verilerin eski kopyasını silin. Bundan sonra geri dönüş yoktur."), "sudo docker volume rm", volumes)
 	if len(st.keep()) > 0 || slices.ContainsFunc(st.Items, func(i *takeItem) bool { return i.Status != itemLive }) {
 		return out // what stayed in the old panel can have its data in that folder

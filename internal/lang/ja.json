@@ -3774,6 +3774,7 @@
 "Visitors had to give a password. Set that again under Addresses → Who can open it.": "訪問者はパスワードを入力する必要がありました。「アドレス → 開ける人」でもう一度設定してください。",
 "Visitors of this name then see that there is nothing.": "この名前を訪れた人には、何もないと表示されます。",
 "Visitors reach the app, but without the lock symbol: Gocker cannot use the port for encrypted connections (443) on this machine.": "訪問者はアプリを開けますが、鍵のマークは表示されません。このマシンで、Gockerが暗号化接続用のポート（443）を使えないためです。",
+"Visitors reach these containers through the web server of the old panel, but it does not know them as apps: {0}. They stay where they are, and their addresses stop working when Gocker takes over.": "訪問者は古いパネルの Web サーバーを通じて次のコンテナーにアクセスしていますが、古いパネルはこれらをアプリとして認識していません: {0}。コンテナーはそのまま残り、Gocker が引き継ぐとアドレスは使えなくなります。",
 "Visitors reach your apps only through Gocker's proxy.": "訪問者は、Gockerのプロキシを通してのみアプリに届きます。",
 "Visitors see": "訪問者に見えるもの",
 "Visitors see the maintenance page at the moment, not the app.": "現在、訪問者にはアプリではなくメンテナンスページが表示されています。",

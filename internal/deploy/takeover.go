@@ -49,6 +49,7 @@ const (
 // neighborhood is what the engine of this machine can do with containers that are not ours.
 type neighborhood interface {
 	movein.Engine
+	MountsOfAll(ctx context.Context) ([]core.Neighbor, error)
 	SizeOfNeighbor(ctx context.Context, m core.NeighborMount) (int64, error)
 	Adopt(ctx context.Context, app core.App, neighborID, deploymentID string) (string, error)
 	CopyFromNeighbor(ctx context.Context, m core.NeighborMount, appID, volume, into string) error
@@ -108,17 +109,18 @@ func (t *takeover) let(appID string, on bool) {
 
 // takeState is kept in the settings.
 type takeState struct {
-	Panel      string      `json:"panel"`
-	Phase      string      `json:"phase"`
-	StartedAt  int64       `json:"startedAt"`
-	FinishedAt int64       `json:"finishedAt"`
-	DownFrom   int64       `json:"downFrom"`
-	DownTo     int64       `json:"downTo"`
-	Error      *core.Text  `json:"error"`
-	By         string      `json:"by"`
-	Touched    bool        `json:"touched"` // something of the old panel was stopped
-	Partly     bool        `json:"partly"`  // not everything of the old panel came back
-	Held       movein.Held `json:"held"`    // what containers use that belong to nobody here
+	Panel      string     `json:"panel"`
+	Phase      string     `json:"phase"`
+	StartedAt  int64      `json:"startedAt"`
+	FinishedAt int64      `json:"finishedAt"`
+	DownFrom   int64      `json:"downFrom"`
+	DownTo     int64      `json:"downTo"`
+	Error      *core.Text `json:"error"`
+	By         string     `json:"by"`
+	Touched    bool       `json:"touched"` // something of the old panel was stopped
+	Partly     bool       `json:"partly"`  // not everything of the old panel came back
+
+	around *movein.Held // what is used on this machine right now, nil while nobody has looked
 
 	Panels []oldPart   `json:"panels"` // the old panel itself
 	Fronts []oldPart   `json:"fronts"` // its web server

@@ -49,8 +49,30 @@ func TestWhatHasToStayInTheOldPanel(t *testing.T) {
 	h := one(t, item(Dokploy, KindApp, host), &oldServer{all: []core.Neighbor{box(host, "x", bind("/etc/dokploy/shared/up", "/up"), bind("/etc/dokploy/applications/"+host+"/files/data", "/data"))}, files: map[string]string{}})
 	same(t, "single", strings.Join(h.Held(Dokploy).Paths, " "), "/etc/dokploy/shared/up")
 
-	// Containers that belong to nobody.
+	// Containers that stay, whoever they belong to.
+	all := []core.Neighbor{box("mine", "x", bind("/data/coolify/mine", "/m"), bind("/srv", "/s"), volume("old", "/o")), box("other", "x", bind("/data/coolify/mine/", "/m"))}
+	got := Mounted(Coolify, all...)
+	same(t, "mounted", strings.Join(got.Paths, " ")+" "+strings.Join(got.Volumes, " "), "/data/coolify/mine old")
+}
+
+func TestPathsInTexts(t *testing.T) {
+	for in, want := range map[string]string{
+		"${UP:-/etc/dokploy/shared/up}:/up":                     "/etc/dokploy/shared/up",
+		"${UP-/etc/dokploy/shared/up}:/up":                      "/etc/dokploy/shared/up",
+		"${UP:+/etc/dokploy/up}":                                "/etc/dokploy/up",
+		"/etc//dokploy///shared/up:/up":                         "/etc/dokploy/shared/up",
+		"file:///etc/dokploy/a and /etc/dokploy/b/":             "/etc/dokploy/a /etc/dokploy/b",
+		"${ROOT}/etc/dokploy/a":                                 "/etc/dokploy/a", // ROOT may be empty
+		"'/etc/dokploy'":                                        "/etc/dokploy",
+		"/etc/dokploy-old/up /srv/etc/dokploy/up ./etc/dokploy": "",
+	} {
+		same(t, in, strings.Join(Uses(Dokploy, in), " "), want)
+	}
+}
+
+func TestContainersBehindTheOldWebServer(t *testing.T) {
+	rule := labels("traefik.enable", "true", "traefik.http.routers.a.rule", "Host(`a.example.com`)")
 	f := Found{Panel: Coolify, Own: []string{"coolify"}, Proxy: []string{"coolify-proxy"}}
-	all := []core.Neighbor{box("coolify", "x", bind("/data/coolify/source", "/s")), box("coolify-proxy", "x", bind("/data/coolify/proxy", "/p")), box("mine", "x", bind("/data/coolify/mine", "/m"), bind("/srv", "/s"))}
-	same(t, "strangers", strings.Join(f.Held(all, nil).Paths, " "), "/data/coolify/mine")
+	all := []core.Neighbor{box("coolify", "x", rule), box("mine", "x", rule), box("known", "x", rule), box("silent", "x")}
+	same(t, "behind", strings.Join(f.Behind(all, []Holding{{Old: all[2:3]}}), "; "), "mine (a.example.com)")
 }

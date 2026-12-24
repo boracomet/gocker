@@ -20,10 +20,12 @@ import (
 // oldTown is an engine on which the containers of another panel run beside ours.
 type oldTown struct {
 	*fakeDriver
-	mu     sync.Mutex
-	done   []string // what was asked of it, in order
-	noCopy bool
-	during func() // called while data is copied
+	mu       sync.Mutex
+	done     []string // what was asked of it, in order
+	noCopy   bool
+	mounts   []core.Neighbor
+	noMounts error
+	during   func() // called while data is copied
 }
 
 func (o *oldTown) say(format string, a ...any) error {
@@ -45,6 +47,7 @@ func (o *oldTown) AskNeighbor(context.Context, string, io.Reader, ...string) (st
 	return "", errors.New("not asked in this test")
 }
 func (o *oldTown) ReadNeighborFile(context.Context, string, string) ([]byte, error) { return nil, nil }
+func (o *oldTown) MountsOfAll(context.Context) ([]core.Neighbor, error)             { return o.mounts, o.noMounts }
 func (o *oldTown) SizeOfNeighbor(context.Context, core.NeighborMount) (int64, error) {
 	return 1000, nil
 }
@@ -290,6 +293,7 @@ func TestEveryAppIsKnownFromTheMomentItIsMade(t *testing.T) {
 func TestCommandsNeverDeleteWhatStayedInTheOldPanel(t *testing.T) {
 	c := newConversion(t)
 	c.run()
+	c.lookAround(context.Background())
 	last := func() string {
 		all := c.taken.state.commands()
 		return all[len(all)-1]["command"].(string)
@@ -306,35 +310,60 @@ func TestCommandsNeverDeleteWhatStayedInTheOldPanel(t *testing.T) {
 }
 
 func TestCommandsLeaveWhatIsStillUsed(t *testing.T) {
-	c := newConversion(t)
-	c.run()
-	st := c.taken.state
-	all := func() (out string) {
-		for _, one := range st.commands() {
-			out += one["command"].(string) + "\n"
+	ctx, shared := context.Background(), "/data/coolify/shared/uploads"
+	uses := func(kind, source string) []core.NeighborMount {
+		return []core.NeighborMount{{Kind: kind, Name: source, Source: source, Path: "/up"}}
+	}
+	trusted := func(source, text string) func(*conversion) {
+		return func(c *conversion) {
+			a := core.App{ID: "app_before", Name: "Before", Slug: "before", Driver: core.DriverCompose, Source: source, Desired: core.StateStopped, Compose: core.Compose{Trusted: true, Text: text}}
+			c.must(c.st.CreateApp(ctx, a, nil, nil))
 		}
-		return out
 	}
-	if got := all(); !strings.Contains(got, "docker volume rm old_db\n") || len(st.keep()) != 0 {
-		t.Errorf("everything was copied: %q, %q", got, st.keep())
-	}
-	st.Items[0].Held.Volumes = []string{"old_db"}
-	if got := all(); strings.Contains(got, "old_db") || !strings.Contains(got, "rm -rf /data/coolify") {
-		t.Errorf("the app goes on with that storage: %q", got)
-	}
-	st.Items[0].Held.Volumes, st.Items[1].Held.Paths = nil, []string{"/data/coolify/shared/uploads"}
-	if got := all(); strings.Contains(got, "rm -rf") || !slices.Equal(st.keep(), []string{"/data/coolify/shared/uploads"}) {
-		t.Errorf("the app goes on with that folder: %q, %q", got, st.keep())
-	}
-	st.Items[1].Held.Paths, st.Held.Paths = nil, []string{"/data/coolify/x"}
-	if got := all(); strings.Contains(got, "rm -rf") {
-		t.Errorf("a container of somebody uses it: %q", got)
-	}
-	// The same storage in an app that stayed over there.
-	st.Held.Paths = nil
-	st.Items = append(st.Items, &takeItem{ID: "3", Name: "Stayed", Status: itemLeft, Copies: st.Items[0].Copies})
-	if got := all(); strings.Contains(got, "old_db") || strings.Contains(got, "rm -rf") {
-		t.Errorf("an app that stayed loses its data: %q", got)
+	for name, x := range map[string]struct {
+		change         func(*conversion)
+		folder, volume bool // may be deleted
+		keep           string
+	}{
+		"everything was copied":  {func(*conversion) {}, true, true, ""},
+		"storage of a moved app": {func(c *conversion) { c.taken.state.Items[0].Held.Volumes = []string{"old_db"} }, true, false, ""},
+		"folder of a moved app":  {func(c *conversion) { c.taken.state.Items[1].Held.Paths = []string{shared} }, false, true, shared},
+		"an app that was here": {func(c *conversion) {
+			c.town.mounts = []core.Neighbor{{Name: "ours", AppID: "app_x", Mounts: uses(core.MountBind, shared)}}
+		}, false, true, shared},
+		"a container of somebody": {func(c *conversion) {
+			c.town.mounts = []core.Neighbor{{Name: "mine", Mounts: uses(core.MountVolume, "old_db")}}
+		}, true, false, ""},
+		"the old ones themselves": {func(c *conversion) {
+			c.town.mounts = []core.Neighbor{{Name: "coolify", Mounts: uses(core.MountBind, "/data/coolify/source")}, {Name: "db", Mounts: uses(core.MountVolume, "old_db")}, {Name: "web-svc.1.x", Service: "web-svc", Mounts: uses(core.MountBind, shared)}}
+		}, true, true, ""},
+		"an app that stands still": {trusted(core.SourceCompose, "services: {a: {image: x, volumes: ['"+shared+":/up', 'old_db:/db']}}"), false, false, shared},
+		"one nobody can read":      {trusted(core.SourceGit, ""), false, false, "/data/coolify"},
+		"an engine without answer": {func(c *conversion) { c.town.noMounts = errors.New("gone") }, false, false, "/data/coolify"},
+		"an app that stayed": {func(c *conversion) {
+			c.taken.state.Items = append(c.taken.state.Items, &takeItem{ID: "3", Name: "Stayed", Status: itemLeft, Copies: c.taken.state.Items[0].Copies})
+		}, false, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConversion(t)
+			c.run()
+			x.change(c)
+			if all := c.taken.state.commands(); strings.Contains(fmt.Sprint(all), "rm -rf") || strings.Contains(fmt.Sprint(all), "volume rm") {
+				t.Errorf("nobody has looked yet: %v", all)
+			}
+			c.lookAround(ctx)
+			st := c.taken.state
+			all := fmt.Sprint(st.commands())
+			if got := strings.Contains(all, "rm -rf /data/coolify"); got != x.folder {
+				t.Errorf("the folder may go: %v, want %v: %s", got, x.folder, all)
+			}
+			if got := strings.Contains(all, "volume rm old_db"); got != x.volume {
+				t.Errorf("the storage may go: %v, want %v: %s", got, x.volume, all)
+			}
+			if got := strings.Join(st.keep(), " "); got != x.keep {
+				t.Errorf("keep %q, want %q", got, x.keep)
+			}
+		})
 	}
 }
 

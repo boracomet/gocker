@@ -178,6 +178,38 @@ func (d *Docker) Neighbors(ctx context.Context) ([]core.Neighbor, error) {
 	return out, nil
 }
 
+// MountsOfAll lists every container on the machine, ours included, with nothing but its names and its mounts.
+func (d *Docker) MountsOfAll(ctx context.Context) ([]core.Neighbor, error) {
+	e, panel, err := d.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found []struct {
+		Id     string
+		Names  []string
+		Labels labels
+		Mounts []struct{ Type, Name, Source, Destination string }
+	}
+	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}}, nil, &found); err != nil {
+		return nil, d.engineError(err)
+	}
+	out := make([]core.Neighbor, 0, len(found))
+	for _, f := range found {
+		n := core.Neighbor{ID: f.Id, Labels: f.Labels, Service: f.Labels[labelSwarmService]}
+		if len(f.Names) > 0 {
+			n.Name = strings.TrimPrefix(f.Names[0], "/")
+		}
+		if f.Labels.ours(panel) {
+			n.AppID = f.Labels[labelApp]
+		}
+		for _, m := range f.Mounts {
+			n.Mounts = append(n.Mounts, core.NeighborMount{Kind: m.Type, Name: m.Name, Source: m.Source, Path: m.Destination})
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 // theirImages looks up images by ID. One that somebody deleted under its container tells nothing.
 func (d *Docker) theirImages(ctx context.Context, e *engine, ids []string) (map[string]theirImage, error) {
 	got, errs := make([]theirImage, len(ids)), make([]error, len(ids))
