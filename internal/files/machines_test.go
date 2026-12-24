@@ -227,6 +227,11 @@ func TestPanelFolderIsClosed(t *testing.T) {
 	d := newDesk(t)
 	d.on()
 	own := d.home + "/own/gocker"
+	if f, err := os.OpenFile(filepath.Join(d.s.o.DataDir, "gocker.db"), os.O_CREATE|os.O_RDWR, 0o600); err != nil { // PostgreSQL leaves none there
+		t.Fatal(err)
+	} else {
+		f.Close()
+	}
 	ways := []string{own, own + "/gocker.db", own + "/none", own + "/sub/none", d.home + "/own/../own/gocker"}
 	if runtime.GOOS != "windows" {
 		n, _ := native(d.home)
