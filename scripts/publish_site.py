@@ -10,6 +10,7 @@ The pages stay editable in Pursae Web Builder; what somebody changed there is re
 import argparse
 import base64
 import getpass
+import html
 import importlib.util
 import json
 import pathlib
@@ -99,7 +100,7 @@ def files():
     return kit, pages
 
 
-def publish(p, site, note):
+def publish(p, site, note, confirm):
     kit, pages = files()
     parts, size = [[]], 0
     for f in kit:  # in parts, because a server may refuse a large request
@@ -112,7 +113,9 @@ def publish(p, site, note):
     for i, part in enumerate(parts):
         note("kit", p.tool("web_builder_kit_upload", kit=KIT, name=TITLE, files=part, fresh=i == 0, commit=i == len(parts) - 1))
     print(f"Publishing {len(pages)} pages")
-    note("pages", p.tool("web_builder_import_site", kit=KIT, pages=pages, status="publish", front_page=True, templates=False, menus=False, site_name=TITLE, old_domains=[]))
+    imported = p.tool("web_builder_import_site", kit=KIT, pages=pages, status="publish", front_page=True, templates=False, menus=False, site_name=TITLE, old_domains=[])
+    note("pages", imported)
+    seo(p, site, pages, imported, note, confirm)
     note("cache", p.tool("cache_purge", all=True))
     return look(site, pages)
 
@@ -166,6 +169,27 @@ def once(p, note):
                 print(f"The example “{slug}” is a draft now")
 
 
+def seo(p, site, pages, imported, note, confirm):
+    """Titles, descriptions and share pictures: Pursae SEO writes them into the pages, and only while it is on."""
+    there = p.tool("site_overview").get("plugins", {})
+    if not any(str(x).startswith("seo-go") for x in there.get("active", [])):
+        if not confirm("Pursae SEO is off on the site. Without it search engines and shared links show no description and no picture. Turn it on?"):
+            print("Pursae SEO stays off: the pages have no description and no share picture", flush=True)
+            return
+        note("seo on", p.tool("activate_plugin", slug="seo-go"))
+        print("Pursae SEO is on now", flush=True)
+    note("seo settings", p.tool("seo_update_settings", settings={k: site + "/img/share.png" for k in ("default_image", "home_og_image")}))
+    number = {x["path"]: x["post_id"] for x in imported["pages"] if x.get("post_id")}
+    for page in pages:
+        head = page["html"].split("<body")[0]
+        meta = lambda name: next((html.unescape(x) for x in re.findall(rf'<meta (?:name|property)="{name}" content="(.*?)"', head)), "")
+        want = {"title": html.unescape(re.search(r"<title>(.*?)</title>", head, re.S)[1]).strip(), "description": meta("description"),
+                "og_title": meta("og:title"), "og_description": meta("og:description"), "og_image": meta("og:image")}
+        now = p.tool("seo_get_meta", id=number[page["path"]]).get("fields", {})
+        if change := {k: v for k, v in want.items() if now.get(k) != v}:
+            note("seo", p.tool("seo_update_meta", id=number[page["path"]], fields=change))
+
+
 def look(site, pages):
     """Opens every page the way a visitor does."""
     wrong = []
@@ -177,9 +201,9 @@ def look(site, pages):
         except OSError as e:
             wrong.append(f"{path}: {e}")
             continue
-        for what, find in (("title", r"<title>(.*?)</title>"), ("heading", r"<h1[^>]*>(.*?)</h1>"), ("description", r'<meta name=["\']description["\'] content=["\'](.*?)["\']\s*/?>')):
+        for what, find in (("title", r"<title>(.*?)</title>"), ("heading", r"<h1[^>]*>(.*?)</h1>"), ("description", r'<meta name=["\']description["\'] content=["\'](.*?)["\']\s*/?>'), ("share title", r'<meta property=["\']og:title["\'] content=["\'](.*?)["\']\s*/?>')):
             a, b = re.search(find, page["html"], re.S), re.search(find, there, re.S)
-            if not b or a[1].strip() != b[1].strip():
+            if not b or html.unescape(a[1]).strip() != html.unescape(b[1]).strip():
                 wrong.append(f"{path}: the {what} is {b[1].strip()[:90] if b else 'missing'}")
     for x in wrong:
         print("  !", x)
@@ -230,7 +254,7 @@ def online(site, user, password, note, confirm):
         raise Stop("This is another site, nothing was done.")
     ready(p, there, note, confirm)
     once(p, note)
-    return publish(p, site, note)
+    return publish(p, site, note, confirm)
 
 
 def newest():
