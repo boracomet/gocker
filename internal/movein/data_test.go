@@ -13,7 +13,7 @@ import (
 func TestSteps(t *testing.T) {
 	db := Item{Kind: KindDatabase, Template: "postgresql", Host: "shop-main-z9", Volumes: []core.Volume{{Name: "data", Path: "/x"}}}
 	s := db.Steps("main", "label=a=b")
-	if len(s) != 2 || !strings.HasPrefix(s[0].Command, `docker exec $(docker ps -q --filter 'name=^/?shop-main-z9([.-]|$)' | head -n 1) sh -c 'exec pg_dump `) ||
+	if len(s) != 2 || !strings.HasPrefix(s[0].Command, `docker exec $(docker ps -q --filter 'name=^/?shop-main-z9([.-][0-9]|$)' | head -n 1) sh -c 'exec pg_dump `) ||
 		!strings.HasSuffix(s[0].Command, `' > main.dump`) || !strings.HasPrefix(s[1].Command, `docker exec -i $(docker ps -q --filter label=a=b | head -n 1) sh -c 'exec pg_restore `) {
 		t.Errorf("%v", s)
 	}

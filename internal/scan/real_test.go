@@ -98,6 +98,10 @@ func TestRealImages(t *testing.T) {
 				}
 			}
 			t.Logf("%s: %d packages. %s", im.System, im.Packages, im.Note.EN)
+			if t.Failed() {
+				out, _ := exec.Command("docker", "exec", list[0].Container, "ls", "-la", "/var/lib/rpm/", "/usr/lib/sysimage/rpm/", "/var/lib/dpkg/", "/lib/apk/db/").CombinedOutput()
+				t.Logf("%s", out)
+			}
 		})
 	}
 }
