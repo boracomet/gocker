@@ -242,8 +242,8 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	if p.o.Seen != nil {
 		path, begin := r.URL.Path, time.Now()
 		defer func() {
-			took := time.Since(begin)
-			if w.taken { // an open connection says nothing about how fast the app is
+			took := max(time.Since(begin), 1) // the clock of Windows stands still during a quick answer
+			if w.taken {                      // an open connection says nothing about how fast the app is
 				took = 0
 			}
 			p.o.Seen(Visit{AppID: to.id, Version: to.version, Path: path, Status: w.status, Bytes: w.sent, Took: took})
