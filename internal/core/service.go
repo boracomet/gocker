@@ -151,7 +151,8 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
-	NoIndex bool // ask search engines to leave the pages out
+	NoIndex bool   // ask search engines to leave the pages out
+	Guard   *Guard // who may open it, nil = everybody
 
 	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app

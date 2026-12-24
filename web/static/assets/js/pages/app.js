@@ -12,6 +12,7 @@ import { screen } from './terminal.js';
 import { tasks } from './tasks.js';
 import { files } from './files.js';
 import { lead } from './cloudflare.js';
+import { guardCard } from './visitors.js';
 import { sender, codeNotes } from '../send.js';
 
 const HERE = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -115,7 +116,7 @@ export default async function app({ params, signal, refresh }) {
       !bad && a.latest?.status === 'failed' && note('warn', a.state === 'running' ? t('The newest version could not start, so the one before it keeps running. ', 'En yeni sürüm başlatılamadı, bu yüzden bir önceki çalışmaya devam ediyor. ') : t('The newest version could not start. ', 'En yeni sürüm başlatılamadı. '), h('a', { href: `${base}/versions/${a.latest.id}` }, t('See why', 'Nedenine bak'))),
       card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, appState(a), use && published && h('div', { class: 'row' }, running ? [btn(t('Restart', 'Yeniden başlat'), act('restart', t('Restarted', 'Yeniden başlatıldı')), { icon: 'restart', kind: 's' }), btn(t('Stop', 'Durdur'), async () => { if (await confirm(t('Stop {0}?', '{0} durdurulsun mu?', a.name), t('Nobody can reach it until you start it again. Its data stays.', 'Yeniden başlatana kadar kimse ulaşamaz. Verileri kalır.'), t('Stop', 'Durdur'))) await act('stop', t('Stopped', 'Durduruldu'))(); }, { icon: 'stop', kind: 's' })] : btn(t('Start', 'Başlat'), act('start', t('Started', 'Başlatıldı')), { icon: 'play', kind: 's primary' }))),
         h('dl', { class: 'kv' },
-          a.web && [h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, address())],
+          a.web && [h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, address(), a.guarded && h('div', { class: 'small muted' }, t('Not open to everybody', 'Herkese açık değil'), manage && [' · ', h('a', { href: base + '/addresses' }, t('Who can open it', 'Kim açabilir'))]))],
           h('dt', null, t('Comes from', 'Kaynağı')), h('dd', { class: 'break' }, a.source === 'git' ? `${a.repoName} · ${a.branch}` : a.source === 'upload' ? (a.code ? [a.code.name, h('div', { class: 'small muted' }, t('{0} files, {1}, sent {2}', '{0} dosya, {1}, gönderildi: {2}', a.code.files, bytes(a.code.size), ago(a.code.createdAt)))] : t('code that was sent, but it is not on this machine any more', 'gönderilen kod, ama artık bu makinede değil')) : !multi ? a.image : kin ? t('project {0} in {1}', '{0} projesi, {1} klasöründe', a.compose.project, a.compose.folder) : t('its own compose file', 'kendi compose dosyası')),
           a.current && [h('dt', null, t('Live version', 'Yayındaki sürüm')), h('dd', null, h('a', { href: `${base}/versions/${a.current.id}` }, deployTitle(a.current)), h('div', { class: 'small muted' }, deployMeta(a.current)))],
           a.source === 'git' && [h('dt', null, t('New code', 'Yeni kod')), h('dd', null, a.autoDeploy ? t('Goes online by itself', 'Kendiliğinden yayına çıkar') : t('Waits for you to publish', 'Yayınlamanızı bekler'))],
@@ -213,6 +214,7 @@ export default async function app({ params, signal, refresh }) {
         going && h('div', { class: 'between', style: 'flex-wrap:wrap' }, h('div', { class: 'row', style: 'flex:1 1 22rem;min-width:0' }, s.url ? [h('a', { href: s.url, target: '_blank', rel: 'noopener', class: 'break' }, s.url), btn('', () => copy(s.url), { icon: 'copy', kind: 's quiet icon', aria: t('Copy', 'Kopyala') })]
           : h('span', { class: 'muted' }, s.status === 'preparing' ? t('Fetching Cloudflare’s program. This happens only the first time.', 'Cloudflare’in programı alınıyor. Bu yalnızca ilk seferde olur.') : t('Waiting until Cloudflare switches the address on. That can take seconds, at busy times 20 minutes or more. It goes on by itself, also when you leave.', 'Cloudflare’in adresi açması bekleniyor. Bu birkaç saniye, yoğun zamanlarda 20 dakika ya da daha uzun sürebilir. Siz ayrılsanız da kendiliğinden devam eder.'))),
         h('div', { class: 'row' }, status(...({ open: ['ok', t('Works', 'Çalışıyor')], preparing: ['busy', t('Preparing', 'Hazırlanıyor')] }[s.status] || ['busy', t('Connecting', 'Bağlanıyor')])), end())),
+        going && a.guarded && note('info', t('What you chose under “Who can open it” counts for this address too.', '“Kim açabilir” bölümünde seçtikleriniz bu adres için de geçerlidir.')),
         going && note('warn', t('Everybody who knows this address can open the app. It ends when you close it or when Gocker restarts, and the next one is different.', 'Bu adresi bilen herkes uygulamayı açabilir. Siz kapatınca ya da Gocker yeniden başlayınca biter, sonraki adres farklı olur.')),
         !going && h('div', { class: 'row' }, start(s ? t('Try again', 'Tekrar dene') : t('Get a temporary address', 'Geçici adres al')), !published && h('span', { class: 'small muted' }, t('Publish the app first.', 'Önce uygulamayı yayınlayın.'))),
         !going && h('p', { class: 'small muted' }, t('For trying things out, not for a real site: Cloudflare promises no uptime, allows 200 requests at the same time and does not pass on live event streams. If this machine does not have the program cloudflared, Gocker fetches it from GitHub (20 to 56 MB). ', 'Denemek içindir, gerçek bir site için değil: Cloudflare kesintisiz çalışma sözü vermez, aynı anda 200 isteğe izin verir ve canlı olay akışlarını iletmez. Bu makinede cloudflared programı yoksa Gocker onu GitHub’dan alır (20 ile 56 MB arası). '),
@@ -268,7 +270,7 @@ export default async function app({ params, signal, refresh }) {
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again
     draw();
-    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), manage && a.web && card(t('Temporary address', 'Geçici adres'), quick), manage && a.web && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), await adding()));
+    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), manage && await guardCard(id, signal, (on) => { a.guarded = on; draw(); }), manage && a.web && card(t('Temporary address', 'Geçici adres'), quick), manage && a.web && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), await adding()));
   }
 
   // Another machine is offered when there is one and this person may put apps there.

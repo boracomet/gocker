@@ -26,7 +26,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
 | `internal/deploy` | apps, deployments, rollbacks, domains, crash watching |
 | `internal/catalog` | ready-made apps and databases |
-| `internal/proxy` | reverse proxy with automatic certificates |
+| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
 | `internal/security` | checks the machine and explains what to fix |

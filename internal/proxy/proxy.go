@@ -73,6 +73,8 @@ type Proxy struct {
 	https     side
 	log       *log.Logger
 	requests  *crowd      // running requests
+	visits    *meter      // of apps that limit them
+	own       core.Lock   // signs the passes of Gocker's own checks
 	conns     connections // open connections
 
 	retry time.Duration // between two tries to open a busy port
@@ -89,7 +91,7 @@ func New(o Options) *Proxy {
 	}
 	p := &Proxy{
 		o: o, transport: newTransport(), retry: 30 * time.Second, grace: 10 * time.Second, stall: stallTime,
-		known: make(chan struct{}), requests: newCrowd(requestLimit()),
+		known: make(chan struct{}), requests: newCrowd(requestLimit()), visits: newMeter(), own: *core.NewLock(""),
 		http:  side{addr: o.HTTPAddr, variable: "GOCKER_HTTP"},
 		https: side{addr: o.HTTPSAddr, variable: "GOCKER_HTTPS"},
 		// Strangers cause most of these lines (broken handshakes, closed tabs), so they stay out of the normal log.
@@ -211,6 +213,7 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		showPage(w, r, pageUnknown())
 	case to.redirect != nil:
 		sendOn(w, r, to.redirect)
+	case p.refuses(w, r, to.app): // it has answered already
 	case to.app.target == "":
 		showPage(w, r, pageStopped(to.app.name))
 	default:

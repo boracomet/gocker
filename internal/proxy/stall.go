@@ -24,6 +24,8 @@ type answer struct {
 	stall time.Duration
 	taken bool // by a WebSocket; its connection has its own rules
 
+	private bool // not everybody may see it, so no cache on the way may keep it for others
+
 	status int   // that was sent
 	sent   int64 // bytes of the body
 }
@@ -45,6 +47,9 @@ func (a *answer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 func (a *answer) WriteHeader(code int) {
 	if a.status == 0 && code >= 200 {
 		a.status = code
+		if a.private {
+			keepPrivate(a.Header())
+		}
 	}
 	a.ResponseWriter.WriteHeader(code)
 }

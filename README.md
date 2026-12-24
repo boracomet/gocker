@@ -15,6 +15,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n.
 - **Domains with free certificates**, renewed by themselves. The web server is built in.
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
+- **Not for everybody?** Give an app a password, let only certain addresses in, block others, or limit how often one visitor may ask. No change to the app itself.
 - **People and roles.** Give a role only the repositories and apps it should see, and choose whether it may look, use or change.
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app. Password check, activity list, API keys.
@@ -169,6 +170,7 @@ gocker logs blog
 gocker rollback blog
 gocker share blog       # a temporary address on the internet; --stop closes it
 gocker env blog set API_KEY --secret
+gocker access blog --password  # only for people who know it; also --from, --block, --limit
 gocker scan . --online  # passwords, packages with known holes and risky Dockerfiles in a folder; works without a panel
 ```
 

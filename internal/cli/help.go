@@ -135,6 +135,25 @@ func commands() []command {
 			example: "gocker share blog",
 		},
 		{
+			name: "access", min: 1, max: 1, run: (*session).access,
+			usage: core.T("access <app> [--password] [--from ADDRESS,…] [--both] [--block ADDRESS,…] [--open PAGE,…] [--limit 300] [--everybody] [--json]", "access <uygulama> [--password] [--from ADRES,…] [--both] [--block ADRES,…] [--open SAYFA,…] [--limit 300] [--everybody] [--json]"),
+			about: core.T("show or change who can open an app", "bir uygulamayı kimin açabileceğini gösterir ya da değiştirir"),
+			more: core.T(
+				"Only what you write is changed, and it counts at once. The password is asked for and not shown while you type, or read from standard input. Lists are separated by commas; an empty one, such as --from \"\", takes the entries away.\nPrograms get in with the password too: curl -u guest https://blog.example.com asks for it.",
+				"Yalnızca yazdıklarınız değişir ve hemen geçerli olur. Parola sorulur ve yazarken görünmez ya da standart girdiden okunur. Listeler virgülle ayrılır; --from \"\" gibi boş bir liste kayıtları kaldırır.\nProgramlar da parolayla girebilir: curl -u guest https://blog.example.com parolayı sorar."),
+			options: []option{
+				{"password", "", core.T("only for people who know a password; asks for a new one", "yalnızca parolayı bilenler için; yeni bir parola sorar")},
+				{"from", "198.51.100.7,…", core.T("these addresses need no password; without a password nobody else gets in", "bu adreslerden parola istenmez; parola yoksa başka kimse giremez")},
+				{"both", "", core.T("with --from: ask these addresses for the password too, and keep everybody else out", "--from ile: bu adreslerden de parola ister, diğer herkesi dışarıda bırakır")},
+				{"block", "192.0.2.44,…", core.T("these addresses never get in", "bu adresler hiçbir zaman giremez")},
+				{"open", "/health,/hooks/*", core.T("pages that stay open to everybody", "herkese açık kalacak sayfalar")},
+				{"limit", "300", core.T("requests per minute from one visitor; 0 = no limit", "bir ziyaretçinin dakikadaki istek sayısı; 0 = sınırsız")},
+				{"everybody", "", core.T("take away the password and the addresses", "parolayı ve adresleri kaldırır")},
+				asJSON,
+			},
+			example: "gocker access blog --password",
+		},
+		{
 			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,
 			about: core.T("connect an AI assistant with the panel (Model Context Protocol)", "bir yapay zekâ asistanını panele bağlar (Model Context Protocol)"),
 			more: core.T(

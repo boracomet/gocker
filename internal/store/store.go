@@ -133,7 +133,12 @@ CREATE TABLE uploads ( -- code that people sent themselves; the files are in the
   id TEXT PRIMARY KEY, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, -- none until an app uses it
   name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX uploads_app ON uploads(app_id);`
+CREATE INDEX uploads_app ON uploads(app_id);
+CREATE TABLE app_guards ( -- who may open an app; no row = everybody
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, lock_enc TEXT NOT NULL DEFAULT '', -- core.Lock as JSON, '' = no password
+  sources TEXT NOT NULL DEFAULT '', both_needed INTEGER NOT NULL DEFAULT 0, blocked TEXT NOT NULL DEFAULT '',
+  open_pages TEXT NOT NULL DEFAULT '', per_minute INTEGER NOT NULL DEFAULT 0
+) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

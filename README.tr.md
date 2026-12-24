@@ -10,6 +10,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir.
 - **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
+- **Herkese açık olmasın mı?** Uygulamaya parola koyun, yalnızca belirli adresleri içeri alın, bazılarını engelleyin ya da bir ziyaretçinin istek sayısını sınırlayın. Uygulamada hiçbir şey değişmez.
 - **Kişiler ve roller.** Bir role yalnızca görmesi gereken depoları ve uygulamaları verin; görebilir mi, kullanabilir mi, değiştirebilir mi, siz seçin.
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur. Parola kontrolü, hareket listesi, API anahtarları.
@@ -80,6 +81,7 @@ gocker logs blog
 gocker rollback blog
 gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret
+gocker access blog --password  # yalnızca parolayı bilenler açar; --from, --block, --limit de var
 gocker tui              # hepsi tek ekranda, klavyeyle ya da fareyle
 gocker scan . --online  # klasördeki parolaları, açığı bilinen paketleri ve riskli Dockerfile satırlarını bulur; panel gerekmez
 ```

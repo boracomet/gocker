@@ -55,6 +55,16 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	if err != nil {
 		return nil, nil, err
 	}
+	guards, err := s.st.Guards(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	guard := func(appID string) *core.Guard {
+		if g, ok := guards[appID]; ok {
+			return &g
+		}
+		return nil
+	}
 	targets := s.snapshotTargets()
 	far := map[string][]core.Route{}
 	farAt := map[string]int{} // place of an app in the table of its server
@@ -72,12 +82,12 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		}
 		at[a.ID] = len(routes)
 		routes = append(routes, core.Route{
-			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex,
+			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex, Guard: guard(a.ID),
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
 		if s.direct(a) {
 			owner[a.ID] = a.ServerID
-			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex}
+			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID)}
 			// Until the app was looked at, the database knows best: the server must not show it as stopped meanwhile.
 			if id := places[a.CurrentID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
 				name := id[:12] // a container answers to the start of its ID
@@ -95,7 +105,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel}
 		if a, ok := parts[d.AppID]; ok && d.Service != "" {
 			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
-			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Hosts: []core.RouteHost{name}}
+			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Hosts: []core.RouteHost{name}}
 			if !s.direct(a) || name.Tunnel { // the tunnel ends here, wherever the app runs
 				r.Target = to.ports[key]
 				routes = append(routes, r)

@@ -79,7 +79,7 @@ func frontConfig(routes []core.Route, email string) []byte {
 				p = append(p, h.Host)
 			}
 		}
-		handle := handler(r)
+		handle := guarded(r.Guard, handler(r))
 		if len(p) > 0 {
 			plain = append(plain, object{"match": []object{{"host": p}}, "handle": handle, "terminal": true})
 		}
