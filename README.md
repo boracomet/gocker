@@ -42,24 +42,33 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 ## How much memory it needs
 
-![Idle memory: Gocker 33 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
+![Idle memory: Gocker 42 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
 
-Measured on 22 December 2026 with version 0.1 on identical fresh Linux machines (Ubuntu 24.04, 2 processors, 8 GB, Docker 28), each product installed with its own official command, ten minutes of rest, then five minutes of samples. Two machines per product, averages:
+Measured on fresh Linux machines (Ubuntu 24.04, Docker 28), Dokploy and Coolify on 22 December 2026, Gocker 0.3 on 24 December. Each product was installed with its own official command, then came ten minutes of rest and five minutes of samples. Two machines per product, averages:
 
 | Linux with Docker, idle | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
-| Memory of all its processes (PSS) | **33 MB** | 354 MB | 649 MB |
-| Memory as `docker stats` counts it | **10.5 MB** | 195 MB | 475 MB |
-| Processor, percent of one core | **0.02 %** | 0.2 % | 6 % |
-| Disk after the installation | **34 MB** | 2.1 GB | 1.8 GB |
+| Memory of all its processes (PSS) | **42 MB** | 354 MB | 649 MB |
+| Memory as `docker stats` counts it | **12.3 MB** | 195 MB | 475 MB |
+| Processor, percent of one core | **0.05 %** | 0.2 % | 6 % |
+| Disk after the installation | **47 MB** | 2.1 GB | 1.8 GB |
 | Containers it needs for itself | **0** | 3 | 6 |
+
+With WordPress, n8n and Uptime Kuma installed, the same images in each product, everything together needs (PSS):
+
+| Linux with Docker and three apps, idle | Gocker 0.3.1 | Dokploy 0.31.13 | Coolify 4.7.13 |
+|---|---:|---:|---:|
+| The panel itself | **45 MB** | 404 MB | 661 MB |
+| The three apps | 828 MB | 821 MB | 824 MB |
+| The Docker engine | 160 MB | 185 MB | 209 MB |
+| Together | **1,034 MB** | 1,410 MB | 1,697 MB |
 
 | On a Mac, idle | Gocker | Dokploy, Coolify |
 |---|---:|---|
 | Memory (the number Activity Monitor shows) | **18 MB** | made for Linux servers, do not run directly on macOS |
 | Processor, percent of one core | **under 0.1 %** | |
 
-What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then: measured again on 24 December, 0.3 needs **42 MB** (12.3 MB as `docker stats` counts it) and up to 49 MB on the disk. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+What this does not say: all of it is rest. Nobody visited the apps and nothing was built; visitors and builds need more in every product. The first version of Gocker needed 33 MB, and what it has learned since then costs the rest. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you can do with it
 

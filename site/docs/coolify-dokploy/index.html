@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move from Coolify or Dokploy | Gocker docs</title>
+<meta name="description" content="Convert a whole Coolify or Dokploy server into a Gocker server with its apps, databases, data, addresses and certificates. One click brings everything back.">
+<link rel="canonical" href="https://gocker.org/docs/coolify-dokploy/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/coolify-dokploy/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Move from Coolify or Dokploy | Gocker docs">
+<meta property="og:description" content="Convert a whole Coolify or Dokploy server into a Gocker server with its apps, databases, data, addresses and certificates. One click brings everything back.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Move from Coolify or Dokploy", "description": "Convert a whole Coolify or Dokploy server into a Gocker server with its apps, databases, data, addresses and certificates. One click brings everything back.", "url": "https://gocker.org/docs/coolify-dokploy/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Move from Coolify or Dokploy", "item": "https://gocker.org/docs/coolify-dokploy/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Move from Coolify or Dokploy</h1>
+    <p>Convert a whole Coolify or Dokploy server into a Gocker server with its apps, databases, data, addresses and certificates. One click brings everything back.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#c4431f"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">moving</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/" aria-current="page">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Gocker can take over a server that runs Coolify or Dokploy, with everything on it. Nothing old is deleted, and one click brings the old panel back.</p>
+<h2 id="convert-the-whole-server">Convert the whole server</h2>
+<p>This works when the old panel runs on the same machine. You need Gocker 0.3.1 or newer.</p>
+<ol><li><a href="/docs/install/">Install Gocker</a> beside the old panel. It leaves ports 80 and 443 alone while the old panel uses them.</li><li>In the panel choose <b>New app → Bring them over → Convert this server</b>.</li><li>Press <b>Show my apps</b>. Gocker makes itself a key in the old panel, reads your apps there and measures their data.</li><li>Look at the list. Everything comes along unless you take the tick away. Gocker says what cannot come and why.</li><li>Start. Gocker asks for your password first.</li></ol>
+<h3 id="what-happens-then">What happens then</h3>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Step</th><th scope="col">Your sites</th></tr></thead><tbody><tr><th scope="row">Everything is prepared here</th><td>Stay online</td></tr><tr><th scope="row">The old apps stop, their data is copied, the new ones start</th><td>Are away for a moment</td></tr><tr><th scope="row">Every address is checked the way a visitor would open it</th><td>Are back, with the same addresses and passwords</td></tr></tbody></table></div>
+<p>With five small apps and 50 MB of data the sites were away for 10 seconds coming from Coolify 4.7.13, and for 16 seconds coming from Dokploy 0.31.13. More data takes longer. The page shows how long it was.</p>
+<p>Apps go on with the very version that ran before, so nothing has to be built first.</p>
+<h3 id="before-you-start">Before you start</h3>
+<ul><li>The data is copied, so the disk needs room for a second copy, and 1 GB has to stay free. Gocker checks this first.</li><li>Containers you started by hand stay where they are. If visitors reached them through the old panel's web server, their addresses stop working. Gocker names them before it starts.</li><li>A private repository has to be connected under <b>Code</b> before its next version.</li></ul>
+<h3 id="bring-everything-back">Bring everything back</h3>
+<p>Press <b>Bring everything back</b>, and the old panel and its apps start again as they were. What was written since the switch, such as new orders or comments, stays in Gocker and does not go back.</p>
+<h3 id="when-you-are-sure">When you are sure</h3>
+<p>Wait a few days and make <a href="/docs/backups/">a backup</a>. Then say that all is well, and Gocker shows the commands that delete the old panel. It never runs them itself, and it leaves out folders and storage that something still uses.</p>
+<h2 id="bring-apps-one-by-one">Bring apps one by one</h2>
+<p>Is the old panel on another machine? Choose <b>New app → Bring them over</b>, type the address of the old panel and an API key from there. Gocker only reads, and the key is not stored.</p>
+<p>You then choose the apps. Variables and domains come along, and for the data you get the commands to copy it. Everything in the old panel keeps running until you switch it off yourself.</p>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/coolify-dokploy.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/first-app/"><span>Before</span>Put your first app online</a><a rel="next" href="/docs/versions/"><span>Next</span>Versions, previews and going back</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#convert-the-whole-server">Convert the whole server</a></li><li><a href="#bring-apps-one-by-one">Bring apps one by one</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

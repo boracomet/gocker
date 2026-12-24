@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private access and people | Gocker docs</title>
+<meta name="description" content="Keep the panel off the internet with a WireGuard tunnel, sign in with two steps, and give everybody only the apps they need.">
+<link rel="canonical" href="https://gocker.org/docs/private-access/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/private-access/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Private access and people | Gocker docs">
+<meta property="og:description" content="Keep the panel off the internet with a WireGuard tunnel, sign in with two steps, and give everybody only the apps they need.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Private access and people", "description": "Keep the panel off the internet with a WireGuard tunnel, sign in with two steps, and give everybody only the apps they need.", "url": "https://gocker.org/docs/private-access/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Private access and people", "item": "https://gocker.org/docs/private-access/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Private access and people</h1>
+    <p>Keep the panel off the internet with a WireGuard tunnel, sign in with two steps, and give everybody only the apps they need.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#2b7a75"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">tunnel</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/" aria-current="page">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>After the installation the panel only answers on the machine itself. You decide who else gets in.</p>
+<h2 id="your-phone-and-laptop-through-a-tunnel">Your phone and laptop, through a tunnel</h2>
+<p>Open <b>Private access</b> and choose <b>My devices, through a tunnel</b>. The guide prepares all settings for WireGuard, a free and well-tested program. You copy a few commands.</p>
+<ol><li>Install WireGuard on your phone or laptop.</li><li>Press <b>Add a device</b> and give it a name.</li><li>Scan the code with your phone, or download the file for your computer.</li></ol>
+<p>It is a split tunnel: only the way to the panel goes through it. The rest of your traffic goes its usual way.</p>
+<figure><img src="/img/docs/private-access.webp" width="2720" height="1700" alt="Private access: what a split tunnel is, and the devices that may use it" loading="lazy" decoding="async"></figure>
+<h3 id="other-ways-in">Other ways in</h3>
+<ul><li><b>Only this machine:</b> the safest. From elsewhere you connect over SSH.</li><li><b>The whole internet:</b> with a domain, https and two-step sign-in. A tunnel is safer and just as easy to use.</li></ul>
+<h2 id="two-step-sign-in">Two-step sign-in</h2>
+<p>Turn it on under <b>Settings → My account</b>, with your fingerprint, your face, a security key or an authenticator app. Keep the recovery codes in a safe place.</p>
+<p>Did somebody lose their phone? Run this on the machine:</p>
+<div class="code copyable"><pre tabindex="0"><code>sudo gocker disable-2fa name<span>@</span>example.com</code></pre></div>
+<p>Teams can also sign in with their company account, through OpenID Connect.</p>
+<h2 id="people-and-roles">People and roles</h2>
+<p>Under <b>People and roles</b> you invite people and decide what each of them sees. For every repository, app and project a role says one of these: <b>Cannot see</b>, <b>Can see</b>, <b>Can use</b> or <b>Can change</b>.</p>
+<p>An agency that looks after one website gets a role for exactly that. It does not even see that your other apps exist.</p>
+<figure><img src="/img/docs/roles.webp" width="2720" height="1700" alt="The role &quot;Web agency&quot;: it can use one repository and change one app, and cannot see the others" loading="lazy" decoding="async"></figure>
+<p>Invitations work once, for seven days. <b>Activity</b> shows who did what.</p>
+<h2 id="keys-for-programs">Keys for programs</h2>
+<p>Under <b>Settings → Devices and keys</b> you make API keys, for example for <a href="/docs/command-line/">the command line</a>. A key can be limited to a few apps, and to looking, publishing or changing.</p>
+<h2 id="keep-in-mind">Keep in mind</h2>
+<ul><li>Apps on one panel share a private network. Do not run apps of people who must not reach each other on the same panel.</li><li>Whoever may run apps directly on the machine, without a container, has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.</li></ul>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/private-access.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/servers/"><span>Before</span>Several machines</a><a rel="next" href="/docs/security/"><span>Next</span>Security check, firewall and scan</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#your-phone-and-laptop-through-a-tunnel">Your phone and laptop, through a tunnel</a></li><li><a href="#two-step-sign-in">Two-step sign-in</a></li><li><a href="#people-and-roles">People and roles</a></li><li><a href="#keys-for-programs">Keys for programs</a></li><li><a href="#keep-in-mind">Keep in mind</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the panel itself costs | Gocker docs</title>
+<meta name="description" content="Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured.">
+<link rel="canonical" href="https://gocker.org/docs/benchmark/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/benchmark/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="What the panel itself costs | Gocker docs">
+<meta property="og:description" content="Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "What the panel itself costs", "description": "Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured.", "url": "https://gocker.org/docs/benchmark/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "What the panel itself costs", "item": "https://gocker.org/docs/benchmark/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>What the panel itself costs</h1>
+    <p>Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#c4431f"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">42 MB</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/" aria-current="page">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>A panel runs all day, also when nobody looks at it. This compares what Gocker, Dokploy and Coolify need in that time: first empty, then <a href="#with-three-apps-installed">with WordPress, n8n and Uptime Kuma installed</a>. The empty panels were measured on 22 December 2026 with Gocker 0.1. <a href="#gocker-today">What Gocker needs today</a> and the measurement with apps are from 24 December.</p>
+<h2 id="linux-with-docker">Linux with Docker</h2>
+<p>Two fresh machines per product: GitHub's <code>ubuntu-24.04</code> runners with 2 processors, 7.7 GB of memory, kernel 7.0.0-1020-azure and Docker 28.0.4. All containers and images were removed first. Gocker was measured again the same evening on the same kind of machine, after seven more languages were added; the table shows that run (the first one gave 32.5 and 32.6 MB).</p>
+<div class="table" tabindex="0"><table><thead><tr><td></td><th scope="colgroup" colspan="2" class="n">Gocker</th><th scope="colgroup" colspan="2" class="n">Dokploy v0.31.13</th><th scope="colgroup" colspan="2" class="n">Coolify 4.7.13</th></tr></thead><tbody><tr><th scope="row">Machine</th><td class="n">1</td><td class="n">2</td><td class="n">1</td><td class="n">2</td><td class="n">1</td><td class="n">2</td></tr><tr><th scope="row">Memory of all processes, PSS (MB)</th><td class="n">33.3</td><td class="n">33.2</td><td class="n">352.2</td><td class="n">354.9</td><td class="n">649.3</td><td class="n">649.2</td></tr><tr><th scope="row">Memory as <code>docker stats</code> counts it (MB)</th><td class="n">10.5</td><td class="n">10.5</td><td class="n">193.6</td><td class="n">195.6</td><td class="n">475.5</td><td class="n">474.6</td></tr><tr><th scope="row">Highest sample of that (MB)</th><td class="n">10.8</td><td class="n">10.8</td><td class="n">197.1</td><td class="n">197.8</td><td class="n">481.7</td><td class="n">481.9</td></tr><tr><th scope="row">Processor, percent of one core</th><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.18</td><td class="n">0.20</td><td class="n">6.70</td><td class="n">5.26</td></tr><tr><th scope="row">Disk after the installation (MB)</th><td class="n">33.5</td><td class="n">33.5</td><td class="n">2159</td><td class="n">2159</td><td class="n">1841</td><td class="n">1806</td></tr><tr><th scope="row">The Docker engine at the same time (MB)</th><td class="n">142</td><td class="n">141</td><td class="n">367</td><td class="n">364</td><td class="n">302</td><td class="n">300</td></tr></tbody></table></div>
+<p>1 MB is 1,048,576 bytes here. What was running, with the PSS of the first machine:</p>
+<ul><li><b>Gocker</b>: one program, 33.3 MB. The web server for your apps and the database are part of it.</li><li><b>Dokploy</b>: <code>dokploy</code> 181 MB, <code>traefik</code> 112 MB, <code>postgres</code> 59 MB.</li><li><b>Coolify</b>: <code>coolify</code> 460 MB, <code>traefik</code> 114 MB, <code>postgres</code> 49 MB, <code>sentinel</code> 14 MB, <code>redis</code> 12 MB, an error page server 1 MB.</li></ul>
+<h3 id="gocker-today">Gocker today</h3>
+<p>Servers, moving, Compose, Git servers, checks, PostgreSQL and much more came after version 0.1, and they cost something. Gocker alone was measured again on 24 December 2026 (commit 44a1bbb, which became 0.3.0), the same way on two fresh machines:</p>
+<div class="table" tabindex="0"><table><thead><tr><td></td><th scope="col" class="n">0.1</th><th scope="colgroup" colspan="2" class="n">0.3</th></tr></thead><tbody><tr><th scope="row">Machine</th><td class="n">1</td><td class="n">1</td><td class="n">2</td></tr><tr><th scope="row">Memory of all processes, PSS (MB)</th><td class="n">33.3</td><td class="n">41.6</td><td class="n">41.7</td></tr><tr><th scope="row">Memory as <code>docker stats</code> counts it (MB)</th><td class="n">10.5</td><td class="n">12.3</td><td class="n">12.3</td></tr><tr><th scope="row">Highest sample of that (MB)</th><td class="n">10.8</td><td class="n">12.7</td><td class="n">12.5</td></tr><tr><th scope="row">Processor, percent of one core</th><td class="n">0.02</td><td class="n">0.05</td><td class="n">0.05</td></tr><tr><th scope="row">Disk after the installation (MB)</th><td class="n">33.5</td><td class="n">48.5</td><td class="n">46.4</td></tr><tr><th scope="row">The Docker engine at the same time (MB)</th><td class="n">142</td><td class="n">143</td><td class="n">142</td></tr></tbody></table></div>
+<p>GitHub gave larger machines this time, with 4 processors and 15 GB of memory instead of 2 and 7.7 GB. The size of the machine hardly matters: later that day all three were measured empty once more on such larger machines. Dokploy needed 350.6 and 355.0 MB (PSS) and Coolify 650.0 and 650.6 MB, as on the smaller ones, and Gocker 41.9 and 41.6 MB.</p>
+<h3 id="two-ways-to-count-memory">Two ways to count memory</h3>
+<ul><li><b>PSS</b> adds up what the processes hold, including the program code they have loaded; memory that several processes share is counted once. This is the number in the chart. It is the less flattering one for Gocker.</li><li><b><code>docker stats</code></b> leaves out files that were read but not used lately, among them most of a program's own code. People see this number most often, so it is here too.</li></ul>
+<h3 id="how">How</h3>
+<ol><li>Install with the command from the product's own documentation: <a href="https://docs.dokploy.com/docs/core/installation">Dokploy</a>, <a href="https://coolify.io/docs/start-with-self-hosted">Coolify</a>, Gocker with <code>scripts/install.sh</code>.</li><li>Wait until the panel answers, then ten minutes more.</li><li>For five minutes, read the numbers of the kernel every 15 seconds for every container and for the Gocker service. The table shows the middle value (median).</li></ol>
+<p>The script is <a href="https://github.com/boracomet/gocker/blob/main/bench/measure.py">bench/measure.py</a>, the whole run is <a href="https://github.com/boracomet/gocker/blob/main/.github/workflows/bench.yml">.github/workflows/bench.yml</a>. Repeat it with Actions → Benchmark → Run workflow.</p>
+<h2 id="with-three-apps-installed">With three apps installed</h2>
+<p>People install a panel to run apps. So the same three popular apps were installed in each product, and everything was measured together on 24 December 2026. There were two fresh machines per product again, all six of the same kind: 4 processors, 15.6 GB of memory, kernel 7.0.0-1020-azure and Docker 28.0.4. They are larger than the machines of the first table.</p>
+<div class="table" tabindex="0"><table><thead><tr><td></td><th scope="colgroup" colspan="2" class="n">Gocker 0.3.1</th><th scope="colgroup" colspan="2" class="n">Dokploy v0.31.13</th><th scope="colgroup" colspan="2" class="n">Coolify 4.7.13</th></tr></thead><tbody><tr><th scope="row">Machine</th><td class="n">1</td><td class="n">2</td><td class="n">1</td><td class="n">2</td><td class="n">1</td><td class="n">2</td></tr><tr><th scope="row">The panel itself, PSS (MB)</th><td class="n">45.0</td><td class="n">45.0</td><td class="n">404.1</td><td class="n">403.5</td><td class="n">662.4</td><td class="n">660.0</td></tr><tr><th scope="row">The apps, PSS (MB)</th><td class="n">828.0</td><td class="n">828.8</td><td class="n">821.8</td><td class="n">820.6</td><td class="n">824.7</td><td class="n">824.1</td></tr><tr><th scope="row">The Docker engine, PSS (MB)</th><td class="n">159.7</td><td class="n">160.6</td><td class="n">184.4</td><td class="n">184.7</td><td class="n">208.8</td><td class="n">208.8</td></tr><tr><th scope="row"><b>Together, PSS (MB)</b></th><td class="n">1032.9</td><td class="n">1034.3</td><td class="n">1410.5</td><td class="n">1409.0</td><td class="n">1697.5</td><td class="n">1696.7</td></tr><tr><th scope="row">In use on the whole machine (MB)</th><td class="n">1764.9</td><td class="n">1780.3</td><td class="n">2037.3</td><td class="n">2037.2</td><td class="n">2289.5</td><td class="n">2285.1</td></tr><tr><th scope="row">The panel as <code>docker stats</code> counts it (MB)</th><td class="n">14.2</td><td class="n">14.3</td><td class="n">249.5</td><td class="n">248.9</td><td class="n">489.7</td><td class="n">488.0</td></tr><tr><th scope="row">The apps as <code>docker stats</code> counts them (MB)</th><td class="n">693.5</td><td class="n">698.1</td><td class="n">693.4</td><td class="n">691.8</td><td class="n">693.7</td><td class="n">691.4</td></tr><tr><th scope="row">Processor, the panel, percent of one core</th><td class="n">0.06</td><td class="n">0.10</td><td class="n">0.18</td><td class="n">0.17</td><td class="n">7.77</td><td class="n">6.20</td></tr><tr><th scope="row">Processor, the Docker engine, percent of one core</th><td class="n">0.14</td><td class="n">0.25</td><td class="n">0.59</td><td class="n">0.55</td><td class="n">8.08</td><td class="n">6.51</td></tr></tbody></table></div>
+<ul><li><b>The apps</b> need the same everywhere, 821 to 829 MB. This is the check that the comparison is fair: the difference between the products comes from the panel and the engine. In all three the apps need more than the panel.</li><li><b>Together</b> is the middle value of the sums, so it can be up to 2 MB away from the sum of the three lines above it.</li><li><b>In use on the whole machine</b> is what the kernel reports (<code>MemTotal</code> minus <code>MemAvailable</code>). It also has the system and GitHub's own programs: these machines used 850 to 872 MB before anything was installed, and those of Gocker, where it was built first, 967 and 976 MB. Parts of program files that the kernel can drop and read again do not count here, so the products are closer together than with PSS.</li><li><b>The Docker engine</b> does not show up in <code>docker stats</code>. Counted the same way it had 600 and 667 MB (Gocker), 844 and 845 MB (Dokploy), 784 and 785 MB (Coolify). That is far more than its programs hold, because files that the kernel keeps for it count there, too. The PSS says more here.</li></ul>
+<h3 id="what-was-installed">What was installed</h3>
+<ul><li>WordPress 7.2.0 with MariaDB 11.8.10, n8n 2.50.20 with SQLite, and Uptime Kuma 2.5.13 with SQLite. These are four containers, each of them once, without a memory limit.</li><li>Every product got the same Compose files, with the same images: <a href="https://github.com/boracomet/gocker/blob/main/bench/apps/wordpress.yaml">wordpress.yaml</a>, <a href="https://github.com/boracomet/gocker/blob/main/bench/apps/n8n.yaml">n8n.yaml</a> and <a href="https://github.com/boracomet/gocker/blob/main/bench/apps/uptime-kuma.yaml">uptime-kuma.yaml</a>. All three products also offer these apps in lists of their own, but those are not the same set: Dokploy starts WordPress with MySQL and names an older n8n, and the n8n of Coolify brings a second container. The versions here are the newest of the series that the list of Gocker names, written out in full.</li><li>Everything else kept its default settings. Every app had a name of its own and answered over HTTP through the web server of the product.</li><li>Nobody took the first steps in the apps. There was no finished WordPress site, no workflow in n8n and nothing to watch in Uptime Kuma, and there were no visitors.</li><li>Gocker was built from commit 169ad7d. That is 0.3.1 without its last fix, which is about converting a server.</li></ul>
+<h3 id="how-to-repeat-it">How to repeat it</h3>
+<p>Actions → Benchmark → Run workflow, with the switch for the apps on. The steps are the same as above: install the product with its own command, make the first account and the apps through its API, wait until every app answers, then ten minutes of rest and five minutes of samples every 15 seconds. The table shows the middle value (median). GitHub keeps the log of <a href="https://github.com/boracomet/gocker/actions/runs/51632740241">the run in the table</a> for some months.</p>
+<p>On a Linux machine of your own that you can throw away afterwards, install one of the products and then run this. For Gocker:</p>
+<div class="code copyable"><pre tabindex="0"><code>sudo python3 bench/fill.py gocker
+sudo python3 bench/measure.py gocker --unit gocker --apps bench/apps</code></pre></div>
+<p>For the others write <code>dokploy</code> or <code>coolify</code> instead of <code>gocker</code> and leave out <code>--unit gocker</code>. Coolify needs its first account from its installer, with <code>ROOT_USERNAME</code>, <code>ROOT_USER_EMAIL</code> and <code>ROOT_USER_PASSWORD</code>.</p>
+<h2 id="macos">macOS</h2>
+<p>Measured with Gocker alone, on a Mac with an Apple M2 Pro and macOS 27.0.1, after ten minutes of rest, 20 samples within five minutes:</p>
+<div class="table" tabindex="0"><table><thead><tr><td></td><th scope="col" class="n">Gocker</th></tr></thead><tbody><tr><th scope="row">Memory as Activity Monitor shows it, "footprint" (MB)</th><td class="n">18</td></tr><tr><th scope="row">Resident memory, with the program file it has read (MB)</th><td class="n">36</td></tr><tr><th scope="row">Processor, percent of one core</th><td class="n">under 0.1</td></tr></tbody></table></div>
+<p>Docker was not connected during this measurement. macOS counts differently from Linux: compare the resident memory with the PSS above, not the footprint.</p>
+<p>Dokploy and Coolify are made for Linux servers. On a Mac they would need a Linux virtual machine, so there is no fair number to put next to this one.</p>
+<h2 id="what-this-does-not-say">What this does not say</h2>
+<ul><li>All of this is rest: nobody visited the apps, nothing was built, and nobody was looking at the panel. Visitors, builds and logs add memory in each product.</li><li>The first two tables show empty panels, without an account and without apps. Gocker also loads one more file, under 1 MB of memory, for each language besides English and Turkish that somebody uses.</li><li>Coolify works through SSH on its own machine. These sessions held 9 MB (PSS) on top while the apps were installed. They are not in the table.</li><li>The Docker engine is needed for container apps by all three. It is listed apart because it also works for your apps.</li><li>Idle memory is one reason to choose a panel, not the only one. Look at what each of them can do for you as well.</li><li>Their documentation asks for a machine with at least 2 GB of memory (<a href="https://docs.dokploy.com/docs/core/manual-installation">Dokploy</a>, <a href="https://coolify.io/docs/start-with-self-hosted">Coolify</a>). That includes room for builds and apps, so do not compare it with the numbers above.</li><li>We wrote Gocker, so do not take our word for it: run it yourself.</li></ul>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/BENCHMARK.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/configuration/"><span>Before</span>Configuration</a><a rel="next" href="/docs/good-to-know/"><span>Next</span>Good to know</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#linux-with-docker">Linux with Docker</a></li><li><a href="#with-three-apps-installed">With three apps installed</a></li><li><a href="#macos">macOS</a></li><li><a href="#what-this-does-not-say">What this does not say</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>

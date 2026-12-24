@@ -1,6 +1,6 @@
 # What the panel itself costs
 
-A panel runs all day, also when nobody looks at it. This compares what Gocker, Dokploy and Coolify need in that time. Measured on 22 December 2026 with Gocker 0.1; [what Gocker needs today](#gocker-today) is below, measured on 24 December.
+A panel runs all day, also when nobody looks at it. This compares what Gocker, Dokploy and Coolify need in that time: first empty, then [with WordPress, n8n and Uptime Kuma installed](#with-three-apps-installed). The empty panels were measured on 22 December 2026 with Gocker 0.1. [What Gocker needs today](#gocker-today) and the measurement with apps are from 24 December.
 
 ## Linux with Docker
 
@@ -36,7 +36,7 @@ Servers, moving, Compose, Git servers, checks, PostgreSQL and much more came aft
 | Disk after the installation (MB) | 33.5 | 48.5 | 46.4 |
 | The Docker engine at the same time (MB) | 142 | 143 | 142 |
 
-GitHub gave larger machines this time, with 4 processors and 15 GB of memory instead of 2 and 7.7 GB, so a part of the difference may come from there. Dokploy and Coolify were not measured again; their numbers above are from 22 December.
+GitHub gave larger machines this time, with 4 processors and 15 GB of memory instead of 2 and 7.7 GB. The size of the machine hardly matters: later that day all three were measured empty once more on such larger machines. Dokploy needed 350.6 and 355.0 MB (PSS) and Coolify 650.0 and 650.6 MB, as on the smaller ones, and Gocker 41.9 and 41.6 MB.
 
 ### Two ways to count memory
 
@@ -50,6 +50,49 @@ GitHub gave larger machines this time, with 4 processors and 15 GB of memory ins
 3. For five minutes, read the numbers of the kernel every 15 seconds for every container and for the Gocker service. The table shows the middle value (median).
 
 The script is [bench/measure.py](../bench/measure.py), the whole run is [.github/workflows/bench.yml](../.github/workflows/bench.yml). Repeat it with Actions → Benchmark → Run workflow.
+
+## With three apps installed
+
+People install a panel to run apps. So the same three popular apps were installed in each product, and everything was measured together on 24 December 2026. There were two fresh machines per product again, all six of the same kind: 4 processors, 15.6 GB of memory, kernel 7.0.0-1020-azure and Docker 28.0.4. They are larger than the machines of the first table.
+
+| | Gocker 0.3.1 | | Dokploy v0.31.13 | | Coolify 4.7.13 | |
+|---|---:|---:|---:|---:|---:|---:|
+| Machine | 1 | 2 | 1 | 2 | 1 | 2 |
+| The panel itself, PSS (MB) | 45.0 | 45.0 | 404.1 | 403.5 | 662.4 | 660.0 |
+| The apps, PSS (MB) | 828.0 | 828.8 | 821.8 | 820.6 | 824.7 | 824.1 |
+| The Docker engine, PSS (MB) | 159.7 | 160.6 | 184.4 | 184.7 | 208.8 | 208.8 |
+| **Together, PSS (MB)** | 1032.9 | 1034.3 | 1410.5 | 1409.0 | 1697.5 | 1696.7 |
+| In use on the whole machine (MB) | 1764.9 | 1780.3 | 2037.3 | 2037.2 | 2289.5 | 2285.1 |
+| The panel as `docker stats` counts it (MB) | 14.2 | 14.3 | 249.5 | 248.9 | 489.7 | 488.0 |
+| The apps as `docker stats` counts them (MB) | 693.5 | 698.1 | 693.4 | 691.8 | 693.7 | 691.4 |
+| Processor, the panel, percent of one core | 0.06 | 0.10 | 0.18 | 0.17 | 7.77 | 6.20 |
+| Processor, the Docker engine, percent of one core | 0.14 | 0.25 | 0.59 | 0.55 | 8.08 | 6.51 |
+
+- **The apps** need the same everywhere, 821 to 829 MB. This is the check that the comparison is fair: the difference between the products comes from the panel and the engine. In all three the apps need more than the panel.
+- **Together** is the middle value of the sums, so it can be up to 2 MB away from the sum of the three lines above it.
+- **In use on the whole machine** is what the kernel reports (`MemTotal` minus `MemAvailable`). It also has the system and GitHub's own programs: these machines used 850 to 872 MB before anything was installed, and those of Gocker, where it was built first, 967 and 976 MB. Parts of program files that the kernel can drop and read again do not count here, so the products are closer together than with PSS.
+- **The Docker engine** does not show up in `docker stats`. Counted the same way it had 600 and 667 MB (Gocker), 844 and 845 MB (Dokploy), 784 and 785 MB (Coolify). That is far more than its programs hold, because files that the kernel keeps for it count there, too. The PSS says more here.
+
+### What was installed
+
+- WordPress 7.2.0 with MariaDB 11.8.10, n8n 2.50.20 with SQLite, and Uptime Kuma 2.5.13 with SQLite. These are four containers, each of them once, without a memory limit.
+- Every product got the same Compose files, with the same images: [wordpress.yaml](../bench/apps/wordpress.yaml), [n8n.yaml](../bench/apps/n8n.yaml) and [uptime-kuma.yaml](../bench/apps/uptime-kuma.yaml). All three products also offer these apps in lists of their own, but those are not the same set: Dokploy starts WordPress with MySQL and names an older n8n, and the n8n of Coolify brings a second container. The versions here are the newest of the series that the list of Gocker names, written out in full.
+- Everything else kept its default settings. Every app had a name of its own and answered over HTTP through the web server of the product.
+- Nobody took the first steps in the apps. There was no finished WordPress site, no workflow in n8n and nothing to watch in Uptime Kuma, and there were no visitors.
+- Gocker was built from commit 169ad7d. That is 0.3.1 without its last fix, which is about converting a server.
+
+### How to repeat it
+
+Actions → Benchmark → Run workflow, with the switch for the apps on. The steps are the same as above: install the product with its own command, make the first account and the apps through its API, wait until every app answers, then ten minutes of rest and five minutes of samples every 15 seconds. The table shows the middle value (median). GitHub keeps the log of [the run in the table](https://github.com/boracomet/gocker/actions/runs/51632740241) for some months.
+
+On a Linux machine of your own that you can throw away afterwards, install one of the products and then run this. For Gocker:
+
+```
+sudo python3 bench/fill.py gocker
+sudo python3 bench/measure.py gocker --unit gocker --apps bench/apps
+```
+
+For the others write `dokploy` or `coolify` instead of `gocker` and leave out `--unit gocker`. Coolify needs its first account from its installer, with `ROOT_USERNAME`, `ROOT_USER_EMAIL` and `ROOT_USER_PASSWORD`.
 
 ## macOS
 
@@ -67,7 +110,9 @@ Dokploy and Coolify are made for Linux servers. On a Mac they would need a Linux
 
 ## What this does not say
 
-- The panels were empty: no account, no apps. Apps, builds and logs add memory to each of them. Gocker also loads one more file, under 1 MB of memory, for each language besides English and Turkish that somebody uses.
+- All of this is rest: nobody visited the apps, nothing was built, and nobody was looking at the panel. Visitors, builds and logs add memory in each product.
+- The first two tables show empty panels, without an account and without apps. Gocker also loads one more file, under 1 MB of memory, for each language besides English and Turkish that somebody uses.
+- Coolify works through SSH on its own machine. These sessions held 9 MB (PSS) on top while the apps were installed. They are not in the table.
 - The Docker engine is needed for container apps by all three. It is listed apart because it also works for your apps.
 - Idle memory is one reason to choose a panel, not the only one. Look at what each of them can do for you as well.
 - Their documentation asks for a machine with at least 2 GB of memory ([Dokploy](https://docs.dokploy.com/docs/core/manual-installation), [Coolify](https://coolify.io/docs/start-with-self-hosted)). That includes room for builds and apps, so do not compare it with the numbers above.

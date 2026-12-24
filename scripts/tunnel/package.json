@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Makes site/tunnel.js, the moving picture on the front page of gocker.org",
+  "scripts": { "build": "esbuild scene.js --bundle --minify --format=esm --target=es2022 --legal-comments=inline --outfile=../../site/tunnel.js" },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

@@ -1,0 +1,35 @@
+---
+title: Good to know
+short: Good to know
+description: What Gocker does not do, where its limits are, and the license.
+---
+Every tool has limits. These are the ones of Gocker, so that you find them here and not on a bad day.
+
+## Not supported
+
+- **Mailboxes.** Gocker sends mail through your SMTP account, it does not receive any.
+- **Several copies of a Compose project.** Compose projects run once.
+- **Apps of strangers on one panel.** Apps share a private network, so they can reach each other.
+
+## Limits
+
+- All visitors come in through the panel's machine unless you let them go directly to a server. That machine has to stay on, unless [a standby panel](servers.md) takes over.
+- An app with stored data stands still while it moves to another machine. All apps of a computer stand still while its panel moves.
+- The protection against attacks does not cover apps on other servers yet.
+- Backups of an app hold its storage folders, and nothing it keeps elsewhere.
+- Going back to any moment works with PostgreSQL 13 or newer from the ready-made apps.
+- On FreeBSD, apps run directly on the machine, without containers. For temporary addresses install `cloudflared` yourself with `pkg install cloudflared`.
+
+## Languages
+
+The panel, its mails and the terminal speak English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Everybody chooses their own. This documentation is in English for now.
+
+## License
+
+Gocker is open source under the [Apache License 2.0](https://github.com/boracomet/gocker/blob/main/LICENSE). Use it, change it and pass it on, for free, in a company too. The name Gocker is not part of that; call something of your own by its own name.
+
+## Help and contribute
+
+- Found a mistake or missing something? [Open an issue](https://github.com/boracomet/gocker/issues).
+- Want to help, with code or with words? [CONTRIBUTING.md](https://github.com/boracomet/gocker/blob/main/CONTRIBUTING.md) says how.
+- Curious how it works inside? Read [the architecture](https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md).
