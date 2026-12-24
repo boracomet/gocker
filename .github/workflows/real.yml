@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Only one of them: holes, recipes, catalog, share, podman, vault, git or movein"
+        description: "Only one of them: holes, recipes, catalog, share, podman, vault, git, movein or takeover"
         default: ""
   schedule:
     - cron: "17 3 * * 1"
@@ -268,3 +268,79 @@ jobs:
           done
           [ "$code" = 429 ] && export GOCKER_MOVEIN_SPENT=$spent
           GOCKER_MOVEIN_TEST=dokploy GOCKER_MOVEIN_URL=$at GOCKER_MOVEIN_KEY=$key go test -count=1 -timeout 15m -v -run TestRealPanel ./internal/movein || { docker service ls; docker service logs --tail 40 dokploy; exit 1; }
+
+  takeover:
+    name: Taking over a server of ${{ matrix.panel }}, and back
+    if: inputs.only == '' || inputs.only == 'takeover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        panel: [coolify, dokploy]
+    env:
+      GOCKER_TAKEOVER_TEST: ${{ matrix.panel }}
+      GOCKER_TAKEOVER_PROGRAM: /tmp/gocker
+      GOCKER_TAKEOVER_LOG: /tmp/gocker.log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build Gocker and the test
+        run: |
+          go build -o "$GOCKER_TAKEOVER_PROGRAM" ./cmd/gocker
+          go test -c -o /tmp/takeover.test ./cmd/gocker
+      - name: Coolify # the newest one, as people install it
+        if: matrix.panel == 'coolify'
+        run: |
+          password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
+          sudo -E env ROOT_USERNAME=maker ROOT_USER_EMAIL=maker@example.com ROOT_USER_PASSWORD="$password" bash -c 'curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash' > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; exit 1; }
+          for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:8000/api/health && break; sleep 2; done
+          tinker() { docker exec coolify php artisan tinker --execute "$1"; }
+          tinker 'App\Models\InstanceSettings::first()->update(["is_api_enabled" => true]);'
+          tinker '$u = App\Models\User::first(); session(["currentTeam" => $u->teams()->first()]); echo $u->createToken("test", ["root"])->plainTextToken;' > /tmp/key.log
+          key=$(grep -oE '[0-9]+\|[A-Za-z0-9]+' /tmp/key.log | tail -1)
+          [ -n "$key" ] || { cat /tmp/key.log; exit 1; }
+          echo "::add-mask::$key"
+          # Its web server also starts by itself, but nobody knows when. The test needs it now.
+          for i in $(seq 5); do
+            [ -n "$(docker ps -q --filter name=coolify-proxy --filter status=running)" ] && break
+            tinker 'App\Actions\Proxy\StartProxy::run(App\Models\Server::find(0), false, true);' || true
+            sleep 10
+          done
+          docker ps
+          { echo "GOCKER_TAKEOVER_URL=http://127.0.0.1:8000"; echo "GOCKER_TAKEOVER_KEY=$key"; } >> "$GITHUB_ENV"
+      - name: Dokploy # the newest one, as people install it
+        if: matrix.panel == 'dokploy'
+        run: |
+          password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
+          curl -fsSL https://dokploy.com/install.sh -o /tmp/install.sh
+          sudo ADVERTISE_ADDR="$(hostname -I | awk '{print $1}')" sh /tmp/install.sh > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; sudo ss -tulnp; exit 1; } # it stops when somebody else has its ports
+          at=http://127.0.0.1:3000
+          for i in $(seq 120); do curl -fs -o /dev/null $at/api/health && break; sleep 2; done
+          docker ps
+          ask() { curl -sS -b /tmp/jar -c /tmp/jar -H "Origin: $at" -H 'Content-Type: application/json' "$@"; }
+          ask -d "{\"email\":\"maker@example.com\",\"password\":\"$password\",\"name\":\"maker\",\"lastName\":\"test\"}" $at/api/auth/sign-up/email > /dev/null
+          org=$(ask $at/api/auth/organization/list | jq -r '.[0].id')
+          ask -d "{\"name\":\"test\",\"metadata\":{\"organizationId\":\"$org\"},\"rateLimitEnabled\":false}" $at/api/user.createApiKey > /tmp/key.json
+          key=$(jq -r '.key // empty' /tmp/key.json)
+          [ -n "$key" ] || { cat /tmp/key.json; exit 1; }
+          echo "::add-mask::$key"
+          { echo "GOCKER_TAKEOVER_URL=$at"; echo "GOCKER_TAKEOVER_KEY=$key"; } >> "$GITHUB_ENV"
+      - name: There and back
+        run: |
+          cd cmd/gocker
+          sudo --preserve-env=GOCKER_TAKEOVER_TEST,GOCKER_TAKEOVER_PROGRAM,GOCKER_TAKEOVER_LOG,GOCKER_TAKEOVER_URL,GOCKER_TAKEOVER_KEY \
+            /tmp/takeover.test -test.timeout 70m -test.v -test.run '^TestRealTakeover$'
+      - name: What was going on
+        if: failure()
+        run: |
+          docker ps -a
+          docker service ls 2> /dev/null || true
+          df -h / && free -m && sudo ss -tlnp
+          sudo tail -n 300 "$GOCKER_TAKEOVER_LOG" || true
+          for c in $(docker ps -aq --filter label=dev.gocker.app); do docker inspect -f '== {{.Name}} {{.State.Status}} {{.State.ExitCode}}' "$c"; docker logs --tail 20 "$c" 2>&1; done
+          if [ "$GOCKER_TAKEOVER_TEST" = coolify ]; then docker logs --tail 40 coolify; docker logs --tail 40 coolify-proxy; else docker service logs --tail 40 dokploy; docker logs --tail 40 dokploy-traefik; fi

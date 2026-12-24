@@ -38,6 +38,13 @@ type mover interface {
 	LoadImage(ctx context.Context, artifact string, r io.Reader) error
 }
 
+// storer is a driver that knows the storage of its apps. A project of several containers has one, too.
+type storer interface {
+	StoredVolumes(ctx context.Context, appID string) ([]string, error)
+}
+
+var _, _ storer = (*runtime.Docker)(nil), (*runtime.Compose)(nil)
+
 const carryTime = 6 * time.Hour // for all data of one app
 
 var (
@@ -457,7 +464,7 @@ func (s *Service) forgetLeft(ctx context.Context, appID, server string) error {
 
 // dropData deletes the storage of an app on a machine and the note about it.
 func (s *Service) dropData(ctx context.Context, drv core.Driver, appID, server string) error {
-	m, ok := drv.(mover)
+	m, ok := drv.(storer)
 	if !ok {
 		return errOnlyContainers
 	}

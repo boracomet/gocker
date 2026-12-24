@@ -20,17 +20,46 @@ func (i *Item) setCompose(text string) {
 		return // the reader of compose files says what is wrong with it
 	}
 	files := false
-	if !tidy(&doc, &files) {
+	twice := once(doc)
+	if !tidy(&doc, &files) && !twice {
 		return
 	}
 	if files {
-		i.note(core.T(
-			"The old panel made some of its files. They stay behind: add them under Files before you publish it.",
-			"Bazı dosyalarını eski panel oluşturmuş. Onlar gelmez: yayınlamadan önce Dosyalar bölümünden ekleyin."))
+		i.note(noteMade)
 	}
 	if out, err := yaml.Marshal(doc); err == nil {
 		i.Compose.Text = string(out)
 	}
+}
+
+// once leaves one entry of each name. A part that takes over another one with "<<" has the names of both.
+func once(v any) (changed bool) {
+	switch v := v.(type) {
+	case yaml.MapSlice:
+		for n := range v {
+			if m, ok := v[n].Value.(yaml.MapSlice); ok {
+				last := map[any]any{}
+				for _, x := range m {
+					last[x.Key] = x.Value
+				}
+				kept := m[:0:0]
+				for _, x := range m {
+					if value, ok := last[x.Key]; ok {
+						kept = append(kept, yaml.MapItem{Key: x.Key, Value: value})
+						delete(last, x.Key)
+					}
+				}
+				changed = changed || len(kept) != len(m)
+				v[n].Value = kept
+			}
+			changed = once(v[n].Value) || changed
+		}
+	case []any:
+		for n := range v {
+			changed = once(v[n]) || changed
+		}
+	}
+	return changed
 }
 
 // tidy reports whether it changed anything.

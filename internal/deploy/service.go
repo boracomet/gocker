@@ -40,6 +40,8 @@ type Options struct {
 
 	Template   func(id string) (catalog.Template, bool) // catalog.Get
 	PanelNames func() []string                          // every name the panel is opened under; no app may take one
+	Repos      Adopter                                  // connects the repositories of apps from another panel
+	WebClosed  func(context.Context) core.Text          // how to open the ports for visitors when a firewall closes them; may be nil
 	Confirm    gin.HandlerFunc                          // the *confirm* rule; without it nothing can be deleted
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
@@ -111,6 +113,8 @@ type Service struct {
 
 	soon chan struct{} // the periodic check should look now
 
+	taken takeover // the conversion of another panel on this machine
+
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
 }
@@ -174,6 +178,7 @@ func (s *Service) Run(ctx context.Context) {
 	defer s.shutdown()
 
 	s.recover(ctx)
+	s.resumeTakeover(ctx)
 	close(s.ready)
 	s.reconcile(ctx)
 	s.spawn(s.watchChanges)
@@ -265,6 +270,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/command/read", httpx.Need(core.CapAppsCreate), s.readCommand)
 	api.POST("/movein/look", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.lookMove)
 	api.POST("/movein/bring", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.bringMove)
+	s.takeoverRoutes(api)
 	api.GET("/compose/found", httpx.Need(core.CapHostRun), s.foundProjects)
 	api.GET("/apps/:id/compose", s.getCompose)
 	api.PUT("/apps/:id/compose", s.putCompose)

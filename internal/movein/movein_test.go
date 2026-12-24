@@ -323,3 +323,39 @@ func TestNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestKeysAndServers(t *testing.T) {
+	p := newPanel(t, "Authorization", "Bearer "+goodKey, map[string]string{
+		"/api/v1/projects": `[]`, "/api/v1/databases": `[{"uuid":"d1","name":"far","database_type":"standalone-redis"}]`, "/api/v1/services": `[]`,
+		"/api/v1/applications": `[
+			{"uuid":"a1","name":"closed","build_pack":"nixpacks","git_repository":"git@git.example.com:a/b.git","private_key_id":4},
+			{"uuid":"a2","name":"image","build_pack":"dockerimage","docker_registry_image_name":"nginx","private_key_id":4}]`,
+		"/api/v1/security/keys":        `[{"id":0,"private_key":"other"},{"id":4,"private_key":"-----BEGIN KEY-----\nx\n"}]`,
+		"/api/v1/servers":              `[{"uuid":"s0","name":"localhost","ip":"host.docker.internal","is_coolify_host":true},{"uuid":"s1","name":"second","ip":"203.0.113.9"}]`,
+		"/api/v1/servers/s1/resources": `[{"uuid":"d1","type":"standalone-redis"}]`,
+	})
+	r, err := Read(context.Background(), Coolify, p.URL, goodKey, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := byName(r)
+	if all["closed"].RepoKey != "-----BEGIN KEY-----\nx\n" || all["image"].RepoKey != "" || all["far"].Server != "second" || all["closed"].Server != "" {
+		t.Errorf("servers %q %q", all["far"].Server, all["closed"].Server)
+	}
+	if raw, _ := json.Marshal(all["closed"]); strings.Contains(string(raw), "BEGIN KEY") {
+		t.Error("the key is written down")
+	}
+
+	p = newPanel(t, "x-api-key", goodKey, map[string]string{
+		"/api/project.all":                      `[{"name":"P","environments":[{"name":"production","applications":[{"applicationId":"a1","name":"closed"},{"applicationId":"a2","name":"far"}]}]}]`,
+		"/api/application.one?applicationId=a1": `{"name":"closed","appName":"closed-x","sourceType":"git","customGitUrl":"git@git.example.com:a/b.git","customGitSSHKeyId":"k 1","serverId":null}`,
+		"/api/application.one?applicationId=a2": `{"name":"far","appName":"far-x","sourceType":"docker","dockerImage":"nginx","serverId":"s1","server":{"name":"second"}}`,
+		"/api/sshKey.one?sshKeyId=k+1":          `{"sshKeyId":"k 1","privateKey":"secret"}`,
+	})
+	if r, err = Read(context.Background(), Dokploy, p.URL, goodKey, nil); err != nil {
+		t.Fatal(err)
+	}
+	if all = byName(r); all["closed"].RepoKey != "secret" || all["closed"].Server != "" || all["far"].Server != "second" {
+		t.Errorf("servers %q %q", all["far"].Server, all["closed"].Server)
+	}
+}

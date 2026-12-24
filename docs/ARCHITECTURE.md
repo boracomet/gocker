@@ -32,7 +32,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, also on several machines, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
-| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here; it never writes there |
+| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`); nothing else is ever written there |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
@@ -131,6 +131,17 @@ A version is made where its app runs, unless a machine was chosen for that under
 ## Moving the panel
 
 `POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that. The rules for the ports of the old machine come along switched off, because nobody has tried them on the new one.
+
+## Converting a server of Coolify or Dokploy
+
+`internal/deploy/takeover*.go` turns the machine of another panel into one of ours. The old containers are never changed, only stopped, and their data is only read, so there is a way back at any time until a person removes the old panel by hand.
+
+1. **Look.** `movein` finds the panel among the containers, reads its apps through its API and compares each one with what runs. What an app may do with the machine itself needs a person's agreement. The data is measured: a copy has to fit, and 1 GB has to stay free.
+2. **Prepare**, while everything goes on over there. Each app is made here with `desired: stopped`, and its ID is written down before that, so none can be left behind unknown. Its first version takes the image that runs (`Adopt` in `internal/runtime/docker_neighbor_data.go`): pinned to its content when a registry has it and it starts as the image says, otherwise as an image of our own, made from a fresh container without its variables. The version then waits with `waits_for = switch`, and no approval can start it early. When something could not be prepared, a person decides.
+3. **Switch.** The old panel stops first, or it would start its apps again. Then the apps, the databases and the old web server stop. Our proxy, which had left ports 80 and 443 to it (`Yield` in `internal/proxy/yield.go`), takes them, with the certificates from the old `acme.json`. The data is copied into new storage by a helper container that sees the old side read-only. Databases start, then the others, and every address is asked the way a visitor would.
+4. **Back.** Our apps stop, the proxy leaves the ports, and the old web server, databases, apps and panel start with the restart policy they had. When data could not be copied this happens by itself.
+
+The state is one setting, `panel.takeover`, written before each step. Every step can be done again, so a conversion goes on after a restart in the middle of it. `cmd/gocker/takeover_real_test.go` does all of this with a real Coolify and a real Dokploy on GitHub (Actions → Real apps, `takeover`), there and back, also with the power cut twice.
 
 ## A standby panel
 

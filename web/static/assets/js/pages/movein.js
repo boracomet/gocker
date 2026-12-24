@@ -4,23 +4,26 @@ import { t, tx } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, choices, command, empty, status } from '../ui.js';
 import { icon } from '../icons.js';
 import { can } from '../main.js';
+import { lookTakeover, takeoverCard } from '../parts.js';
 
-const kinds = { database: ['database', () => t('Database', 'Veritabanı')], app: ['rocket', () => t('App', 'Uygulama')], compose: ['stack', () => t('Several containers', 'Birkaç konteyner')] };
-const kind = (i) => (kinds[i.kind] || kinds.app)[1]();
-const notes = (list) => list.length > 0 && h('ul', { class: 'small muted', style: 'margin:.2rem 0 0;padding:0' }, list.map((n) => h('li', null, typeof n === 'string' ? n : tx(n))));
+export const kinds = { database: ['database', () => t('Database', 'Veritabanı')], app: ['rocket', () => t('App', 'Uygulama')], compose: ['stack', () => t('Several containers', 'Birkaç konteyner')] };
+export const kind = (i) => (kinds[i.kind] || kinds.app)[1]();
+export const notes = (list) => list.length > 0 && h('ul', { class: 'small muted', style: 'margin:.2rem 0 0;padding:0' }, list.map((n) => h('li', null, typeof n === 'string' ? n : tx(n))));
+
+export const keyHelp = (panel) => h('p', { class: 'small muted' }, panel === 'coolify'
+  ? t('You make the key in Coolify under Keys & Tokens → API tokens, with the permissions read and read:sensitive. The API has to be switched on in its settings.', 'Anahtarı Coolify’da Keys & Tokens → API tokens bölümünde, read ve read:sensitive izinleriyle oluşturursunuz. API’nin ayarlardan açılmış olması gerekir.')
+  : t('You make the key in Dokploy under Settings → Profile → API/CLI Keys. Leave the limit of requests switched off there.', 'Anahtarı Dokploy’da Settings → Profile → API/CLI Keys bölümünde oluşturursunuz. Oradaki istek sınırını kapalı bırakın.'));
 
 export default async function movein({ signal }) {
-  const { items: machines } = await get('/drivers', { signal }), docker = machines.find((d) => d.name === 'docker');
+  const [{ items: machines }, here] = await Promise.all([get('/drivers', { signal }), lookTakeover(signal)]), docker = machines.find((d) => d.name === 'docker');
   const body = h('div', { class: 'stack-l' });
   let from = { panel: 'coolify', url: '', key: '' }; // stays in this page and is gone with it
 
   function ask() {
     const how = h('div');
-    const tell = (panel) => fill(how, h('p', { class: 'small muted' }, panel === 'coolify'
-      ? t('You make the key in Coolify under Keys & Tokens → API tokens, with the permissions read and read:sensitive. The API has to be switched on in its settings.', 'Anahtarı Coolify’da Keys & Tokens → API tokens bölümünde, read ve read:sensitive izinleriyle oluşturursunuz. API’nin ayarlardan açılmış olması gerekir.')
-      : t('You make the key in Dokploy under Settings → Profile → API/CLI Keys. Leave the limit of requests switched off there.', 'Anahtarı Dokploy’da Settings → Profile → API/CLI Keys bölümünde oluşturursunuz. Oradaki istek sınırını kapalı bırakın.')));
+    const tell = (panel) => fill(how, keyHelp(panel));
     tell(from.panel);
-    fill(body, !docker?.available && note('warn', tx(docker?.problem) || t('Docker was not found. Apps from another panel need it.', 'Docker bulunamadı. Başka bir panelden gelen uygulamalar ona ihtiyaç duyar.')),
+    fill(body, takeoverCard(here, true), !docker?.available && note('warn', tx(docker?.problem) || t('Docker was not found. Apps from another panel need it.', 'Docker bulunamadı. Başka bir panelden gelen uygulamalar ona ihtiyaç duyar.')),
       card(null, form({ class: 'narrow', label: t('Show what is there', 'Orada ne var, göster'), onsubmit: async (v) => {
         from = { panel: v.panel, url: v.url.trim(), key: v.key.trim() };
         pick(await post('/movein/look', from, { signal }));

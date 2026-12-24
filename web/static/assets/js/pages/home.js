@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { state, can } from '../main.js';
 import { arrivalHint } from './move.js';
 import { withoutPreviews } from './previews.js';
-import { appState, appIcon, deployState, deployTitle, deployMeta } from '../parts.js';
+import { appState, appIcon, deployState, deployTitle, deployMeta, lookTakeover, takeoverCard } from '../parts.js';
 
 export default async function home({ signal, refresh }) {
   watchApps(signal, refresh, 1200);
@@ -13,10 +13,11 @@ export default async function home({ signal, refresh }) {
   const quiet = (p) => p.catch((e) => { if (e.name === 'AbortError' || e.status === 401) throw e; return null; });
   // The check can take many seconds when it has to look again. The page waits for it only a moment and fills it in later.
   const safety = can('security.view') && quiet(get('/security', { signal }));
+  const panel = can('settings.manage') && can('host.run') && lookTakeover(signal), soon = () => new Promise((done) => setTimeout(done, 300));
   const [apps, deployments, system, , access, backups, repos, move] = await Promise.all([
     get('/apps', { signal }), get('/deployments?limit=6', { signal }),
-    can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, new Promise((done) => setTimeout(done, 300))]),
-    can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null,
+    can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, soon()]),
+    can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null, panel && Promise.race([panel, soon()]),
   ]);
   const [items] = withoutPreviews(apps.items), bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
 
@@ -32,10 +33,12 @@ export default async function home({ signal, refresh }) {
     if (urgent.length && items.length && !bad.length && !busy.length) fill(lead, t('The machine has something to fix, see the security check.', 'Makinede düzeltilmesi gereken bir şey var, güvenlik kontrolüne bakın.'));
     check.lastChild.replaceWith(h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, s.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), tx(c.title))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))));
   }).catch(() => {}); // the page was left
+  const convert = h('div', { style: 'display:contents' });
+  if (panel) panel.then((r) => fill(convert, takeoverCard(r, !items.length))).catch(() => {});
 
   return [
     h('section', { class: 'hero' }, h('div', null, h('h1', { tabindex: '-1' }, title), lead, h('div', { class: 'row', style: 'margin-top:1.1rem' }, bad.length ? btn(t('See what happened', 'Ne olduğuna bak'), null, { href: '#/apps/' + bad[0].id, kind: 'primary' }) : can('apps.create') && btn(t('New app', 'Yeni uygulama'), null, { href: '#/apps/new', kind: 'primary', icon: 'plus' }))), h('img', { src: '/assets/img/gocker.svg', alt: '' })),
-    arrivalHint(move?.arrival),
+    arrivalHint(move?.arrival), convert,
     checklist({ items, repos, access, backups }),
     items.length ? h('section', { class: 'stack' }, h('div', { class: 'between' }, h('h2', null, t('Apps', 'Uygulamalar')), h('a', { href: '#/apps' }, t('See all', 'Tümünü gör'))), h('div', { class: 'grid' }, items.slice(0, 6).map(appCard))) : null,
     h('div', { class: 'grid two' },

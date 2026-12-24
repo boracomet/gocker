@@ -54,7 +54,11 @@ export function ago(ms) {
 }
 export function duration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
-  const unit = (n, name, unitDisplay = 'narrow') => new Intl.NumberFormat(tag(), { style: 'unit', unit: name, unitDisplay }).format(Math.floor(n));
+  const tr = locale === 'tr'; // its shortest forms mislead: 3d are minutes there, and 2s are hours
+  const unit = (n, name, unitDisplay = tr ? 'short' : 'narrow') => {
+    const text = new Intl.NumberFormat(tag(), { style: 'unit', unit: name, unitDisplay }).format(Math.floor(n));
+    return tr ? text.replace('.', '') : text;
+  };
   if (s < 60) return unit(s, 'second');
   if (s < 3600) return unit(s / 60, 'minute') + ' ' + unit(s % 60, 'second');
   if (s < 86400) return unit(s / 3600, 'hour') + ' ' + unit((s % 3600) / 60, 'minute');

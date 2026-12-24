@@ -63,6 +63,9 @@ type BuildRequest struct {
 	// together with them and tells nothing about them, so that no step from before is used again.
 	Secrets     map[string]string
 	SecretsMark string
+
+	// Adopt names, by service of a compose app, the Neighbor whose image is used instead of downloading or building one.
+	Adopt map[string]string
 }
 
 // InstanceSpec is the input of Driver.Start.

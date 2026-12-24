@@ -40,8 +40,11 @@ func (r *table) target(app string) string {
 
 type quietProxy struct{}
 
-func (quietProxy) Retry(string)               {}
-func (quietProxy) Status() deploy.ProxyStatus { return deploy.ProxyStatus{HTTP: ":80", HTTPS: ":443"} }
+func (quietProxy) Retry(string)                             {}
+func (quietProxy) Yield(bool)                               {}
+func (quietProxy) Listening() bool                          { return true }
+func (quietProxy) TakeCerts(map[string][]byte) (int, error) { return 0, nil }
+func (quietProxy) Status() deploy.ProxyStatus               { return deploy.ProxyStatus{HTTP: ":80", HTTPS: ":443"} }
 
 // TestRealServer moves a real app with its data between two real machines and back. It runs in CI only; the second
 // machine is a container with its own Docker and SSH server:

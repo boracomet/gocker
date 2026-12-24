@@ -102,12 +102,25 @@ func (p *Proxy) Run(ctx context.Context) error {
 func (p *Proxy) listen(ctx context.Context, s *side, serve func(net.Listener) error) {
 	last := ""
 	for {
+		theirs, news := p.turn.look()
+		if theirs {
+			s.set(nil, textYields)
+			select {
+			case <-ctx.Done():
+			case <-news:
+				continue
+			}
+			s.set(nil, core.Text{})
+			return
+		}
 		l, err := listen.TCP(s.addr)
 		if err == nil {
 			slog.Info("the proxy listens", "addr", l.Addr().String())
 			s.set(l.Addr(), core.Text{})
 			p.certs.wakeUp()
+			done := p.until(l)
 			err = serve(l)
+			done()
 			_ = l.Close()
 			last = ""
 		}
@@ -116,6 +129,9 @@ func (p *Proxy) listen(ctx context.Context, s *side, serve func(net.Listener) er
 			return
 		}
 		s.set(nil, explainListen(err, s.port(), s.variable, filepath.Dir(p.o.CertDir)))
+		if theirs, _ := p.turn.look(); theirs {
+			continue
+		}
 		if err.Error() != last { // once, not every 30 seconds
 			last = err.Error()
 			slog.Warn("the proxy cannot listen", "addr", s.addr, "err", err)
@@ -123,6 +139,7 @@ func (p *Proxy) listen(ctx context.Context, s *side, serve func(net.Listener) er
 		select {
 		case <-ctx.Done():
 			return
+		case <-news:
 		case <-time.After(p.retry):
 		}
 	}

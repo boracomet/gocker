@@ -12,7 +12,7 @@ export const go = (path) => { if (location.hash === '#' + path) route(); else lo
 // Pages load when they are first opened. [pattern, module, needed capability, menu id]
 const routes = [
   ['', 'home', null, 'home'],
-  ['apps', 'apps', null, 'apps'], ['apps/new', 'newapp', 'apps.create', 'apps'], ['apps/movein', 'movein', 'settings.manage', 'apps'], ['apps/:id', 'app', null, 'apps'], ['apps/:id/:tab', 'app', null, 'apps'], ['apps/:id/:tab/:sub', 'app', null, 'apps'],
+  ['apps', 'apps', null, 'apps'], ['apps/new', 'newapp', 'apps.create', 'apps'], ['apps/movein', 'movein', 'settings.manage', 'apps'], ['takeover', 'takeover', 'host.run', 'apps'], ['apps/:id', 'app', null, 'apps'], ['apps/:id/:tab', 'app', null, 'apps'], ['apps/:id/:tab/:sub', 'app', null, 'apps'],
   ['projects', 'projects', null, 'apps'],
   ['repos', 'repos', null, 'repos'], ['repos/:id', 'repos', null, 'repos'],
   ['monitoring', 'monitoring', 'monitoring.view', 'monitoring'],

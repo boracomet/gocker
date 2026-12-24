@@ -288,6 +288,8 @@ func (r *rollout) artifact(ctx context.Context) error {
 			return err
 		}
 		return r.follow(ctx, text)
+	case r.d.Trigger == core.TriggerTakeover && r.app.Driver == core.DriverDocker:
+		err = r.adopt(ctx)
 	case r.app.HasCode() || r.app.Source == core.SourceCompose:
 		err = r.build(ctx)
 	default:
@@ -370,7 +372,7 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 		}
 	}
 	r.d.Artifact, err = r.produce(ctx, core.BuildRequest{
-		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: env, Secrets: secrets, SecretsMark: mark,
+		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: env, Secrets: secrets, SecretsMark: mark, Adopt: r.adopted(),
 	})
 	return err
 }

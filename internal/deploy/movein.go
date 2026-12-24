@@ -142,6 +142,9 @@ type arrival struct {
 	movein.Item
 	app core.App
 	out moveResult
+
+	take  bool // the whole machine is converted: its data and versions come by themselves
+	trust bool // a person agreed that it reaches the machine itself, as it did in the old panel
 }
 
 func (a *arrival) note(t core.Text) { a.out.Notes = append(a.out.Notes, t) }
@@ -158,13 +161,23 @@ func (a *arrival) fail(err error) {
 
 // bring makes the apps. What goes wrong with one does not keep the others back.
 func (s *Service) bring(ctx context.Context, p *core.Principal, panel string, items []movein.Item, chosen map[string]string) []moveResult {
+	out := []moveResult{}
+	for _, a := range s.makeAll(ctx, p, panel, items, chosen, nil) {
+		a.out.Notes = notNil(a.out.Notes)
+		out = append(out, a.out)
+	}
+	return out
+}
+
+// makeAll does the work of bring. trust is not nil when a whole machine is converted, and tells which apps may reach it.
+func (s *Service) makeAll(ctx context.Context, p *core.Principal, panel string, items []movein.Item, chosen map[string]string, trust map[string]bool) []*arrival {
 	var here []*arrival
 	for _, i := range items {
 		repo, ok := chosen[i.ID]
 		if !ok {
 			continue
 		}
-		a := &arrival{Item: i, out: moveResult{ID: i.ID, Name: i.Name, Kind: i.Kind, Domains: []string{}, Notes: slices.Clone(i.Notes), Steps: []movein.Step{}}}
+		a := &arrival{Item: i, take: trust != nil, trust: trust[i.ID], out: moveResult{ID: i.ID, Name: i.Name, Kind: i.Kind, Domains: []string{}, Notes: slices.Clone(i.Notes), Steps: []movein.Step{}}}
 		here = append(here, a)
 		if !i.Blocked.IsZero() {
 			a.out.Error = &i.Blocked
@@ -175,7 +188,7 @@ func (s *Service) bring(ctx context.Context, p *core.Principal, panel string, it
 			continue
 		}
 		a.out.AppID, a.out.Name = a.app.ID, a.app.Name
-		if steps := i.Steps(a.app.Slug, "label=dev.gocker.app="+a.app.ID); steps != nil {
+		if steps := i.Steps(a.app.Slug, "label=dev.gocker.app="+a.app.ID); steps != nil && !a.take {
 			a.out.Steps = steps
 		}
 		s.o.Audit.Record(ctx, p, "app.create", "app", a.app.ID, map[string]any{"name": a.app.Name, "source": a.app.Source, "driver": a.app.Driver, "from": panel})
@@ -219,18 +232,13 @@ func (s *Service) bring(ctx context.Context, p *core.Principal, panel string, it
 		}
 		s.welcome(ctx, p, a.app)
 		s.bringNames(ctx, p, a)
-		if a.Kind == movein.KindDatabase {
+		if a.Kind == movein.KindDatabase && !a.take {
 			if _, err := s.Deploy(ctx, core.DeployRequest{AppID: a.app.ID, Trigger: core.TriggerCreate, UserID: p.UserID}); err != nil {
 				a.fail(err)
 			}
 		}
 	}
-	out := []moveResult{}
-	for _, a := range here {
-		a.out.Notes = notNil(a.out.Notes)
-		out = append(out, a.out)
-	}
-	return out
+	return here
 }
 
 // moveOne makes one app with its storage and files.
@@ -251,7 +259,7 @@ func (s *Service) moveOne(ctx context.Context, p *core.Principal, a *arrival, re
 		a.note(core.T("Its memory limit is larger than this machine, so it has none here.", "Bellek sınırı bu makineden büyük, bu yüzden burada sınırı yok."))
 	}
 	if a.Kind == movein.KindCompose {
-		b.Compose.File, b.Compose.Service = a.Compose.File, a.App.Compose.Service
+		b.Compose.File, b.Compose.Service, b.Compose.Trusted = a.Compose.File, a.App.Compose.Service, a.trust
 		if a.Source == core.SourceCompose {
 			b.Compose.Text = a.Compose.Text
 		}
@@ -267,8 +275,20 @@ func (s *Service) moveOne(ctx context.Context, p *core.Principal, a *arrival, re
 	if err != nil {
 		return err
 	}
-	if a.Kind != movein.KindDatabase {
+	if a.Kind != movein.KindDatabase || a.take {
 		d.app.Desired = core.StateStopped // so new code does not start it either, until somebody publishes it
+	}
+	if a.take && a.Source == core.SourceTemplate { // the data only fits the version that wrote it
+		d.app.Image, d.app.RunCmd = cmp.Or(a.Image, d.app.Image), cmp.Or(a.App.RunCmd, d.app.RunCmd)
+	}
+	if a.take { // before it is there, so that no app can be left behind that nobody knows of
+		if err := s.note(func(st *takeState) {
+			if i := st.item(a.ID); i != nil {
+				i.AppID = d.app.ID
+			}
+		}); err != nil {
+			return err
+		}
 	}
 	if a.app, err = s.insert(ctx, d); err != nil {
 		a.app = core.App{}
