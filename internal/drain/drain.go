@@ -183,7 +183,7 @@ func (s *Service) run(ctx context.Context, q *queue, to target) {
 				break
 			}
 			err := s.send(ctx, to, lines)
-			if ctx.Err() != nil {
+			if err != nil && ctx.Err() != nil {
 				q.giveBack(lines)
 				break
 			}

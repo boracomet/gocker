@@ -65,14 +65,15 @@ func (s *Service) reportTo(ctx context.Context, q *queue) error {
 			return err
 		}
 		err = s.send(ctx, t, lines)
-		if ctx.Err() != nil {
+		if err != nil && ctx.Err() != nil {
 			return nil
 		}
 		q.noteLost(len(lines), err, false)
 		if err != nil {
 			return errors.New(t.Name + ": " + err.Error())
 		}
-		if _, err := s.o.Store.DB.ExecContext(ctx, `UPDATE log_targets SET audit_seen=? WHERE id=? AND address=?`, last, t.ID, t.Address); err != nil {
+		// Written down even when Gocker ends right now, or the same entries would go there again after the start.
+		if _, err := s.o.Store.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE log_targets SET audit_seen=? WHERE id=? AND address=?`, last, t.ID, t.Address); err != nil {
 			return err
 		}
 		if len(lines) < maxBatch {

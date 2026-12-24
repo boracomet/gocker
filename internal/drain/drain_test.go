@@ -221,6 +221,28 @@ func until(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// TestEndWhileSending: lines that arrived in the moment of the end are not sent again, those that did not are.
+func TestEndWhileSending(t *testing.T) {
+	for name, first := range map[string]error{"arrived": nil, "cut off": context.Canceled} {
+		s, sent := New(Options{}), 0
+		s.tm = timing{collect: time.Millisecond, first: time.Millisecond, max: time.Millisecond}
+		ctx, cancel := context.WithCancel(t.Context())
+		q := &queue{done: make(chan struct{}), more: make(chan struct{}, 1)}
+		s.send = func(context.Context, target, []line) error {
+			if sent++; sent > 1 {
+				return nil
+			}
+			cancel()
+			return first
+		}
+		q.add(line{text: "last"})
+		s.run(ctx, q, target{})
+		if want := map[bool]int{true: 1, false: 2}[first == nil]; sent != want {
+			t.Errorf("%s: sent %d times, not %d", name, sent, want)
+		}
+	}
+}
+
 func TestForwarding(t *testing.T) {
 	b := newBench(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -379,7 +401,17 @@ func TestActivityList(t *testing.T) {
 		return strings.Contains(out, `"lost":0,"failing":true,"error":"400 no"`)
 	})
 	stop()
-	b.with(func() { b.fail = nil })
+
+	// Gocker ends in the moment the first parcel arrives: it is not sent again after the start.
+	real := b.send
+	ctx, cancel := context.WithCancel(t.Context())
+	b.fail = nil
+	b.send = func(ctx context.Context, tg target, lines []line) error {
+		defer cancel()
+		return real(ctx, tg, lines)
+	}
+	b.Run(ctx)
+	b.send = real
 	stop = run()
 	last := fmt.Sprintf(`"action":"n%d"`, maxBatch+2)
 	until(t, "all of them", func() bool { return strings.Contains(b.arrived(), last) })
