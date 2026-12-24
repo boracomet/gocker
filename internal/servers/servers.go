@@ -73,7 +73,10 @@ type Service struct {
 	// Where tells at which address of this machine an app answers, "" when it does not. Set it before Run.
 	Where func(appID string) string
 	banks map[string]*bank // by server, "" is this machine
-	build func(server string) builder
+
+	// Needed says why a server has to stay in the list, although no app runs there. Set it before Run.
+	Needed func(ctx context.Context, server string) error
+	build  func(server string) builder
 }
 
 // Row is a server as it is stored.

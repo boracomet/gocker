@@ -24,7 +24,7 @@ import (
 
 const (
 	settingShield = "shield"
-	settingWall   = "shield.wall"
+	settingWall   = core.SettingWall
 
 	countriesOff   = "off"
 	countriesBlock = "block"

@@ -198,7 +198,7 @@ func (s *Service) look(c *gin.Context) {
 	var key ssh.PublicKey
 	t := target{Host: in.Host, Port: in.Port, User: "gocker"}
 	_, err := openWith(c.Request.Context(), t, func(_ string, _ net.Addr, k ssh.PublicKey) error { key = k; return errSeen },
-		[]string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256})
+		hostKeyKinds)
 	if key == nil {
 		slog.Info("server not reached", "err", err)
 		httpx.Fail(c, offline("server_away", core.Tf(
@@ -416,6 +416,12 @@ func (s *Service) remove(c *gin.Context) {
 	if n := counts[r.ID]; n > 0 {
 		httpx.Fail(c, core.Conflict("server_in_use", core.Tf("%d apps still run on this server. Move or delete them first.", "Bu sunucuda hâlâ %d uygulama var. Önce onları taşıyın ya da silin.", n)))
 		return
+	}
+	if s.Needed != nil {
+		if err := s.Needed(ctx, r.ID); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
 	}
 	// The condition is part of the command: an app may have moved there a moment ago.
 	res, err := s.st.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=? AND NOT EXISTS (SELECT 1 FROM apps WHERE server_id=? OR ',' || also_on || ',' LIKE '%,' || ? || ',%')`, r.ID, r.ID, r.ID)

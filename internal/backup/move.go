@@ -282,53 +282,9 @@ func (s *Service) packMove(ctx context.Context, l *leaving, passphrase, userID s
 	slices.Reverse(m.Move.Apps) // a database has to be there before those who use it
 
 	s.moving(l, "pack", "", 0, 0)
-	add := func(f string) error { // a file of the data folder; nothing when it is not there
-		from := filepath.Join(s.o.DataDir, filepath.FromSlash(f))
-		if !exists(from) {
-			return nil
-		}
-		v, err := describe(ctx, from)
-		if err == nil {
-			v.Name, files[f] = f, from
-			m.Files = append(m.Files, v)
-		}
-		return err
-	}
-	for _, a := range far { // the panel keeps the files of these projects, also of those that run elsewhere
-		if a.Driver != core.DriverCompose || a.CurrentID == "" || stays(a) {
-			continue
-		}
-		d, err := s.st.Deployment(ctx, a.CurrentID)
-		if err != nil {
-			return clean, err
-		}
-		for _, end := range []string{".json", ".tar.gz"} {
-			if f := d.Artifact + end; versionFile.MatchString(f) {
-				if err := add(f); err != nil {
-					return clean, err
-				}
-			}
-		}
-	}
-	code, err := s.sentCode(ctx)
-	if err != nil {
+	if err := s.gather(ctx, &m, files, far, work); err != nil {
 		return clean, err
 	}
-	for _, f := range code { // the new panel builds the apps again, and nobody else has this code
-		if err := add(f); err != nil {
-			return clean, err
-		}
-	}
-	own := filepath.Join(work, panelName)
-	if err := createFile(own, func(w io.Writer) error { _, err := s.writePanel(ctx, w, work); return err }); err != nil {
-		return clean, err
-	}
-	v, err := describe(ctx, own)
-	if err != nil {
-		return clean, err
-	}
-	files[panelName] = own
-	m.Files = append([]manifestFile{v}, m.Files...)
 	if err := s.need(work, m.size()); err != nil {
 		return clean, err
 	}
@@ -357,6 +313,59 @@ func (s *Service) packMove(ctx context.Context, l *leaving, passphrase, userID s
 	l.pack = x
 	s.mu.Unlock()
 	return clean, nil
+}
+
+// gather adds to m what the panel needs on another computer beside the data of apps: its own backup, which is written to
+// work, the code that people sent, and the files of those projects among apps. files tells where each lies.
+func (s *Service) gather(ctx context.Context, m *manifest, files map[string]string, apps []core.App, work string) error {
+	add := func(f string) error { // a file of the data folder; nothing when it is not there
+		from := filepath.Join(s.o.DataDir, filepath.FromSlash(f))
+		if !exists(from) {
+			return nil
+		}
+		v, err := describe(ctx, from)
+		if err == nil {
+			v.Name, files[f] = f, from
+			m.Files = append(m.Files, v)
+		}
+		return err
+	}
+	for _, a := range apps { // the panel keeps the files of these projects, also of those that run elsewhere
+		if a.Driver != core.DriverCompose || a.CurrentID == "" || stays(a) {
+			continue
+		}
+		d, err := s.st.Deployment(ctx, a.CurrentID)
+		if err != nil {
+			return err
+		}
+		for _, end := range []string{".json", ".tar.gz"} {
+			if f := d.Artifact + end; versionFile.MatchString(f) {
+				if err := add(f); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	code, err := s.sentCode(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range code { // the new panel builds the apps again, and nobody else has this code
+		if err := add(f); err != nil {
+			return err
+		}
+	}
+	own := filepath.Join(work, panelName)
+	if err := createFile(own, func(w io.Writer) error { _, err := s.writePanel(ctx, w, work); return err }); err != nil {
+		return err
+	}
+	v, err := describe(ctx, own)
+	if err != nil {
+		return err
+	}
+	files[panelName] = own
+	m.Files = append([]manifestFile{v}, m.Files...)
+	return nil
 }
 
 // sentCode names the files with the code that people sent for their apps.

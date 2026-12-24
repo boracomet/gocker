@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -117,6 +118,16 @@ func serve(ctx context.Context, cfg config.Config) error {
 		if since, yes := backup.Resting(cfg.DataDir); yes {
 			if err := rest(ctx, cfg, since); err != nil || ctx.Err() != nil {
 				return err
+			}
+			continue
+		}
+		if backup.StandsBy(cfg.DataDir) {
+			next, err := standBy(ctx, cfg, guard)
+			if ctx.Err() != nil {
+				return err
+			}
+			if err != nil || next != nil {
+				return guard.End(next, err)
 			}
 			continue
 		}
@@ -257,7 +268,10 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	copies := backup.New(backup.Options{
 		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(),
 		Again: func() { replace(nil, errAgain) }, Newcomer: people.Newcomer, Arrived: apps.LeadHere,
+		Neighbors: machines, Ports: portsOf(cfg.HTTPAddr, cfg.HTTPSAddr), Version: version,
+		Direct: slices.Equal(portsOf(cfg.HTTPAddr, cfg.HTTPSAddr), []string{"80", "443"}),
 	})
+	machines.Needed = copies.OnServer
 
 	busy := func() core.Text {
 		switch {
@@ -409,6 +423,17 @@ func extraListeners(ctx context.Context, srv *http.Server, tun *tunnel.Service) 
 		case <-tick.C:
 		}
 	}
+}
+
+// portsOf lists the ports at which visitors arrive.
+func portsOf(addrs ...string) []string {
+	var out []string
+	for _, a := range addrs {
+		if _, port, err := net.SplitHostPort(a); err == nil {
+			out = append(out, port)
+		}
+	}
+	return out
 }
 
 func setting(st *store.Store, key string) string {

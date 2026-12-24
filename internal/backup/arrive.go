@@ -245,6 +245,12 @@ type arrival struct {
 	Front bool         `json:"front"` // this machine was a server until now, and what answered its visitors still runs
 	Apps  []arrivedApp `json:"apps"`
 	Done  bool         `json:"done"`
+	Wall  bool         `json:"wall"` // the other machine had rules for its ports, which are off here
+
+	Woken   bool   `json:"woken"`   // it never left: a standby had taken over, and now this panel goes on
+	Standby bool   `json:"standby"` // nobody moved the panel: its machine failed, and this one stood by
+	Old     string `json:"old"`     // the server that the machine which failed is now
+	Told    bool   `json:"told"`    // people know, and names lead here
 }
 
 // Land puts a panel in place that was unpacked and checked. The caller holds the lock of the folder, and nothing uses the
@@ -264,7 +270,7 @@ func landWith(ctx context.Context, dataDir, source string, keys []string) error 
 	}
 	if err = s.land(ctx, raw, source, keys); err == nil {
 		slog.Info("the panel has arrived on this computer")
-		return os.RemoveAll(filepath.Join(dataDir, arrivalFolder))
+		return errors.Join(os.RemoveAll(filepath.Join(dataDir, arrivalFolder)), os.RemoveAll(watchPath(dataDir)))
 	}
 	why, _ := json.Marshal(messageOf(err))
 	return errors.Join(err, os.Remove(s.arrivalPath(arrivalReady)), os.WriteFile(s.arrivalPath(arrivalProblem), why, 0o600))
@@ -359,7 +365,7 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 	} else if there && was.At == timeOf(m) {
 		return nil // it was interrupted after this
 	}
-	a := arrival{From: m.Move.From, At: timeOf(m), Apps: []arrivedApp{}}
+	a := arrival{From: m.Move.From, At: timeOf(m), Apps: []arrivedApp{}, Standby: m.Move.Standby}
 	backups, versions := map[string]bool{}, map[string]bool{}
 	for _, v := range m.Move.Apps {
 		a.Apps = append(a.Apps, arrivedApp{movedApp: v, State: "waiting"})
@@ -415,6 +421,11 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 		}); err != nil {
 			return err
 		}
+		if m.Move.Standby {
+			if err := takeOver(do, each, m, &a, &keys); err != nil {
+				return err
+			}
+		}
 		for _, q := range []string{
 			`UPDATE domains SET status='pending', last_error='' WHERE app_id IN (SELECT id FROM apps WHERE server_id='')`,
 			`UPDATE deployments SET status='replaced' WHERE server_id='' AND status='live'`,
@@ -469,6 +480,18 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 				return err
 			}
 			return do(`DELETE FROM servers WHERE id=?`, id)
+		}); err != nil {
+			return err
+		}
+		// Those rules fit the other machine. Here nobody has tried them, and they could shut out what runs beside Gocker.
+		if err := each(`SELECT key, value FROM settings WHERE key='`+core.SettingWall+`'`, func(key, v string) error {
+			var rules map[string]any
+			if json.Unmarshal([]byte(v), &rules) != nil || rules["on"] != true {
+				return nil
+			}
+			rules["on"], a.Wall = false, true
+			raw, _ := json.Marshal(rules)
+			return do(`UPDATE settings SET value=? WHERE key=?`, string(raw), key)
 		}); err != nil {
 			return err
 		}

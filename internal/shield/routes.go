@@ -109,7 +109,7 @@ func (s *Service) get(c *gin.Context) {
 		return
 	}
 	var away int
-	if err := s.o.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM apps WHERE server_id <> ''`).Scan(&away); err != nil {
+	if err := s.o.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM apps WHERE server_id <> '' OR also_on <> ''`).Scan(&away); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

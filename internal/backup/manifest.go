@@ -60,6 +60,8 @@ type manifestApp struct {
 type manifestMove struct {
 	From string     `json:"from"` // the name of the computer
 	Apps []movedApp `json:"apps"` // that ran on it, in the order in which they come up again
+
+	Standby bool `json:"standby,omitempty"` // made for a standby: the apps stay where they are
 }
 
 type movedApp struct {

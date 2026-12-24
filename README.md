@@ -14,7 +14,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too, and settings can travel with the code in an optional [gocker.yaml](docs/APP-FILE.md). On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and so do a pasted `docker run` command and images from private registries.
 - **Moving in from Coolify or Dokploy.** Give the address and a key of the old panel; Gocker reads your apps, databases, variables and addresses from it and shows what it can bring. Nothing changes over there, and for the data you get the commands to copy.
-- **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer. If you like, a strong machine makes the new versions, so a small server only has to run them.
+- **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer. If you like, Gocker on a second server stands by and becomes the panel when its machine fails. And a strong machine can make the new versions, so a small server only has to run them.
 - **Several copies of an app**, on one machine or on several, share its visitors and answer for each other. A new version can first go to a few visitors.
 - **Projects, when apps belong together.** A project has environments such as Live and Test; its apps share variables, and a role can be for one of them. A copy of an app lets you try something without touching the live one. For a few apps you need none of this.
 - **Write a value once** and use it in several apps, such as the address of your mail server. A company can leave it in HashiCorp Vault or OpenBao; Gocker reads it again for every new version.
@@ -210,7 +210,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker reset-password <email>`, `gocker disable-2fa <email>` | when somebody is locked out |
 | `gocker backup <file>`, `gocker restore <file>` | the panel's own data and encryption key |
 | `gocker firewall off` | open every port again, when your own rules shut you out |
-| `gocker wake` | bring a panel back that rests because it moved to another computer |
+| `gocker wake` | bring a panel back that rests because it moved to another computer, or because its standby took over |
+| `gocker takeover` | on a standby: become the panel now |
 
 | Variable | Default | |
 |---|---|---|
@@ -227,7 +228,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 ## Good to know
 
 - Not supported: mailbox hosting (Gocker sends mail, it does not receive it).
-- Several copies of an app, on one machine or on several, need an app that keeps no data in its own folders. All visitors still come in through the panel's machine, so that one has to stay on. Compose projects run once.
+- Several copies of an app, on one machine or on several, need an app that keeps no data in its own folders. All visitors still come in through the panel's machine, so that one has to stay on, unless a standby panel takes over. Compose projects run once.
+- A standby panel holds people, settings and keys, not the data of apps: what ran only on the machine that failed waits for it to come back. Whoever is root on the standby can read the secrets of the panel. Names whose DNS you look after yourself have to be pointed to the new machine by you.
 - While an app with stored data moves to another machine it stands still, and so do the apps of a computer while its panel moves.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.

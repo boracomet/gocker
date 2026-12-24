@@ -12,6 +12,7 @@ import { addressCard, newAddress } from './address.js';
 import logTargets from './logtargets.js';
 import assistants, { keyList, levels, lives, rights } from './assistants.js';
 import { moveCard } from './move.js';
+import { standbyCard } from './standby.js';
 import { possible, elsewhere, create, use } from '../passkey.js';
 
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
@@ -260,7 +261,7 @@ export default async function settings({ params, signal, refresh }) {
   }
 
   async function panelTab() {
-    const [address, sec, proxy, drivers, oidc, fresh, move] = await Promise.all([newAddress(signal), get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal }), can('*') && get('/backups/move', { signal })]);
+    const [address, sec, proxy, drivers, oidc, fresh, move, beside] = await Promise.all([newAddress(signal), get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal }), can('*') && get('/backups/move', { signal }), can('*') && get('/backups/standby', { signal })]);
     const [came, leave] = move?.possible ? moveCard(move, signal) : [];
     return h('div', { class: 'stack-l' },
       came,
@@ -269,7 +270,8 @@ export default async function settings({ params, signal, refresh }) {
       card(t('Sign in with another account', 'Başka bir hesapla giriş'), provider(oidc)),
       addressCard(address, refresh),
       card(t('Certificates for https', 'https sertifikaları'), h('div', { class: 'stack' }, portProblems(proxy.httpProblem, proxy.httpsProblem), h('dl', { class: 'kv' }, h('dt', null, 'http'), h('dd', { class: 'mono break' }, proxy.http), h('dt', null, 'https'), h('dd', { class: 'mono break' }, proxy.https)), form({ class: 'narrow', onsubmit: async (v) => { await put('/proxy', v); toast(t('Saved', 'Kaydedildi')); } }, field('email', t("E-mail for Let's Encrypt", "Let's Encrypt için e-posta"), { type: 'email', value: proxy.email, help: t("Optional. Let's Encrypt no longer writes when a certificate is about to end. Gocker tells you when it cannot renew one: choose that event under Notifications.", "İsteğe bağlı. Let's Encrypt artık süresi dolmak üzere olan sertifikalar için yazmıyor. Gocker birini yenileyemezse size bildirir: bu olayı Bildirimler bölümünde seçin.") })), proxy.certificates?.length > 0 && h('div', { class: 'list' }, proxy.certificates.map((c) => h('div', { style: 'padding-inline:0' }, icon('lock'), h('div', { class: 'grow break' }, c.host, c.error && h('div', { class: 'small muted' }, c.error)), c.error ? status('bad', t('Problem', 'Sorun var')) : h('span', { class: 'small muted' }, t('until {0}', 'bitiş: {0}', dateTime(c.expiresAt)))))))),
-      card(t('Where apps can run', 'Uygulamalar nerede çalışabilir'), h('div', { class: 'stack' }, drivers.items.map((d) => h('div', null, h('div', { class: 'between' }, h('strong', null, d.name === 'docker' ? t('In containers', 'Konteynerlerde') : t('Directly on this machine', 'Doğrudan bu makinede')), d.available ? status('ok', [d.engine, d.version].filter(Boolean).join(' ')) : status('warn', t('Not available', 'Kullanılamıyor'))), !d.available && h('div', { class: 'stack-s small' }, h('p', { class: 'muted' }, tx(d.problem)), d.name === 'docker' && engine(d)))))),
+      card(t('Where apps can run', 'Uygulamalar nerede çalışabilir'), h('div', { class: 'stack' }, drivers.items.filter((d) => d.name !== 'compose').map((d) => h('div', null, h('div', { class: 'between' }, h('strong', null, d.name === 'docker' ? t('In containers', 'Konteynerlerde') : t('Directly on this machine', 'Doğrudan bu makinede')), d.available ? status('ok', [d.name === 'docker' && d.engine, d.version].filter(Boolean).join(' ')) : status('warn', t('Not available', 'Kullanılamıyor'))), !d.available && h('div', { class: 'stack-s small' }, h('p', { class: 'muted' }, tx(d.problem)), d.name === 'docker' && engine(d)))))),
+      beside?.possible && standbyCard(beside, signal),
       leave,
       !fresh && h('p', { class: 'small muted' }, `Gocker ${state.info.version} · ${state.info.os}/${state.info.arch}`));
   }

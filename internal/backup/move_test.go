@@ -136,6 +136,7 @@ func movingPanel(t *testing.T) (*world, *atomic.Int32, string) {
 		w.exec(`INSERT INTO servers (id, name, host, port, username, host_key, created_at) VALUES (?, ?, '203.0.113.7', 22, 'root', ?, 1)`, id, id, key)
 	}
 	must(t, w.st.SetSetting(t.Context(), core.SettingBuilds, core.BuildsOn{On: "srv_near"}))
+	must(t, w.st.SetSetting(t.Context(), core.SettingWall, map[string]any{"on": true, "rest": "closed", "rules": []string{}}))
 	again := w.movable()
 	if v := w.move(); v.Step != "" || v.Far != 2 || len(v.Stay) != 1 || len(v.Apps) != 4 {
 		t.Fatalf("before: %+v", v)
@@ -338,6 +339,10 @@ func TestMove(t *testing.T) {
 	var builds core.BuildsOn // the new computer made the versions as a server, and goes on doing so
 	if _, err := to.st.Setting(t.Context(), core.SettingBuilds, &builds); err != nil || builds.On != core.BuildsOnPanel {
 		t.Errorf("versions are made on %q, %v", builds.On, err)
+	}
+	var wall map[string]any // the rules for the ports were made for the other machine
+	if _, err := to.st.Setting(t.Context(), core.SettingWall, &wall); err != nil || wall["on"] != false || wall["rest"] != "closed" {
+		t.Errorf("the firewall: %v, %v", wall, err)
 	}
 	var trial string // without the live version it was compared with, it is over
 	var trials int

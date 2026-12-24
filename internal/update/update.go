@@ -109,8 +109,8 @@ var (
 )
 
 // possible tells why this program cannot replace itself, or nil.
-func (s *Service) possible() error {
-	exe := s.o.Guard.exe
+func (g *Guard) possible() error {
+	exe := g.exe
 	if exe == "" || strings.Contains(exe, "go-build") {
 		return errReadOnly
 	}
@@ -182,31 +182,11 @@ func (s *Service) giveUp(ctx context.Context, err error) {
 
 // settle waits until this new version has answered for a while.
 func (s *Service) settle(ctx context.Context) bool {
-	began, good := time.Now(), time.Time{}
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(s.tm.tick):
-		}
-		err := s.o.Healthy(ctx)
-		switch {
-		case err != nil && time.Since(began) > s.tm.limit:
-			s.o.Failed(err)
-			return false
-		case err != nil:
-			good = time.Time{}
-		case good.IsZero():
-			good = time.Now()
-		case time.Since(good) >= s.tm.settled:
-			if err := s.o.Guard.confirm(); err != nil {
-				slog.Error("the update cannot be marked as done", "err", err)
-				return true
-			}
-			slog.Info("the update is complete", "from", s.o.Guard.st.From, "version", s.o.Version)
-			return true
-		}
+	if err := s.o.Guard.settle(ctx, s.tm, s.o.Healthy); err != nil {
+		s.o.Failed(err)
+		return false
 	}
+	return ctx.Err() == nil
 }
 
 // tell lets people know once how the last update ended.
@@ -263,7 +243,7 @@ func (s *Service) check(ctx context.Context) error {
 		slog.Info("no answer about new versions", "err", err)
 		return err
 	}
-	if newer(r.Tag, s.o.Version) && (!s.auto(ctx) || s.possible() != nil) {
+	if newer(r.Tag, s.o.Version) && (!s.auto(ctx) || s.o.Guard.possible() != nil) {
 		s.telling.Lock() // somebody may press "Check now" while the timer does the same
 		defer s.telling.Unlock()
 		var told string
@@ -296,7 +276,7 @@ func (s *Service) wanted(ctx context.Context) bool {
 	if _, err := s.o.Store.Setting(ctx, settingSkip, &skip); err != nil {
 		return false
 	}
-	return r != nil && newer(r.Tag, s.o.Version) && r.Tag != skip && s.auto(ctx) && s.possible() == nil
+	return r != nil && newer(r.Tag, s.o.Version) && r.Tag != skip && s.auto(ctx) && s.o.Guard.possible() == nil
 }
 
 func (s *Service) doing(step string, part float64) {
@@ -327,7 +307,7 @@ func (s *Service) install(ctx context.Context, p *core.Principal) (err error) {
 	if r == nil || r.Tag == s.o.Version {
 		return errNothing
 	}
-	if err := s.possible(); err != nil {
+	if err := s.o.Guard.possible(); err != nil {
 		return err
 	}
 	slog.Info("installing a new version", "from", s.o.Version, "to", r.Tag)
@@ -386,7 +366,7 @@ type result struct {
 func (s *Service) get(c *gin.Context) {
 	ctx := c.Request.Context()
 	v := view{Version: s.o.Version, Auto: s.auto(ctx), Possible: true, Busy: s.o.Busy()}
-	if err := s.possible(); err != nil {
+	if err := s.o.Guard.possible(); err != nil {
 		v.Possible, v.Why = false, say(err)
 	}
 	s.mu.Lock()

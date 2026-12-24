@@ -131,6 +131,9 @@ type BuildsOn struct {
 
 const BuildsOnPanel = OnPanel
 
+// SettingWall is the settings key of the rules for the ports of the panel's machine; "on" in it puts them in force.
+const SettingWall = "shield.wall"
+
 // OnPanel names the panel's own machine where "" would say something else.
 const OnPanel = "panel"
 
