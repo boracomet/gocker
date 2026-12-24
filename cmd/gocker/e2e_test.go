@@ -46,6 +46,23 @@ func newBrowser(t *testing.T, panel string) *browser {
 // call sends one request and checks the status. The answer is decoded into out when that is not nil.
 func (b *browser) call(method, path string, in, out any, want int) {
 	b.t.Helper()
+	b.read(method, path, b.send(method, path, in), out, want)
+}
+
+// callNet is call for what needs another machine on the internet, which is not always there.
+func (b *browser) callNet(method, path string, in, out any, want int) {
+	b.t.Helper()
+	res := b.send(method, path, in)
+	for try := 0; res.StatusCode == http.StatusServiceUnavailable && try < 6; try++ {
+		res.Body.Close()
+		time.Sleep(10 * time.Second)
+		res = b.send(method, path, in)
+	}
+	b.read(method, path, res, out, want)
+}
+
+func (b *browser) send(method, path string, in any) *http.Response {
+	b.t.Helper()
 	var body io.Reader
 	if in != nil {
 		j, err := json.Marshal(in)
@@ -63,6 +80,11 @@ func (b *browser) call(method, path string, in, out any, want int) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	return res
+}
+
+func (b *browser) read(method, path string, res *http.Response, out any, want int) {
+	b.t.Helper()
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
 	if res.StatusCode != want {
@@ -287,7 +309,7 @@ func TestDeploy(t *testing.T) {
 	var repo struct {
 		Item struct{ ID, DefaultBranch string }
 	}
-	b.call("POST", "/repos", m{"cloneUrl": "https://github.com/octocat/Hello-World.git"}, &repo, 200)
+	b.callNet("POST", "/repos", m{"cloneUrl": "https://github.com/octocat/Hello-World.git"}, &repo, 200)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

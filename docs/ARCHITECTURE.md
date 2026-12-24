@@ -81,7 +81,7 @@ Every panel writes a number (its turn) to its servers. When a panel moves to ano
 
 ## Moving the panel
 
-`POST /move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
+`POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
 
 ## Access
 

@@ -67,6 +67,18 @@ jobs:
           for i in $(seq 60); do docker exec far docker info > /dev/null 2>&1 && break; sleep 1; done
           export GOCKER_SERVER_TEST="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' far)"
           go test -count=1 -timeout 10m -v -run TestRealServer ./internal/servers/
+      - name: The panel itself moves there, with an app and its data
+        if: always() # it needs only the machine, not that the step before went well
+        run: |
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/gocker" ./cmd/gocker
+          docker cp "$RUNNER_TEMP/gocker" far:/usr/local/bin/gocker
+          # The panel answers only on its own machine. These two carry the test over there.
+          docker exec far apk add -q --no-cache socat
+          docker exec -d far socat TCP-LISTEN:17878,fork,reuseaddr TCP:127.0.0.1:7878
+          docker exec -d far socat TCP-LISTEN:18080,fork,reuseaddr TCP:127.0.0.1:8080
+          docker exec -d far sh -c 'GOCKER_HTTP=127.0.0.1:8080 GOCKER_HTTPS=off exec gocker > /gocker.log 2>&1'
+          for i in $(seq 60); do docker exec far gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
+          GOCKER_MOVE_TEST=far go test -count=1 -timeout 9m -v -run TestRealMove ./cmd/gocker || { docker exec far cat /gocker.log; exit 1; }
 
   databases:
     name: Backups of real databases
