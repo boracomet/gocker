@@ -302,6 +302,15 @@ Everything here needs every right (`*`).
 
 The download is checked and tried before anything changes, and the data is copied. When the new version does not come up, the old one returns with its data.
 
+## Starting with the computer — `internal/startup`
+
+All *(`*`)*. A panel that a service of the system runs can start with the machine or not; one that somebody opened in a terminal becomes such a service first.
+
+| | |
+|---|---|
+| `GET /startup` | → `{system, possible: bool, why: Text, command, service: bool, on: bool, signIn: bool, linger, program, data, ask: bool, busy: Text, problem: Text, settling: bool}`. `why` says why the panel cannot change it here and `command` what to type instead. `service`: the system runs this panel. `signIn`: it opens when its owner signs in, not before; `linger` is the command that changes that on Linux. `program` and `data` are where those go when they lie in a folder that does not last. `ask`: nobody has decided yet. `problem`: why the last move into the background did not work |
+| `PUT /startup` *confirm* | `{on: bool}` → the same answer. With `settling` the panel ends right after it, moves into the background and answers again in a few seconds under the same address; when it cannot, it goes on in the terminal as before and `problem` says why. Off changes nothing about the panel that runs now. 409 `startup_impossible` |
+
 ## Files of an app — `internal/files`
 
 Both need *manage* on the app and *confirm*, and a running container (409 `no_container`, `not_running`).

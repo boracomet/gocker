@@ -64,6 +64,7 @@ traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
 terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers}); files.New(…); tasks.New(…)
 drain.New(drain.Options{Store, Audit, Confirm, Follow})      // Follow: deploy.Service.Follow, the live lines of every app
 update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(version, handler)
+startup.New(startup.Options{…})          // Settle: ends the panel, then settle() in cmd/gocker makes it a service of the system
 ```
 
 `cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.

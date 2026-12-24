@@ -96,6 +96,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 |---|---|
 | `gocker` | bu terminalde çalıştırır |
 | `gocker service install` / `status` / `restart` / `uninstall` | arka planda çalıştırır, makineyle birlikte başlatır |
+| `gocker service enable` / `disable` | makineyle birlikte açılsın ya da açılmasın; panelde de Ayarlar, Panel bölümünde |
 | `gocker setup-token` | ilk giriş adresini yeniden gösterir |
 | `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
 | `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |

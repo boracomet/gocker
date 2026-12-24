@@ -45,6 +45,7 @@ import (
 	"github.com/boracomet/gocker/internal/security"
 	"github.com/boracomet/gocker/internal/servers"
 	"github.com/boracomet/gocker/internal/share"
+	"github.com/boracomet/gocker/internal/startup"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/tasks"
 	"github.com/boracomet/gocker/internal/terminal"
@@ -99,15 +100,22 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}
-	unlock, err := backup.Lock(cfg.DataDir)
+	held, err := backup.Lock(cfg.DataDir)
 	if err != nil {
 		return fmt.Errorf("another Gocker is already using %s: %w", cfg.DataDir, err)
+	}
+	unlock := func() {
+		if held != nil {
+			held()
+		}
+		held = nil
 	}
 	defer unlock()
 	guard, err := update.Begin(cfg.DataDir, cfg.Source(), version, unlock)
 	if err != nil {
 		return err
 	}
+	var stayed core.Text // why the panel could not move into the background
 	for {
 		if err := backup.Land(ctx, cfg.DataDir, cfg.Source()); err != nil {
 			slog.Error("the panel that was sent here could not be put in place", "err", err)
@@ -118,9 +126,26 @@ func serve(ctx context.Context, cfg config.Config) error {
 			}
 			continue
 		}
-		next, err := panel(ctx, cfg, guard)
+		next, err := panel(ctx, cfg, guard, stayed)
 		if ctx.Err() != nil {
 			return err // somebody stops Gocker, so nothing takes over
+		}
+		if errors.Is(err, errSettle) {
+			if err := guard.Seen(); err != nil { // somebody used it, so it works
+				slog.Error("the notes about the last update stay unfinished", "err", err)
+			}
+			unlock()
+			slog.Info("the panel moves into the background")
+			if err = settle(context.WithoutCancel(ctx), cfg); err == nil {
+				fmt.Println(say("Gocker now runs in the background and starts with this machine.", "Gocker artık arka planda çalışıyor ve bu makineyle birlikte başlıyor."))
+				return nil
+			}
+			slog.Error("the panel could not move into the background", "err", err)
+			stayed = httpx.Message(err)
+			if held, err = lockWithin(cfg.DataDir, stopLimit); err != nil {
+				return err
+			}
+			continue
 		}
 		if !errors.Is(err, errAgain) {
 			return guard.End(next, err)
@@ -131,8 +156,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 // errAgain ends the panel so that it starts anew: it was moved here, or to another computer.
 var errAgain = errors.New("the panel starts again")
 
+// errSettle ends the panel so that a service of the system goes on with it.
+var errSettle = errors.New("the panel moves into the background")
+
 // panel runs everything until ctx ends. next is the version that shall take over, when that is why it ended.
-func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *update.Next, err error) {
+// stayed is why the panel is still here after somebody wanted it to move into the background.
+func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed core.Text) (next *update.Next, err error) {
 	st, err := openStore(cfg)
 	if err != nil {
 		return nil, err
@@ -275,13 +304,18 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		Failed:  func(err error) { replace(nil, err) },
 	})
 
+	start := startup.New(startup.Options{
+		Store: st, Audit: st, Confirm: auth.RequireConfirm(), Busy: busy, Problem: stayed,
+		Look: func(context.Context) startup.State { return startupState(cfg) },
+		Set:  func(on bool) error { return bootOf().Set(on) }, Settle: func() { replace(nil, errSettle) },
+	})
 	desk := engines.New(engines.Options{
 		Driver: docker, Audit: st, Confirm: auth.RequireConfirm(), DataDir: cfg.DataDir, Fixed: os.Getenv("DOCKER_HOST") != "", Hidden: windowless(),
 	})
 	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, jobs, inside, assistants, fresh, desk},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, jobs, inside, assistants, fresh, desk, start},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {

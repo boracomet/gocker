@@ -56,13 +56,14 @@ func TestFreeBSD(t *testing.T) {
 	if strings.Contains(script, "{{") {
 		t.Errorf("the library would take this for a field of its template:\n%s", script)
 	}
-	for _, line := range []string{"#!/bin/sh\n", "\n# PROVIDE: gocker\n", "\n. /etc/rc.subr\n", "\ncommand=\"/usr/sbin/daemon\"\n", "\ngocker_env=\"IS_DAEMON=1\"\n", "\nrun_rc_command \"$1\"\n"} {
+	for _, line := range []string{"#!/bin/sh\n", "\n# PROVIDE: gocker\n", "\n. /etc/rc.subr\n", "\ncommand=\"/usr/sbin/daemon\"\n", "\ngocker_env=\"IS_DAEMON=1\"\n", "\nrcvar=\"gocker_enable\"\n", "\nrun_rc_command \"$1\"\n"} {
 		if !strings.Contains(script, line) {
 			t.Errorf("%q is missing:\n%s", line, script)
 		}
 	}
 	script = strings.Replace(script, ". /etc/rc.subr", `show() { for a in "$@"; do printf '[%s]\n' "$a"; done; }
-run_rc_command() { eval "show $1 $command_args"; show "$GOCKER_DATA" "$GOCKER_ADDR" "$(sh -c 'printf %s "$PATH"')"; }`, 1)
+load_rc_config() { [ "$1" = gocker ] && gocker_env=from-rc.conf; }
+run_rc_command() { [ "$rcvar $gocker_enable $gocker_env" = "gocker_enable YES IS_DAEMON=1" ] || echo "$rcvar $gocker_enable $gocker_env"; eval "show $1 $command_args"; show "$GOCKER_DATA" "$GOCKER_ADDR" "$(sh -c 'printf %s "$PATH"')"; }`, 1)
 	out, err := exec.Command(sh, "-c", script, "gocker", "start").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -15,7 +16,7 @@ import (
 // can read its password, and not into the definition of the service.
 const ServiceFile = "service.env"
 
-var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DB", "DOCKER_HOST"}
+var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DB", "GOCKER_ALLOW_PRIVATE_GIT", "DOCKER_HOST"}
 
 func readServiceFile() error {
 	dir, err := defaultDataDir()
@@ -39,6 +40,30 @@ func readServiceFile() error {
 	}
 	return nil
 }
+
+// ServiceDataDir is the data folder that the installed service was given.
+func ServiceDataDir() (string, error) {
+	dir, err := defaultDataDir()
+	if err != nil {
+		return "", err
+	}
+	if system := SystemDataDir(); runtime.GOOS == "windows" && system != "" { // every service belongs to the machine there
+		dir = system
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ServiceFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return dir, nil
+	}
+	for line := range strings.Lines(string(raw)) {
+		if v, yes := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "GOCKER_DATA="); yes {
+			return v, nil
+		}
+	}
+	return dir, err
+}
+
+// HomeDataDir is where Gocker keeps its data when nobody says anything else.
+func HomeDataDir() (string, error) { return defaultDataDir() }
 
 // SaveServiceFile writes down the settings of this moment.
 func (c Config) SaveServiceFile() error {

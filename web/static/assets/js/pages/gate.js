@@ -3,6 +3,7 @@ import { get, post, upload } from '../api.js';
 import { t, tx, lang, setLang, LANGS, bytes, percent } from '../i18n.js';
 import { h, fill, btn, form, field, note, status, themeToggle, run } from '../ui.js';
 import { possible, use } from '../passkey.js';
+import { askStartup } from './startup.js';
 
 export function show(root, kind, token, query, done) {
   const box = h('div', { class: 'gate-box' }), again = () => show(root, kind, token, query, done);
@@ -56,6 +57,8 @@ async function setup(box, { query, done, swap }) {
     same(v);
     await post('/setup', { token: v.token, name: v.name, email: v.email, password: v.password, locale: lang() }).catch((e) => { if (e.field === 'token') code.hidden = false; throw e; });
     history.replaceState(null, '', '#/');
+    const start = await get('/startup', { quiet: true }).catch(() => null);
+    if (start?.ask) await askStartup(box, start, title);
     done();
   } },
   code, field('name', t('Your name', 'Adınız'), { autocomplete: 'name', maxlength: 80 }),

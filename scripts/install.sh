@@ -14,6 +14,8 @@ echo --% >/dev/null;: ' | out-null
 #
 #   curl ... | sudo VERSION=v0.1.0 sh                    another version; also NO_SERVICE=1 (only copy the program),
 #                                                        GOCKER_BASE_URL (a mirror), GOCKER_ADDR and the like
+#   curl ... | AUTOSTART=yes sh                          whether Gocker starts with the machine: yes or no. Without it
+#                                                        servers get yes, and on your own Mac or PC the panel asks you
 #   sudo --preserve-env=GITHUB_TOKEN sh install.sh       while the repository is private
 set -eu
 
@@ -171,7 +173,8 @@ main() {
     say "This system has no background services for a single user. Start Gocker yourself with $dir/gocker, or install it for the whole machine with sudo." "Bu sistemde tek bir kullanıcı için arka plan servisi yok. Gocker'ı $dir/gocker ile kendiniz başlatın ya da sudo ile tüm makineye kurun."
     return
   fi
-  "$dir/gocker" service install || fail "Gocker is in $dir, but it does not run in the background yet; the line above says why. To run it in this terminal: $dir/gocker" "Gocker $dir klasöründe ama henüz arka planda çalışmıyor; nedeni üstteki satırda. Bu terminalde çalıştırmak için: $dir/gocker"
+  start=yes; [ "$os" != darwin ] || [ "$(id -u)" = 0 ] || start=no # somebody's own computer
+  AUTOSTART="${AUTOSTART:-$start}" "$dir/gocker" service install || fail "Gocker is in $dir, but it does not run in the background yet; the line above says why. To run it in this terminal: $dir/gocker" "Gocker $dir klasöründe ama henüz arka planda çalışmıyor; nedeni üstteki satırda. Bu terminalde çalıştırmak için: $dir/gocker"
 }
 [ $# -eq 0 ] || fail "this script has no options, nothing was installed. Its settings are environment variables; its first lines explain them" "bu betiğin seçeneği yok, hiçbir şey kurulmadı. Ayarları ortam değişkenleridir; ilk satırlarında açıklanır"
 main
@@ -280,7 +283,10 @@ function Install-Gocker {
         }
         Write-Host (Pick "Installed in ${dir}:" "$dir klasorune kuruldu:") $v
         if ($env:NO_SERVICE) { return }
+        $asked = $env:AUTOSTART
+        if (-not $asked) { $env:AUTOSTART = if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { 'no' } else { 'yes' } } # 1 is no server
         & $exe service install
+        $env:AUTOSTART = $asked
         if ($LASTEXITCODE) { throw (Pick 'Gocker was copied but the service did not start.' 'Gocker kopyalandi ama servis baslamadi.') }
     } finally {
         if (-not $keep) { Remove-Item $tmp -Recurse -Force }

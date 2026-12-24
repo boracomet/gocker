@@ -54,10 +54,11 @@ func windowless() bool { return runtime.GOOS == "windows" && !service.Interactiv
 
 func ownService() bool { return runtime.GOOS != "windows" && os.Geteuid() != 0 }
 
-func newService(cfg config.Config) (service.Service, error) {
+// unitOf describes the service that runs the program exe with the settings of this moment.
+func unitOf(cfg config.Config, exe string) gservice.Unit {
 	own := ownService()
 	env := map[string]string{}
-	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "DOCKER_HOST"} {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_ALLOW_PRIVATE_GIT", "DOCKER_HOST"} {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v
 		}
@@ -71,11 +72,19 @@ func newService(cfg config.Config) (service.Service, error) {
 	if own {
 		env["PATH"] = os.Getenv("PATH") // launchd and systemd start user services with an almost empty PATH
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
+	return gservice.Unit{Description: "Gocker panel, deploy engine and proxy", Exe: exe, Own: own, Env: env}
+}
+
+// newService is the service of this machine. exe is its program, "" for this one.
+func newService(cfg config.Config, exe string) (service.Service, error) {
+	if exe == "" {
+		var err error
+		if exe, err = os.Executable(); err != nil {
+			return nil, err
+		}
 	}
-	unit := gservice.Unit{Description: "Gocker panel, deploy engine and proxy", Exe: exe, Own: own, Env: env}
+	unit := unitOf(cfg, exe)
+	own, env := unit.Own, unit.Env
 	option := service.KeyValue{"UserService": own, "RunAtLoad": true, "KeepAlive": true, "OnFailure": "restart", "OnFailureDelayDuration": "5s"}
 	switch service.Platform() {
 	case "linux-systemd":
@@ -88,7 +97,7 @@ func newService(cfg config.Config) (service.Service, error) {
 		}
 	}
 	return service.New(&program{cfg: cfg}, &service.Config{
-		Name: "gocker", DisplayName: "Gocker", Description: unit.Description, Arguments: []string{"serve"}, EnvVars: env, Option: option,
+		Name: "gocker", DisplayName: "Gocker", Description: unit.Description, Executable: exe, Arguments: []string{"serve"}, EnvVars: env, Option: option,
 	})
 }
 
@@ -100,7 +109,7 @@ func serveOrService(ctx context.Context, cfg config.Config) error {
 		gservice.Trim(gservice.FreeBSDOutput)
 		return serveWithLog(ctx, cfg)
 	}
-	s, err := newService(cfg)
+	s, err := newService(cfg, "")
 	if err != nil {
 		return err
 	}
@@ -158,7 +167,7 @@ func controlService(cfg config.Config, action string) error {
 			return err
 		}
 	}
-	s, err := newService(cfg)
+	s, err := newService(cfg, "")
 	if err != nil {
 		return err
 	}
@@ -174,6 +183,11 @@ func controlService(cfg config.Config, action string) error {
 			// Also when the service failed, and not on standard output: scripts compare the one word there.
 			fmt.Fprintf(os.Stderr, say("The log: %s\n", "Günlük: %s\n"), where)
 		}
+		if on, err := bootOf().On(); err == nil && on {
+			fmt.Fprintln(os.Stderr, say("It starts with this machine. To change that: gocker service disable", "Bu makineyle birlikte açılır. Değiştirmek için: gocker service disable"))
+		} else if err == nil {
+			fmt.Fprintln(os.Stderr, say("It does not start with this machine. To change that: gocker service enable", "Bu makineyle birlikte açılmaz. Değiştirmek için: gocker service enable"))
+		}
 		if err != nil {
 			return err
 		}
@@ -184,36 +198,57 @@ func controlService(cfg config.Config, action string) error {
 			return errors.New(say("GOCKER_SECRET is set, but the service would not see it and would use a key file instead. Unset it and install again; only Gocker can read the key file. The passphrase is for people who start Gocker themselves",
 				"GOCKER_SECRET ayarlı ama servis onu görmez, yerine bir anahtar dosyası kullanır. Değişkeni kaldırıp yeniden kurun; anahtar dosyasını yalnızca Gocker okuyabilir. Parola, Gocker'ı kendisi başlatanlar içindir"))
 		}
-		if err := cfg.MakeDataDir(); err != nil { // better refused here than later, where nobody looks
+		if exe, err := os.Executable(); err == nil && !serviceThere() {
+			if to := lasting(exe); to != "" {
+				if _, err := placeProgram(exe, to); err != nil {
+					return err
+				}
+				_ = os.Remove(to + ".before")
+				if s, err = newService(cfg, to); err != nil {
+					return err
+				}
+				fmt.Printf(say("Gocker was copied to %s, where it can stay.\n", "Gocker kalıcı yerine kopyalandı: %s\n"), to)
+			}
+		}
+		always := os.Getenv("AUTOSTART") != "no" // the installer leaves the question to the panel on a personal computer
+		if err := installService(cfg, s, always); err != nil {
 			return err
 		}
-		if err := cfg.SaveServiceFile(); err != nil {
-			return err
+		if always {
+			fmt.Println(say("Gocker now runs in the background and starts with this machine.", "Gocker artık arka planda çalışıyor ve bu makineyle birlikte başlıyor."))
+		} else {
+			fmt.Println(say("Gocker now runs in the background. It does not start with this machine yet; the panel asks you about that, or: gocker service enable", "Gocker artık arka planda çalışıyor. Henüz bu makineyle birlikte açılmıyor; panel size bunu sorar, ya da: gocker service enable"))
 		}
-		if err := s.Install(); err != nil {
-			return err
-		}
-		if err := s.Start(); err != nil {
-			return fmt.Errorf("installed, but it did not start: %w", err)
-		}
-		fmt.Println(say("Gocker now runs in the background and starts with this machine.", "Gocker artık arka planda çalışıyor ve bu makineyle birlikte başlıyor."))
 		if runtime.GOOS == "linux" && os.Geteuid() != 0 {
 			fmt.Println(say("Linux stops your own services when you sign out. To keep Gocker running, run once: loginctl enable-linger", "Linux, oturumunuzu kapatınca size ait servisleri durdurur. Gocker çalışmaya devam etsin diye bir kez çalıştırın: loginctl enable-linger"))
 		}
 		return waitAndPrintSetup(cfg)
 	case "uninstall":
-		_ = s.Stop() // it may not be running
-		if err := s.Uninstall(); err != nil {
-			return err
-		}
-		if err := config.RemoveServiceFile(); err != nil {
+		if err := removeService(s); err != nil {
 			return err
 		}
 		fmt.Printf(say("Removed. Your data is still in %s\n", "Kaldırıldı. Verileriniz hâlâ %s içinde\n"), cfg.DataDir)
 		fmt.Println(say("Apps in containers keep running. To remove them too:", "Konteynerdeki uygulamalar çalışmaya devam eder. Onları da kaldırmak için:") + "\n\n  docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)\n")
 		return nil
+	case "enable", "disable":
+		if !serviceThere() {
+			if _, err := installed(cfg); err != nil { // somebody forgot sudo
+				return err
+			}
+			return errors.New(say("Gocker is not installed as a service yet; this does both: gocker service install", "Gocker henüz servis olarak kurulu değil; şu komut ikisini birden yapar: gocker service install"))
+		}
+		on := action == "enable"
+		if err := bootOf().Set(on); err != nil {
+			return err
+		}
+		if on {
+			fmt.Println(say("Gocker starts with this machine from now on.", "Gocker bundan sonra bu makineyle birlikte açılır."))
+		} else {
+			fmt.Println(say("Gocker no longer starts with this machine. It goes on running now; after a restart of the machine: gocker service start", "Gocker artık bu makineyle birlikte açılmaz. Şu an çalışmaya devam ediyor; makine yeniden başladıktan sonra: gocker service start"))
+		}
+		return nil
 	case "start", "stop", "restart":
-		return service.Control(s, action)
+		return controlInstalled(s, action)
 	}
 	return fmt.Errorf("unknown service action %q", action)
 }
