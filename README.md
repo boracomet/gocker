@@ -250,6 +250,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 
 Gocker is open source under the [Apache License 2.0](LICENSE): use it, change it and pass it on, for free, in a company too. The name Gocker is not part of that; call something of your own by its own name. The libraries inside keep their licenses, and every release lists them in `THIRD_PARTY_LICENSES.txt`. Found a security hole? See [SECURITY.md](SECURITY.md).
 
+Want to help, with code or with words? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
 ## Credits
 
 The mascot is an original drawing inspired by the Go gopher designed by Renée French ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Gocker is an independent project and is not affiliated with Docker, Inc. or the Go project.
