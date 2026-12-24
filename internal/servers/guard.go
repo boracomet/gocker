@@ -21,13 +21,6 @@ func guarded(g *core.Guard, handle []object) []object {
 		}
 		routes = append(routes, route)
 	}
-	from := func(all []netip.Prefix) object {
-		ranges := make([]string, len(all))
-		for i, p := range all {
-			ranges[i] = p.String()
-		}
-		return object{"remote_ip": object{"ranges": ranges}}
-	}
 	keptOut := []object{{"handler": "static_response", "status_code": http.StatusForbidden, "body": "This site is not open to your address.\n",
 		"headers": object{"Cache-Control": []string{"no-store"}}}}
 	if len(g.Blocked) > 0 {
@@ -53,4 +46,13 @@ func guarded(g *core.Guard, handle []object) []object {
 	}
 	add(nil, inside)
 	return []object{{"handler": "subroute", "routes": routes}}
+}
+
+// from matches visitors who come from certain addresses.
+func from(all []netip.Prefix) object {
+	ranges := make([]string, len(all))
+	for i, p := range all {
+		ranges[i] = p.String()
+	}
+	return object{"remote_ip": object{"ranges": ranges}}
 }

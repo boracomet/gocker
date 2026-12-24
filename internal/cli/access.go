@@ -26,7 +26,7 @@ func (s *session) access(ctx context.Context, in input) error {
 	change := map[string]any{}
 	list := func(option, field string) {
 		if text, ok := in.options[option]; ok {
-			change[field] = strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' })
+			change[field] = addressList(text)
 		}
 	}
 	list("from", "from")
@@ -120,4 +120,9 @@ func (s *session) showAccess(g guardState) {
 	if g.Server != "" && g.PerMinute > 0 {
 		s.note(core.Tf("The limit does not work on %s, because visitors come directly to it.", "Sınır %s üzerinde çalışmaz, çünkü ziyaretçiler doğrudan oraya gelir.", word(g.Server)))
 	}
+}
+
+// addressList reads what is separated by commas. It is empty, not missing, when nothing is there.
+func addressList(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' })
 }

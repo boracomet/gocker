@@ -21,7 +21,7 @@ func TestWrongUsage(t *testing.T) {
 	for _, args := range []string{
 		"deploy", "deploy blog . shop", "create", "create blog . x", "create blog --port x", "create blog --port 70000", "deploy shop . --commit abc", "deploy blog --commit", "deploy blog --no-wait=yes", "deploy blog --hunter2", "logs blog -n 0", "logs blog -n hunter2", "logs blog -n 5001",
 		"rollback blog hunter2", "rollback blog -1", "env", "env blog hunter2", "env blog set", "env blog unset", "env blog set hun-ter2", "env blog set A=1 A=hunter2", "env blog unset A=hunter2",
-		"env blog set A B", "env blog --secret", "env blog set A=hunter2 --json", "env blog unset A --secret", "scan . --app blog", "scan --app blog --online", "scan a b", "status now", "login a b", "access", "access blog x", "access blog --limit x", "access blog --limit -1", "access blog --both", "access blog --everybody --password", "access blog --everybody --from 1.2.3.4", "access blog --limit 9 --json", "access blog --password --json", "access blog --password=hunter2",
+		"env blog set A B", "env blog --secret", "env blog set A=hunter2 --json", "env blog unset A --secret", "scan . --app blog", "scan --app blog --online", "scan a b", "status now", "login a b", "access", "access blog x", "access blog --limit x", "access blog --limit -1", "access blog --both", "access blog --everybody --password", "access blog --everybody --from 1.2.3.4", "access blog --limit 9 --json", "access blog --password --json", "access blog --password=hunter2", "maintenance", "maintenance blog x", "maintenance blog --on --off", "maintenance blog --on --json",
 		"login " + testToken, "login --token " + testToken, "login --token=" + testToken,
 	} {
 		r := gocker(t, strings.Fields(args)...)

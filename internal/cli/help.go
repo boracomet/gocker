@@ -154,6 +154,23 @@ func commands() []command {
 			example: "gocker access blog --password",
 		},
 		{
+			name: "maintenance", min: 1, max: 1, run: (*session).maintenance,
+			usage: core.T("maintenance <app> [--on] [--off] [--title TEXT] [--text TEXT] [--from ADDRESS,…] [--json]", "maintenance <uygulama> [--on] [--off] [--title METİN] [--text METİN] [--from ADRES,…] [--json]"),
+			about: core.T("show visitors your own page while you work on an app", "siz uygulama üzerinde çalışırken ziyaretçilere kendi sayfanızı gösterir"),
+			more: core.T(
+				"The app keeps running behind the page. Your words stay for the next time, and visitors also read them when the app is stopped or does not answer. An empty text, such as --title \"\", brings back the ready-made one.",
+				"Uygulama sayfanın arkasında çalışmaya devam eder. Yazdıklarınız sonraki sefer için kalır; uygulama durduğunda ya da yanıt vermediğinde de ziyaretçiler onları okur. --title \"\" gibi boş bir metin hazır olanı geri getirir."),
+			options: []option{
+				{"on", "", core.T("show the page instead of the app", "uygulama yerine sayfayı gösterir")},
+				{"off", "", core.T("let visitors in again", "ziyaretçileri yeniden içeri alır")},
+				{"title", "\"…\"", core.T("the heading", "başlık")},
+				{"text", "\"…\"", core.T("what is below it", "altındaki yazı")},
+				{"from", "198.51.100.7,…", core.T("visitors from these addresses still reach the app, for example you", "bu adreslerden gelenler uygulamayı açmaya devam eder, örneğin siz")},
+				asJSON,
+			},
+			example: "gocker maintenance blog --on",
+		},
+		{
 			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,
 			about: core.T("connect an AI assistant with the panel (Model Context Protocol)", "bir yapay zekâ asistanını panele bağlar (Model Context Protocol)"),
 			more: core.T(

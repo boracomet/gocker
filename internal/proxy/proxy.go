@@ -213,7 +213,7 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		showPage(w, r, pageUnknown())
 	case to.redirect != nil:
 		sendOn(w, r, to.redirect)
-	case p.refuses(w, r, to.app): // it has answered already
+	case p.refuses(w, r, to.app), p.paused(w, r, to.app): // it has answered already
 	case to.app.target == "":
 		showPage(w, r, pageStopped(to.app.name))
 	default:

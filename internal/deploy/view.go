@@ -35,6 +35,7 @@ type AppView struct {
 	Domains  []core.Domain    `json:"domains"`
 	Share    *share.State     `json:"share"`   // the temporary address, if somebody asked for one
 	Guarded  bool             `json:"guarded"` // not everybody may open it
+	Paused   bool             `json:"paused"`  // visitors see the maintenance page instead
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
 
@@ -68,11 +69,15 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	if err != nil {
 		return nil, err
 	}
+	notices, err := s.st.Notices(ctx, only)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
 		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
 		g := guards[a.ID]
-		v.Guarded = g.Lock != nil || len(g.From) > 0
+		v.Guarded, v.Paused = g.Lock != nil || len(g.From) > 0, notices[a.ID].On
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}

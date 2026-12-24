@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 const (
@@ -24,7 +26,8 @@ type answer struct {
 	stall time.Duration
 	taken bool // by a WebSocket; its connection has its own rules
 
-	private bool // not everybody may see it, so no cache on the way may keep it for others
+	private bool         // not everybody may see it, so no cache on the way may keep it for others
+	notice  *core.Notice // what the owner of the app says when it cannot be opened
 
 	status int   // that was sent
 	sent   int64 // bytes of the body

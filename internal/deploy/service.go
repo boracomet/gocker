@@ -200,6 +200,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.PUT("/apps/:id/volumes", s.putVolumes)
 	api.GET("/apps/:id/guard", s.getGuard)
 	api.PATCH("/apps/:id/guard", s.patchGuard)
+	api.GET("/apps/:id/notice", s.getNotice)
+	api.PATCH("/apps/:id/notice", s.patchNotice)
 	api.GET("/variables", httpx.Need(core.CapSettings), s.listShared)
 	api.PUT("/variables/:key", httpx.Need(core.CapSettings), s.putShared)
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)

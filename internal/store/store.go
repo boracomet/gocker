@@ -138,6 +138,10 @@ CREATE TABLE app_guards ( -- who may open an app; no row = everybody
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, lock_enc TEXT NOT NULL DEFAULT '', -- core.Lock as JSON, '' = no password
   sources TEXT NOT NULL DEFAULT '', both_needed INTEGER NOT NULL DEFAULT 0, blocked TEXT NOT NULL DEFAULT '',
   open_pages TEXT NOT NULL DEFAULT '', per_minute INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE app_notices ( -- maintenance pages in the owner's own words
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, active INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT ''
 ) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.

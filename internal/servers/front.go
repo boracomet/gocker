@@ -79,7 +79,7 @@ func frontConfig(routes []core.Route, email string) []byte {
 				p = append(p, h.Host)
 			}
 		}
-		handle := guarded(r.Guard, handler(r))
+		handle := guarded(r.Guard, noticed(r, handler(r)))
 		if len(p) > 0 {
 			plain = append(plain, object{"match": []object{{"host": p}}, "handle": handle, "terminal": true})
 		}
@@ -117,8 +117,7 @@ func handler(r core.Route) []object {
 		}
 		return []object{{"handler": "static_response", "status_code": code, "headers": object{"Location": []string{to}}}}
 	case r.Inside == "":
-		return []object{{"handler": "static_response", "status_code": http.StatusServiceUnavailable, "body": escape(stoppedPage(r.AppName)),
-			"headers": object{"Content-Type": []string{"text/html; charset=utf-8"}, "Retry-After": []string{"30"}, "Cache-Control": []string{"no-store"}}}}
+		return waiting(r)
 	}
 	out := []object{{"handler": "encode", "encodings": object{"gzip": object{}, "zstd": object{}}, "prefer": []string{"zstd", "gzip"}}}
 	if r.NoIndex { // deferred: it counts whatever the app itself says
@@ -130,11 +129,41 @@ func handler(r core.Route) []object {
 // escape keeps Caddy from reading {…} in a text as a placeholder.
 func escape(s string) string { return strings.ReplaceAll(s, "{", `\{`) }
 
-func stoppedPage(app string) string {
-	return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + html.EscapeString(app) + `</title>` +
+// noticed shows the maintenance page instead of an app that is closed for work.
+func noticed(r core.Route, handle []object) []object {
+	if r.Notice == nil || !r.Notice.On {
+		return handle
+	}
+	if len(r.Notice.From) == 0 {
+		return waiting(r)
+	}
+	return []object{{"handler": "subroute", "routes": []object{
+		{"match": []object{from(r.Notice.From)}, "handle": handle, "terminal": true},
+		{"handle": waiting(r), "terminal": true},
+	}}}
+}
+
+// waiting is a page for an app that cannot be opened now: in its owner's words, or with its name.
+func waiting(r core.Route) []object {
+	title, text := r.AppName, "This site is taking a break. Please try again soon."
+	if r.Notice.Own() {
+		title = "We will be right back"
+		if r.Notice.Title != "" {
+			title = r.Notice.Title
+		}
+		if r.Notice.Text != "" {
+			text = r.Notice.Text
+		}
+	}
+	return []object{{"handler": "static_response", "status_code": http.StatusServiceUnavailable, "body": escape(waitingPage(title, text)),
+		"headers": object{"Content-Type": []string{"text/html; charset=utf-8"}, "Retry-After": []string{"30"}, "Cache-Control": []string{"no-store"}}}}
+}
+
+func waitingPage(title, text string) string {
+	return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>` + html.EscapeString(title) + `</title>` +
 		`<body style="font:16px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#334">` +
-		`<main style="text-align:center;padding:2rem"><h1 style="font-size:1.4rem">` + html.EscapeString(app) + `</h1>` +
-		`<p>This site is taking a break. Please try again soon.</p></main>`
+		`<main style="text-align:center;padding:2rem;max-width:30rem;overflow-wrap:anywhere"><h1 style="font-size:1.4rem">` + html.EscapeString(title) + `</h1>` +
+		`<p style="white-space:pre-line">` + html.EscapeString(text) + `</p></main>`
 }
 
 // frontView is what the page shows about the front.

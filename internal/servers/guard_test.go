@@ -52,3 +52,33 @@ func TestFrontGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestFrontMaintenance(t *testing.T) {
+	config := func(inside string, n *core.Notice, g *core.Guard) string {
+		return string(frontConfig([]core.Route{{AppID: "a", AppName: "Shop", Inside: inside, Hosts: []core.RouteHost{{Host: "a.example.com"}}, Notice: n, Guard: g}}, ""))
+	}
+	own := core.Notice{On: true, Title: "Back <soon>", Text: "At {6} pm"}
+	const page, app = `"status_code":503`, `"handler":"reverse_proxy"`
+	s := config("in:80", &own, nil)
+	if strings.Contains(s, app) || !strings.Contains(s, page) || !strings.Contains(s, `Back \u0026lt;soon`) || !strings.Contains(s, `At \\{6} pm`) || strings.Contains(s, "Shop") {
+		t.Errorf("%s", s)
+	}
+	own.From = []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	s = config("in:80", &own, nil)
+	if a, b, c := strings.Index(s, `"ranges":["198.51.100.0/24"]`), strings.Index(s, app), strings.Index(s, page); b < 0 || a < b || c < a {
+		t.Errorf("whoever works on it comes first: %s", s)
+	}
+	if s := config("in:80", &own, &core.Guard{Lock: &core.Lock{Bcrypt: "$2a$10$abc"}}); strings.Index(s, "http_basic") < 0 || strings.Index(s, "http_basic") > strings.Index(s, page) {
+		t.Errorf("the password comes first: %s", s)
+	}
+	own.On = false
+	if s := config("in:80", &own, nil); strings.Contains(s, page) {
+		t.Errorf("not switched on: %s", s)
+	}
+	if s := config("", &own, nil); !strings.Contains(s, page) || !strings.Contains(s, "At ") {
+		t.Errorf("stopped, in the owner's words: %s", s)
+	}
+	if s := config("", nil, nil); !strings.Contains(s, "Shop") || !strings.Contains(s, "taking a break") {
+		t.Errorf("stopped: %s", s)
+	}
+}

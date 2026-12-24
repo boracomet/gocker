@@ -161,10 +161,13 @@ func passes(r *http.Request, l core.Lock, kind, appID string) bool {
 	return false
 }
 
-// OwnPass lets Gocker look for itself whether a site works that is not open to everybody. It is nil for all other names.
+// OwnPass lets Gocker look for itself whether a site works that is not open to everybody or closed for work. It is nil for all other names.
 func (p *Proxy) OwnPass(host string) *http.Cookie {
 	to := p.place(cleanHost(host))
-	if to == nil || to.redirect != nil || to.app.guard == nil || to.app.guard.Empty() {
+	if to == nil || to.redirect != nil {
+		return nil
+	}
+	if g, n := to.app.guard, to.app.notice; (g == nil || g.Empty()) && (n == nil || !n.On) {
 		return nil
 	}
 	return &http.Cookie{Name: passCookie, Value: newPass(p.own, "own", to.app.id, ownTime)}
