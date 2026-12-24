@@ -334,12 +334,12 @@ func (s *Service) note(ctx context.Context, c check, r result) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
-	n := 0
+	n, took := 0, r.ms
 	if bad {
-		n = 1
+		n, took = 1, 0 // how long a failure took says nothing about the answer time
 	}
 	if _, err := s.st.DB.ExecContext(ctx, `INSERT INTO check_history (check_id, at, total, bad, ms) VALUES (?,?,1,?,?)
-		ON CONFLICT (check_id, at) DO UPDATE SET total=check_history.total+1, bad=check_history.bad+excluded.bad, ms=check_history.ms+excluded.ms`, c.ID, at, n, r.ms); err != nil {
+		ON CONFLICT (check_id, at) DO UPDATE SET total=check_history.total+1, bad=check_history.bad+excluded.bad, ms=check_history.ms+excluded.ms`, c.ID, at, n, took); err != nil {
 		return err
 	}
 	if next.Status != c.Status {
