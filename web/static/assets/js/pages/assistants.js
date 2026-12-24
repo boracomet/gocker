@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 export const levels = () => [
   { value: 'look', title: t('Only look', 'Yalnızca baksın'), text: t('Lists, logs and numbers. Changes nothing.', 'Listeler, günlükler ve sayılar. Hiçbir şeyi değiştirmez.') },
   { value: 'work', title: t('Work', 'Çalışsın'), text: t('Publishes, restarts, sets variables and domains. What asks for your password stays closed.', 'Yayınlar, yeniden başlatır, değişken ve alan adı ayarlar. Parolanızı isteyen işler kapalı kalır.') },
-  { value: 'full', title: t('Full control', 'Tam yetki'), text: t('Everything you can do, also deleting apps, restoring backups and the firewall. Only accounts, passwords and keys stay with you.', 'Sizin yapabildiğiniz her şey: uygulama silmek, yedek geri yüklemek ve güvenlik duvarı dahil. Yalnızca hesaplar, parolalar ve anahtarlar sizde kalır.') },
+  { value: 'full', title: t('Full control', 'Tam yetki'), text: t('Everything you can do, also deleting apps, restoring backups and the firewall. Only accounts, passwords, keys, the terminal and copies of the whole panel stay with you.', 'Sizin yapabildiğiniz her şey: uygulama silmek, yedek geri yüklemek ve güvenlik duvarı dahil. Yalnızca hesaplar, parolalar, anahtarlar, terminal ve bütün panelin kopyaları sizde kalır.') },
 ];
 export const rights = (level) => ({ readOnly: level === 'look', full: level === 'full' });
 export const lives = () => [[30, t('30 days', '30 gün')], [90, t('90 days', '90 gün')], [365, t('a year', 'bir yıl')], [0, t('forever', 'süresiz')]];
