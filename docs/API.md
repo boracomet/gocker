@@ -9,7 +9,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 - **Lists** answer `{"items":[…]}` and never `null`.
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
 - *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
-- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens.
+- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens, open the terminal, or change, send or fetch the files of the machines; one with full rights can list their names and stop a transfer.
 
 ## Setup and sign-in — `internal/auth`
 

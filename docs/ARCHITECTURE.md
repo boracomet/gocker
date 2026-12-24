@@ -42,7 +42,8 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who |
 | `internal/uptime` | asks addresses regularly whether they still answer |
 | `internal/drain` | sends logs to a service elsewhere (Loki, JSON over https, syslog) |
-| `internal/terminal`, `internal/files`, `internal/tasks` | a command line, the files and scheduled commands inside an app's container |
+| `internal/terminal`, `internal/files`, `internal/tasks` | a command line, the files and scheduled commands inside an app's container; a command line and the files of this machine and of the servers, for people only, no keys |
+| `internal/sftp` | the files of a server through its SSH connection. What the server answers is not trusted: a name with `/` in it is refused |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
