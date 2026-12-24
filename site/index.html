@@ -1,15 +1,25 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gocker: uygulamalarınızı kolayca yayına alın</title>
-<meta name="description" content="Kodunuzu kendi sunucunuzda yayına alan küçük bir panel. Docker bilmeniz gerekmez. Linux, macOS, Windows ve FreeBSD'de çalışır.">
+<title>Gocker: put your apps online the easy way</title>
+<meta name="description" content="A small panel that puts your code online on your own server. No Docker knowledge needed. Runs on Linux, macOS, Windows and FreeBSD.">
 <link rel="canonical" href="https://gocker.org/">
+<link rel="alternate" hreflang="en" href="https://gocker.org/">
+<link rel="alternate" hreflang="tr" href="https://gocker.org/tr/">
+<link rel="alternate" hreflang="x-default" href="https://gocker.org/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://gocker.org/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="tr_TR">
 <meta property="og:title" content="Gocker">
-<meta property="og:description" content="Uygulamalarınız yayında, Docker bilmeseniz de.">
+<meta property="og:description" content="Your apps online, no Docker knowledge needed.">
+<meta property="og:image" content="https://gocker.org/img/share-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
@@ -19,9 +29,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<a class="skip" href="#icerik">İçeriğe geç</a>
+<a class="skip" href="#content">Skip to the content</a>
 
-<!-- Panelin kendi ikonları: 24 px, tek çizgi kalınlığı -->
+<!-- The panel's own icons: 24 px, one line width -->
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.200"/><path d="M11 18h2"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M3 18.500h18"/></symbol>
@@ -51,22 +61,23 @@
 </svg>
 
 <header class="hero">
-  <nav class="nav wrap" aria-label="Ana menü">
+  <nav class="nav wrap" aria-label="Main menu">
     <a class="brand" href="#"><img src="img/mark.svg" width="40" height="40" alt="">Gocker</a>
     <div class="nav-links">
-      <a href="#yayin">Nasıl çalışır</a>
-      <a href="#bellek">Bellek</a>
-      <a href="#ozellikler">Özellikler</a>
+      <a href="#how-it-works">How it works</a>
+      <a href="#memory">Memory</a>
+      <a href="#features">Features</a>
     </div>
+    <a class="nav-lang" href="tr/" lang="tr" hreflang="tr">Türkçe</a>
     <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
   </nav>
 
   <div class="hero-text wrap">
-    <h1>Uygulamalarınız yayında, Docker bilmeseniz de.</h1>
-    <p>Gocker kodunuzu alır ve kendi sunucunuzda yayınlar. Herkesin anlayabileceği bir web paneli, tek ve küçük bir program.</p>
+    <h1>Your apps online, no Docker knowledge needed.</h1>
+    <p>Gocker takes your code and puts it online on your own server. A web panel anyone can understand, in one small program.</p>
     <div class="actions">
-      <a class="btn main" href="#kurulum">Gocker'ı kurun</a>
-      <a class="btn" href="#yayin">Nasıl çalıştığını görün</a>
+      <a class="btn main" href="#install">Install Gocker</a>
+      <a class="btn" href="#how-it-works">See how it works</a>
     </div>
   </div>
 
@@ -133,56 +144,56 @@
   </div>
 </header>
 
-<main id="icerik">
+<main id="content">
 <div class="water">
 
-  <section class="wrap split" id="yayin">
+  <section class="wrap split" id="how-it-works">
     <div>
-      <h2>Kodu gönderin, gerisi kendiliğinden olsun</h2>
-      <p class="lead">GitHub'ı bağlayın ve bir depo seçin. Bundan sonra her <code>git push</code> yeni bir sürüm demek.</p>
+      <h2>Send your code, the rest happens by itself</h2>
+      <p class="lead">Connect GitHub and choose a repository. From then on, every <code>git push</code> is a new version.</p>
       <dl class="facts">
-        <div><dt>Dockerfile yazmanız gerekmez</dt><dd>Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Kendi Dockerfile'ınız varsa onu kullanır.</dd></div>
-        <div><dt>GitHub şart değil</dt><dd>GitLab, Gitea ya da başka bir Git sunucusu da olur. Git kullanmıyorsanız klasörünüzü tarayıcıya bırakın.</dd></div>
-        <div><dt>Bozuk sürüm yayına çıkmaz</dt><dd>Yeni sürüm yanıt vermeden ziyaretçiler ona geçmez. Açılmazsa çalışan sürüm yerinde kalır.</dd></div>
-        <div><dt>Tek tıkla geri dönersiniz</dt><dd>Eski sürüm hazır beklediği için dönüş saniyeler sürer.</dd></div>
+        <div><dt>No Dockerfile needed</dt><dd>Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. If you have a Dockerfile of your own, it uses that.</dd></div>
+        <div><dt>It works without GitHub too</dt><dd>GitLab, Gitea or any other Git server is fine as well. No Git at all? Drop your folder into the browser.</dd></div>
+        <div><dt>A broken version does not go live</dt><dd>Visitors move to the new version only after it answers. If it does not start, the one that works stays.</dd></div>
+        <div><dt>One click goes back</dt><dd>The old version is still there, so going back takes seconds.</dd></div>
       </dl>
     </div>
 
-    <div class="panel" role="img" aria-label="Panelden örnek: blog uygulamasının 12 numaralı sürümü hazırlanıyor, başlatılıyor ve yayına giriyor. Önceki iki sürüme dönülebiliyor.">
-      <div class="panel-head"><b>Ana sayfaya arama eklendi</b><span>Sürüm 12, az önce</span></div>
-      <div class="stages"><span class="s1">Sırada</span><span class="s2">Hazırlanıyor</span><span class="s3">Başlatılıyor</span><span class="s4">Yayında</span></div>
+    <div class="panel" role="img" aria-label="An example from the panel: version 12 of the app blog is built, started and goes live. You can go back to the two versions before it.">
+      <div class="panel-head"><b>Add search to the home page</b><span>Version 12, just now</span></div>
+      <div class="stages"><span class="s1">Waiting</span><span class="s2">Building</span><span class="s3">Starting</span><span class="s4">Live</span></div>
       <div class="log">
-        <p>» ornek/blog indiriliyor, dal main</p>
-        <p>» Hazırlanıyor<br>Detected Node.js.</p>
-        <p>» Yeni sürüm başlatılıyor</p>
-        <p>» Yanıt vermesi bekleniyor</p>
-        <p>» Çalışıyor. Ziyaretçiler şimdi yeni sürüme yönlendiriliyor.</p>
+        <p>» Downloading example/blog, branch main</p>
+        <p>» Building<br>Detected Node.js.</p>
+        <p>» Starting the new version</p>
+        <p>» Waiting until it answers</p>
+        <p>» It works. Visitors are moved to the new version now.</p>
       </div>
       <div class="vers">
-        <div><span><b>İletişim formu düzeltildi</b>Sürüm 11, dün</span><i>Geri dön</i></div>
-        <div><span><b>Yeni yazı sayfası</b>Sürüm 10, 3 gün önce</span><i>Geri dön</i></div>
+        <div><span><b>Fix the contact form</b>Version 11, yesterday</span><i>Go back</i></div>
+        <div><span><b>New page for articles</b>Version 10, 3 days ago</span><i>Go back</i></div>
       </div>
     </div>
   </section>
 
-  <section class="wrap split" id="bellek">
+  <section class="wrap split" id="memory">
     <div>
-      <h2>Sunucunuzun belleği uygulamalarınıza kalsın</h2>
-      <p class="lead">Gocker boşta 43 MB bellek kullanır. Web sunucusu ve veritabanı bunun içindedir.</p>
+      <h2>Keep your server's memory for your apps</h2>
+      <p class="lead">Gocker uses 43 MB of memory when idle. The web server and the database are part of that.</p>
       <div class="table">
         <table>
           <thead><tr><td></td><th scope="col">Gocker</th><th scope="col">Dokploy</th><th scope="col">Coolify</th></tr></thead>
           <tbody>
-            <tr><th scope="row">İşlemci</th><td>%0,03</td><td>%0,2</td><td>%6</td></tr>
-            <tr><th scope="row">Disk</th><td>42 MB</td><td>2,1 GB</td><td>1,8 GB</td></tr>
-            <tr><th scope="row">Kendi konteyneri</th><td>0</td><td>3</td><td>6</td></tr>
+            <tr><th scope="row">Processor</th><td>0.03%</td><td>0.2%</td><td>6%</td></tr>
+            <tr><th scope="row">Disk</th><td>42 MB</td><td>2.1 GB</td><td>1.8 GB</td></tr>
+            <tr><th scope="row">Own containers</th><td>0</td><td>3</td><td>6</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="fine">Dokploy 0.31.13 ve Coolify 4.7.13 22 Aralık 2026'da, Gocker'ın yeni hâli 24 Aralık'ta boş Linux makinelerde ölçüldü; Gocker'ın makinesi bu kez daha büyüktü. İşlemci, bir çekirdeğin yüzdesidir. Bunlar boş panellerdir; uygulamalarınız ve Docker üstüne eklenir. <a href="https://github.com/boracomet/gocker/blob/main/docs/BENCHMARK.md">Ölçümün tamamı</a></p>
+      <p class="fine">Measured on empty Linux machines: Dokploy 0.31.13 and Coolify 4.7.13 on 22 December 2026, Gocker as it is now on 24 December; Gocker's machine was larger this time. Processor means percent of one core. These are empty panels; your apps and Docker come on top. <a href="https://github.com/boracomet/gocker/blob/main/docs/BENCHMARK.md">How it was measured</a></p>
     </div>
 
-    <figure class="depth" role="img" aria-label="Boştaki bellek: Gocker 43 MB, Dokploy 354 MB, Coolify 649 MB">
+    <figure class="depth" role="img" aria-label="Idle memory: Gocker 43 MB, Dokploy 354 MB, Coolify 649 MB">
       <span class="mark" style="--v:0">0</span>
       <span class="mark" style="--v:200">200</span>
       <span class="mark" style="--v:400">400</span>
@@ -193,10 +204,10 @@
     </figure>
   </section>
 
-  <section class="cargo" id="hazir">
+  <section class="cargo" id="ready-made">
     <div class="wrap">
-      <h2>Kod yazmadan da başlayabilirsiniz</h2>
-      <p class="lead">Hazır bir uygulama seçin ve ad verin. Parolalar sizin için oluşturulur, veriler güncellemelerde yerinde kalır. Kendi Docker Compose dosyanız ya da bir <code>docker run</code> komutunuz varsa onu da çalıştırır.</p>
+      <h2>You can start without writing code</h2>
+      <p class="lead">Pick a ready-made app and give it a name. Passwords are made for you, and the data survives updates. Your own Docker Compose file or a <code>docker run</code> command works as well.</p>
     </div>
     <ul class="stack wrap">
       <li>PostgreSQL</li><li>WordPress</li><li>n8n</li><li>MySQL</li><li>Nextcloud</li><li>Valkey (Redis)</li>
@@ -207,137 +218,137 @@
   </section>
 </div>
 
-<div class="bed" id="ozellikler">
+<div class="bed" id="features">
   <section class="wrap private">
     <div>
-      <h2>Panel internete kapalı başlar</h2>
-      <p class="lead">Panel ilk kurulumda yalnızca makinenin kendisinde açılır. Adım adım kurulan bir WireGuard tüneli, telefonunuzu ve bilgisayarınızı içeri alır. Cihazlarınızın geri kalan trafiği her zamanki yolundan gider.</p>
+      <h2>The panel starts closed to the internet</h2>
+      <p class="lead">After the installation, the panel only answers on the machine itself. A guided WireGuard tunnel lets your phone and your computer in. The rest of their traffic goes its usual way.</p>
     </div>
-    <div class="tunnel" role="img" aria-label="Telefonunuz ve bilgisayarınız tünelden panele ulaşır, internetteki diğer herkes ulaşamaz.">
-      <div class="ends"><span><svg><use href="#i-phone"/></svg></span><span><svg><use href="#i-laptop"/></svg></span><b>Cihazlarınız</b></div>
+    <div class="tunnel" role="img" aria-label="Your phone and your computer reach the panel through the tunnel. Everybody else on the internet cannot.">
+      <div class="ends"><span><svg><use href="#i-phone"/></svg></span><span><svg><use href="#i-laptop"/></svg></span><b>Your devices</b></div>
       <div class="pipe"><i></i><i></i><i></i></div>
-      <div class="target"><img src="img/mark.svg" width="72" height="72" alt=""><b>Paneliniz</b></div>
-      <div class="ends out"><span><svg><use href="#i-globe"/></svg></span><b>Diğer herkes</b></div>
+      <div class="target"><img src="img/mark.svg" width="72" height="72" alt=""><b>Your panel</b></div>
+      <div class="ends out"><span><svg><use href="#i-globe"/></svg></span><b>Everybody else</b></div>
       <div class="cut"><span><svg><use href="#i-x"/></svg></span></div>
     </div>
   </section>
 
   <section class="wrap pair">
     <div>
-      <h2>Herkes yalnızca kendi işini görür</h2>
-      <p>Ajansa şirket sitesini açın, gerisi görünmesin. Bir rol hangi depoyu ve uygulamayı görebilir, kullanabilir ya da değiştirebilir, siz seçersiniz.</p>
-      <div class="panel" role="img" aria-label="Örnek rol, web ajansı: şirket sitesini değiştirebilir, müşteri portalını ve ana veritabanını göremez.">
-        <div class="panel-head"><b>Web ajansı</b><span>Rol</span></div>
-        <div class="row"><b>Şirket sitesi</b><em class="ok">Değiştirebilir</em></div>
-        <div class="row off"><b>Müşteri portalı</b><em>Göremez</em></div>
-        <div class="row off"><b>Ana veritabanı</b><em>Göremez</em></div>
+      <h2>Everybody sees only their own work</h2>
+      <p>Open the company website for the agency and keep the rest out of sight. You choose which repositories and apps a role may see, use or change.</p>
+      <div class="panel" role="img" aria-label="Example role, web agency: can change the company website, cannot see the customer portal and the main database.">
+        <div class="panel-head"><b>Web agency</b><span>Role</span></div>
+        <div class="row"><b>Company website</b><em class="ok">Can change</em></div>
+        <div class="row off"><b>Customer portal</b><em>Cannot see</em></div>
+        <div class="row off"><b>Main database</b><em>Cannot see</em></div>
       </div>
     </div>
     <div>
-      <h2>Sorunu komutuyla birlikte söyler</h2>
-      <p>Güvenlik kontrolü makinenizdeki açıkları sade bir dille anlatır ve düzelten komutu verir. Gocker makinenizi kendi başına değiştirmez.</p>
+      <h2>A command to copy for every fix</h2>
+      <p>The security check explains in plain words what is unsafe on your machine, with the command that fixes it. Gocker does not change your machine by itself.</p>
       <div class="panel">
         <details open>
-          <summary><b>Güncellemeler otomatik kurulmuyor</b><em class="warn">Düzeltmek iyi olur</em></summary>
+          <summary><b>Updates are not installed automatically</b><em class="warn">Better to fix</em></summary>
           <code class="cmd">sudo apt install unattended-upgrades</code>
           <code class="cmd">sudo dpkg-reconfigure -plow unattended-upgrades</code>
         </details>
-        <div class="row"><b>SSH yalnızca anahtar kabul ediyor</b><em class="ok">İyi</em></div>
+        <div class="row"><b>SSH accepts only keys</b><em class="ok">Good</em></div>
       </div>
     </div>
   </section>
 
-  <section class="wrap pair" id="buyume">
+  <section class="wrap pair" id="growing">
     <div>
-      <h2>Tek panel, birkaç makine</h2>
-      <p>Evdeki bilgisayar ya da kiraladığınız sunucular aynı listede durur. Eklediğiniz makinede yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır. İsterseniz yeni sürümleri güçlü makine hazırlar, küçük sunucu yalnızca çalıştırır.</p>
-      <div class="panel" role="img" aria-label="Örnek sunucu listesi: bu makine ve Frankfurt hazır, İzmir sunucusuna blog uygulaması verileriyle taşınıyor.">
-        <div class="panel-head"><b>Sunucular</b><span>3 makine</span></div>
-        <div class="row"><b>Bu makine</b><em class="ok">Hazır</em></div>
-        <div class="row"><b>Frankfurt</b><em class="ok">Hazır</em></div>
-        <div class="row"><b>İzmir</b><em class="warn">Blog taşınıyor</em></div>
+      <h2>One panel, several machines</h2>
+      <p>The computer at home and the servers you rent are in the same list. A machine you add needs only SSH and Docker. Apps move between machines with their data. If you like, a strong machine makes the new versions, and the small server only runs them.</p>
+      <div class="panel" role="img" aria-label="Example list of servers: this machine and Frankfurt are ready, the app blog is moving to the Izmir server with its data.">
+        <div class="panel-head"><b>Servers</b><span>3 machines</span></div>
+        <div class="row"><b>This machine</b><em class="ok">Ready</em></div>
+        <div class="row"><b>Frankfurt</b><em class="ok">Ready</em></div>
+        <div class="row"><b>Izmir</b><em class="warn">Blog is moving</em></div>
       </div>
     </div>
     <div>
-      <h2>Yeni sürümü önce az kişi görsün</h2>
-      <p>Veri saklamayan bir web uygulamasının yeni sürümü eskisinin yanında çalışabilir. Kaç ziyaretçinin göreceğini siz seçersiniz; sonra herkese açar ya da geri alırsınız.</p>
-      <div class="panel" role="img" aria-label="Örnek: 13 numaralı sürüm ziyaretçilerin yüzde beşine açık, 12 numaralı sürüm yayında kalıyor.">
-        <div class="panel-head"><b>İki sürüm yan yana</b><span>Ziyaretçi payı</span></div>
-        <div class="row"><b>Sürüm 13, deneniyor</b><em class="warn">%5</em></div>
-        <div class="row"><b>Sürüm 12, yayında</b><em class="ok">%95</em></div>
-        <div class="vers"><div><span>Yeni sürümde hata yok</span><i>Herkese aç</i></div></div>
+      <h2>Show new versions to a few first</h2>
+      <p>On the panel's own machine, the new version of a web app that stores no data can run beside the old one. You choose how many visitors get it. Then you open it for everybody or take it back.</p>
+      <div class="panel" role="img" aria-label="Example: version 13 is open to five percent of the visitors, version 12 stays live.">
+        <div class="panel-head"><b>Two versions side by side</b><span>Share of visitors</span></div>
+        <div class="row"><b>Version 13, on trial</b><em class="warn">5%</em></div>
+        <div class="row"><b>Version 12, live</b><em class="ok">95%</em></div>
+        <div class="vers"><div><span>No errors in the new version</span><i>Open for everybody</i></div></div>
       </div>
     </div>
   </section>
 
   <section class="wrap">
-    <h2>Panelde ayrıca bunlar var</h2>
+    <h2>Also in the panel</h2>
     <ul class="more">
-      <li><svg><use href="#i-globe"/></svg><div><b>Alan adı ve sertifika</b>Hangi DNS kaydını ekleyeceğinizi söyler, ücretsiz sertifikayı alır ve yeniler.</div></li>
-      <li><svg><use href="#i-link"/></svg><div><b>Geçici adres</b>Alan adınız yokken Cloudflare'den rastgele bir adres alır. Denemek ve göstermek için.</div></li>
-      <li><svg><use href="#i-archive"/></svg><div><b>Yedekler</b>Panel, uygulama verileri ve çalışan veritabanları her gün yedeklenebilir. Gocker en yenisini haftada bir açıp deneyebilir. PostgreSQL, son günlerin istediğiniz saniyesine dönebilir.</div></li>
-      <li><svg><use href="#i-bell"/></svg><div><b>Uyarılar</b>Makine dolmadan e-posta, Telegram, Slack, Discord ya da webhook ile haber verir.</div></li>
-      <li><svg><use href="#i-lock"/></svg><div><b>Sitenize parola</b>Siteyi yalnızca parolayı bilenler ya da seçtiğiniz adresler açar. Kodunuz değişmez.</div></li>
-      <li><svg><use href="#i-file"/></svg><div><b>Bakım sayfası</b>Siz çalışırken ziyaretçiler sizin yazdığınız sayfayı görür, siz siteye girmeye devam edersiniz.</div></li>
-      <li><svg><use href="#i-shield"/></svg><div><b>Güvenlik taraması</b>Her sürümde kodda unutulmuş parolaları arar; isterseniz kodunuzdaki ve imajlarınızdaki paketleri bilinen açıklarla karşılaştırır.</div></li>
-      <li><svg><use href="#i-finger"/></svg><div><b>İki adımlı giriş</b>Parmak izi, yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması.</div></li>
-      <li><svg><use href="#i-chart"/></svg><div><b>Ziyaretler ve site kontrolü</b>Kaç istek geldi, ne kadar sürede yanıtlandı, site açılıyor mu.</div></li>
-      <li><svg><use href="#i-term"/></svg><div><b>Tarayıcıda terminal</b>Uygulamanın konteynerine, bu makineye ya da sunucularınıza panelden bağlanırsınız. Dört makineye kadar yan yana durur.</div></li>
-      <li><svg><use href="#i-mail"/></svg><div><b>E-posta</b>Kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve DNS kayıtlarının kontrolü.</div></li>
-      <li><svg><use href="#i-note"/></svg><div><b>Dokuz dil</b>Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece.</div></li>
+      <li><svg><use href="#i-globe"/></svg><div><b>Domains and certificates</b>Tells you which DNS record to create, gets the free certificate and renews it.</div></li>
+      <li><svg><use href="#i-link"/></svg><div><b>Temporary address</b>Gets a random address from Cloudflare while you have no domain. For trying things out and showing them.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>Backups</b>The panel, app data and running databases can be backed up every day. Gocker can open the newest backup once a week to test it. PostgreSQL can go back to any second of the last days.</div></li>
+      <li><svg><use href="#i-bell"/></svg><div><b>Warnings</b>Reach you by mail, Telegram, Slack, Discord or webhook before the machine is full.</div></li>
+      <li><svg><use href="#i-lock"/></svg><div><b>A password for your site</b>Only people who know the password, or addresses you choose, can open the site. Your code does not change.</div></li>
+      <li><svg><use href="#i-file"/></svg><div><b>Maintenance page</b>While you work, visitors see a page in your own words, and you still get in.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Security scan</b>Looks for passwords left in the code, in every version. If you like, it also compares the packages in your code and your images with known holes.</div></li>
+      <li><svg><use href="#i-finger"/></svg><div><b>Two-step sign-in</b>Your fingerprint, your face, a security key or an authenticator app.</div></li>
+      <li><svg><use href="#i-chart"/></svg><div><b>Visits and site check</b>How many requests came in, how long the answers took, and whether the site opens.</div></li>
+      <li><svg><use href="#i-term"/></svg><div><b>A terminal in the browser</b>Connects you from the panel to an app's container, this machine or your servers. Up to four machines side by side.</div></li>
+      <li><svg><use href="#i-mail"/></svg><div><b>Mail</b>Your own SMTP account, a queue with retries, and a check of the DNS records.</div></li>
+      <li><svg><use href="#i-note"/></svg><div><b>Nine languages</b>English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean.</div></li>
     </ul>
   </section>
 
   <section class="wrap">
-    <h2>İşiniz büyüdüğünde hazır</h2>
-    <p class="lead">Bunların hiçbirini bilmeden de Gocker kullanabilirsiniz. Gerektiğinde panelde sizi bekler.</p>
+    <h2>Ready when your work grows</h2>
+    <p class="lead">You can use Gocker without knowing any of this. It waits in the panel until you need it.</p>
     <ul class="more">
-      <li><svg><use href="#i-flow"/></svg><div><b>Başka panelden taşınma</b>Coolify'daki ya da Dokploy'daki uygulamalarınızı, değişkenlerini ve adreslerini okuyup getirir. Eski panelde hiçbir şey değişmez.</div></li>
-      <li><svg><use href="#i-copy"/></svg><div><b>Birkaç kopya, birkaç makine</b>Kendi klasöründe veri saklamayan bir uygulama tek makinede ya da birkaç sunucuda birden çalışır. Kopyalar ziyaretçileri paylaşır, biri durursa diğerleri yanıt verir.</div></li>
-      <li><svg><use href="#i-archive"/></svg><div><b>Bütün makinelerin dosyaları</b>İki klasör yan yana durur, dosyaları birinden diğerine sürüklersiniz. Sildiğiniz önce çöpe gider.</div></li>
-      <li><svg><use href="#i-laptop"/></svg><div><b>Yedek panel</b>İkinci bir sunucudaki Gocker yedekte bekler. Panelin makinesi çökerse kişiler, ayarlar ve anahtarlarla onun yerini alır.</div></li>
-      <li><svg><use href="#i-lines"/></svg><div><b>Projeler ve ortamlar</b>Birbirine ait uygulamalar değişkenleri paylaşır. Canlı ve Test ayrı durur, her birine ayrı yetki verirsiniz.</div></li>
-      <li><svg><use href="#i-laptop"/></svg><div><b>Kopya ve önizleme</b>Bir uygulamanın aynı ayarlarla ikincisini çıkarırsınız ya da her pull request kendi önizlemesini alır. Yayındaki uygulama olduğu gibi kalır.</div></li>
-      <li><svg><use href="#i-globe"/></svg><div><b>Her uygulamaya adres</b>Yeni uygulamalar tek bir ad altında kendi adresini alır. <code>*.example.com</code> ile müşteri başına bir ad da olur.</div></li>
-      <li><svg><use href="#i-db"/></svg><div><b>Veritabanına bağlanma</b><code>gocker connect</code> ile kendi bilgisayarınızdaki DBeaver ya da psql bağlanır. İnternete port açılmaz.</div></li>
-      <li><svg><use href="#i-clock"/></svg><div><b>Zamanlanmış komutlar</b>Belirli saatlerde uygulamanın içinde bir komut çalıştırır, sonucunu saklar.</div></li>
-      <li><svg><use href="#i-lock"/></svg><div><b>Ortak değerler ve kasa</b>Bir değeri bir kez yazar, birkaç uygulamada kullanırsınız. Şirketler onu HashiCorp Vault'ta ya da OpenBao'da bırakabilir.</div></li>
-      <li><svg><use href="#i-people"/></svg><div><b>Şirket hesabıyla giriş</b>Ekip, OpenID Connect ile şirketinizin kendi hesabından girer.</div></li>
-      <li><svg><use href="#i-key"/></svg><div><b>Dar yetkili anahtarlar</b>Bir API anahtarı yalnızca seçtiğiniz uygulamalara açılır: bakma, yayınlama ya da değiştirme.</div></li>
-      <li><svg><use href="#i-shield"/></svg><div><b>Onay ve sakin saatler</b>Yeni sürüm birinin onayını bekleyebilir. Seçtiğiniz akşamlarda ve tatillerde hiçbir şey yayına girmez.</div></li>
-      <li><svg><use href="#i-pulse"/></svg><div><b>Günlükler ve ölçümler</b>Uygulama günlüklerini ve hareket kaydını Loki'ye ya da syslog'a gönderir. Ölçümleri Prometheus ve Grafana okur.</div></li>
-      <li><svg><use href="#i-cloud"/></svg><div><b>Cloudflare</b>DNS kayıtlarını, kalıcı tüneli ve özel adların sertifikalarını hesabınız üzerinden kurar.</div></li>
-      <li><svg><use href="#i-archive"/></svg><div><b>SQLite ya da PostgreSQL</b>Panelin kendi verisi tek bir dosyada durur; tek bir ayarla PostgreSQL'e geçer.</div></li>
-      <li><svg><use href="#i-shield"/></svg><div><b>Güvenlik duvarı</b>Saldıranlar ve parola deneyenler kendiliğinden dışarıda kalır, siteler istediğiniz ülkelere kapanır. Linux'ta gereksiz portlar da kapanır; yeni kurallar önce bir dakika denenir.</div></li>
-      <li><svg><use href="#i-flow"/></svg><div><b>Claude ile yönetme</b>Claude'a ya da MCP konuşan başka bir asistana kendi anahtarını verirsiniz: yalnızca baksın, çalışsın ya da tam yetkili olsun. Sonra ne istediğinizi yazarsınız.</div></li>
-      <li><svg><use href="#i-link"/></svg><div><b>Kendini günceller</b>Yeni Gocker sürümünü panelden kurarsınız. Yeni sürüm açılmazsa önceki kendiliğinden geri gelir.</div></li>
-      <li><svg><use href="#i-code"/></svg><div><b>Komut satırı</b><code>gocker deploy</code>, <code>logs</code>, <code>rollback</code> ve bütün panel için <code>gocker tui</code>.</div></li>
-      <li><svg><use href="#i-file"/></svg><div><b>Ayarlar kodun içinde</b>İsterseniz komutlar, port ve depolama <code>gocker.yaml</code> dosyasında durur ve kodla birlikte gelir.</div></li>
+      <li><svg><use href="#i-flow"/></svg><div><b>Moving in from another panel</b>Reads your apps, their variables and addresses from Coolify or Dokploy and brings them over. Nothing changes in the old panel.</div></li>
+      <li><svg><use href="#i-copy"/></svg><div><b>Several copies, several machines</b>An app that keeps no data in its own folders can run several times, on one machine or on several servers. The copies share the visitors, and when one stops, the others answer.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>The files of every machine</b>Two folders next to each other: drag files from one to the other. What you delete goes to a trash folder first.</div></li>
+      <li><svg><use href="#i-laptop"/></svg><div><b>Standby panel</b>Gocker on a second server stands by. When the panel's machine fails, it takes over with the people, settings and keys.</div></li>
+      <li><svg><use href="#i-lines"/></svg><div><b>Projects and environments</b>Apps that belong together share variables. Live and Test stay apart, and a role can be for one of them.</div></li>
+      <li><svg><use href="#i-laptop"/></svg><div><b>Copies and previews</b>Copy an app with the same settings, or give every pull request its own preview. The live app stays as it is.</div></li>
+      <li><svg><use href="#i-globe"/></svg><div><b>An address for every app</b>New apps get their own address under one name. With <code>*.example.com</code>, every customer can have a name too.</div></li>
+      <li><svg><use href="#i-db"/></svg><div><b>Connecting to a database</b><code>gocker connect</code> lets DBeaver or psql on your own computer in. No port is opened to the internet.</div></li>
+      <li><svg><use href="#i-clock"/></svg><div><b>Scheduled commands</b>Runs a command inside the app at fixed times and keeps the result.</div></li>
+      <li><svg><use href="#i-lock"/></svg><div><b>Shared values and a vault</b>Write a value once and use it in several apps. A company can leave it in HashiCorp Vault or OpenBao.</div></li>
+      <li><svg><use href="#i-people"/></svg><div><b>Your company's own sign-in</b>The team signs in with its company account, through OpenID Connect.</div></li>
+      <li><svg><use href="#i-key"/></svg><div><b>Keys with limited rights</b>An API key can be limited to the apps you choose: to look, to publish or to change.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Approval and quiet hours</b>A new version can wait for somebody's approval. Nothing goes live on evenings and holidays you choose.</div></li>
+      <li><svg><use href="#i-pulse"/></svg><div><b>Logs and measurements</b>Sends the logs of your apps and the activity list to Loki or syslog. Prometheus and Grafana read the measurements.</div></li>
+      <li><svg><use href="#i-cloud"/></svg><div><b>Cloudflare</b>Sets up DNS records, a permanent tunnel and the certificates of private names through your account.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>SQLite or PostgreSQL</b>The panel's own data sits in one file; one setting puts it into PostgreSQL instead.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Firewall</b>Attackers and password guessers are shut out by themselves, and sites can be closed to countries. On Linux it also closes the ports nobody needs; new rules get a trial of one minute first.</div></li>
+      <li><svg><use href="#i-flow"/></svg><div><b>Claude can run it for you</b>Give Claude, or another assistant that speaks MCP, a key of its own: it may only look, work, or have full control. Then say what you want.</div></li>
+      <li><svg><use href="#i-link"/></svg><div><b>Updates itself</b>Gocker installs its own new versions, or waits until you press the button. If one does not start, the one from before comes back by itself.</div></li>
+      <li><svg><use href="#i-code"/></svg><div><b>Command line</b><code>gocker deploy</code>, <code>logs</code>, <code>rollback</code>, and <code>gocker tui</code> for the whole panel.</div></li>
+      <li><svg><use href="#i-file"/></svg><div><b>Settings in the code</b>If you like, commands, port and storage sit in the file <code>gocker.yaml</code> and travel with the code.</div></li>
     </ul>
   </section>
 </div>
 
-<section class="install" id="kurulum">
+<section class="install" id="install">
   <div class="wrap">
-    <h2>Tek komutla kurun</h2>
+    <h2>Install it with one command</h2>
     <div class="os">
       <input type="radio" name="os" id="os-unix" checked><label for="os-unix">Linux, macOS, FreeBSD</label>
       <input type="radio" name="os" id="os-win"><label for="os-win">Windows</label>
       <div class="os-body unix">
         <code class="cmd">curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh</code>
-        <p>Sistem servisi olarak kurulur. Kendi bilgisayarınızda <code>sudo</code> yazmayın, o zaman yalnızca sizin için çalışır.</p>
+        <p>It runs as a system service. On your own computer leave out <code>sudo</code>, then it runs only for you.</p>
       </div>
       <div class="os-body win">
         <code class="cmd">irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex</code>
-        <p>PowerShell'i yönetici olarak açıp yapıştırın.</p>
+        <p>Open PowerShell as administrator and paste it.</p>
       </div>
     </div>
     <ol class="steps">
-      <li><b>Komutu çalıştırın</b>Güncellemek için de aynı komut. Yeni sürüm açılmazsa önceki kendiliğinden geri gelir.</li>
-      <li><b>Yazdığı adresi açın</b>Adresin içinde tek kullanımlık bir kod vardır. Hesabınızı orada oluşturursunuz.</li>
-      <li><b>Kodunuzu verin</b>GitHub'dan bir depo seçin ya da klasörünüzü bırakın, ilk uygulamanız yayına çıksın.</li>
+      <li><b>Run the command</b>Run it again to update. If a new version does not start, the one from before comes back by itself.</li>
+      <li><b>Open the address it prints</b>It has a one-time code in it. You create your account there.</li>
+      <li><b>Hand over your code</b>Choose a repository from GitHub or drop your folder, and your first app goes live.</li>
     </ol>
-    <p class="need">Konteyner uygulamaları için Docker ya da Podman gerekir. Yoksa panelde bunun için bir düğme çıkar; siz basmadan hiçbir şey kurulmaz. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.</p>
+    <p class="need">You need Docker or Podman for container apps. When it is not there, the panel shows a button for it; nothing is installed before you press it. On systems without Docker, such as FreeBSD, apps can run directly on the machine.</p>
   </div>
 </section>
 </main>
@@ -345,14 +356,14 @@
 <footer>
   <div class="wrap">
     <a class="brand" href="#"><img src="img/mark.svg" width="40" height="40" alt="">Gocker</a>
-    <nav aria-label="Belgeler">
+    <nav aria-label="Documents">
       <a href="https://github.com/boracomet/gocker">GitHub</a>
-      <a href="https://github.com/boracomet/gocker/blob/main/README.tr.md">Kullanım</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/README.md">How to use it</a>
       <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
-      <a href="https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md">İç yapısı</a>
-      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">Lisans</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md">How it works inside</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
     </nav>
-    <p>Maskot, Renée French'in tasarladığı Go gopher'ından esinlenen özgün bir çizimdir (<a href="https://creativecommons.org/licenses/by/4.0/deed.tr">CC BY 4.0</a>). Gocker kâr amacı gütmeden geliştirilen, açık kaynaklı (Apache 2.0) ve bağımsız bir projedir; Docker, Inc. ya da Go projesiyle bir bağı yoktur.</p>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
   </div>
 </footer>
 </body>

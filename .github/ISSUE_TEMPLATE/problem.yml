@@ -1,0 +1,38 @@
+name: Something does not work
+description: Say what happened, and we look for the reason. English or Turkish.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this page. Please leave out passwords, keys and the addresses of real servers.
+        Security holes go to [Report a vulnerability](https://github.com/boracomet/gocker/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: The steps one after the other, and the message you saw. A picture helps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The answer of "gocker version", or the number under Settings, Panel.
+      placeholder: gocker v0.3.0 linux/amd64
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 24.04 with Docker 28, a rented server
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: On Linux "journalctl -u gocker -n 100", or the log of the version that did not start.
+      render: text

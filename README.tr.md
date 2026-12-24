@@ -155,6 +155,8 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 
 Gocker açık kaynaktır, lisansı [Apache License 2.0](LICENSE): ücretsiz kullanabilir, değiştirebilir ve dağıtabilirsiniz, şirketinizde de. Gocker adı buna dahil değildir; kendi ürününüze kendi adını verin. İçindeki kütüphanelerin lisansları geçerliliğini korur, her sürüm bunları `THIRD_PARTY_LICENSES.txt` dosyasında listeler. Güvenlik açığı mı buldunuz? [SECURITY.md](SECURITY.md) dosyasına bakın.
 
+Kodla ya da sözle yardım etmek ister misiniz? Nasıl olacağı [CONTRIBUTING.md](CONTRIBUTING.md) dosyasında yazar; Türkçe de yazabilirsiniz.
+
 ## Teşekkür
 
 Maskot, Renée French'in tasarladığı Go gopher'ından esinlenen özgün bir çizimdir ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Gocker bağımsız bir projedir; Docker, Inc. ya da Go projesiyle bir bağı yoktur.

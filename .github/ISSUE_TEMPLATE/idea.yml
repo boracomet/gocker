@@ -1,0 +1,14 @@
+name: An idea
+description: Something Gocker could do, or do better. English or Turkish.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What did you want to do?
+      description: The goal, not the button. "Show my client the new version before it goes live" helps more than "add a preview button".
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Only one of them: recipes, catalog, share, podman, vault, git or movein"
+        description: "Only one of them: holes, recipes, catalog, share, podman, vault, git or movein"
         default: ""
   schedule:
     - cron: "17 3 * * 1"
@@ -19,6 +19,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  holes:
+    name: Known holes in the libraries
+    if: inputs.only == '' || inputs.only == 'holes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... # the Go team's list, only what Gocker really calls
+
   recipes:
     name: A project in every language
     if: inputs.only == '' || inputs.only == 'recipes'
