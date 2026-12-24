@@ -240,3 +240,36 @@ func TestBridgeForbidden(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Gocker ends while apps still ask for bridges: nothing starts behind the back of Run any more.
+func TestBridgesAtTheEnd(t *testing.T) {
+	w := newWorld(t)
+	w.s.build = func(string) builder { return &masons{up: map[string]runtime.Bridge{}} }
+	at := answers(t, "api")
+	w.s.Where = func(string) string { return at }
+	for range 50 {
+		ctx, stop := context.WithCancel(t.Context())
+		over, asked := make(chan struct{}), make(chan struct{})
+		go func() { w.s.Run(ctx); close(over) }()
+		go func() {
+			defer close(asked)
+			for i := 0; ctx.Err() == nil || i%2 == 1; i++ {
+				w.s.Bridge([]core.Bridge{{AppID: "app_api", Slug: "api", Port: 80 + i%2}})
+			}
+		}()
+		time.Sleep(time.Millisecond)
+		stop()
+		<-over
+		b := w.s.bank("")
+		w.s.mu.Lock()
+		tended := b.tended
+		w.s.mu.Unlock()
+		b.mu.Lock()
+		doors := len(b.doors)
+		b.mu.Unlock()
+		if tended || doors > 0 {
+			t.Fatalf("somebody still looks after the bridges: %v, %d doors", tended, doors)
+		}
+		<-asked
+	}
+}

@@ -152,6 +152,9 @@ func (s *Service) tendBank(b *bank, now bool) {
 		b.poke()
 	}
 	ctx := s.run
+	if ctx == nil || ctx.Err() != nil { // that of a server ends a moment after this one
+		return
+	}
 	if v := s.all[b.id]; v != nil {
 		ctx = v.running
 	}

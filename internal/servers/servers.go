@@ -204,6 +204,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	<-ctx.Done()
+	s.mu.Lock() // whoever starts something holds it and looks at ctx, so nothing new begins after this
+	s.mu.Unlock()
 	s.wg.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
