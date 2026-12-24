@@ -34,6 +34,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
+| `internal/reach` | carries the connection of a program on somebody's own computer to the port of an app, for `gocker connect`; no port is opened for it |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
 | `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who |
 | `internal/uptime` | asks addresses regularly whether they still answer |

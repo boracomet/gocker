@@ -38,6 +38,7 @@ import (
 	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/notify"
 	"github.com/boracomet/gocker/internal/proxy"
+	"github.com/boracomet/gocker/internal/reach"
 	"github.com/boracomet/gocker/internal/registry"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
 	"github.com/boracomet/gocker/internal/scan"
@@ -243,6 +244,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass})
 	usage.Export(apps.Export, visits.Export, sites.Export)
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
+	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
 	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
@@ -282,7 +284,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, machines, names, forward, jobs, inside, assistants, fresh, desk},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, roads, machines, names, forward, jobs, inside, assistants, fresh, desk},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {

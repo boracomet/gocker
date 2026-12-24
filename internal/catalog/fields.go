@@ -92,6 +92,7 @@ func hidden(label core.Text, value string) Connection {
 }
 
 // connect lists what another app needs to use a database. The host is the app's name in the private network.
+// The command gocker connect finds the first two lines by their English labels.
 func connect(port, database, user, password, full string) []Connection {
 	out := []Connection{line(core.T("Host", "Sunucu"), "{{slug}}"), line(core.T("Port number", "Port"), port)}
 	if database != "" {

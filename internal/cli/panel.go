@@ -210,6 +210,10 @@ var errNotGocker = problem("not_gocker",
 	"Something answered at this address, but not the way a Gocker panel does. Check the address, or update this program: gocker version",
 	"Bu adreste bir şey yanıt verdi ama bir Gocker paneli gibi değil. Adresi kontrol edin ya da bu programı güncelleyin: gocker version")
 
+var mayNotChange = core.T(
+	"This is not allowed: either your role does not permit it, or your key may only look. For a key that can change things, turn off “May only look, not change” when you create it.",
+	"Buna izin yok: ya rolünüz izin vermiyor ya da anahtarınız yalnızca bakabiliyor. Değişiklik yapabilen bir anahtar için oluştururken “Yalnızca bakabilir, değiştiremez” seçeneğini kapatın.")
+
 // refused explains an error answer.
 func (p *panel) refused(method string, res *http.Response) *core.Error {
 	var body struct {
@@ -241,9 +245,7 @@ func (p *panel) refused(method string, res *http.Response) *core.Error {
 			"The panel does not accept your key. It may have expired or been deleted. Create a new one in the panel (Settings → Devices and keys → New key), then: gocker login %s",
 			"Panel anahtarınızı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. Panelde yenisini oluşturun (Ayarlar → Oturumlar ve anahtarlar → Yeni anahtar), sonra: gocker login %s", p.base)
 	case e.Code == core.ErrForbidden.Code && method != http.MethodGet:
-		e.Message = core.T(
-			"This is not allowed: either your role does not permit it, or your key may only look. For a key that can change things, turn off “May only look, not change” when you create it.",
-			"Buna izin yok: ya rolünüz izin vermiyor ya da anahtarınız yalnızca bakabiliyor. Değişiklik yapabilen bir anahtar için oluştururken “Yalnızca bakabilir, değiştiremez” seçeneğini kapatın.")
+		e.Message = mayNotChange
 	case e.Message.IsZero():
 		e.Message = core.T("The panel refused this without saying why.", "Panel bunu bir neden belirtmeden reddetti.")
 	}
