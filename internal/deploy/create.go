@@ -94,7 +94,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	d := draft{env: b.Env, vols: b.Volumes, guess: b.Web == nil, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
 		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd,
-		Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
+		Copies: 1, Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
 	}}
 	a := &d.app
 	if a.Driver == "" {

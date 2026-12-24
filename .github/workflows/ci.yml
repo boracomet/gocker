@@ -169,6 +169,7 @@ jobs:
         env:
           GOCKER_NET_TEST: "1"
           GOCKER_UPDATE_TEST: "1"
+          GOCKER_ENGINE_TEST: "1" # downloads Docker Desktop and OrbStack and checks who signed them
 
   install:
     name: Install on ${{ matrix.os }}

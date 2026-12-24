@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -30,6 +31,9 @@ type lane struct {
 	ports   map[string]string // the same for the services of a compose app, by "service:port"
 	seen    bool              // the driver told us about this app at least once
 	w       watch
+	second  string // where the version on trial answers, "" = nowhere
+	w2      watch  // the same as w for that version
+	copies  copies // more of the live version beside its instance
 }
 
 // job is one deployment in memory.
@@ -60,6 +64,7 @@ func (s *Service) laneLocked(appID string) *lane {
 }
 
 func (s *Service) acquire(ctx context.Context, l *lane) error {
+	s.makeWay(l)
 	select {
 	case l.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -102,7 +107,28 @@ func (s *Service) Deploy(ctx context.Context, r core.DeployRequest) (*core.Deplo
 	if app.Source == core.SourceGit {
 		d.Branch, d.CommitSHA = app.Branch, r.CommitSHA
 	}
+	if d.Trial, err = s.triesFirst(ctx, app, r); err != nil {
+		return nil, err
+	}
 	return s.enqueue(ctx, app, d)
+}
+
+// triesFirst tells whether a new version runs beside the live one: because somebody asked for that, or because another
+// version is on trial already. Then what was never tried does not go live for everybody.
+func (s *Service) triesFirst(ctx context.Context, app core.App, r core.DeployRequest) (bool, error) {
+	all, err := s.st.Trials(ctx, app.ID)
+	if err != nil {
+		return false, err
+	}
+	if _, there := all[app.ID]; !there && !r.Trial {
+		return false, nil
+	}
+	err = s.mayTry(ctx, app)
+	var e *core.Error
+	if !r.Trial && !automatic(r.Trigger) && errors.As(err, &e) && e.Code == errTrialData.Code {
+		return false, nil // the settings were changed so that no trial is possible any more, and a person publishes them
+	}
+	return err == nil, err
 }
 
 // automatic tells that nobody asked for a deployment by hand. Such a one never starts a stopped app.

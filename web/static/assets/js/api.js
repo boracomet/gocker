@@ -39,11 +39,11 @@ async function answer(status, data, path, opt, again) {
   throw err;
 }
 
-// upload sends a file just as it is. opt: signal, onprogress (0 to 1), plain (it needs no password). fetch cannot tell how far it is, XMLHttpRequest can.
+// upload sends a file just as it is. opt: signal, onprogress (0 to 1), plain (it needs no password), headers (of somebody who has no account yet). fetch cannot tell how far it is, XMLHttpRequest can.
 export async function upload(path, file, opt = {}) {
   const canceled = () => Object.assign(new Error('canceled'), { name: 'AbortError' });
   // Asked first: a big file should not travel twice, and a server that refuses early only breaks the connection.
-  if (!opt.plain && !opt.retried && !await ensureConfirmed()) throw canceled();
+  if (!opt.plain && !opt.retried && !opt.headers && !await ensureConfirmed()) throw canceled();
   const x = new XMLHttpRequest();
   await new Promise((resolve, reject) => {
     if (opt.signal?.aborted) return reject(canceled());
@@ -55,6 +55,7 @@ export async function upload(path, file, opt = {}) {
     x.open('POST', '/api/v1' + path);
     x.setRequestHeader('X-Gocker', '1');
     x.setRequestHeader('Content-Type', 'application/octet-stream');
+    for (const [k, v] of Object.entries(opt.headers || {})) x.setRequestHeader(k, v);
     x.send(file);
   });
   let data = {};

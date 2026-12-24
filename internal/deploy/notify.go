@@ -18,6 +18,13 @@ func (s *Service) notifyDeployment(ctx context.Context, app core.App, d core.Dep
 			Kind: core.EventDeployLive, Severity: core.SeverityInfo, AppID: app.ID, Link: link,
 			Title: core.Tf("%s: new version is live", "%s: yeni sürüm yayında", app.Name), Body: body,
 		})
+	case core.DeployTrial:
+		s.o.Notify.Notify(ctx, core.Event{
+			Kind: core.EventDeployLive, Severity: core.SeverityInfo, AppID: app.ID, Link: link,
+			Title: core.Tf("%s: a new version is on trial", "%s: yeni bir sürüm deneniyor", app.Name),
+			Body: core.Tf("Version #%d runs beside the live one. In the panel you decide who gets it.",
+				"#%d numaralı sürüm yayındakinin yanında çalışıyor. Kimlerin göreceğine panelde siz karar verirsiniz.", d.Number),
+		})
 	case core.DeployFailed:
 		s.o.Notify.Notify(ctx, core.Event{
 			Kind: core.EventDeployFailed, Severity: core.SeverityWarning, AppID: app.ID, Link: link,

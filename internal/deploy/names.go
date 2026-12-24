@@ -89,6 +89,9 @@ func (s *Service) leadAgain(app core.App) {
 	})
 }
 
+// LeadHere makes the names of an app lead to this machine that Gocker looks after. The app came here with the panel.
+func (s *Service) LeadHere(app core.App) { s.leadAgain(app) }
+
 // leadNoLonger removes what we made for names that are gone. That may fail: a record without an app harms nobody.
 func (s *Service) leadNoLonger(gone []core.Domain) {
 	if s.o.Names == nil {

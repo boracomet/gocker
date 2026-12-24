@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -103,6 +104,9 @@ func (s *Service) Move(ctx context.Context, appID, server, userID string) (*core
 	}
 	if err := s.checkPlace(app.Driver, server); err != nil {
 		return nil, err
+	}
+	if t, _, err := s.onTrial(ctx, app.ID); err != nil || t != nil {
+		return nil, cmp.Or(err, error(errMoveTrial))
 	}
 	if app.CurrentID == "" { // nothing runs yet, so there is nothing to carry
 		return nil, errNotDeployed

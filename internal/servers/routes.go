@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/engine"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
 )
@@ -29,6 +30,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.PATCH("/:id", s.o.Confirm, s.change)
 	g.DELETE("/:id", s.o.Confirm, s.remove)
 	g.POST("/:id/check", s.recheck)
+	g.POST("/:id/claim", s.o.Confirm, s.claim)
 	g.POST("/:id/prepare", s.o.Confirm, s.prepare)
 }
 
@@ -37,6 +39,7 @@ type view struct {
 	Row
 	State   string    `json:"state"` // new, away, unready, ready
 	Problem core.Text `json:"problem"`
+	Taken   bool      `json:"taken"` // another panel looks after it
 	Checked int64     `json:"checked"`
 
 	OS     string  `json:"os"`
@@ -71,6 +74,7 @@ func (v *server) view(apps int) view {
 	if out.Addrs == nil {
 		out.Addrs = []string{}
 	}
+	out.Taken = v.link.isTaken()
 	switch {
 	case v.checked == 0:
 		out.State = "new"
@@ -460,6 +464,38 @@ func (s *Service) recheck(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": v.view(0)})
 }
 
+// claim makes this panel the one that looks after its servers, after another one did.
+func (s *Service) claim(c *gin.Context) {
+	v := s.one(c)
+	if v == nil {
+		return
+	}
+	ctx := c.Request.Context()
+	f, err := v.link.probe(ctx)
+	if err != nil && !v.link.isTaken() {
+		httpx.Fail(c, err)
+		return
+	}
+	s.mu.Lock()
+	s.turn = max(s.turn, f.turn+1)
+	turn, all := s.turn, make([]*server, 0, len(s.all))
+	for _, o := range s.all {
+		all = append(all, o)
+	}
+	s.mu.Unlock()
+	if err := s.st.SetSetting(ctx, core.SettingTurn, turn); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	for _, o := range all {
+		o.link.setTurn(turn)
+		o.poke()
+	}
+	s.o.Audit.Record(ctx, httpx.User(c), "server.claim", "server", v.row.ID, map[string]any{"name": v.name()})
+	s.check(ctx, v)
+	httpx.OK(c, gin.H{"item": v.view(0)})
+}
+
 // job is work on a server that takes minutes. The page reads along.
 type job struct {
 	mu      sync.Mutex
@@ -510,7 +546,7 @@ func (s *Service) prepare(c *gin.Context) {
 		s.wg.Go(func() {
 			ctx, cancel := context.WithTimeout(run, 20*time.Minute)
 			defer cancel()
-			err := v.link.run(ctx, prepareScript, j)
+			err := v.link.run(ctx, engine.Prepare, j)
 			if err != nil {
 				slog.Warn("server not prepared", "server", r.Name, "err", err)
 			}

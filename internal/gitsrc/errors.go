@@ -53,11 +53,11 @@ func retryAfter(err error) time.Time {
 
 var (
 	errAccountGone = core.Conflict("git_account_missing", core.T(
-		"The GitHub account of this private repository was removed. Connect the account again, then connect this repository again.",
-		"Bu özel deponun GitHub hesabı kaldırılmış. Hesabı yeniden bağlayın, sonra bu depoyu yeniden bağlayın."))
+		"The account of this private repository was removed. Connect the account again, then connect this repository again.",
+		"Bu özel deponun hesabı kaldırılmış. Hesabı yeniden bağlayın, sonra bu depoyu yeniden bağlayın."))
 	errTokenUnreadable = core.Conflict("git_token_unreadable", core.T(
-		"Gocker cannot open the stored key of this GitHub account any more. Disconnect the account and connect GitHub again.",
-		"Gocker bu GitHub hesabının kayıtlı anahtarını artık açamıyor. Hesabın bağlantısını kesip GitHub'ı yeniden bağlayın."))
+		"Gocker cannot open the stored key of this account any more. Disconnect the account and connect it again.",
+		"Gocker bu hesabın kayıtlı anahtarını artık açamıyor. Hesabın bağlantısını kesip yeniden bağlayın."))
 	errTokenRejected = core.Conflict("github_token_rejected", core.T(
 		"GitHub does not accept this token. It may have expired or been deleted. Create a new token on GitHub and connect the account again.",
 		"GitHub bu anahtarı kabul etmiyor. Süresi dolmuş ya da silinmiş olabilir. GitHub'da yeni bir anahtar oluşturup hesabı yeniden bağlayın."))

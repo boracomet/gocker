@@ -40,7 +40,7 @@ func (s *Service) prune(drv core.Driver, appID, server string) {
 	s.pruneAway(appID, server)
 }
 
-// unneeded lists the artifacts of an app on one machine that are neither live, nor waiting, nor among the newest ones that worked.
+// unneeded lists the artifacts of an app on one machine that are neither live, nor on trial, nor waiting, nor among the newest ones that worked.
 func (s *Service) unneeded(ctx context.Context, appID, server string) ([]string, error) {
 	rows, err := s.st.DB.QueryContext(ctx, `SELECT status, artifact FROM deployments WHERE app_id=? AND server_id=? AND artifact<>'' ORDER BY number DESC`, appID, server)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *Service) unneeded(ctx context.Context, appID, server string) ([]string,
 			return nil, err
 		}
 		switch status {
-		case core.DeployLive, core.DeployQueued, core.DeployBuilding, core.DeployStarting:
+		case core.DeployLive, core.DeployTrial, core.DeployQueued, core.DeployBuilding, core.DeployStarting:
 			if !keep[artifact] && status == core.DeployLive {
 				worked++
 			}

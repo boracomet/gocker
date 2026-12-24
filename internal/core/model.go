@@ -50,6 +50,7 @@ type App struct {
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
 	Tags        Tags   `json:"tags"`
 	NoIndex     bool   `json:"noIndex"` // ask search engines to leave its pages out
+	Copies      int    `json:"copies"`  // how many times it runs, at least 1
 	Desired     string `json:"desired"` // running or stopped
 	CurrentID   string `json:"currentDeploymentId"`
 	CreatedBy   string `json:"createdBy"`
@@ -142,6 +143,7 @@ const (
 	DeployBuilding   = "building"
 	DeployStarting   = "starting"
 	DeployLive       = "live"
+	DeployTrial      = "trial"    // runs beside the live version for a part of the visitors
 	DeployReplaced   = "replaced" // was live, a newer one took over; can be rolled back to
 	DeployFailed     = "failed"
 	DeployCanceled   = "canceled"
@@ -154,6 +156,7 @@ const (
 	TriggerCreate   = "create"
 	TriggerConfig   = "config" // settings or variables changed
 	TriggerMove     = "move"   // to another machine
+	TriggerArrive   = "arrive" // together with the panel
 )
 
 // Deployment is one attempt to put a version of an app live.
@@ -164,6 +167,7 @@ type Deployment struct {
 	Number        int    `json:"number"`
 	Status        string `json:"status"`
 	Trigger       string `json:"trigger"`
+	Trial         bool   `json:"trial"` // it was to run beside the live version, not to take its place
 	Branch        string `json:"branch"`
 	CommitSHA     string `json:"commitSha"`
 	CommitMessage string `json:"commitMessage"`

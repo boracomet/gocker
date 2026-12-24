@@ -38,7 +38,9 @@ type AppView struct {
 	Paused   bool             `json:"paused"`  // visitors see the maintenance page instead
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
+	Trial    *TrialView       `json:"trial"` // the version that runs beside the live one, usually nil
 
+	CopiesUp   int    `json:"copiesUp"`   // how many of its copies get visitors right now
 	ServerName string `json:"serverName"` // "" = this machine
 	Unchecked  bool   `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
 }
@@ -57,6 +59,10 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	for _, d := range domains {
 		byApp[d.AppID] = append(byApp[d.AppID], domainFor(p, d))
 	}
+	trials, err := s.st.Trials(ctx, only)
+	if err != nil {
+		return nil, err
+	}
 	repos, err := s.pairs(ctx, `SELECT id, full_name FROM repos`)
 	if err != nil {
 		return nil, err
@@ -73,6 +79,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	if err != nil {
 		return nil, err
 	}
+	targets := s.snapshotTargets()
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
 		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
@@ -95,7 +102,13 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			}
 			v.Current = &d
 		}
+		if t, ok := trials[a.ID]; ok {
+			if v.Trial, err = s.trialView(ctx, t, v.Level); err != nil {
+				return nil, err
+			}
+		}
 		v.State, v.Health = s.condition(a, v.Latest)
+		v.CopiesUp = len(targets[a.ID].everywhere())
 		if a.Web && a.Port > 0 {
 			v.LocalURL = s.o.Router.LocalURL(a.Slug)
 			v.URL = v.LocalURL

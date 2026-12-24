@@ -94,11 +94,13 @@ func (s *Service) download(ctx context.Context, r core.Repo, branch, sha, dir st
 	if list, err := os.ReadDir(dir); err != nil || len(list) > 0 {
 		return c, note, errors.Join(fmt.Errorf("checkout folder %s is not empty", dir), err)
 	}
-	if r.Provider != providerGitHub {
-		return s.git.clone(ctx, r.CloneURL, branch, sha, dir, seen)
-	}
-	token, err := s.repoToken(ctx, r)
+	token, git, err := s.reach(ctx, r)
 	if err != nil {
+		return c, note, err
+	}
+	if r.Provider != providerGitHub {
+		c, note, err = git.clone(ctx, r.CloneURL, branch, sha, dir, seen)
+		s.noteAccount(ctx, r.AccountID, err)
 		return c, note, err
 	}
 	if token != "" {

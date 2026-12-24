@@ -42,7 +42,14 @@ type DriverStatus struct {
 	Problem   Text   `json:"problem"` // plain words, only when not available
 	Fix       Text   `json:"fix"`     // what the person can do
 	HelpURL   string `json:"helpUrl"`
+	State     string `json:"state"` // why it is not available: EngineMissing, EngineStopped or "" for anything else
 }
+
+// What keeps a container engine from answering when nothing is wrong with it.
+const (
+	EngineMissing = "missing"
+	EngineStopped = "stopped"
+)
 
 // BuildRequest is the input of Driver.Build.
 type BuildRequest struct {
@@ -107,12 +114,17 @@ type Deployer interface {
 	Start(ctx context.Context, appID string) error
 }
 
+// SettingTurn counts how often the panel moved to another computer. A server keeps the highest number it saw, and only the
+// panel with that number looks after it: two at once would remove what the other one starts.
+const SettingTurn = "servers.turn"
+
 // DeployRequest asks for a new deployment.
 type DeployRequest struct {
 	AppID     string
 	Trigger   string
 	CommitSHA string // "" = newest on the app's branch
 	UserID    string // "" = automatic
+	Trial     bool   // run it beside the live version; while there is such a version, every new one takes its place
 }
 
 // SourceFetcher gets code from a connected repository.
@@ -151,14 +163,17 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
-	NoIndex bool    // ask search engines to leave the pages out
-	Guard   *Guard  // who may open it, nil = everybody
-	Notice  *Notice // the owner's maintenance page, nil = none
+	NoIndex bool     // ask search engines to leave the pages out
+	Also    []string // where the other copies of the app answer; only together with Target
+	Guard   *Guard   // who may open it, nil = everybody
+	Notice  *Notice  // the owner's maintenance page, nil = none
 
 	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app
 
 	Inside string // on a server: name and port of the app inside the container network there, "" while it is stopped
+
+	InsideAlso []string // the same for its other copies
 }
 
 // Trial is a new version of an app that runs beside the live one and gets a part of its visitors.

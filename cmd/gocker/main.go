@@ -16,6 +16,7 @@ import (
 	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/gitsrc"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
 )
 
@@ -33,6 +34,7 @@ const (
   gocker disable-2fa <email>      turn off two-step sign-in for somebody who lost their phone
   gocker backup <file.tar.gz>     save the panel's settings, people and keys
   gocker restore <file.tar.gz>    put a backup back (stop Gocker first)
+  gocker wake                     let a panel that moved to another computer go on here
   gocker healthcheck              exit 0 when the panel answers
   gocker version
 
@@ -54,6 +56,7 @@ With a panel, here or on a server (gocker help <command> tells more):
   gocker disable-2fa <e-posta>    telefonunu kaybeden birinin iki adımlı girişini kapatır
   gocker backup <dosya.tar.gz>    panelin ayarlarını, kişilerini ve anahtarlarını kaydeder
   gocker restore <dosya.tar.gz>   bir yedeği geri yükler (önce Gocker'ı durdurun)
+  gocker wake                     başka bilgisayara taşınan paneli burada yeniden açar
   gocker healthcheck              panel yanıt veriyorsa 0 ile çıkar
   gocker version
 
@@ -73,6 +76,9 @@ func say(en, tr string) string { return core.T(en, tr).In(cli.Locale()) }
 func main() {
 	if gruntime.RunHelper() { // started by ourselves to serve a folder of web pages
 		return
+	}
+	if code, called := gitsrc.SSHHelper(); called { // git called us in place of ssh
+		os.Exit(code)
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	slog.SetLogLoggerLevel(slog.LevelDebug) // package log is only used by Go's HTTP client, when a broken app talks out of turn
@@ -174,6 +180,8 @@ func run(args []string) error {
 			return err
 		}
 		return restoreBackup(cfg, file)
+	case "wake":
+		return wake(ctx, cfg)
 	case "healthcheck":
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

@@ -28,6 +28,7 @@ type patchBody struct {
 	MemoryMB    *int    `json:"memoryMb"`
 	CPUMilli    *int    `json:"cpuMilli"`
 	NoIndex     *bool   `json:"noIndex"`
+	Copies      *int    `json:"copies"`
 	Compose     struct {
 		File    *string `json:"file"`
 		Service *string `json:"service"`
@@ -62,6 +63,7 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.MemoryMB, b.MemoryMB)
 	set(&a.CPUMilli, b.CPUMilli)
 	set(&a.NoIndex, b.NoIndex)
+	set(&a.Copies, b.Copies)
 	if a.Driver == core.DriverCompose {
 		set(&a.Compose.File, b.Compose.File)
 		set(&a.Compose.Service, b.Compose.Service)
@@ -93,6 +95,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"memoryMb", old.MemoryMB != now.MemoryMB, true},
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},
+		{"copies", old.Copies != now.Copies, false},
 		{"tags", old.Tags != now.Tags, false},
 		{"composeFile", old.Compose.File != now.Compose.File, true},
 		{"composeService", old.Compose.Service != now.Compose.Service, true},
@@ -165,6 +168,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 			return app, false, err
 		}
 	}
+	if err := s.checkCopies(ctx, app); err != nil {
+		return app, false, err
+	}
 	fields, needsDeploy := changes(old, app)
 	if len(fields) > 0 {
 		if err := s.st.UpdateApp(ctx, app); err != nil {
@@ -172,6 +178,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 		s.o.Audit.Record(ctx, p, "app.update", "app", app.ID, map[string]any{"name": app.Name, "fields": fields})
 		s.applyRoutes(ctx)
+		if app.Copies != old.Copies {
+			s.checkSoon()
+		}
 	}
 	app, err = s.st.App(ctx, id)
 	return app, needsDeploy, err
@@ -352,6 +361,11 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 	old, err := s.st.Volumes(ctx, appID)
 	if err != nil || slices.Equal(old, now) {
 		return false, err
+	}
+	if app, err := s.st.App(ctx, appID); err != nil {
+		return false, err
+	} else if len(now) > 0 && app.Copies > 1 {
+		return false, errDataCopies
 	}
 	if err := s.notePastVolumes(ctx, appID, old); err != nil {
 		return false, err

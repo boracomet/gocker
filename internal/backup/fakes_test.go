@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,7 +45,7 @@ type world struct {
 	stop   context.CancelFunc
 }
 
-var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond}
+var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond}
 
 func openStore(t *testing.T, dir, passphrase string) *store.Store {
 	t.Helper()
@@ -322,6 +323,8 @@ type fakeDriver struct {
 	dep      *fakeDeployer
 	mu       sync.Mutex
 	vols     map[string]map[string]string
+	live     string                                                          // the version of app_a that runs, "" for the one it began with
+	gone     bool                                                            // Docker does not answer
 	onRead   func(ctx context.Context, volume string) (io.ReadCloser, error) // replaces the normal answer
 	onWrite  func(ctx context.Context, volume string) error                  // called before anything is written
 	writeErr []error                                                         // one answer per call; nil works
@@ -329,7 +332,9 @@ type fakeDriver struct {
 }
 
 func (d *fakeDriver) List(ctx context.Context) ([]core.Instance, error) {
-	return []core.Instance{{ID: "c1", AppID: "app_a", DeploymentID: "dep_app_a", Running: true}}, nil
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return []core.Instance{{ID: "c1", AppID: "app_a", DeploymentID: cmp.Or(d.live, "dep_app_a"), Running: true}}, nil
 }
 
 func (d *fakeDriver) Exec(_ context.Context, id string, s core.ExecSpec) (int, error) {
@@ -413,4 +418,8 @@ func tarOf(files map[string]string) []byte {
 	}
 	_ = tw.Close()
 	return b.Bytes()
+}
+
+func (d *fakeDriver) Status(context.Context) core.DriverStatus {
+	return core.DriverStatus{Available: !d.gone, Problem: core.T("Docker is not running.", "Docker çalışmıyor.")}
 }

@@ -4,21 +4,22 @@ import { t, tx, bytes } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
+import { engineBox } from '../engine.js';
 import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
 import { sender, codeNotes } from '../send.js';
 
-export default async function newapp({ query, signal }) {
+export default async function newapp({ query, signal, refresh }) {
   const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
-  const usable = repos.items.filter((r) => r.level !== 'view');
+  const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
   const body = h('div', { class: 'stack-l' });
   const back = (label, fn) => h('div', null, btn(label, fn, { kind: 'quiet s', icon: 'back' }));
 
   function start() {
     fill(body,
-      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), h('p', null, tx(docker?.fix)), docker?.helpUrl && h('a', { href: docker.helpUrl, target: '_blank', rel: 'noopener' }, t('How to install it', 'Nasıl kurulur')), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
+      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), engineBox(docker, signal, refresh), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
       choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
-        { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub. New code goes online by itself.', "GitHub'dan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
+        { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub, GitLab or another Git server. New code goes online by itself.', "GitHub, GitLab ya da başka bir Git sunucusundan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
         { value: 'folder', icon: 'folder', title: t('A folder on this computer', 'Bu bilgisayardaki bir klasör'), text: t('Drop it here or send a zip file. No GitHub needed.', 'Buraya bırakın ya da zip gönderin. GitHub gerekmez.'), disabled: !docker?.available && !from.process },
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
@@ -130,7 +131,7 @@ export default async function newapp({ query, signal }) {
         into: details, found, problem, dir, kept, name: repo.fullName.split('/').pop(), from: { source: 'git', repoId: repo.id, branch }, again: (d) => again({ dir: d }),
         folderHelp: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'),
         place: h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })),
-        auto: check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), kept.values?.autoDeploy ?? true, t('Whenever {0} changes on GitHub.', "GitHub'da {0} her değiştiğinde.", branch)),
+        auto: check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), kept.values?.autoDeploy ?? true, t('Whenever there is new code on {0}.', '{0} dalına her yeni kod geldiğinde.', branch)),
       });
     }
     if (wanted) branches(wanted.id);

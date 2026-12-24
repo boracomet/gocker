@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"os"
@@ -34,6 +33,7 @@ type rollout struct {
 	from   core.Driver // runs the old version: another one than drv when the app moves to another machine
 	log    *deployLog
 	old    *core.Deployment // what is live now, nil the first time
+	copies []core.Instance  // more of the new version, already running
 	free   func()           // gives the build slot back
 }
 
@@ -110,6 +110,9 @@ func (r *rollout) do(ctx context.Context) error {
 	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
 	if err := r.step(ctx, core.DeployStarting); err != nil {
 		return err
+	}
+	if r.d.Trial {
+		return r.beside(ctx)
 	}
 	if r.app.Driver == core.DriverCompose && r.old != nil && !r.moving() {
 		return r.update(ctx)
@@ -347,6 +350,7 @@ func (r *rollout) sideBySide(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.addCopies(ctx)
 	if err := r.goLive(ctx, inst); err != nil {
 		return err
 	}
@@ -515,6 +519,9 @@ func (r *rollout) discard(ctx context.Context, id string) {
 			}
 		}
 	}
+	for _, c := range r.copies {
+		ids = append(ids, c.ID)
+	}
 	for _, id := range ids {
 		if r.data {
 			_ = r.s.halt(ctx, r.drv, id, r.s.tm.dataGrace) // let it close its files; it is removed either way
@@ -535,23 +542,13 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 	// Said before the status changes: a browser that watches stops reading once it says "live".
 	r.say(core.T("It works. Visitors are moved to the new version now.", "Çalışıyor. Ziyaretçiler şimdi yeni sürüme yönlendiriliyor."))
 	r.d.Status, r.d.Error, r.d.FinishedAt = core.DeployLive, core.Text{}, core.Now()
+	r.d.InstanceID, r.d.InstanceAddr = inst.ID, inst.Addr
 	// While the versions change places the live log hides the secrets of both, afterwards those of the new one.
 	if err := r.s.addLiveSecrets(ctx, r.app.ID, r.env); err != nil {
 		r.discard(ctx, inst.ID)
 		return err
 	}
-	err := r.s.st.Tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=? WHERE app_id=? AND status=? AND id<>?`,
-			core.DeployReplaced, r.app.ID, core.DeployLive, r.d.ID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status=?, artifact=?, instance_id=?, instance_addr=?, error='{}', finished_at=?, server_id=? WHERE id=?`,
-			r.d.Status, r.d.Artifact, inst.ID, inst.Addr, r.d.FinishedAt, r.d.ServerID, r.d.ID); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=?, server_id=? WHERE id=?`, r.d.ID, core.StateRunning, core.Now(), r.d.ServerID, r.app.ID)
-		return err
-	})
+	tried, err := r.s.makeLive(ctx, r.d)
 	if err != nil {
 		r.discard(ctx, inst.ID)
 		return err
@@ -563,8 +560,16 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 	r.s.mu.Lock()
 	r.lane.w = watching(inst, r.s.now())
 	r.lane.seen = true
+	r.lane.second, r.lane.w2 = "", watch{}
 	r.s.mu.Unlock()
+	before := r.s.setCopies(r.app.ID, r.copies)
 	r.s.point(ctx, r.app.ID, inst)
+	for _, c := range before {
+		r.s.retire(r.from, c.ID)
+	}
+	if tried != nil && tried.InstanceID != "" {
+		r.s.retire(r.from, tried.InstanceID)
+	}
 	return nil
 }
 

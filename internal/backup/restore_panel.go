@@ -56,23 +56,9 @@ func PutPanelBackLocked(archivePath, dataDir, source string) (note core.Text, er
 
 	ctx := context.Background()
 	s := New(Options{DataDir: dataDir})
-	m, err := unpack(ctx, f, kindPanel,
-		func(m *manifest) error { return s.need(dataDir, m.size()) },
-		// The name is one of three that check allows.
-		func(v manifestFile, in io.Reader) error {
-			return createFile(filepath.Join(tmp, v.Name), func(w io.Writer) error {
-				_, err := io.Copy(w, in)
-				return err
-			})
-		})
+	m, err := s.openPanel(ctx, f, tmp)
 	if err != nil {
 		return note, err
-	}
-	if err := checkKey(m, tmp, os.Getenv("GOCKER_SECRET")); err != nil {
-		return note, err
-	}
-	if err := checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
-		return note, errNewerPanel.With(err)
 	}
 	var fill func() error
 	if store.IsPostgres(source) {
@@ -104,7 +90,33 @@ func PutPanelBackLocked(archivePath, dataDir, source string) (note core.Text, er
 	if err := swap(m, tmp, dataDir, keepEngine, fill); err != nil {
 		return core.Text{}, errNotReplaced.With(err)
 	}
+	if err := os.Remove(filepath.Join(dataDir, restName)); err != nil && !errors.Is(err, fs.ErrNotExist) { // this one shall run here
+		return note, err
+	}
 	return note, nil
+}
+
+// openPanel unpacks a panel backup into the folder tmp and checks everything that can be known before a file is replaced.
+func (s *Service) openPanel(ctx context.Context, f io.Reader, tmp string) (*manifest, error) {
+	m, err := unpack(ctx, f, kindPanel,
+		func(m *manifest) error { return s.need(tmp, m.size()) },
+		// The name is one of three that check allows.
+		func(v manifestFile, in io.Reader) error {
+			return createFile(filepath.Join(tmp, v.Name), func(w io.Writer) error {
+				_, err := io.Copy(w, in)
+				return err
+			})
+		})
+	if err != nil {
+		return nil, err
+	}
+	if err := checkKey(m, tmp, os.Getenv("GOCKER_SECRET")); err != nil {
+		return nil, err
+	}
+	if err := checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
+		return nil, errNewerPanel.With(err)
+	}
+	return m, nil
 }
 
 // replacedName is a copy of the database that is being replaced.

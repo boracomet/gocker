@@ -44,6 +44,10 @@ CREATE TABLE servers ( -- other machines this panel runs apps on, reached over S
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
   host_key TEXT NOT NULL, direct INTEGER NOT NULL DEFAULT 1, addrs TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
 ) STRICT;
+ALTER TABLE git_accounts ADD COLUMN base_url TEXT NOT NULL DEFAULT ''; -- of a Git server that is not github.com
+ALTER TABLE repos ADD COLUMN public_key TEXT NOT NULL DEFAULT ''; -- of a repository with an SSH address
+ALTER TABLE repos ADD COLUMN key_enc TEXT NOT NULL DEFAULT '';
+ALTER TABLE repos ADD COLUMN host_key TEXT NOT NULL DEFAULT ''; -- the server as it was seen the first time, '' = not checked yet
 ALTER TABLE apps ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- '' = this machine
 ALTER TABLE deployments ADD COLUMN server_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE apps ADD COLUMN compose TEXT NOT NULL DEFAULT '{}'; -- of an app of several containers, core.Compose as JSON
@@ -121,6 +125,7 @@ CREATE TABLE shared_env ( -- variables that several apps use
 ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in shared_env the value comes from
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side
@@ -129,6 +134,11 @@ CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions,
   PRIMARY KEY (deployment_id, at)
 ) STRICT;
 CREATE INDEX traffic_versions_at ON traffic_versions(at);
+ALTER TABLE deployments ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE app_trials ( -- the version of an app that runs beside the live one, and who gets it
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
+  key_enc TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE uploads ( -- code that people sent themselves; the files are in the folder uploads
   id TEXT PRIMARY KEY, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, -- none until an app uses it
   name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL

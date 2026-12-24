@@ -81,6 +81,31 @@ func (s *Service) getSetup(c *gin.Context) {
 	httpx.OK(c, gin.H{"needed": !done})
 }
 
+// Newcomer lets somebody with the setup code go on, as long as nobody has an account here. Otherwise it answers the
+// request itself.
+func (s *Service) Newcomer(c *gin.Context, token string) bool {
+	good, ok := s.allow(c, guardSetup, "")
+	if !ok {
+		return false
+	}
+	want, needed, err := s.SetupToken(c.Request.Context())
+	if err == nil && !needed {
+		err = errAlreadySetUp
+	}
+	if err == nil {
+		got, expected := sha256.Sum256([]byte(strings.TrimSpace(token))), sha256.Sum256([]byte(want))
+		if subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
+			err = errSetupToken
+		}
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return false
+	}
+	good()
+	return true
+}
+
 func (s *Service) postSetup(c *gin.Context) {
 	var in struct {
 		Token    string `json:"token"`
@@ -92,26 +117,10 @@ func (s *Service) postSetup(c *gin.Context) {
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	good, ok := s.allow(c, guardSetup, "")
-	if !ok {
+	if !s.Newcomer(c, in.Token) {
 		return
 	}
 	ctx := c.Request.Context()
-	want, needed, err := s.SetupToken(ctx)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	if !needed {
-		httpx.Fail(c, errAlreadySetUp)
-		return
-	}
-	got, expected := sha256.Sum256([]byte(strings.TrimSpace(in.Token))), sha256.Sum256([]byte(want))
-	if subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
-		httpx.Fail(c, errSetupToken)
-		return
-	}
-	good()
 	p, err := s.newPerson(ctx, in.Email, in.Name, in.Password, in.Locale, core.RoleOwner)
 	if err != nil {
 		httpx.Fail(c, err)

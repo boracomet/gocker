@@ -98,6 +98,8 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
+	soon chan struct{} // the periodic check should look now
+
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
 }
@@ -124,6 +126,7 @@ func New(o Options) *Service {
 		down:     map[string]core.Text{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
+		soon:     make(chan struct{}, 1),
 
 		routeStale: true, // the proxy knows nothing yet
 	}
@@ -166,6 +169,8 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-tick.C:
 			s.reconcile(ctx)
+		case <-s.soon:
+			s.reconcile(ctx)
 		}
 	}
 }
@@ -207,6 +212,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
+	api.PATCH("/apps/:id/trial", s.patchTrial)
+	api.POST("/apps/:id/trial/open", s.decideTrial("app.trial.open", s.OpenTrial))
+	api.DELETE("/apps/:id/trial", s.decideTrial("app.trial.end", s.TakeBack))
 	api.POST("/apps/:id/restart", s.act("app.restart", s.Restart))
 	api.POST("/apps/:id/stop", s.act("app.stop", s.Stop))
 	api.POST("/apps/:id/start", s.act("app.start", s.Start))

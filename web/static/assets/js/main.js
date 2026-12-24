@@ -27,7 +27,7 @@ const routes = [
 ];
 
 const menu = () => [
-  ['home', 'home', t('Overview', 'Genel bakış'), true], ['apps', 'apps', t('Apps', 'Uygulamalar'), true], ['repos', 'github', t('Code (GitHub)', 'Kodlar (GitHub)'), true],
+  ['home', 'home', t('Overview', 'Genel bakış'), true], ['apps', 'apps', t('Apps', 'Uygulamalar'), true], ['repos', 'github', t('Code', 'Kodlar'), true],
   t('Machine', 'Makine'),
   ['monitoring', 'pulse', t('Resources', 'Kaynaklar'), can('monitoring.view')], ['servers', 'laptop', t('Servers', 'Sunucular'), can('servers.manage')], ['sites', 'globe', t('Sites', 'Siteler'), can('alerts.manage') || can('settings.manage')], ['security', 'shield', t('Security check', 'Güvenlik kontrolü'), can('security.view')], ['backups', 'archive', t('Backups', 'Yedekler'), can('backups.manage')], ['terminal', 'code', t('Terminal', 'Terminal'), can('*')],
   t('Panel', 'Panel'),

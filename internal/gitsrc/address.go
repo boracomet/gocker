@@ -13,7 +13,10 @@ import (
 
 const (
 	providerGitHub = "github"
-	providerGit    = "git"
+	providerGitLab = "gitlab"
+	providerGitea  = "gitea" // and Forgejo
+	providerGHE    = "ghe"   // GitHub on a server of one's own
+	providerGit    = "git"   // any other Git server
 
 	maxAddress = 500 // characters in a repository address
 )
@@ -30,7 +33,7 @@ func validSHA(s string) bool { return shaPattern.MatchString(s) }
 type address struct {
 	Provider string
 	FullName string // owner/name
-	URL      string // https, no credentials, no query
+	URL      string // https without credentials and query, or an SSH address
 }
 
 func badAddress(code, en, tr string) error {
@@ -48,7 +51,11 @@ func parseAddress(raw string) (address, error) {
 		return address{}, invalid
 	}
 	if strings.HasPrefix(raw, "ssh://") || (!strings.Contains(raw, "://") && strings.Contains(raw, "@")) {
-		return address{}, badAddress("url_ssh", "This is an SSH address. Use the HTTPS address of the repository instead; it starts with https://.", "Bu bir SSH adresi. Bunun yerine deponun https:// ile başlayan HTTPS adresini kullanın.")
+		a, ok := parseSSH(raw)
+		if !ok {
+			return address{}, badAddress("url_ssh", "This SSH address is not complete. It should look like git@example.com:owner/name.git.", "Bu SSH adresi eksik. Şuna benzemeli: git@example.com:sahip/ad.git")
+		}
+		return a, nil
 	}
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
@@ -61,7 +68,7 @@ func parseAddress(raw string) (address, error) {
 		return address{}, badAddress("url_not_https", "The address must start with https:// so that nobody can change the code on its way.", "Kod yolda değiştirilemesin diye adres https:// ile başlamalı.")
 	}
 	if u.User != nil {
-		return address{}, badAddress("url_has_password", "Please remove the user name and password from the address. For private repositories, connect a GitHub account.", "Lütfen adresteki kullanıcı adını ve parolayı kaldırın. Özel depolar için bir GitHub hesabı bağlayın.")
+		return address{}, badAddress("url_has_password", "Please remove the user name and password from the address. There is a field of its own for them.", "Lütfen adresteki kullanıcı adını ve parolayı kaldırın. Onlar için ayrı bir alan var.")
 	}
 	host, ok := cleanHost(u.Hostname(), u.Port())
 	if !ok || u.Opaque != "" || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {

@@ -51,7 +51,11 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	if err != nil {
 		return nil, nil, err
 	}
-	places, err := s.places(ctx)
+	places, _, err := s.places(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	trials, err := s.st.Trials(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,16 +99,30 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID),
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
+		if all := to.everywhere(); len(to.copies) > 0 {
+			routes[at[a.ID]].Target, routes[at[a.ID]].Also = all[0], all[1:]
+		}
+		if t, ok := trials[a.ID]; ok && t.Key != "" && a.ServerID == "" {
+			routes[at[a.ID]].Trial = &core.Trial{Target: to.second, Version: t.DeploymentID, Live: a.CurrentID, Key: t.Key, Percent: t.Percent, From: t.From}
+		}
 		if s.direct(a) {
 			owner[a.ID] = a.ServerID
 			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID)}
 			// Until the app was looked at, the database knows best: the server must not show it as stopped meanwhile.
-			if id := places[a.CurrentID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
+			if id := places[a.ID].instanceID; len(id) >= 12 && a.Desired == core.StateRunning && (to.addr != "" || !to.seen) {
 				name := id[:12] // a container answers to the start of its ID
 				if a.Driver == core.DriverCompose {
 					name = core.InsideName(a.ID, a.Compose.Service)
 				}
 				r.Inside = net.JoinHostPort(name, strconv.Itoa(a.Port))
+			}
+			for _, c := range to.copies {
+				if len(c.ID) >= 12 {
+					r.InsideAlso = append(r.InsideAlso, net.JoinHostPort(c.ID[:12], strconv.Itoa(a.Port)))
+				}
+			}
+			if r.Inside == "" && len(r.InsideAlso) > 0 {
+				r.Inside, r.InsideAlso = r.InsideAlso[0], r.InsideAlso[1:]
 			}
 			farAt[a.ID] = len(far[a.ServerID])
 			far[a.ServerID] = append(far[a.ServerID], r)

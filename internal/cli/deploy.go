@@ -100,6 +100,9 @@ func (s *session) outcome(ctx context.Context, app appView, d core.Deployment) e
 			s.put(s.out, "", word(now.Item.URL))
 		}
 		return nil
+	case core.DeployTrial:
+		s.good(core.Tf("Version %d of %s runs beside the live one. The panel shows who gets it.", "%[2]s uygulamasının %[1]d numaralı sürümü yayındakinin yanında çalışıyor. Kimlerin gördüğünü panel gösterir.", d.Number, name))
+		return nil
 	case core.DeployCanceled:
 		s.warn(core.Tf("Version %d of %s was canceled.", "%[2]s uygulamasının %[1]d numaralı sürümü iptal edildi.", d.Number, name))
 	case core.DeploySuperseded:
@@ -228,6 +231,8 @@ func (s *session) statusName(status string) (name, style string) {
 		return s.text("Starting", "Başlatılıyor"), yellow
 	case core.DeployLive:
 		return s.text("Live", "Yayında"), green
+	case core.DeployTrial:
+		return s.text("On trial", "Deneniyor"), green
 	case core.DeployReplaced:
 		return s.text("Earlier version", "Önceki sürüm"), ""
 	case core.DeployFailed:
