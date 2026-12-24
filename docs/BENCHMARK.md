@@ -53,6 +53,6 @@ Dokploy and Coolify are made for Linux servers. On a Mac they would need a Linux
 
 - The panels were empty: no account, no apps. Apps, builds and logs add memory to each of them. Gocker also loads one more file, under 1 MB of memory, for each language besides English and Turkish that somebody uses.
 - The Docker engine is needed for container apps by all three. It is listed apart because it also works for your apps.
-- Idle memory is one reason to choose a panel, not the only one. Dokploy and Coolify can do things Gocker cannot, for example manage several servers and run Docker Compose projects.
+- Idle memory is one reason to choose a panel, not the only one. Look at what each of them can do for you as well.
 - Their documentation asks for a machine with at least 2 GB of memory ([Dokploy](https://docs.dokploy.com/docs/core/manual-installation), [Coolify](https://coolify.io/docs/start-with-self-hosted)). That includes room for builds and apps, so do not compare it with the numbers above.
 - We wrote Gocker, so do not take our word for it: run it yourself.

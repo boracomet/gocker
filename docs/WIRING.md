@@ -53,6 +53,21 @@ cli.Run(ctx, cli.Env{Args []string, Stdin io.Reader, Stdout, Stderr io.Writer, V
 
 `auth.Service` also implements `httpx.Rechecker`: `Still(ctx, p *core.Principal) bool` is a read-only question whether p has exactly the role, capabilities and grants it had when its request began, the account and session or token are still valid, and the two-step rule is met. `httpx.Bind` asks it after the body arrived, `httpx.Stream` every 20 seconds.
 
+New in 0.3. All of them are `httpx.Module`; those with something to do in the background have `Run(ctx)`:
+
+```go
+store.Open(source string, box) (*store.Store, error)         // source: a file, or postgres://…
+registry.New(registry.Options{Store, Audit, Confirm, Try func(ctx, runtime.Login) error})   // also gives runtime.NewDocker its sign-ins
+servers.New(servers.Options{…}) (*servers.Service, error)   // its drivers join those of this machine under core.Place(driver, serverID)
+cloudflare.New(cloudflare.Options{…})    // proves names to the certificate authority, too
+traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
+terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers}); files.New(…); tasks.New(…)
+drain.New(drain.Options{Store, Audit, Confirm, Follow})      // Follow: deploy.Service.Follow, the live lines of every app
+update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(version, handler)
+```
+
+`cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.
+
 ## Decided after the review of access rights
 
 - `core.Principal.LevelOn(app)` decides what somebody may do with an app. No package keeps its own copy of the rule.
