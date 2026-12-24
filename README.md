@@ -59,7 +59,7 @@ Measured on 22 December 2026 with version 0.1 on identical fresh Linux machines 
 | Memory (the number Activity Monitor shows) | **18 MB** | made for Linux servers, do not run directly on macOS |
 | Processor, percent of one core | **under 0.1 %** | |
 
-What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then: measured again on 24 December, what is on the way to 0.3 needs **43 MB** (15.5 MB as `docker stats` counts it) and 42 MB on the disk. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+What this does not say: these are empty panels, before the first account. Your apps, builds and the Docker engine come on top, for every product. Gocker has learned a lot since then: measured again on 24 December, 0.3 needs **42 MB** (12.3 MB as `docker stats` counts it) and up to 49 MB on the disk. How it was measured, every single number and how to repeat it: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you can do with it
 

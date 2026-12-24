@@ -24,17 +24,17 @@ Two fresh machines per product: GitHub's `ubuntu-24.04` runners with 2 processor
 
 ### Gocker today
 
-Servers, moving, Compose, Git servers, checks, PostgreSQL and much more came after version 0.1, and they cost something. Gocker alone was measured again on 24 December 2026 (commit 8ffd410, not released yet), the same way on two fresh machines:
+Servers, moving, Compose, Git servers, checks, PostgreSQL and much more came after version 0.1, and they cost something. Gocker alone was measured again on 24 December 2026 (commit 44a1bbb, which became 0.3.0), the same way on two fresh machines:
 
-| | 0.1 | now | |
+| | 0.1 | 0.3 | |
 |---|---:|---:|---:|
 | Machine | 1 | 1 | 2 |
-| Memory of all processes, PSS (MB) | 33.3 | 42.8 | 42.8 |
-| Memory as `docker stats` counts it (MB) | 10.5 | 15.5 | 15.5 |
-| Highest sample of that (MB) | 10.8 | 15.9 | 15.8 |
-| Processor, percent of one core | 0.02 | 0.03 | 0.03 |
-| Disk after the installation (MB) | 33.5 | 42.1 | 42.0 |
-| The Docker engine at the same time (MB) | 142 | 146 | 142 |
+| Memory of all processes, PSS (MB) | 33.3 | 41.6 | 41.7 |
+| Memory as `docker stats` counts it (MB) | 10.5 | 12.3 | 12.3 |
+| Highest sample of that (MB) | 10.8 | 12.7 | 12.5 |
+| Processor, percent of one core | 0.02 | 0.05 | 0.05 |
+| Disk after the installation (MB) | 33.5 | 48.5 | 46.4 |
+| The Docker engine at the same time (MB) | 142 | 143 | 142 |
 
 GitHub gave larger machines this time, with 4 processors and 15 GB of memory instead of 2 and 7.7 GB, so a part of the difference may come from there. Dokploy and Coolify were not measured again; their numbers above are from 22 December.
 

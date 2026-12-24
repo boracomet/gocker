@@ -50,7 +50,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 | İşlemci, bir çekirdeğin yüzdesi | **%0,02** | %0,2 | %6 |
 | Kurulumdan sonra disk | **34 MB** | 2,1 GB | 1,8 GB |
 
-Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi: 24 Aralık'ta yeniden ölçüldü, 0.3 olmaya hazırlanan hâli **43 MB** bellek (`docker stats` ölçüsüyle 15,5 MB) ve diskte 42 MB yer ister. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
+Mac'te Gocker boşta **18 MB** bellek kullanır (Etkinlik Monitörü'nün gösterdiği sayı); Dokploy ve Coolify Linux sunucuları içindir, macOS'te doğrudan çalışmaz. Bunlar boş panellerdir: uygulamalarınız ve Docker üstüne eklenir. Gocker o günden beri çok şey öğrendi: 24 Aralık'ta yeniden ölçüldü, 0.3 **42 MB** bellek (`docker stats` ölçüsüyle 12,3 MB) ve diskte en çok 49 MB yer ister. Ayrıntılar: [docs/BENCHMARK.md](docs/BENCHMARK.md) (İngilizce). Resimli kullanım örnekleri [İngilizce README](README.md#what-you-can-do-with-it) dosyasında.
 
 ## Kurulum
 
