@@ -29,6 +29,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
+| `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/catalog` | ready-made apps and databases |
@@ -88,6 +89,8 @@ A name gets its certificate over port 80, or through a DNS record when its domai
 The panel stays one program on one machine. A server needs SSH and Docker, nothing of Gocker. The panel keeps one SSH connection per server, speaks the Docker API through it, and remembers the server's key, so another machine in between is noticed. Visitors either come to the server itself, where a small container of ours holds the ports 80 and 443 and gets its routes from the panel, or through the panel's machine.
 
 Every panel writes a number (its turn) to its servers. When a panel moves to another computer the new one takes the next number, and an old panel that sees a higher one than its own does not touch that server any more.
+
+A version is made where its app runs, unless a machine was chosen for that under Servers (`internal/deploy/builder.go`). Then that machine builds the image, the panel passes it on to the machine of the app, and the first one forgets it. When the two have different processors the app's own machine builds after all; when the chosen one does not answer, the deployment fails and says so, because building on a small server without being asked could take down what runs there.
 
 ## Moving the panel
 

@@ -223,15 +223,18 @@ func sharedScope(key string) string { return "shared_env:" + key }
 type SharedVar struct {
 	core.EnvVar
 	UpdatedAt int64
+	Source    string   // the place in the vault the value is read from, "" = it was written here
+	ReadAt    int64    // when that worked the last time
+	Problem   string   // why it did not work since
 	Apps      []string // the IDs of the apps that use it
 }
 
 // SharedEnv returns the shared variables with their values.
 func (s *Store) SharedEnv(ctx context.Context) ([]SharedVar, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT key, value_enc, secret, updated_at FROM shared_env ORDER BY key`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, value_enc, secret, updated_at, source, read_at, problem FROM shared_env ORDER BY key`)
 	list, err := collect(rows, err, func(r scanner) (v SharedVar, err error) {
 		var sealed string
-		if err = r.Scan(&v.Key, &sealed, &v.Secret, &v.UpdatedAt); err != nil {
+		if err = r.Scan(&v.Key, &sealed, &v.Secret, &v.UpdatedAt, &v.Source, &v.ReadAt, &v.Problem); err != nil {
 			return v, err
 		}
 		v.Value, err = s.Box.Open(sharedScope(v.Key), sealed)
@@ -254,11 +257,31 @@ func (s *Store) SharedEnv(ctx context.Context) ([]SharedVar, error) {
 	return list, err
 }
 
-// SetSharedVar adds a shared variable or replaces its value.
-func (s *Store) SetSharedVar(ctx context.Context, v core.EnvVar) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO shared_env (key, value_enc, secret, updated_at) VALUES (?,?,?,?)
-		ON CONFLICT (key) DO UPDATE SET value_enc=excluded.value_enc, secret=excluded.secret, updated_at=excluded.updated_at`,
-		v.Key, s.Box.Seal(sharedScope(v.Key), v.Value), v.Secret, core.Now())
+// SetSharedVar adds a shared variable or replaces its value. One with a source was just read from there.
+func (s *Store) SetSharedVar(ctx context.Context, v core.EnvVar, source string) error {
+	now, read := core.Now(), int64(0)
+	if source != "" {
+		read = now
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO shared_env (key, value_enc, secret, updated_at, source, read_at) VALUES (?,?,?,?,?,?)
+		ON CONFLICT (key) DO UPDATE SET value_enc=excluded.value_enc, secret=excluded.secret, updated_at=excluded.updated_at,
+		source=excluded.source, read_at=excluded.read_at, problem=''`,
+		v.Key, s.Box.Seal(sharedScope(v.Key), v.Value), v.Secret, now, source, read)
+	return err
+}
+
+// SetSharedRead notes how reading a variable from its source went. A person may have changed the source meanwhile; then
+// that counts.
+func (s *Store) SetSharedRead(ctx context.Context, old SharedVar, value, problem string) error {
+	now := core.Now()
+	if problem == "" {
+		old.ReadAt = now
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE shared_env SET read_at=?, problem=? WHERE key=? AND source=?`, old.ReadAt, problem, old.Key, old.Source)
+	if err == nil && value != old.Value { // sealing the same one again would look like a change to BuildSecretsMark
+		_, err = s.DB.ExecContext(ctx, `UPDATE shared_env SET value_enc=?, updated_at=? WHERE key=? AND source=?`,
+			s.Box.Seal(sharedScope(old.Key), value), now, old.Key, old.Source)
+	}
 	return err
 }
 

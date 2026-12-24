@@ -13,10 +13,12 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too, and settings can travel with the code in an optional [gocker.yaml](docs/APP-FILE.md). On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and images from private registries.
-- **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer.
+- **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer. If you like, a strong machine makes the new versions, so a small server only has to run them.
 - **Several copies of an app** share its visitors and answer for each other. A new version can first go to a few of them.
+- **Projects, when apps belong together.** A project has environments such as Live and Test; its apps share variables, and a role can be for one of them. A copy of an app lets you try something without touching the live one. For a few apps you need none of this.
+- **Write a value once** and use it in several apps, such as the address of your mail server. A company can leave it in HashiCorp Vault or OpenBao; Gocker reads it again for every new version.
 - **Somebody looks first, if you want.** A version can wait for an approval, also from a second person, and nothing goes live on evenings or holidays you choose. Going back is always possible.
-- **Domains with free certificates**, renewed by themselves. The web server is built in. If your domain is at Cloudflare, Gocker can make the DNS records and a permanent tunnel for you.
+- **Domains with free certificates**, renewed by themselves. The web server is built in. Every new app can get its own address under one name, and an app can answer under `*.example.com`. If your domain is at Cloudflare, Gocker can make the DNS records and a permanent tunnel for you.
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
 - **Not for everybody?** Give an app a password, let only certain addresses in, block others, or limit how often one visitor may ask. No change to the app itself.
 - **A maintenance page in your own words.** Switch it on while you work; the app keeps running behind it, and you still get in.

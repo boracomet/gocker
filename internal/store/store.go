@@ -123,6 +123,9 @@ CREATE TABLE shared_env ( -- variables that several apps use
   key TEXT PRIMARY KEY, value_enc TEXT NOT NULL, secret INTEGER NOT NULL, updated_at INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in shared_env the value comes from
+ALTER TABLE shared_env ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the place in the vault it is read from, '' = written here
+ALTER TABLE shared_env ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0; -- when that worked the last time
+ALTER TABLE shared_env ADD COLUMN problem TEXT NOT NULL DEFAULT ''; -- why it did not work since
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs

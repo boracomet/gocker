@@ -142,6 +142,10 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	if r.app, err = s.st.App(ctx, r.d.AppID); err != nil {
 		return err
 	}
+	behind, err := s.readShared(ctx, r.app.ID)
+	if err != nil {
+		return err
+	}
 	if r.env, err = s.st.StartEnv(ctx, r.app); err != nil {
 		return err
 	}
@@ -157,6 +161,9 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	}
 	if r.d.StartedAt == 0 { // else it waited and goes on now
 		r.say(core.Tf("Version #%d of %s", "%[2]s, sürüm #%[1]d", r.d.Number, r.app.Name))
+	}
+	if len(behind) > 0 {
+		r.say(core.Tf("The vault could not be read. These variables keep their last value: %s", "Kasa okunamadı. Şu değişkenler son değerini koruyor: %s", strings.Join(behind, ", ")))
 	}
 	r.d.StartedAt = core.Now()
 	if !r.moving() {
@@ -334,12 +341,10 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 			return err
 		}
 	}
-	r.d.Artifact, err = r.drv.Build(ctx, core.BuildRequest{
+	r.d.Artifact, err = r.produce(ctx, core.BuildRequest{
 		App: r.app, DeploymentID: r.d.ID, Number: r.d.Number, Dir: dir, Env: env, Secrets: secrets, SecretsMark: mark,
-	}, r.log)
-	return plain(err, "build_failed", core.T(
-		"The build did not finish. The last lines of the log usually say why.",
-		"Hazırlama işlemi tamamlanamadı. Nedenini genellikle günlüğün son satırları söyler."))
+	})
+	return err
 }
 
 // publicByName recognises variables that Vite, Next.js and similar tools write into the pages everybody gets.

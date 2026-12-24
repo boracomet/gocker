@@ -164,7 +164,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.reconcile(ctx)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	var thawed time.Time
+	var thawed, renewed time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -174,6 +174,10 @@ func (s *Service) Run(ctx context.Context) {
 			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
 				thawed = now
 				s.thaw(ctx)
+				if now.Sub(renewed).Abs() >= renewEvery {
+					renewed = now
+					s.spawn(s.keepVault)
+				}
 			}
 		case <-s.soon:
 			s.reconcile(ctx)
@@ -232,6 +236,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/variables", httpx.Need(core.CapSettings), s.listShared)
 	api.PUT("/variables/:key", httpx.Need(core.CapSettings), s.putShared)
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)
+	api.GET("/vault", httpx.Need(core.CapSettings), s.getVault)
+	api.PUT("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.putVault)
+	api.DELETE("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.deleteVault)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
 	api.PATCH("/apps/:id/trial", s.patchTrial)
@@ -268,6 +275,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.PUT("/proxy", httpx.Need(core.CapSettings), s.putProxy)
 	api.GET("/address", httpx.Need(core.CapAppsCreate), s.getAddress)
 	api.PUT("/address", httpx.Need(core.CapSettings), s.putAddress)
+	api.GET("/builds", httpx.Need(core.CapServers), s.getBuilds)
+	api.PUT("/builds", httpx.Need(core.CapServers), s.putBuilds)
 	api.GET("/redirects", httpx.Need(core.CapSettings), s.listRedirects)
 	api.POST("/redirects", httpx.Need(core.CapSettings), s.addRedirect)
 	api.DELETE("/redirects/:id", httpx.Need(core.CapSettings), s.deleteRedirect)

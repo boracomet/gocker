@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -63,12 +64,15 @@ func (s *Service) fillShared(ctx context.Context, p *core.Principal, env []core.
 }
 
 type sharedView struct {
-	Key       string   `json:"key"`
-	Value     string   `json:"value"` // "" for a secret
-	Secret    bool     `json:"secret"`
-	UpdatedAt int64    `json:"updatedAt"`
-	Used      int      `json:"used"` // by how many apps
-	Apps      []useRef `json:"apps"` // those the person may see
+	Key       string    `json:"key"`
+	Value     string    `json:"value"` // "" for a secret
+	Secret    bool      `json:"secret"`
+	UpdatedAt int64     `json:"updatedAt"`
+	Source    string    `json:"source"`  // the place in the vault, "" = it was written here
+	ReadAt    int64     `json:"readAt"`  // when it was last read from there
+	Problem   core.Text `json:"problem"` // why that did not work since
+	Used      int       `json:"used"`    // by how many apps
+	Apps      []useRef  `json:"apps"`    // those the person may see
 }
 
 type useRef struct {
@@ -77,7 +81,7 @@ type useRef struct {
 }
 
 func (s *Service) sharedView(ctx context.Context, p *core.Principal, v store.SharedVar) (sharedView, []core.App, error) {
-	out := sharedView{Key: v.Key, Value: v.Value, Secret: v.Secret, UpdatedAt: v.UpdatedAt, Used: len(v.Apps), Apps: []useRef{}}
+	out := sharedView{Key: v.Key, Value: v.Value, Secret: v.Secret, UpdatedAt: v.UpdatedAt, Source: v.Source, ReadAt: v.ReadAt, Problem: vaultText(v.Problem), Used: len(v.Apps), Apps: []useRef{}}
 	if v.Secret {
 		out.Value = ""
 	}
@@ -117,13 +121,33 @@ func (s *Service) putShared(c *gin.Context) {
 	var in struct {
 		Value  *string `json:"value"` // null keeps the old one
 		Secret bool    `json:"secret"`
+		Source *string `json:"source"` // the value is read from this place in the vault; null and no value: as before
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
 	ctx, p := c.Request.Context(), httpx.User(c)
 	v := core.EnvVar{Key: c.Param("key"), Secret: in.Secret}
-	view, err := s.saveShared(ctx, p, v, in.Value)
+	source := ""
+	if in.Source != nil {
+		source = strings.TrimSpace(*in.Source)
+	} else if in.Value == nil {
+		all, err := s.sharedByKey(ctx)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		source = all[v.Key].Source
+	}
+	if source != "" {
+		value, err := s.fromVault(ctx, source)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		v.Secret, in.Value = true, &value
+	}
+	view, err := s.saveShared(ctx, p, v, in.Value, source)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -132,7 +156,7 @@ func (s *Service) putShared(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": view})
 }
 
-func (s *Service) saveShared(ctx context.Context, p *core.Principal, v core.EnvVar, value *string) (sharedView, error) {
+func (s *Service) saveShared(ctx context.Context, p *core.Principal, v core.EnvVar, value *string, source string) (sharedView, error) {
 	s.saving.Lock()
 	defer s.saving.Unlock()
 	all, err := s.sharedByKey(ctx)
@@ -154,7 +178,10 @@ func (s *Service) saveShared(ctx context.Context, p *core.Principal, v core.EnvV
 	if !known && len(all) >= maxShared {
 		return sharedView{}, core.Conflict("too_many_variables", core.Tf("At most %d shared variables fit.", "En fazla %d ortak değişken olabilir.", maxShared))
 	}
-	old.EnvVar, old.UpdatedAt = v, core.Now()
+	old.EnvVar, old.UpdatedAt, old.Source, old.ReadAt, old.Problem = v, core.Now(), source, 0, ""
+	if source != "" {
+		old.ReadAt = old.UpdatedAt
+	}
 	view, apps, err := s.sharedView(ctx, p, old)
 	if err != nil {
 		return view, err
@@ -164,7 +191,7 @@ func (s *Service) saveShared(ctx context.Context, p *core.Principal, v core.EnvV
 			return view, err
 		}
 	}
-	return view, s.st.SetSharedVar(ctx, v)
+	return view, s.st.SetSharedVar(ctx, v, source)
 }
 
 func (s *Service) deleteShared(c *gin.Context) {

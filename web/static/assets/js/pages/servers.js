@@ -1,5 +1,5 @@
 // The machines apps run on: this one, and others that the panel reaches over SSH.
-import { get, post, patch, del } from '../api.js';
+import { get, post, put, patch, del } from '../api.js';
 import { t, tx, bytes, percent, num, ago, clock, duration, around } from '../i18n.js';
 import { h, fill, btn, card, head, note, meter, form, field, check, choices, dialog, confirm, command, status, chart, tabs, toast, keepFocus, empty } from '../ui.js';
 import { can, go } from '../main.js';
@@ -65,6 +65,11 @@ export async function clean(serverId) {
   toast(r.freed ? t('Freed: {0}', 'Boşaltılan yer: {0}', bytes(r.freed)) : t('There was nothing to clean up', 'Temizlenecek bir şey yoktu'));
 }
 
+// builds lets one strong machine make the versions of all apps.
+const builds = (on, items) => card(t('Where new versions are made', 'Yeni sürümler nerede hazırlansın'), form({ label: t('Save', 'Kaydet'), onsubmit: async (v) => { await put('/builds', v); toast(t('Saved', 'Kaydedildi')); } },
+  field('on', t('Machine', 'Makine'), { value: on, options: [['', t('Each app on its own machine', 'Her uygulama kendi makinesinde')], ['panel', t('This machine', 'Bu makine')], ...items.map((s) => [s.id, s.name])],
+    help: t('Making a version out of code needs much more memory than running it. Let a strong machine do it, and a small server only gets the finished version. Apps of several containers are always made where they run.', 'Koddan sürüm hazırlamak, onu çalıştırmaktan çok daha fazla bellek ister. Bunu güçlü bir makineye bırakırsanız küçük sunucuya yalnızca hazır sürüm gider. Birden çok konteynerli uygulamalar her zaman çalıştıkları yerde hazırlanır.') })));
+
 // again asks for fresh figures while somebody looks.
 function again(signal, fn) {
   let timer;
@@ -76,13 +81,13 @@ function again(signal, fn) {
 
 export default async function servers({ params, signal, refresh }) {
   if (params.id) return one(params, signal, refresh);
-  const [r, here] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null]);
+  const [r, here, made] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null, get('/builds', { signal })]);
   const grid = h('div', { class: 'grid' });
   const draw = (x) => { const refocus = keepFocus(grid); fill(grid, here && hereCard(here, x.here), x.items.map(serverCard)); refocus(); };
   draw(r);
   again(signal, async () => draw(await get('/servers', { signal, quiet: true })));
   const plus = btn(t('Add a server', 'Sunucu ekle'), () => add(r.command, (s) => go('/servers/' + s.id)), { kind: 'primary', icon: 'plus' });
-  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length ? plus : null), grid,
+  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length ? plus : null), grid, r.items.length > 0 && builds(made.on, r.items),
     !r.items.length && h('div', { class: 'card' }, empty(t('Only this machine so far', 'Şimdilik yalnızca bu makine'), t('Add a rented server and your apps can run there, also while this computer is off.', 'Kiraladığınız bir sunucuyu ekleyin; uygulamalarınız bu bilgisayar kapalıyken de orada çalışsın.'), plus))];
 }
 

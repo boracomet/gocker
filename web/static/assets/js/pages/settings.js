@@ -1,7 +1,7 @@
 // The person's own account, and panel-wide settings.
 import { get, post, put, patch, del } from '../api.js';
 import { t, tx, ago, around, dateTime, setLang, lang, LANGS } from '../i18n.js';
-import { h, fill, btn, card, meter, head, note, form, field, check, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
+import { h, fill, btn, card, meter, head, note, form, field, check, choices, tabs, dialog, confirm, copy, status, toast, command } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { engineBox } from '../engine.js';
@@ -22,23 +22,46 @@ export default async function settings({ params, signal, refresh }) {
 
   // Variables that several apps use, such as the address of a mail server.
   async function variables() {
-    const { items } = await get('/variables', { signal });
+    const [{ items }, vault] = await Promise.all([get('/variables', { signal }), get('/vault', { signal })]);
+    // where lets people choose between a value of its own and one that stays in the vault.
+    const where = (v, own) => {
+      if (!vault.connected && !v?.source) return own;
+      const mine = h('div', { class: 'stack' }, own), there = field('source', t('Place in the vault', 'Kasadaki yeri'), { mono: true, value: v?.source || '', autocomplete: 'off', placeholder: 'secret/blog#password', help: t('The path, then # and the name of the field.', 'Yolu, ardından # ve alanın adı.') });
+      const show = (at) => { for (const [box, on] of [[mine, at === 'here'], [there, at === 'vault']]) { box.hidden = !on; for (const i of box.querySelectorAll('input')) i.disabled = !on; } };
+      const at = v?.source ? 'vault' : 'here';
+      show(at);
+      return [choices('at', t('Where the value is kept', 'Değer nerede dursun'), [{ value: 'here', icon: 'lock', title: t('In Gocker', "Gocker'da") }, { value: 'vault', icon: 'key', title: t('In the vault', 'Kasada') }], at, show), mine, there];
+    };
     const edit = (v) => dialog(v ? v.key : t('Add a shared variable', 'Ortak değişken ekle'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (f) => {
       const key = v?.key || f.key.trim();
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw Object.assign(new Error(t('Use letters, digits and _, and do not start with a digit.', 'Harf, rakam ve _ kullanın, rakamla başlamayın.')), { field: 'key' });
-      const { item } = await put('/variables/' + key, { value: v?.secret && !f.value ? null : f.value, secret: v?.secret || f.secret });
+      const { item } = await put('/variables/' + key, f.at === 'vault' ? { source: f.source } : { value: v?.secret && !f.value ? null : f.value, secret: v?.secret || f.secret, source: '' });
       close(); await refresh();
       toast(item.used > 0 ? t('Saved. The apps that use it get the new value when they are published again.', 'Kaydedildi. Onu kullanan uygulamalar yeni değeri yeniden yayınlandıklarında alır.') : t('Saved', 'Kaydedildi'));
     } },
       !v && field('key', t('Name', 'Ad'), { required: true, mono: true, placeholder: 'SMTP_HOST', help: t('Letters, digits and _', 'Harf, rakam ve _') }),
-      field('value', t('Value', 'Değer'), { mono: true, type: v?.secret ? 'password' : 'text', value: v?.value || '', autocomplete: 'off', placeholder: v?.secret ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '' }),
-      !v?.secret && check('secret', t('Secret', 'Gizli'), !v, t('It is never shown again. You can still replace it.', 'Bir daha gösterilmez. Yine de değiştirebilirsiniz.'))));
+      where(v, [field('value', t('Value', 'Değer'), { mono: true, type: v?.secret ? 'password' : 'text', value: v?.value || '', autocomplete: 'off', placeholder: v?.secret ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '' }),
+        !v?.secret && check('secret', t('Secret', 'Gizli'), !v, t('It is never shown again. You can still replace it.', 'Bir daha gösterilmez. Yine de değiştirebilirsiniz.'))])));
     const remove = async (v) => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', v.key), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/variables/' + encodeURIComponent(v.key)); refresh(); } };
-    return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Shared variables', 'Ortak değişkenler')), btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })),
+    return h('div', { class: 'stack-l' }, h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Shared variables', 'Ortak değişkenler')), btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })),
       h('p', { class: 'muted', style: 'padding:0 1.25rem .8rem' }, t('Write a value once and use it in several apps, such as the address and password of your mail server. An app only gets it when you add it under its variables.', 'Bir değeri bir kez yazın, birden çok uygulamada kullanın; örneğin posta sunucunuzun adresini ve parolasını. Uygulama onu yalnızca siz değişkenlerine eklediğinizde alır.')),
-      h('div', { class: 'list' }, items.map((v) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'mono break' }, v.key), h('div', { class: 'small muted break' }, v.secret ? t('hidden', 'gizli') : v.value || t('empty', 'boş')),
+      h('div', { class: 'list' }, items.map((v) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'mono break' }, v.key), h('div', { class: 'small muted break' }, v.source ? [t('from the vault:', 'kasadan:'), ' ', h('span', { class: 'mono' }, v.source)] : v.secret ? t('hidden', 'gizli') : v.value || t('empty', 'boş')),
+        tx(v.problem) && h('div', { class: 'small' }, tx(v.problem), ' ', t('The value read {0} still counts.', '{0} okunan değer hâlâ geçerli.', ago(v.readAt))),
         h('div', { class: 'small muted' }, v.used ? [t('used by', 'kullanan:'), ' ', v.apps.map((a, i) => [i > 0 && ', ', h('a', { href: `#/apps/${a.id}/variables` }, a.name)]), v.used > v.apps.length && ` +${v.used - v.apps.length}`] : t('not used yet', 'henüz kullanılmıyor'))),
-        btn(t('Change', 'Değiştir'), () => edit(v), { kind: 's quiet' }), btn('', () => remove(v), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))));
+        btn(t('Change', 'Değiştir'), () => edit(v), { kind: 's quiet' }), btn('', () => remove(v), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }))))), vaultCard(vault));
+  }
+
+  // A company may keep its secrets in a vault. Everybody else never needs this card.
+  function vaultCard(v) {
+    const edit = () => dialog(t('Connect a vault', 'Kasa bağla'), (close) => form({ label: t('Connect', 'Bağla'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (f) => { await put('/vault', f); close(); toast(t('Connected', 'Bağlı')); refresh(); } },
+      field('address', t('Address', 'Adres'), { mono: true, required: true, value: v.address, placeholder: 'https://vault.example.com:8200' }),
+      field('token', t('Token', 'Anahtar'), { mono: true, type: 'password', required: !v.connected, autocomplete: 'off', placeholder: v.connected ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', help: t('Give it only the right to read what your apps need.', 'Ona yalnızca uygulamalarınıza gerekenleri okuma izni verin.') }),
+      field('namespace', t('Namespace, if you use them', 'Ad alanı, kullanıyorsanız'), { mono: true, value: v.namespace })));
+    const off = async () => { if (await confirm(t('Disconnect the vault?', 'Kasa bağlantısı kesilsin mi?'), t('Gocker forgets its address and token. Nothing changes in the vault.', 'Gocker adresini ve anahtarını unutur. Kasada hiçbir şey değişmez.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/vault'); refresh(); } };
+    return card(t('Vault', 'Kasa'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('Does your company keep its secrets in HashiCorp Vault or OpenBao? A shared variable can take its value from there. Gocker reads it again for every new version, and keeps the last value in case the vault is away.', "Şirketiniz gizli bilgilerini HashiCorp Vault'ta ya da OpenBao'da mı tutuyor? Ortak bir değişken değerini oradan alabilir. Gocker onu her yeni sürümde yeniden okur, kasaya ulaşılamazsa diye son değeri saklar.")),
+      v.connected && h('div', { class: 'stack-xs' }, tx(v.problem) ? status('bad', tx(v.problem)) : status('ok', t('Connected', 'Bağlı')), h('div', { class: 'small muted break' }, v.address),
+        v.runsOutAt > 0 && !v.renewable && h('div', { class: 'small' }, t('The token runs out on {0}. Put in a new one before that.', 'Anahtarın süresi {0} tarihinde doluyor. Ondan önce yenisini girin.', dateTime(v.runsOutAt)))),
+      h('div', { class: 'row' }, btn(v.connected ? t('Change', 'Değiştir') : t('Connect', 'Bağla'), edit, { icon: v.connected ? '' : 'key' }), v.connected && btn(t('Disconnect', 'Bağlantıyı kes'), off, { kind: 'quiet' }))));
   }
 
   // Sign-ins for places with private images. The password only goes in, never out again.
