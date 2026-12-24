@@ -46,6 +46,23 @@ func newBrowser(t *testing.T, panel string) *browser {
 // call sends one request and checks the status. The answer is decoded into out when that is not nil.
 func (b *browser) call(method, path string, in, out any, want int) {
 	b.t.Helper()
+	b.read(method, path, b.send(method, path, in), out, want)
+}
+
+// callNet is call for what needs another machine on the internet, which is not always there.
+func (b *browser) callNet(method, path string, in, out any, want int) {
+	b.t.Helper()
+	res := b.send(method, path, in)
+	for try := 0; res.StatusCode == http.StatusServiceUnavailable && try < 6; try++ {
+		res.Body.Close()
+		time.Sleep(10 * time.Second)
+		res = b.send(method, path, in)
+	}
+	b.read(method, path, res, out, want)
+}
+
+func (b *browser) send(method, path string, in any) *http.Response {
+	b.t.Helper()
 	var body io.Reader
 	if in != nil {
 		j, err := json.Marshal(in)
@@ -63,6 +80,11 @@ func (b *browser) call(method, path string, in, out any, want int) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	return res
+}
+
+func (b *browser) read(method, path string, res *http.Response, out any, want int) {
+	b.t.Helper()
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
 	if res.StatusCode != want {
@@ -231,12 +253,18 @@ func (s site) view() (a appAnswer) { s.b.call("GET", "/apps/"+s.id, nil, &a, 200
 
 // visit opens the first page. It follows an app that sends visitors to another page of its own, by hand, because
 // the address in such an answer has no port and the proxy of a test does not listen on port 80.
-func (s site) visit() (int, string) {
+func (s site) visit() (int, string) { return s.visitWith("") }
+
+// visitWith comes with a certain browser. Gocker takes the same one to the same copy of an app every time.
+func (s site) visitWith(browser string) (int, string) {
 	host, path := s.slug+".localhost", "/"
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for hop := 0; ; hop++ {
 		req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+path, nil)
 		req.Host = host
+		if browser != "" {
+			req.Header.Set("User-Agent", browser)
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			return 0, err.Error()
@@ -273,6 +301,9 @@ func (s site) waitLiveWithin(number int, limit time.Duration) {
 	}()
 	eventually(s.t, fmt.Sprintf("version %d to be live", number), limit, func() bool {
 		last = s.view()
+		if last.Item.State == "failed" && strings.Contains(last.Item.Health.En, "allows only a few requests per hour") {
+			s.t.Skip("others with the address of this machine have used up what GitHub allows without an account")
+		}
 		return last.Item.State == "running" && last.Item.Current != nil && last.Item.Current.Number == number
 	})
 }
@@ -287,7 +318,7 @@ func TestDeploy(t *testing.T) {
 	var repo struct {
 		Item struct{ ID, DefaultBranch string }
 	}
-	b.call("POST", "/repos", m{"cloneUrl": "https://github.com/octocat/Hello-World.git"}, &repo, 200)
+	b.callNet("POST", "/repos", m{"cloneUrl": "https://github.com/octocat/Hello-World.git"}, &repo, 200)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

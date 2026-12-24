@@ -475,6 +475,10 @@ func (c *Compose) StartLogged(ctx context.Context, s core.InstanceSpec, log io.W
 	if err := c.join(ctx, e, panel, s.App, now, serve); err != nil {
 		return core.Instance{}, c.d.engineError(err)
 	}
+	// Once more: a container that joins another network can get another port on this machine.
+	if now, err = c.parts(ctx, e, panel, s.App.ID); err != nil {
+		return core.Instance{}, err
+	}
 	for _, x := range now {
 		for _, m := range x.Mounts {
 			if m.Type == "volume" && namelessVolume.MatchString(m.Name) {

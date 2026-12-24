@@ -143,6 +143,11 @@ func (s *Service) appLogs(c *gin.Context) {
 			}
 			id += "/" + part
 		}
+		if n, ok := number(c, "copy", 1, 1, maxCopies); !ok {
+			return
+		} else if beside := s.copiesOf(app.ID); n > 1 && n-2 < len(beside) { // the first one is the instance itself
+			id = beside[n-2].ID
+		}
 		if logs, err = drv.Logs(ctx, id, core.LogOptions{Tail: tail, Follow: true}); err != nil {
 			httpx.Fail(c, plain(err, "logs_unavailable", core.T(
 				"We cannot read this app's log right now. Please try again in a moment.",

@@ -16,6 +16,8 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 const (
@@ -119,7 +121,7 @@ func runCommand(ctx context.Context, name string, args ...string) (string, int, 
 	}
 	c := exec.CommandContext(ctx, path, args...)
 	// English output, so that it can be read.
-	c.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
+	c.Env = append(core.Environ(), "LC_ALL=C", "LANG=C")
 	c.WaitDelay = time.Second
 	out := &capped{}
 	c.Stdout, c.Stderr = out, out

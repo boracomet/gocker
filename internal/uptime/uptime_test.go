@@ -188,6 +188,27 @@ func TestAsk(t *testing.T) {
 	}
 }
 
+// A site that gives up after ten seconds is broken, not slow.
+func TestFailuresAreNotSlowAnswers(t *testing.T) {
+	w := setup(t)
+	var made struct{ Item view }
+	w.do("POST", "/checks", gin.H{"url": "example.com"}, &made)
+	for _, r := range []result{{ms: 100}, {ms: 10000, why: core.Plain("too late")}, {ms: 200}} {
+		c, err := w.s.one(t.Context(), made.Item.ID)
+		if err == nil {
+			err = w.s.note(t.Context(), c, r)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var h struct{ Points []point }
+	w.do("GET", "/checks/"+made.Item.ID+"/history?range=30d", nil, &h)
+	if last := h.Points[len(h.Points)-1]; last.Total != 3 || last.Bad != 1 || last.Ms != 150 {
+		t.Errorf("%+v", last)
+	}
+}
+
 func TestCertificateEndsSoon(t *testing.T) {
 	w := setup(t)
 	var made struct{ Item view }

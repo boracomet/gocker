@@ -118,27 +118,36 @@ func (c *child) end(grace time.Duration) {
 		home = c.home()
 	}
 	strays := findStrays(c.leader, home) // now, because nobody can tell whose they were once their parents are gone
+	until := time.Now().Add(grace)
 	c.mu.Lock()
-	c.until, c.strays = time.Now().Add(grace), strays
+	c.until, c.strays = until, strays
 	c.mu.Unlock()
-	if grace > 0 && c.group.terminate() {
+	asked := grace > 0 && c.group.terminate()
+	if grace > 0 {
 		for _, p := range strays {
 			p.ask()
 		}
-		t := time.NewTimer(grace)
-		defer t.Stop()
-		select {
-		case <-c.exited:
-			return
-		case <-t.C:
-		}
 	}
-	c.group.kill()
-	t := time.NewTimer(killWait)
+	if !asked || !c.exits(grace) {
+		c.group.kill()
+		c.exits(killWait)
+	}
+	// Usually endRest has seen to the strays by now. When the first program ended by itself a moment ago, it did not know them.
+	for time.Now().Before(until) && anyAlive(strays) {
+		time.Sleep(pollEvery)
+	}
+	endPrograms(strays, 0)
+}
+
+// exits waits until the program has ended, or for so long.
+func (c *child) exits(limit time.Duration) bool {
+	t := time.NewTimer(limit)
 	defer t.Stop()
 	select {
 	case <-c.exited:
+		return true
 	case <-t.C:
+		return false
 	}
 }
 

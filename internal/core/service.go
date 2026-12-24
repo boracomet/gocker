@@ -42,7 +42,14 @@ type DriverStatus struct {
 	Problem   Text   `json:"problem"` // plain words, only when not available
 	Fix       Text   `json:"fix"`     // what the person can do
 	HelpURL   string `json:"helpUrl"`
+	State     string `json:"state"` // why it is not available: EngineMissing, EngineStopped or "" for anything else
 }
+
+// What keeps a container engine from answering when nothing is wrong with it.
+const (
+	EngineMissing = "missing"
+	EngineStopped = "stopped"
+)
 
 // BuildRequest is the input of Driver.Build.
 type BuildRequest struct {
@@ -139,12 +146,15 @@ type Route struct {
 	Hosts   []RouteHost
 	Target  string // host:port; "" shows a friendly "this app is stopped" page
 	AppName string
-	NoIndex bool // ask search engines to leave the pages out
+	NoIndex bool     // ask search engines to leave the pages out
+	Also    []string // where the other copies of the app answer; only together with Target
 
 	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app
 
 	Inside string // on a server: name and port of the app inside the container network there, "" while it is stopped
+
+	InsideAlso []string // the same for its other copies
 }
 
 // Trial is a new version of an app that runs beside the live one and gets a part of its visitors.

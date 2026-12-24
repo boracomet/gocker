@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -282,7 +281,7 @@ func reason(err error, seconds int) core.Text {
 		return core.T("Its certificate has expired.", "Sertifikasının süresi dolmuş.")
 	case errors.As(err, &cert):
 		return core.T("Its certificate is not valid for this name.", "Sertifikası bu ad için geçerli değil.")
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case core.Refused(err):
 		return core.T("Nothing listens at this address.", "Bu adreste dinleyen bir program yok.")
 	}
 	slog.Debug("site check failed", "err", err)
@@ -334,12 +333,12 @@ func (s *Service) note(ctx context.Context, c check, r result) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
-	n := 0
+	n, took := 0, r.ms
 	if bad {
-		n = 1
+		n, took = 1, 0 // how long a failure took says nothing about the answer time
 	}
 	if _, err := s.st.DB.ExecContext(ctx, `INSERT INTO check_history (check_id, at, total, bad, ms) VALUES (?,?,1,?,?)
-		ON CONFLICT (check_id, at) DO UPDATE SET total=check_history.total+1, bad=check_history.bad+excluded.bad, ms=check_history.ms+excluded.ms`, c.ID, at, n, r.ms); err != nil {
+		ON CONFLICT (check_id, at) DO UPDATE SET total=check_history.total+1, bad=check_history.bad+excluded.bad, ms=check_history.ms+excluded.ms`, c.ID, at, n, took); err != nil {
 		return err
 	}
 	if next.Status != c.Status {

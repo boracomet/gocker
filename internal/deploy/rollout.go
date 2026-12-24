@@ -33,6 +33,7 @@ type rollout struct {
 	from   core.Driver // runs the old version: another one than drv when the app moves to another machine
 	log    *deployLog
 	old    *core.Deployment // what is live now, nil the first time
+	copies []core.Instance  // more of the new version, already running
 	free   func()           // gives the build slot back
 }
 
@@ -343,6 +344,7 @@ func (r *rollout) sideBySide(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.addCopies(ctx)
 	if err := r.goLive(ctx, inst); err != nil {
 		return err
 	}
@@ -511,6 +513,9 @@ func (r *rollout) discard(ctx context.Context, id string) {
 			}
 		}
 	}
+	for _, c := range r.copies {
+		ids = append(ids, c.ID)
+	}
 	for _, id := range ids {
 		if r.data {
 			_ = r.s.halt(ctx, r.drv, id, r.s.tm.dataGrace) // let it close its files; it is removed either way
@@ -551,7 +556,11 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 	r.lane.seen = true
 	r.lane.second, r.lane.w2 = "", watch{}
 	r.s.mu.Unlock()
+	before := r.s.setCopies(r.app.ID, r.copies)
 	r.s.point(ctx, r.app.ID, inst)
+	for _, c := range before {
+		r.s.retire(r.from, c.ID)
+	}
 	if tried != nil && tried.InstanceID != "" {
 		r.s.retire(r.from, tried.InstanceID)
 	}

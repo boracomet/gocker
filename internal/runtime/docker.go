@@ -227,6 +227,13 @@ func (d *Docker) forget(e *engine) {
 	}
 }
 
+// Bound returns the address of the engine that answered first, or "". The panel stays with it until it starts again.
+func (d *Docker) Bound() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.bound
+}
+
 func (d *Docker) hosts() []string {
 	switch {
 	case d.opts.Dial != nil:
@@ -286,7 +293,7 @@ func (d *Docker) Status(ctx context.Context) core.DriverStatus {
 		return st
 	}
 	h := explain(err, goruntime.GOOS, findDocker() != "")
-	st.Problem, st.Fix, st.HelpURL = h.problem, h.fix, h.url
+	st.Problem, st.Fix, st.HelpURL, st.State = h.problem, h.fix, h.url, h.state
 	return st
 }
 
@@ -305,6 +312,7 @@ func (e *engine) probeAgain(ctx context.Context) error {
 type help struct {
 	problem, fix core.Text
 	url          string
+	state        string
 }
 
 func unavailable(h help) *core.Error {
@@ -340,45 +348,45 @@ func explain(err error, goos string, installed bool) help {
 	switch {
 	case errors.Is(err, errRemoteEngine):
 		return help{core.T("The DOCKER_HOST setting points to another machine, or to an address Gocker cannot use.", "DOCKER_HOST ayarı başka bir makineyi ya da Gocker'ın kullanamadığı bir adresi gösteriyor."),
-			core.T("Gocker needs Docker on the same machine. Remove DOCKER_HOST and restart Gocker.", "Gocker, Docker'ın aynı makinede olmasını gerektirir. DOCKER_HOST ayarını kaldırıp Gocker'ı yeniden başlatın."), where}
+			core.T("Gocker needs Docker on the same machine. Remove DOCKER_HOST and restart Gocker.", "Gocker, Docker'ın aynı makinede olmasını gerektirir. DOCKER_HOST ayarını kaldırıp Gocker'ı yeniden başlatın."), where, ""}
 	case errors.Is(err, errWindowsContainers):
 		return help{core.T("Docker is set to Windows containers.", "Docker, Windows kapsayıcılarına ayarlı."),
-			core.T("Right-click the Docker icon next to the clock and choose “Switch to Linux containers”.", "Saatin yanındaki Docker simgesine sağ tıklayıp “Switch to Linux containers” seçeneğini seçin."), where}
+			core.T("Right-click the Docker icon next to the clock and choose “Switch to Linux containers”.", "Saatin yanındaki Docker simgesine sağ tıklayıp “Switch to Linux containers” seçeneğini seçin."), where, ""}
 	case errors.Is(err, errOldEngine):
 		return help{core.T("The installed Docker version is too old.", "Kurulu Docker sürümü çok eski."),
-			core.T("Update Docker and try again.", "Docker'ı güncelleyip tekrar deneyin."), where}
+			core.T("Update Docker and try again.", "Docker'ı güncelleyip tekrar deneyin."), where, ""}
 	case errors.Is(err, fs.ErrPermission) && goos == "windows":
 		return help{core.T("Docker is running, but Gocker is not allowed to use it.", "Docker çalışıyor ama Gocker'ın onu kullanma izni yok."),
-			core.T("Add your Windows user to the “docker-users” group, sign out of Windows and in again.", "Windows kullanıcınızı “docker-users” grubuna ekleyin, ardından Windows oturumunu kapatıp yeniden açın."), where}
+			core.T("Add your Windows user to the “docker-users” group, sign out of Windows and in again.", "Windows kullanıcınızı “docker-users” grubuna ekleyin, ardından Windows oturumunu kapatıp yeniden açın."), where, ""}
 	case errors.Is(err, fs.ErrPermission):
 		return help{core.T("Docker is running, but Gocker is not allowed to use it.", "Docker çalışıyor ama Gocker'ın onu kullanma izni yok."),
 			core.T("Add the user that runs Gocker to the “docker” group (sudo usermod -aG docker <user>) and restart Gocker.", "Gocker'ı çalıştıran kullanıcıyı “docker” grubuna ekleyin (sudo usermod -aG docker <kullanıcı>) ve Gocker'ı yeniden başlatın."),
-			"https://docs.docker.com/engine/install/linux-postinstall/"}
+			"https://docs.docker.com/engine/install/linux-postinstall/", ""}
 	}
 	missing := errors.Is(err, fs.ErrNotExist) && !installed
 	switch goos {
 	case "darwin":
 		if missing {
 			return help{core.T("Docker is not installed on this Mac.", "Bu Mac'te Docker kurulu değil."),
-				core.T("Install Docker Desktop or OrbStack and open it once.", "Docker Desktop ya da OrbStack kurun ve bir kez açın."), where}
+				core.T("Install Docker Desktop or OrbStack and open it once.", "Docker Desktop ya da OrbStack kurun ve bir kez açın."), where, core.EngineMissing}
 		}
 		return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
-			core.T("Open Docker Desktop or OrbStack and wait until it says it is running.", "Docker Desktop'ı ya da OrbStack'i açın ve çalıştığını söyleyene kadar bekleyin."), where}
+			core.T("Open Docker Desktop or OrbStack and wait until it says it is running.", "Docker Desktop'ı ya da OrbStack'i açın ve çalıştığını söyleyene kadar bekleyin."), where, core.EngineStopped}
 	case "windows":
 		if missing {
 			return help{core.T("Docker is not installed on this computer.", "Bu bilgisayarda Docker kurulu değil."),
-				core.T("Install Docker Desktop and open it once.", "Docker Desktop'ı kurun ve bir kez açın."), where}
+				core.T("Install Docker Desktop and open it once.", "Docker Desktop'ı kurun ve bir kez açın."), where, core.EngineMissing}
 		}
 		return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
-			core.T("Open Docker Desktop and wait until it says it is running.", "Docker Desktop'ı açın ve çalıştığını söyleyene kadar bekleyin."), where}
+			core.T("Open Docker Desktop and wait until it says it is running.", "Docker Desktop'ı açın ve çalıştığını söyleyene kadar bekleyin."), where, core.EngineStopped}
 	case "freebsd":
 		return help{core.T("No container engine answers on this machine.", "Bu makinede yanıt veren bir kapsayıcı motoru yok."),
-			core.T("Install Podman and start its service (service podman_service start), or run apps directly on this machine without containers.", "Podman'ı kurup hizmetini başlatın (service podman_service start) ya da uygulamaları kapsayıcı olmadan doğrudan bu makinede çalıştırın."), where}
+			core.T("Install Podman and start its service (service podman_service start), or run apps directly on this machine without containers.", "Podman'ı kurup hizmetini başlatın (service podman_service start) ya da uygulamaları kapsayıcı olmadan doğrudan bu makinede çalıştırın."), where, ""}
 	}
 	if missing {
 		return help{core.T("Docker is not installed on this server.", "Bu sunucuda Docker kurulu değil."),
-			core.T("Install Docker by following the guide for your Linux version, then come back here.", "Linux sürümünüze uygun kılavuzu izleyerek Docker'ı kurun, sonra buraya dönün."), where}
+			core.T("Install Docker by following the guide for your Linux version, then come back here.", "Linux sürümünüze uygun kılavuzu izleyerek Docker'ı kurun, sonra buraya dönün."), where, core.EngineMissing}
 	}
 	return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
-		core.T("Start it with: sudo systemctl start docker", "Şu komutla başlatın: sudo systemctl start docker"), where}
+		core.T("Start it with: sudo systemctl start docker", "Şu komutla başlatın: sudo systemctl start docker"), where, core.EngineStopped}
 }

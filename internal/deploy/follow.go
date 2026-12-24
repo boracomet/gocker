@@ -4,7 +4,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -21,6 +23,16 @@ func (s *Service) Follow(ctx context.Context, appID string, emit func(service, l
 	defer stop()
 	look := time.NewTicker(s.tm.logLook)
 	defer look.Stop()
+	var one sync.Mutex // the copies write too
+	hand := emit
+	emit = func(service, line string) {
+		one.Lock()
+		defer one.Unlock()
+		hand(service, line)
+	}
+	var copies sync.WaitGroup
+	defer copies.Wait()
+	copies.Go(func() { s.followCopies(ctx, appID, emit) })
 	begun, last := false, ""
 	for ctx.Err() == nil {
 		switch app, id, err := s.liveInstance(ctx, appID); {
@@ -48,6 +60,61 @@ func (s *Service) Follow(ctx context.Context, appID string, emit func(service, l
 				p, ok := m.Data.(PanelStatus)
 				wait = !ok || p.AppID != appID || p.State == stateDeploying
 			}
+		}
+	}
+}
+
+// followCopies does the same for the copies beside the instance of an app.
+func (s *Service) followCopies(ctx context.Context, appID string, emit func(service, line string)) {
+	look := time.NewTicker(s.tm.logLook)
+	defer look.Stop()
+	var all sync.WaitGroup
+	defer all.Wait()
+	var mu sync.Mutex
+	busy := map[string]bool{} // the copies we know, true while their output is read
+	begun := false
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		var run []core.Instance
+		seen := false
+		if l := s.lanes[appID]; l != nil {
+			run, seen = l.copies.run, l.seen
+		}
+		s.mu.Unlock()
+		mu.Lock()
+		for id, reading := range busy {
+			if !reading && !slices.ContainsFunc(run, func(c core.Instance) bool { return c.ID == id }) {
+				delete(busy, id)
+			}
+		}
+		for _, c := range run {
+			reading, known := busy[c.ID]
+			if reading {
+				continue
+			}
+			busy[c.ID] = true
+			o := core.LogOptions{Follow: true, New: true}
+			if begun && !known {
+				o = core.LogOptions{Follow: true, Tail: fromStart}
+			}
+			all.Go(func() {
+				app, err := s.st.App(ctx, appID)
+				if err == nil {
+					err = s.followInstance(ctx, app, c.ID, o, emit)
+				}
+				if err != nil {
+					slog.Debug("log of a copy cannot be followed", "app", appID, "err", err)
+				}
+				mu.Lock()
+				busy[c.ID] = false
+				mu.Unlock()
+			})
+		}
+		mu.Unlock()
+		begun = begun || seen
+		select {
+		case <-ctx.Done():
+		case <-look.C:
 		}
 	}
 }

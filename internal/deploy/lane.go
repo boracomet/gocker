@@ -33,6 +33,7 @@ type lane struct {
 	w       watch
 	second  string // where the version on trial answers, "" = nowhere
 	w2      watch  // the same as w for that version
+	copies  copies // more of the live version beside its instance
 }
 
 // job is one deployment in memory.
@@ -63,6 +64,7 @@ func (s *Service) laneLocked(appID string) *lane {
 }
 
 func (s *Service) acquire(ctx context.Context, l *lane) error {
+	s.makeWay(l)
 	select {
 	case l.sem <- struct{}{}:
 	case <-ctx.Done():

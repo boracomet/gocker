@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -26,8 +27,26 @@ func (p place) find(found []core.Instance) int {
 	if i := slices.IndexFunc(found, func(i core.Instance) bool { return i.ID == p.instanceID }); i >= 0 {
 		return i
 	}
-	// The ID changed, e.g. after the driver made it anew.
-	return slices.IndexFunc(found, func(i core.Instance) bool { return i.DeploymentID == p.id })
+	// The ID changed, e.g. after the driver made it anew, or one of several copies steps in: one that runs, and of
+	// those the oldest, so that every look comes to the same one.
+	best := -1
+	for i, in := range found {
+		if in.DeploymentID == p.id && (best < 0 || stepsIn(in, found[best]) < 0) {
+			best = i
+		}
+	}
+	return best
+}
+
+// stepsIn sorts the instance that is to take the place of a lost one to the front.
+func stepsIn(a, b core.Instance) int {
+	if a.Running != b.Running {
+		if a.Running {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
 }
 
 // repair is what one app needs so that it is in the state people asked for.
@@ -42,10 +61,12 @@ type repair struct {
 	news      news
 	exitCode  int
 	second    secondRepair // for the version on trial
+	surplus   []string     // copies nobody wants any more
+	copies    int          // how many to start
 }
 
 func (r *repair) needed() bool {
-	return len(r.leftovers) > 0 || r.start || len(r.stop) > 0 || r.moved != nil || r.second != (secondRepair{})
+	return len(r.leftovers) > 0 || r.start || len(r.stop) > 0 || r.moved != nil || r.second != (secondRepair{}) || len(r.surplus) > 0 || r.copies > 0
 }
 
 // reconcile compares what runs with what should run, with one question per driver, and corrects the difference
@@ -192,10 +213,15 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, ge
 	}
 	r = &repair{app: app, gen: gen}
 	live, beside := at.find(found), try.find(found)
+	var more []core.Instance
 	for i := range found {
 		if i != live && i != beside && !s.draining[found[i].ID] {
-			r.leftovers = append(r.leftovers, found[i].ID)
+			more = append(more, found[i])
 		}
+	}
+	more, r.surplus, r.copies, moved = l.copies.sortOut(s.now(), s.tm.steady, app, at.id, more)
+	for _, i := range more {
+		r.leftovers = append(r.leftovers, i.ID)
 	}
 
 	l.seen = true
@@ -255,7 +281,7 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, ge
 			second = inst.Addr
 		}
 	}
-	moved = l.target != target || !maps.Equal(l.ports, ports) || l.second != second
+	moved = moved || l.target != target || !maps.Equal(l.ports, ports) || l.second != second
 	l.target, l.ports, l.second = target, ports, second
 	if !r.needed() && r.news == (news{}) {
 		return nil, moved
@@ -297,6 +323,7 @@ func (s *Service) fixSoon(r *repair) bool {
 func (s *Service) fix(ctx context.Context, r *repair) {
 	if l := s.lane(r.app.ID); s.takeOver(l, r.gen) {
 		s.mend(ctx, r)
+		s.mendCopies(ctx, r)
 		s.release(l)
 	}
 	s.report(ctx, r)
@@ -387,6 +414,20 @@ type target struct {
 	seen  bool              // looked at since Gocker started
 
 	second string // the same as addr for the version on trial
+
+	copies []core.Instance // those beside it
+}
+
+// everywhere lists all addresses where the live version answers.
+func (t target) everywhere() []string {
+	var out []string
+	if t.addr != "" {
+		out = append(out, t.addr)
+	}
+	for _, c := range t.copies {
+		out = append(out, c.Addr)
+	}
+	return out
 }
 
 func (s *Service) snapshotTargets() map[string]target {
@@ -394,7 +435,7 @@ func (s *Service) snapshotTargets() map[string]target {
 	defer s.mu.Unlock()
 	out := make(map[string]target, len(s.lanes))
 	for id, l := range s.lanes {
-		out[id] = target{l.target, l.ports, l.seen, l.second} // ports is never changed, only replaced
+		out[id] = target{l.target, l.ports, l.seen, l.second, l.copies.run} // ports and copies are never changed, only replaced
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,8 @@ func TestAddServer(t *testing.T) {
 		t.Error(list)
 	}
 	w.s.check(t.Context(), v)
-	if got := v.view(0); got.State == "away" || got.OS == "" || got.Cores == 0 || got.DiskTotal == 0 || got.MemTotal == 0 {
+	disk := goruntime.GOOS != "windows" // the shell that plays the server there names its disk in a way no Linux does
+	if got := v.view(0); got.State == "away" || got.OS == "" || got.Cores == 0 || disk && got.DiskTotal == 0 || got.MemTotal == 0 {
 		t.Errorf("%+v", got)
 	}
 
@@ -411,6 +413,13 @@ func TestFrontConfig(t *testing.T) {
 	}
 	if strings.Count(s, "X-Robots-Tag") != 1 || !strings.Contains(s, `"response":{"deferred":true,"set":{"X-Robots-Tag":["noindex, nofollow"]}}},{"handler":"reverse_proxy","upstreams":[{"dial":"dddddddddddd:80"}]}`) {
 		t.Errorf("only the hidden app must be hidden: %s", s)
+	}
+	if strings.Contains(s, "load_balancing") {
+		t.Errorf("one copy needs no choice: %s", s)
+	}
+	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, ""))
+	if !strings.Contains(two, `"upstreams":[{"dial":"aaaaaaaaaaaa:80"},{"dial":"bbbbbbbbbbbb:80"}]`) || !strings.Contains(two, `"retries":1`) || !strings.Contains(two, `"fail_duration":"10s"`) {
+		t.Errorf("two copies: %s", two)
 	}
 	if strings.Contains(s, "<b>") || strings.Contains(s, "ffffffffffff") || !strings.Contains(s, `\\{x}`) {
 		t.Error(s)

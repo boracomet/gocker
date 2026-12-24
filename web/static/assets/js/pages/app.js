@@ -64,7 +64,8 @@ export default async function app({ params, signal, refresh }) {
 
   // perService shows something of the main service, or of another one that is chosen. draw gets its name and a signal.
   async function perService(all, draw) {
-    if (!multi) return draw('', signal);
+    if (!multi && !(all && a.copiesUp > 1)) return draw('', signal);
+    if (!multi) return perCopy(draw);
     const { items } = await get(`/apps/${id}/services`, { signal }).catch(() => ({ items: [] }));
     const box = h('div'), names = items.map((p) => p.service), wanted = names.includes(a.compose.service) ? a.compose.service : names[0] || '';
     let stop;
@@ -72,6 +73,15 @@ export default async function app({ params, signal, refresh }) {
     const pick = names.length > 0 && h('div', { style: 'max-width:320px' }, field('service', t('Service', 'Servis'), { value: all ? '' : wanted, options: [...(all ? [['', t('All of them', 'Hepsi')]] : []), ...names.map((n) => [n, n])], onchange: (e) => show(e.target.value) }));
     show(all ? '' : wanted);
     return h('div', { class: 'stack' }, pick, box);
+  }
+
+  // perCopy lets people choose one of the copies of an app. Their output is kept apart, so that lines stay in order.
+  function perCopy(draw) {
+    const box = h('div');
+    let stop;
+    const show = (n) => { stop?.abort(); stop = new AbortController(); fill(box, draw('', AbortSignal.any([signal, stop.signal]), n)); };
+    show('1');
+    return h('div', { class: 'stack' }, h('div', { style: 'max-width:320px' }, field('copy', t('Copy', 'Kopya'), { value: '1', options: Array.from({ length: a.copiesUp }, (_, i) => [String(i + 1), t('Copy {0}', '{0}. kopya', i + 1)]), onchange: (e) => show(e.target.value) })), box);
   }
 
   async function inside() {
@@ -107,7 +117,8 @@ export default async function app({ params, signal, refresh }) {
           h('dt', null, t('Comes from', 'Kaynağı')), h('dd', { class: 'break' }, a.source === 'git' ? `${a.repoName} · ${a.branch}` : !multi ? a.image : kin ? t('project {0} in {1}', '{0} projesi, {1} klasöründe', a.compose.project, a.compose.folder) : t('its own compose file', 'kendi compose dosyası')),
           a.current && [h('dt', null, t('Live version', 'Yayındaki sürüm')), h('dd', null, h('a', { href: `${base}/versions/${a.current.id}` }, deployTitle(a.current)), h('div', { class: 'small muted' }, deployMeta(a.current)))],
           a.source === 'git' && [h('dt', null, t('New code', 'Yeni kod')), h('dd', null, a.autoDeploy ? t('Goes online by itself', 'Kendiliğinden yayına çıkar') : t('Waits for you to publish', 'Yayınlamanızı bekler'))],
-          h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, multi ? (a.serverName ? t('in several containers on {0}', '{0} sunucusunda, birkaç konteynerde', a.serverName) : t('in several containers', 'birkaç konteynerde')) : a.driver !== 'docker' ? t('directly on this machine', 'doğrudan bu makinede') : a.serverName ? t('in a container on {0}', '{0} sunucusunda, konteynerde', a.serverName) : t('in a container', 'konteynerde')))),
+          h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, multi ? (a.serverName ? t('in several containers on {0}', '{0} sunucusunda, birkaç konteynerde', a.serverName) : t('in several containers', 'birkaç konteynerde')) : a.driver !== 'docker' ? t('directly on this machine', 'doğrudan bu makinede') : a.serverName ? t('in a container on {0}', '{0} sunucusunda, konteynerde', a.serverName) : t('in a container', 'konteynerde')),
+          a.copies > 1 && [h('dt', null, t('Copies', 'Kopyalar')), h('dd', null, a.copiesUp >= a.copies || !running ? String(a.copies) : t('{0} of {1} ready', '{1} kopyanın {0} tanesi hazır', a.copiesUp, a.copies))])),
       services,
       data.connection.length > 0 && card(t('Sign-in and connection', 'Giriş ve bağlantı bilgileri'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For your first sign-in, and for other apps on this panel that need to reach it.', 'İlk girişiniz ve bu panelde ona ulaşması gereken diğer uygulamalar için.')), h('dl', { class: 'kv' }, data.connection.map((c) => [h('dt', null, tx(c.label)), h('dd', { class: 'row', style: 'flex-wrap:nowrap' }, secretText(c))]))),
       box);
@@ -155,14 +166,15 @@ export default async function app({ params, signal, refresh }) {
     // Two versions write at the same time; the reader chooses one.
     const box = h('div');
     let stop;
-    const show = (version) => { stop?.abort(); stop = new AbortController(); fill(box, output('', AbortSignal.any([signal, stop.signal]), version)); };
-    show('');
-    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '', options: [['', `#${a.current.number} · ` + t('live', 'yayında')], ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
+    const show = (which) => { stop?.abort(); stop = new AbortController(); const s = AbortSignal.any([signal, stop.signal]); fill(box, which === 'trial' ? output('', s, '1', 'trial') : output('', s, which)); };
+    show('1');
+    const lives = Array.from({ length: Math.max(1, a.copiesUp) }, (_, i) => [String(i + 1), `#${a.current.number} · ` + t('live', 'yayında') + (a.copiesUp > 1 ? ' · ' + t('Copy {0}', '{0}. kopya', i + 1) : '')]);
+    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '1', options: [...lives, ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
   }
-  function output(service, signal, version = '') {
+  function output(service, signal, copy = '1', version = '') {
     const log = logView(t('What the app prints', 'Uygulamanın yazdıkları')), msg = h('div');
     const search = h('input', { class: 'input', type: 'search', style: 'max-width:300px', placeholder: t('Show only lines with…', 'Yalnızca şunu içeren satırlar…'), 'aria-label': t('Filter the output', 'Çıktıyı süz'), spellcheck: 'false', oninput: () => log.filter(search.value) });
-    live(`/apps/${id}/logs?tail=300&service=${encodeURIComponent(service)}&version=${version}`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
+    live(`/apps/${id}/logs?tail=300&copy=${copy}&service=${encodeURIComponent(service)}&version=${version}`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
     return h('div', { class: 'stack-s' }, search, msg, log.el);
   }
 
@@ -326,7 +338,8 @@ export default async function app({ params, signal, refresh }) {
         multi && serviceFields(parts, a.compose.service, a.port),
         h('div', { class: 'cols' }, !multi && field('port', t('Port', 'Port'), { type: 'number', min: 0, max: 65535, value: a.port || '', help: noPort() }), field('healthPath', t('Health page', 'Sağlık sayfası'), { value: a.healthPath, mono: true, help: t('Leave it empty if unsure. A page inside your app, such as /healthz, that Gocker opens to see that a new version works.', 'Emin değilseniz boş bırakın. Yeni sürümün çalıştığını anlamak için Gocker’ın açtığı, uygulamanızın içindeki bir sayfa; örneğin /healthz.') })),
         multi && !kin && can('host.run') && trustBox(a.compose.trusted, git),
-        !proc && !multi && h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })))),
+        !proc && !multi && h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })),
+        a.web && !multi && (data.volumes.length === 0 || a.copies > 1) && field('copies', t('How many copies run', 'Kaç kopya çalışsın'), { type: 'number', min: 1, max: 10, value: a.copies, help: t('Several copies share the visitors and answer for each other when one fails. Only for apps that keep their data elsewhere, such as in a database. Limits count for each copy.', 'Birkaç kopya ziyaretçileri paylaşır, biri kapanırsa diğerleri yanıt verir. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için. Sınırlar her kopya için ayrı geçerlidir.') }))),
       file,
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), locked ? h('div', { class: 'stack' }, h('div', null, vols, where), lockedNote()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),
       moving, old,

@@ -49,6 +49,9 @@ func (p *program) Stop(service.Service) error {
 }
 
 // ownService: a normal user on macOS or Linux gets a service of their own; administrators get a system one.
+// windowless tells that nobody would see a window that Gocker opens.
+func windowless() bool { return runtime.GOOS == "windows" && !service.Interactive() }
+
 func ownService() bool { return runtime.GOOS != "windows" && os.Geteuid() != 0 }
 
 func newService(cfg config.Config) (service.Service, error) {

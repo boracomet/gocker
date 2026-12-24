@@ -26,16 +26,25 @@ func newTransport() *http.Transport {
 	}
 }
 
-// forwarder sends requests to one target. Bodies stream in both directions, WebSockets and other
+// forwarder sends requests to an app, which may run at several places. Bodies stream in both directions, WebSockets and other
 // upgrades work, and whatever the app sends goes out at once.
-func (p *Proxy) forwarder(name, target string) *httputil.ReverseProxy {
+func (p *Proxy) forwarder(name string, targets ...string) *httputil.ReverseProxy {
+	var transport http.RoundTripper = p.transport
+	if len(targets) > 1 {
+		transport = spread{p.transport}
+	}
 	return &httputil.ReverseProxy{
-		Transport:  p.transport,
+		Transport:  transport,
 		BufferPool: &p.buffers,
 		ErrorLog:   p.log,
 		// The answer to an upload that still runs must not wait in a buffer.
 		FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
+			target := targets[0]
+			if len(targets) > 1 {
+				all := order(targets, p.who(r.In))
+				target, r.Out = all[0], withOthers(r.Out, all[1:])
+			}
 			r.Out.URL.Scheme, r.Out.URL.Host = "http", target
 			r.Out.URL.RawQuery = r.In.URL.RawQuery // unusual queries are the app's business
 			r.Out.Host = r.In.Host

@@ -38,7 +38,7 @@ type app struct {
 func (p *Proxy) build(routes []core.Route) *table {
 	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
-		a := p.version(r, r.Target)
+		a := p.version(r, r.Target, r.Also...)
 		if t := r.Trial; t != nil && t.Target != "" && t.Key != "" && a.target != "" {
 			second := p.version(r, t.Target)
 			remembers(a.forward)
@@ -63,11 +63,11 @@ func (p *Proxy) build(routes []core.Route) *table {
 	return t
 }
 
-// version is an app as it answers at one address.
-func (p *Proxy) version(r core.Route, target string) *app {
+// version is one version of an app as it answers at its address, and at those of its copies.
+func (p *Proxy) version(r core.Route, target string, also ...string) *app {
 	a := &app{id: r.AppID, name: r.AppName, target: target}
 	if a.target != "" {
-		a.forward = p.forwarder(a.name, a.target)
+		a.forward = p.forwarder(a.name, append([]string{a.target}, also...)...)
 		if r.NoIndex {
 			a.forward.ModifyResponse = unlisted
 		}

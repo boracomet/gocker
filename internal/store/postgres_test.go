@@ -147,7 +147,7 @@ func TestMoveBetweenDatabases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := core.App{ID: "app_1", Slug: "blog", Name: "Blog ş", Source: core.SourceImage, Driver: core.DriverDocker, Web: true, CreatedBy: "u", CreatedAt: 1, UpdatedAt: 1, Desired: core.StateRunning}
+	a := core.App{ID: "app_1", Slug: "blog", Name: "Blog ş", Source: core.SourceImage, Driver: core.DriverDocker, Web: true, Copies: 1, CreatedBy: "u", CreatedAt: 1, UpdatedAt: 1, Desired: core.StateRunning}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
