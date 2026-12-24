@@ -283,6 +283,37 @@ func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volum
 	return nil
 }
 
+func fileScope(appID, path string) string { return "app_file:" + appID + ":" + path }
+
+// ConfigFiles returns the files people wrote for an app, with their content.
+func (s *Store) ConfigFiles(ctx context.Context, appID string) ([]core.ConfigFile, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT path, content_enc, secret FROM app_files WHERE app_id=? ORDER BY path`, appID)
+	return collect(rows, err, func(r scanner) (f core.ConfigFile, err error) {
+		var sealed string
+		if err = r.Scan(&f.Path, &sealed, &f.Secret); err != nil {
+			return f, err
+		}
+		f.Content, err = s.Box.Open(fileScope(appID, f.Path), sealed)
+		return f, err
+	})
+}
+
+// SetConfigFiles replaces them.
+func (s *Store) SetConfigFiles(ctx context.Context, appID string, files []core.ConfigFile) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM app_files WHERE app_id=?`, appID); err != nil {
+			return err
+		}
+		for _, f := range files {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO app_files (app_id, path, content_enc, secret) VALUES (?,?,?,?)`,
+				appID, f.Path, s.Box.Seal(fileScope(appID, f.Path), f.Content), f.Secret); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 const domainCols = `id, app_id, host, https, status, last_error, created_at, service, port, via`
 
 func scanDomain(r scanner) (d core.Domain, err error) {

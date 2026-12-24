@@ -35,9 +35,11 @@ func (r *rollout) first(ctx context.Context) error {
 	r.say(core.Tf("Running first: %s", "Önce çalıştırılıyor: %s", cmd))
 	limited, cancel := context.WithTimeoutCause(ctx, r.s.tm.before, errTooLong)
 	defer cancel()
-	code, err := p.Prepare(limited, core.InstanceSpec{
-		App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols,
-	}, cmd, r.log)
+	spec, err := r.s.withFiles(ctx, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols})
+	if err != nil {
+		return err
+	}
+	code, err := p.Prepare(limited, spec, cmd, r.log)
 	switch {
 	case err != nil && errors.Is(context.Cause(limited), errTooLong):
 		return &core.Error{Status: 500, Code: "too_long", Err: err, Message: core.Tf(

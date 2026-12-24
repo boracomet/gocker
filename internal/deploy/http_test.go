@@ -122,6 +122,8 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"PATCH", a, `{"name":"Blog"}`, refused, refused, 200, 200},
 		{"PUT", a + "/env", `{"items":[{"key":"KEY","value":null,"secret":true}]}`, refused, refused, 200, 200},
 		{"PUT", a + "/volumes", `{"items":[]}`, refused, refused, 200, 200},
+		{"GET", a + "/configs", "", refused, refused, 200, 200},
+		{"PUT", a + "/configs", `{"items":[]}`, refused, refused, 200, 200},
 		{"POST", a + "/domains", `{"host":"bad host","https":true}`, refused, refused, 400, 400},
 		{"DELETE", a + "/domains/dom_x", "", refused, refused, hidden, hidden},
 		{"POST", a + "/domains/dom_x/check", "", refused, hidden, hidden, hidden},
@@ -224,6 +226,7 @@ func TestCreateApps(t *testing.T) {
 		{"PATCH", "", `{"branch":"evil"}`}, {"PATCH", "", `{"rootDir":"evil"}`},
 		{"PUT", "/env", `{"items":[{"key":"NODE_OPTIONS","value":"--require=/tmp/evil.js"}]}`},
 		{"PUT", "/volumes", `{"items":[{"name":"data","path":"/data"}]}`},
+		{"PUT", "/configs", `{"items":[{"path":"server.js","content":"evil"}]}`},
 	} {
 		if status, _, _ := w.call("manager", c[0], "/apps/"+direct+c[1], c[2]); status != 403 {
 			t.Errorf("%s without host.run: %d", c[2], status)

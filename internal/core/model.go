@@ -118,6 +118,13 @@ type Volume struct {
 	Path string `json:"path"` // absolute path inside the container
 }
 
+// ConfigFile is a file that people wrote in the panel. It is put into every version of the app before it starts.
+type ConfigFile struct {
+	Path    string `json:"path"` // a full path inside the container, or one that begins in the folder the app runs in
+	Content string `json:"content"`
+	Secret  bool   `json:"secret"` // the API never returns its content
+}
+
 // Domain points a host name at an app.
 type Domain struct {
 	ID        string `json:"id"`

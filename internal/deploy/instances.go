@@ -20,7 +20,10 @@ func (s *Service) Spare(ctx context.Context, app core.App) (core.InstanceSpec, e
 		return core.InstanceSpec{}, err
 	}
 	env, err := s.st.Env(ctx, app.ID)
-	return core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env}, err
+	if err != nil {
+		return core.InstanceSpec{}, err
+	}
+	return s.withFiles(ctx, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env})
 }
 
 // change runs fn while nothing else can touch the app's instances. It refuses while a deployment is on its way.
@@ -229,6 +232,10 @@ func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.Insta
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	spec, err := s.withFiles(ctx, spec)
+	if err != nil {
+		return core.Instance{}, err
+	}
 	if t, ok := drv.(teller); ok && log != nil {
 		return t.StartLogged(ctx, spec, log)
 	}

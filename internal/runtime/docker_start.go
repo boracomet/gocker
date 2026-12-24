@@ -201,7 +201,8 @@ func (d *Docker) Sandbox(ctx context.Context, s core.InstanceSpec) (string, func
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := d.artifact(ctx, e, panel, s); err != nil {
+	img, err := d.artifact(ctx, e, panel, s)
+	if err != nil {
 		return "", nil, err
 	}
 	r := d.createRequest(e, panel, s, e.cores(ctx, s.App), nil)
@@ -225,7 +226,11 @@ func (d *Docker) Sandbox(ctx context.Context, s core.InstanceSpec) (string, func
 			slog.Warn("docker: could not remove a container that was started for a trial", "err", err)
 		}
 	})
-	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
+	err = e.putConfigs(ctx, id, img.Config.WorkingDir, s.Files)
+	if err == nil {
+		err = e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
+	}
+	if err != nil {
 		drop()
 		return "", nil, d.startError(err)
 	}
@@ -334,6 +339,9 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 		return m, d.startError(err)
 	}
 	if err := e.giveVolumes(ctx, id, empty); err != nil {
+		return m, d.startError(err)
+	}
+	if err := e.putConfigs(ctx, id, img.Config.WorkingDir, s.Files); err != nil {
 		return m, d.startError(err)
 	}
 	return assembled{e: e, panel: panel, id: id, folders: folders, undo: undo}, nil

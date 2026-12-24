@@ -275,6 +275,9 @@ func (p *Process) Start(_ context.Context, s core.InstanceSpec) (core.Instance, 
 	if err != nil {
 		return core.Instance{}, err
 	}
+	if err := putConfigs(dir, host.Dir, s.Files); err != nil {
+		return core.Instance{}, asStart(err)
+	}
 	in := &instance{
 		p: p, id: core.NewID("prc"), app: s.App.ID, deployment: s.DeploymentID, artifact: s.Artifact,
 		dir: dir, run: run, static: static, env: env, volumes: volumes, wantsPort: s.App.Port != 0,
@@ -299,6 +302,15 @@ func (p *Process) Start(_ context.Context, s core.InstanceSpec) (core.Instance, 
 		return core.Instance{}, errStartFailed.With(errors.New("the driver is closed"))
 	}
 	return in.view(), nil
+}
+
+// asStart keeps an error that says what is wrong and wraps every other one.
+func asStart(err error) error {
+	var known *core.Error
+	if errors.As(err, &known) {
+		return err
+	}
+	return errStartFailed.With(err)
 }
 
 // built returns the folder of a release and how it runs on this machine.
@@ -353,6 +365,9 @@ func (p *Process) Prepare(ctx context.Context, s core.InstanceSpec, line string,
 		if err := os.MkdirAll(v, 0o700); err != nil {
 			return 0, err
 		}
+	}
+	if err := putConfigs(dir, host.Dir, s.Files); err != nil {
+		return 0, asStart(err)
 	}
 	cmd := shellCommand(host.Enter + line)
 	cmd.Dir, cmd.Env = dir, envList(env)
