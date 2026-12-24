@@ -87,7 +87,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 
 	confirm := RequireConfirm()
 	api.GET("/me", s.getMe)
-	own := api.Group("", sessionOnly)
+	own := api.Group("", SessionOnly)
 	own.POST("/auth/logout", s.postLogout)
 	own.POST("/auth/confirm", s.postConfirm)
 	own.PATCH("/me", s.slowDown, s.patchMe)
@@ -117,7 +117,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	people.GET("/invites", s.getInvites)
 	people.GET("/roles", s.getRoles)
 	people.GET("/roles/options", s.getRoleOptions)
-	changes := people.Group("", sessionOnly)
+	changes := people.Group("", SessionOnly)
 	// An unlocked laptop must not be enough to make somebody else an owner.
 	changes.PATCH("/users/:id", confirm, s.patchUser)
 	changes.DELETE("/users/:id", confirm, s.deleteUser)
@@ -131,10 +131,10 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	api.GET("/audit", httpx.Need(core.CapAudit), s.getAudit)
 	api.GET("/settings/security", httpx.Need(core.CapSettings), s.getSettings)
 	// These settings decide who needs 2FA, so a token may read but not change them.
-	api.PUT("/settings/security", httpx.Need(core.CapSettings), sessionOnly, s.putSettings)
+	api.PUT("/settings/security", httpx.Need(core.CapSettings), SessionOnly, s.putSettings)
 	api.GET("/settings/oidc", httpx.Need(core.CapSettings), s.getProvider)
-	api.PUT("/settings/oidc", httpx.Need(core.CapSettings), sessionOnly, confirm, s.putProvider)
-	api.DELETE("/settings/oidc", httpx.Need(core.CapSettings), sessionOnly, confirm, s.deleteProvider)
+	api.PUT("/settings/oidc", httpx.Need(core.CapSettings), SessionOnly, confirm, s.putProvider)
+	api.DELETE("/settings/oidc", httpx.Need(core.CapSettings), SessionOnly, confirm, s.deleteProvider)
 }
 
 const (

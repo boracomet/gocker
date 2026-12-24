@@ -292,7 +292,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
 	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
-	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Still: people.Still, DataDir: cfg.DataDir})
+	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Session: auth.SessionOnly, Still: people.Still, DataDir: cfg.DataDir})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{

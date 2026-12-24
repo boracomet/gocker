@@ -9,7 +9,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 - **Lists** answer `{"items":[…]}` and never `null`.
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
 - *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
-- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens, open the terminal, or change, send or fetch the files of the machines; one with full rights can list their names and stop a transfer.
+- **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens, open the terminal or see the files of the machines.
 
 ## Setup and sign-in — `internal/auth`
 
@@ -56,7 +56,7 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `DELETE /me/oidc` *confirm* | → `{}` |
 | `GET /me/sessions` | → `{items: [{id, current: bool, ip, device, createdAt, lastSeenAt}]}`; `device` is e.g. "Safari · macOS" |
 | `DELETE /me/sessions/:id`, `POST /me/sessions/end-others` | → `{}` |
-| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, full, days, apps?, level?}` (0 days = never expires) → `{token, item}`; item `{id, name, readOnly, full, createdAt, lastUsedAt, expiresAt, limited, apps: [{id, name}], level}`. `full` also allows what is marked *confirm*, but not accounts, keys, sign-in, the terminal and copies of the whole panel; without `readOnly: false` or `full: true` a key may only look. With `apps` (1 to 20 IDs) and `level` (`view`, `use` or `manage`) the key is for these apps only: it keeps none of the capabilities of its person, sees no other app and no repository, and never may more than its person does at that moment; 400 `bad_level` together with `full` |
+| `GET /me/tokens`, `POST /me/tokens` *confirm*, `DELETE /me/tokens/:id` | create `{name, readOnly, full, days, apps?, level?}` (0 days = never expires) → `{token, item}`; item `{id, name, readOnly, full, createdAt, lastUsedAt, expiresAt, limited, apps: [{id, name}], level}`. `full` also allows what is marked *confirm*, but not accounts, keys, sign-in, the terminal, the files of the machines and copies of the whole panel; without `readOnly: false` or `full: true` a key may only look. With `apps` (1 to 20 IDs) and `level` (`view`, `use` or `manage`) the key is for these apps only: it keeps none of the capabilities of its person, sees no other app and no repository, and never may more than its person does at that moment; 400 `bad_level` together with `full` |
 
 People and roles *(users.manage)*
 
@@ -374,7 +374,7 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 
 ## Files of the machines — `internal/files`, `internal/sftp`
 
-All *(`*`)*. `place` is the id of a server, or empty for this machine. Paths are whole and written with `/`, on Windows too (`/C:/Users`). The files of this machine are off until somebody turns them on (409 `files_off`); the panel's data folder stays closed (409 `panel_folder`). Servers are reached over SFTP, with the panel's key (503 `server_no_files` when their SSH does not offer it).
+All *(`*`)*, and only for somebody who is signed in: tokens get 403 `token_not_allowed`. `place` is the id of a server, or empty for this machine. Paths are whole and written with `/`, on Windows too (`/C:/Users`). The files of this machine are off until somebody turns them on (409 `files_off`); the panel's data folder stays closed (409 `panel_folder`). Servers are reached over SFTP, with the panel's key (503 `server_no_files` when their SSH does not offer it).
 
 Nothing is deleted for good: what is deleted or replaced goes to `.gocker-trash` in the home folder of the account on that machine.
 

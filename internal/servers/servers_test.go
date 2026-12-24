@@ -444,7 +444,7 @@ func TestTransferBetweenServers(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(homeA, "site", "deep", "big"), []byte(big), 0o640))
 	must(t, os.Symlink("deep/big", filepath.Join(homeA, "site", "link")))
 
-	m := files.NewMachines(files.MachineOptions{Store: w.s.st, Servers: w.s, Audit: w.s.st, Confirm: func(*gin.Context) {}})
+	m := files.NewMachines(files.MachineOptions{Store: w.s.st, Servers: w.s, Audit: w.s.st, Confirm: func(*gin.Context) {}, Session: func(*gin.Context) {}})
 	r := gin.New()
 	m.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}) }))
 	ask := func(in gin.H) {

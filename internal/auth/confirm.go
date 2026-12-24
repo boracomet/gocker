@@ -51,9 +51,9 @@ func requireConfirm(keys bool) gin.HandlerFunc {
 	}
 }
 
-// sessionOnly refuses API tokens, also those with full rights: they must not be able to change people, passwords, 2FA or
+// SessionOnly refuses API tokens, also those with full rights: they must not be able to change people, passwords, 2FA or
 // tokens. Whoever finds one could otherwise stay in the panel after it was deleted.
-func sessionOnly(c *gin.Context) {
+func SessionOnly(c *gin.Context) {
 	if u := httpx.User(c); u == nil || u.TokenID != "" {
 		httpx.Fail(c, errToken)
 	}

@@ -90,7 +90,7 @@ func newDesk(t *testing.T) *desk {
 	}
 	d := &desk{T: t, o: &other{}, home: fromNative(home), caps: []core.Cap{core.CapAll}}
 	d.may.Store(true)
-	d.s = NewMachines(MachineOptions{Store: st, Servers: d.o, Audit: st, DataDir: data, Confirm: func(*gin.Context) { d.confirmed.Add(1) }, Still: func(context.Context, *core.Principal) bool { return d.may.Load() }})
+	d.s = NewMachines(MachineOptions{Store: st, Servers: d.o, Audit: st, DataDir: data, Confirm: func(*gin.Context) { d.confirmed.Add(1) }, Session: func(*gin.Context) {}, Still: func(context.Context, *core.Principal) bool { return d.may.Load() }})
 	d.s.look, d.s.again = 5*time.Millisecond, 5*time.Millisecond
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

@@ -43,6 +43,7 @@ type MachineOptions struct {
 	Servers Servers
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
+	Session gin.HandlerFunc                                   // refuses keys
 	Still   func(ctx context.Context, p *core.Principal) bool // may this person still do what they could when they began?
 	DataDir string                                            // the panel's own folder, closed for everybody
 }
@@ -81,7 +82,7 @@ func (s *Machines) Busy() bool {
 }
 
 func (s *Machines) Routes(_, api *gin.RouterGroup) {
-	g := api.Group("/files", httpx.Need(core.CapAll))
+	g := api.Group("/files", httpx.Need(core.CapAll), s.o.Session)
 	g.GET("", s.list)
 	g.GET("/machine", s.status)
 	g.PUT("/machine", s.o.Confirm, s.allow)
