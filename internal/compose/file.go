@@ -10,7 +10,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -61,11 +60,6 @@ func text(o object, key string) string {
 }
 
 func yes(o object, key string) bool { return text(o, key) == "true" }
-
-func number(o object, key string) int {
-	n, _ := strconv.Atoi(text(o, key))
-	return n
-}
 
 func (f *File) services() object { return child(f.doc, "services") }
 

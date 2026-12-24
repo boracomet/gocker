@@ -33,10 +33,9 @@ const (
 )
 
 type workshop struct {
-	d      *Docker
-	e      *engine
-	id     string
-	mounts []mount
+	d  *Docker
+	e  *engine
+	id string
 }
 
 // socket is where the engine listens on its own machine.

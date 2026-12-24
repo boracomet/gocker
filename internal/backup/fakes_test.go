@@ -42,7 +42,6 @@ type world struct {
 	srv  *httptest.Server
 
 	people map[string]*core.Principal
-	stop   context.CancelFunc
 }
 
 var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond, wake: 50 * time.Millisecond}
@@ -197,17 +196,6 @@ func (w *world) notes() []string {
 	}
 	must(w.t, rows.Err())
 	return out
-}
-
-// presses is a person who starts, stops or restarts an app on its page.
-func (w *world) presses(what, id string) {
-	w.t.Helper()
-	do := w.dep.Start
-	if what == "stop" {
-		do = w.dep.Stop
-	}
-	must(w.t, do(w.t.Context(), id))
-	w.st.Record(w.t.Context(), w.people["owner"], "app."+what, "app", id, nil)
 }
 
 func (w *world) desired(id string) string {

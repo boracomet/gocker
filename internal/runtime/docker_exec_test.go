@@ -3,7 +3,6 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"io"
 	"slices"
@@ -14,12 +13,6 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 )
-
-func execFrame(stream byte, text string) string {
-	head := []byte{stream, 0, 0, 0, 0, 0, 0, 0}
-	binary.BigEndian.PutUint32(head[4:], uint32(len(text)))
-	return string(head) + text
-}
 
 // runs adds a running container of this panel.
 func (f *fakeEngine) runs(t *testing.T, d *Docker) string {

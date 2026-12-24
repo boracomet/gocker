@@ -26,7 +26,6 @@ type finger struct {
 	key    crypto.Signer
 	id     string // base64url
 	count  uint32
-	host   string // of the page
 	name   string // the key belongs to
 	flags  byte
 	origin string
