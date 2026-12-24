@@ -122,6 +122,9 @@ func (m *manifest) check(kind string) error {
 	return nil
 }
 
+// codeFile is code that somebody sent instead of connecting a repository, as it lies in the data folder.
+var codeFile = regexp.MustCompile(`^uploads/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.tar\.gz$`)
+
 // versionFile is a stored version of a compose project, as the driver keeps it in the data folder.
 var versionFile = regexp.MustCompile(`^compose/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json|\.tar\.gz)$`)
 
@@ -134,7 +137,7 @@ func (m *manifest) expects(f manifestFile) bool {
 	}
 	if m.Kind == kindMove {
 		slug, _, _ := nameParts(f.Name)
-		return f.Name == panelName || slug != "" || versionFile.MatchString(f.Name)
+		return f.Name == panelName || slug != "" || versionFile.MatchString(f.Name) || codeFile.MatchString(f.Name)
 	}
 	return f.Name == dbName || (f.Name == keyName || f.Name == engineName) && f.Size <= maxSmallFile
 }

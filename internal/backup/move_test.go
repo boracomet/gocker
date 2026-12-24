@@ -127,6 +127,11 @@ func movingPanel(t *testing.T) (*world, *atomic.Int32, string) {
 	must(t, os.MkdirAll(filepath.Join(w.dir, "compose", "app_far"), 0o700))
 	must(t, os.WriteFile(filepath.Join(w.dir, "compose", "app_far", "dep_app_far.json"), []byte(`{}`), 0o600))
 	must(t, os.WriteFile(filepath.Join(w.dir, "compose", "app_far", "dep_app_far.tar.gz"), []byte(`files`), 0o600))
+	must(t, os.MkdirAll(filepath.Join(w.dir, "uploads"), 0o700))
+	for id, app := range map[string]any{"code_plain": "app_plain", "code_nobody": nil} {
+		w.exec(`INSERT INTO uploads (id, app_id, name, size, files, created_by, created_at) VALUES (?, ?, 'blog', 4, 1, 'user_1', 1)`, id, app)
+		must(t, os.WriteFile(filepath.Join(w.dir, "uploads", id+".tar.gz"), []byte("sent"), 0o600))
+	}
 	for id, key := range map[string]string{"srv_far": "ssh-ed25519 AAAAfar", "srv_near": farKey} {
 		w.exec(`INSERT INTO servers (id, name, host, port, username, host_key, created_at) VALUES (?, ?, '203.0.113.7', 22, 'root', ?, 1)`, id, id, key)
 	}
@@ -337,6 +342,12 @@ func TestMove(t *testing.T) {
 	}
 	if readFile(t, to.dir, "compose", "app_far", "dep_app_far.tar.gz") != "files" {
 		t.Error("the files of a project on a server did not come along")
+	}
+	if readFile(t, to.dir, "uploads", "code_plain.tar.gz") != "sent" {
+		t.Error("the code somebody sent did not come along")
+	}
+	if exists(filepath.Join(to.dir, "uploads", "code_nobody.tar.gz")) {
+		t.Error("code that no app uses came along")
 	}
 	for _, b := range to.idle().Items {
 		if b.Status != statusDone {

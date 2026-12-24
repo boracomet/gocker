@@ -282,6 +282,18 @@ func (s *Service) packMove(ctx context.Context, l *leaving, passphrase, userID s
 	slices.Reverse(m.Move.Apps) // a database has to be there before those who use it
 
 	s.moving(l, "pack", "", 0, 0)
+	add := func(f string) error { // a file of the data folder; nothing when it is not there
+		from := filepath.Join(s.o.DataDir, filepath.FromSlash(f))
+		if !exists(from) {
+			return nil
+		}
+		v, err := describe(ctx, from)
+		if err == nil {
+			v.Name, files[f] = f, from
+			m.Files = append(m.Files, v)
+		}
+		return err
+	}
 	for _, a := range far { // the panel keeps the files of these projects, also of those that run elsewhere
 		if a.Driver != core.DriverCompose || a.CurrentID == "" || stays(a) {
 			continue
@@ -291,17 +303,20 @@ func (s *Service) packMove(ctx context.Context, l *leaving, passphrase, userID s
 			return clean, err
 		}
 		for _, end := range []string{".json", ".tar.gz"} {
-			f := d.Artifact + end
-			from := filepath.Join(s.o.DataDir, filepath.FromSlash(f))
-			if !versionFile.MatchString(f) || !exists(from) {
-				continue
+			if f := d.Artifact + end; versionFile.MatchString(f) {
+				if err := add(f); err != nil {
+					return clean, err
+				}
 			}
-			v, err := describe(ctx, from)
-			if err != nil {
-				return clean, err
-			}
-			v.Name, files[f] = f, from
-			m.Files = append(m.Files, v)
+		}
+	}
+	code, err := s.sentCode(ctx)
+	if err != nil {
+		return clean, err
+	}
+	for _, f := range code { // the new panel builds the apps again, and nobody else has this code
+		if err := add(f); err != nil {
+			return clean, err
 		}
 	}
 	own := filepath.Join(work, panelName)
@@ -342,6 +357,25 @@ func (s *Service) packMove(ctx context.Context, l *leaving, passphrase, userID s
 	l.pack = x
 	s.mu.Unlock()
 	return clean, nil
+}
+
+// sentCode names the files with the code that people sent for their apps.
+func (s *Service) sentCode(ctx context.Context) (out []string, err error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT id FROM uploads WHERE app_id IS NOT NULL ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if f := "uploads/" + id + ".tar.gz"; codeFile.MatchString(f) {
+			out = append(out, f)
+		}
+	}
+	return out, rows.Err()
 }
 
 // takeAlong stops an app and makes a backup of its data. r is nil when it has none.
