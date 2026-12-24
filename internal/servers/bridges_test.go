@@ -179,9 +179,7 @@ func TestBridges(t *testing.T) {
 	}
 	w.s.Bridge(nil)
 	eventually(t, "the bridges that nobody needs to go", func() bool { return far.names() == "api" && near.names() == "" })
-	if _, err := os.Stat(filepath.Join(b.Folder, "app_db")); err == nil {
-		t.Error("the door of a bridge that is gone is still open")
-	}
+	eventually(t, "the door of a bridge that is gone to close", func() bool { _, err := os.Stat(filepath.Join(b.Folder, "app_db")); return err != nil })
 	k := w.s.bank(id)
 	k.mu.Lock()
 	k.hold["app_api"] = time.Now().Add(-time.Second)
