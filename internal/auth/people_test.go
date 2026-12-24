@@ -227,3 +227,51 @@ func TestRoleOptionsShowOnlyWhatTheRoleMaySee(t *testing.T) {
 		t.Errorf("options: %s", r.raw)
 	}
 }
+
+// A role for a project covers what is in it, and nobody passes on more than they have there.
+func TestRolesForProjects(t *testing.T) {
+	e := newEnv(t)
+	e.helpdesk()
+	e.exec(`INSERT INTO projects (id, name, created_at) VALUES ('prj_1','Shop',1), ('prj_2','Blog',1)`)
+	e.exec(`INSERT INTO environments (id, project_id, name, position) VALUES ('env_1','prj_1','Live',1), ('env_2','prj_1','Test',2), ('env_3','prj_2','Live',1)`)
+	e.exec(`UPDATE apps SET environment_id = CASE id WHEN 'app_1' THEN 'env_1' WHEN 'app_2' THEN 'env_2' ELSE 'env_3' END`)
+	owner := e.login(e.addUser("owner", core.RoleOwner))
+	role := func(caps []string, grants ...obj) obj {
+		return obj{"name": core.NewID("r"), "description": "", "caps": caps, "grants": grants}
+	}
+	id := owner.want(200, "", "POST", "/roles", role([]string{"users.manage"}, grant("project", "prj_1", "use"), grant("environment", "env_3", "view"))).body["item"].(obj)["id"].(string)
+	lead := e.login(e.addUser("lead", id))
+	for _, c := range []struct {
+		by     *client
+		grant  obj
+		status int
+		code   string
+	}{
+		{owner, grant("project", "*", "view"), 400, "bad_grant"},
+		{owner, grant("environment", "*", "view"), 400, "bad_grant"},
+		{owner, grant("project", "prj_9", "view"), 404, "not_found"},
+		{owner, grant("environment", "prj_1", "view"), 404, "not_found"},
+		{lead, grant("project", "prj_1", "use"), 200, ""},
+		{lead, grant("project", "prj_1", "manage"), 403, "more_than_you_have"},
+		{lead, grant("environment", "env_2", "use"), 200, ""},
+		{lead, grant("app", "app_2", "use"), 200, ""},
+		{lead, grant("app", "app_2", "manage"), 403, "more_than_you_have"},
+		{lead, grant("app", "app_3", "view"), 200, ""},
+		{lead, grant("environment", "env_3", "use"), 403, "more_than_you_have"},
+		{lead, grant("project", "prj_2", "view"), 404, "not_found"},
+		{lead, grant("repo", "repo_1", "view"), 404, "not_found"},
+	} {
+		c.by.want(c.status, c.code, "POST", "/roles", role([]string{}, c.grant))
+	}
+	r := lead.want(200, "", "GET", "/roles/options", nil)
+	if p := r.body["projects"].([]any); len(p) != 2 || p[0].(obj)["id"] != "" || p[1].(obj)["id"] != "prj_1" || len(p[1].(obj)["environments"].([]any)) != 2 || len(r.body["apps"].([]any)) != 3 {
+		t.Errorf("%s", r.raw)
+	}
+
+	e.exec(`DELETE FROM environments WHERE id = 'env_3'`)
+	for _, r := range owner.want(200, "", "GET", "/roles", nil).items() {
+		if r := r.(obj); r["id"] == id && len(r["grants"].([]any)) != 1 {
+			t.Errorf("role: %v", r)
+		}
+	}
+}

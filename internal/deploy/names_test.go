@@ -157,7 +157,7 @@ func TestWhoMayMakeNames(t *testing.T) {
 // TestNamesFollowAMove: the record shows the new machine, a name of the tunnel stays with the panel.
 func TestNamesFollowAMove(t *testing.T) {
 	b, _, there, fronts := twoMachines(t)
-	n := &fakeNamer{at: map[string]string{"a.example.com": "203.0.113.7", "t.example.com": "tunnel"}}
+	n := &fakeNamer{at: map[string]string{"a.example.com": "203.0.113.7", "t.example.com": "tunnel", "*.example.com": "203.0.113.7"}}
 	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
 	there.with(func() {
 		there.behave = func(_ core.InstanceSpec, i *core.Instance) error {
@@ -166,16 +166,18 @@ func TestNamesFollowAMove(t *testing.T) {
 		}
 	})
 	app := b.addApp(nil, nil, nil)
-	for host, via := range map[string]string{"a.example.com": core.ViaRecord, "t.example.com": core.ViaTunnel} {
+	for host, via := range map[string]string{"a.example.com": core.ViaRecord, "t.example.com": core.ViaTunnel, "*.example.com": core.ViaRecord} {
 		b.must(b.st.AddDomain(bg, core.Domain{ID: core.NewID("dom"), AppID: app.ID, Host: host, Via: via, Status: domainPending}))
 	}
 	b.live(app.ID)
 	if d := b.move(app.ID, "srv_far"); d.Status != core.DeployLive {
 		t.Fatalf("%+v", d)
 	}
-	b.until("the record follows", func() bool { return n.all() == "map[a.example.com:203.0.113.99 t.example.com:tunnel]" })
+	b.until("the record follows", func() bool {
+		return n.all() == "map[*.example.com:203.0.113.7 a.example.com:203.0.113.99 t.example.com:tunnel]"
+	})
 	far, here := fronts.of("srv_far"), b.router.hosts(app.ID)
-	if len(far) != 1 || len(far[0].Hosts) != 1 || far[0].Hosts[0].Host != "a.example.com" || !slices.Contains(here, "t.example.com:false") || slices.Contains(here, "a.example.com:false") {
+	if len(far) != 1 || len(far[0].Hosts) != 1 || far[0].Hosts[0].Host != "a.example.com" || !slices.Contains(here, "t.example.com:false") || !slices.Contains(here, "*.example.com:false") || slices.Contains(here, "a.example.com:false") {
 		t.Errorf("there %+v, here %v", far, here)
 	}
 }
@@ -257,4 +259,61 @@ func TestOwnRecordNeedsNobody(t *testing.T) {
 	if fail = errors.New("no network"); look(core.ViaRecord) != look("") {
 		t.Error("the DNS is silent:", look(core.ViaRecord))
 	}
+}
+
+func TestNameWithAStar(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{}}
+	w.o.Names = n
+	w.o.RecordIPs = func(context.Context) []string { return []string{"203.0.113.10"} }
+	w.o.PublicIPs = w.o.RecordIPs
+	asked := make(chan string, 9)
+	w.o.LookupHost = func(_ context.Context, host string) ([]string, error) { asked <- host; return nil, nil }
+	app := w.addApp(nil, nil, nil)
+	w.live(app.ID)
+	a := "/apps/" + app.ID + "/domains"
+	for body, want := range map[string]string{
+		`{"host":"*.example.org"}`: "star_needs_dns", `{"host":"*.com","https":false}`: "bad_host", `{"host":"a.*.example.com"}`: "wildcard",
+		`{"host":"*.a*.example.com"}`: "wildcard", `{"host":"*.localhost","https":false}`: "localhost", `{"host":"*"}`: "wildcard",
+	} {
+		if _, code, _ := w.call("owner", "POST", a, body); code != want {
+			t.Errorf("%s: %s", body, code)
+		}
+	}
+	d := w.ok("owner", "POST", a, `{"host":"*.Example.com","via":"record"}`)["item"].(map[string]any)
+	if d["host"] != "*.example.com" || n.all() != "map[*.example.com:203.0.113.10]" {
+		t.Error(d, n.all())
+	}
+	if host := <-asked; host != "gocker-check.example.com" {
+		t.Error("looked up:", host)
+	}
+	w.ok("owner", "POST", a, `{"host":"*.example.org","https":false}`)
+	r := w.ok("owner", "POST", a+"/"+w.domain(app.ID, "*.example.org").ID+"/check", "")
+	if m := fmt.Sprint(r["message"]); !strings.Contains(m, "type A with the name *.example.org and the value 203.0.113.10") {
+		t.Error(m)
+	}
+	// It works, but nobody can open a star. A new version is asked for one of its names.
+	w.OnCert("*.example.com", nil)
+	if v := w.ok("owner", "GET", "/apps/"+app.ID, "")["item"].(map[string]any); strings.Contains(fmt.Sprint(v["url"]), "*") {
+		t.Error(v["url"])
+	}
+	if h := w.hostOf(bg, app); h != "www.example.com" {
+		t.Error(h)
+	}
+	if w.domain(app.ID, "*.example.com").Status != domainActive {
+		t.Error("not active")
+	}
+	routes, _, err := w.routes(bg)
+	if err != nil || !strings.Contains(fmt.Sprint(routes), "*.example.com") {
+		t.Error(routes, err)
+	}
+}
+
+func (w *web) domain(appID, host string) core.Domain {
+	ds, err := w.st.Domains(bg, appID)
+	i := slices.IndexFunc(ds, func(d core.Domain) bool { return d.Host == host })
+	if err != nil || i < 0 {
+		w.t.Fatal(host, ds, err)
+	}
+	return ds[i]
 }

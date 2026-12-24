@@ -17,6 +17,7 @@ type createBody struct {
 	Source      string        `json:"source"`
 	Driver      string        `json:"driver"`
 	ServerID    string        `json:"serverId"` // "" = this machine
+	Environment string        `json:"environmentId"`
 	RepoID      string        `json:"repoId"`
 	UploadID    string        `json:"uploadId"` // with the source "upload"
 	Branch      string        `json:"branch"`
@@ -32,6 +33,7 @@ type createBody struct {
 	Web         *bool         `json:"web"`
 	HealthPath  string        `json:"healthPath"`
 	AutoDeploy  *bool         `json:"autoDeploy"`
+	Address     *bool         `json:"address"` // false = none by itself
 	MemoryMB    int           `json:"memoryMb"`
 	CPUMilli    int           `json:"cpuMilli"`
 	Env         []core.EnvVar `json:"env"` // for a template: its fields by key, plus extra variables
@@ -73,6 +75,9 @@ func (s *Service) createApp(c *gin.Context) {
 		return
 	}
 	s.o.Audit.Record(ctx, p, "app.create", "app", app.ID, map[string]any{"name": app.Name, "source": app.Source, "driver": app.Driver})
+	if b.Address == nil || *b.Address {
+		s.welcome(ctx, p, app)
+	}
 	dep, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerCreate, UserID: p.UserID})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -117,6 +122,9 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return d, core.ErrForbidden
 	}
 	if err := s.checkPlace(a.Driver, a.ServerID); err != nil {
+		return d, err
+	}
+	if err := s.place(ctx, p, a, b.Environment); err != nil {
 		return d, err
 	}
 	if a.Driver == core.DriverProcess && !a.HasCode() {

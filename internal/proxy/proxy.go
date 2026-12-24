@@ -45,6 +45,8 @@ type Options struct {
 	Hooks     http.Handler
 	OnCert    func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
 
+	Own func() []string // every name of the panel, also those that lead to it in another way; may be nil
+
 	Seen func(Visit) // called after every request that went to an app; must be quick
 
 	// PrivateHost is the panel's name in a private network, "" when it has none. It can only be proven with a DNS record.
@@ -98,7 +100,7 @@ func New(o Options) *Proxy {
 		log: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
 	}
 	p.conns = connections{crowd: newCrowd(2 * requestLimit()), home: p.home, open: map[net.Conn]netip.Addr{}}
-	p.certs = newCerts(o, certNeeds{wanted: p.wantsCert, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, byDNS: p.byDNS, known: p.known})
+	p.certs = newCerts(o, certNeeds{name: p.certFor, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, byDNS: p.byDNS, known: p.known})
 	return p
 }
 

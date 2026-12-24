@@ -12,13 +12,13 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file, environment_id, COALESCE((SELECT e.project_id FROM environments e WHERE e.id = apps.environment_id),'')`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
 	var compose string
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile, &a.EnvironmentID, &a.ProjectID)
 	if err != nil || a.Driver != core.DriverCompose {
 		return a, err
 	}
@@ -74,8 +74,8 @@ func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 // CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
 func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID, composeJSON(a))
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, desired, current_id, created_by, created_at, updated_at, server_id, compose, environment_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID, composeJSON(a), a.EnvironmentID)
 		if err != nil {
 			return err
 		}
@@ -116,6 +116,12 @@ func (s *Store) SetComposeText(ctx context.Context, appID, text string) error {
 
 func (s *Store) putCompose(ctx context.Context, tx *sql.Tx, appID, text string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO app_compose (app_id, text_enc) VALUES (?,?) ON CONFLICT (app_id) DO UPDATE SET text_enc=excluded.text_enc`, appID, s.Box.Seal(composeScope(appID), text))
+	return err
+}
+
+// SetAppEnvironment puts an app into an environment, or into none.
+func (s *Store) SetAppEnvironment(ctx context.Context, id, environmentID string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET environment_id=?, updated_at=? WHERE id=?`, environmentID, core.Now(), id)
 	return err
 }
 
@@ -174,8 +180,9 @@ func (s *Store) Env(ctx context.Context, appID string) ([]core.EnvVar, error) {
 
 // BuildSecretsMark changes whenever the variables of an app were saved. It is made from the sealed values, which are
 // different every time, so it says nothing about the secrets themselves.
-func (s *Store) BuildSecretsMark(ctx context.Context, appID string) (string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.key, COALESCE(g.value_enc, e.value_enc) FROM app_env e LEFT JOIN shared_env g ON g.key = e.shared WHERE e.app_id=? AND e.build=1 ORDER BY e.key`, appID)
+func (s *Store) BuildSecretsMark(ctx context.Context, app core.App) (string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.key, COALESCE(g.value_enc, e.value_enc) FROM app_env e LEFT JOIN shared_env g ON g.key = e.shared WHERE e.app_id=?1 AND e.build=1
+		UNION ALL SELECT e.key, e.value_enc FROM group_env e WHERE e.owner IN (?2, ?3) AND e.build=1 ORDER BY 1, 2`, app.ID, app.EnvironmentID, app.ProjectID)
 	list, err := collect(rows, err, func(r scanner) (line string, err error) {
 		var key, sealed string
 		err = r.Scan(&key, &sealed)

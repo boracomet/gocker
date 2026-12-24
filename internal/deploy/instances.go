@@ -19,7 +19,7 @@ func (s *Service) Spare(ctx context.Context, app core.App) (core.InstanceSpec, e
 	if err != nil {
 		return core.InstanceSpec{}, err
 	}
-	env, err := s.st.Env(ctx, app.ID)
+	env, err := s.st.StartEnv(ctx, app)
 	if err != nil {
 		return core.InstanceSpec{}, err
 	}
@@ -342,7 +342,7 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 		if lerr != nil || cur.Artifact == "" || (there != nil && app.Driver != core.DriverCompose) {
 			return inst, err
 		}
-		env, eerr := s.st.Env(ctx, app.ID)
+		env, eerr := s.st.StartEnv(ctx, app)
 		if eerr == nil {
 			eerr = s.addLiveSecrets(ctx, app.ID, env)
 		}

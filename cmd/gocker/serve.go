@@ -225,7 +225,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		Seen:     visits.Seen,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
-		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: names,
+		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: names, Own: tun.PanelNames,
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },

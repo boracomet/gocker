@@ -69,8 +69,13 @@ func newBench(t *testing.T, hosts ...string) *bench {
 	known := make(chan struct{})
 	close(known)
 	b.certs = newCerts(Options{CertDir: t.TempDir(), OnCert: b.news.onCert}, certNeeds{
-		wanted: func(h string) bool { return slices.Contains(b.hosts, h) },
-		hosts:  func() []string { return b.hosts }, open: func() bool { return true }, known: known,
+		name: func(h string) string {
+			if slices.Contains(b.hosts, h) {
+				return h
+			}
+			return ""
+		},
+		hosts: func() []string { return b.hosts }, open: func() bool { return true }, known: known,
 	})
 	b.lookup, b.now = found, func() time.Time { return b.clock }
 	b.issue = func(_ context.Context, host string) ([]byte, error) {

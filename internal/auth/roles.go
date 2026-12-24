@@ -58,6 +58,17 @@ type roleInput struct {
 	Grants      []core.Grant `json:"grants"`
 }
 
+// goodKind: "all of them" exists for apps and repositories. All projects would be nearly the same as all apps.
+func goodKind(g core.Grant) bool {
+	switch g.Kind {
+	case core.GrantApp, core.GrantRepo:
+		return true
+	case core.GrantProject, core.GrantEnvironment:
+		return g.TargetID != core.GrantAny
+	}
+	return false
+}
+
 // clean checks everything that needs no database.
 func (in *roleInput) clean() (err error) {
 	if in.Name, err = validLine("name", in.Name, 40, core.T("Write a name of 1 to 40 characters.", "1 ile 40 karakter arasında bir ad yazın.")); err != nil {
@@ -82,13 +93,13 @@ func (in *roleInput) clean() (err error) {
 	}
 	in.Caps = caps
 	if len(in.Grants) > maxGrants {
-		return core.Bad("grants", "too_many", core.T("A role can list at most 500 apps and repositories. Choose \"all\" instead.", "Bir rolde en fazla 500 uygulama ve kod deposu olabilir. Bunun yerine \"tümü\"nü seçin."))
+		return core.Bad("grants", "too_many", core.T("A role can list at most 500 apps, projects and repositories. Choose \"all\" instead.", "Bir rolde en fazla 500 uygulama, proje ve kod deposu olabilir. Bunun yerine \"tümü\"nü seçin."))
 	}
 	seen := map[[2]string]bool{}
 	for _, g := range in.Grants {
 		key := [2]string{g.Kind, g.TargetID}
-		if g.Kind != core.GrantApp && g.Kind != core.GrantRepo || g.TargetID == "" || g.Level < core.LevelView || g.Level > core.LevelManage || seen[key] {
-			return core.Bad("grants", "bad_grant", core.T("Choose each app or repository once, with one of: view, use, manage.", "Her uygulamayı ya da kod deposunu bir kez, şu düzeylerden biriyle seçin: görme, kullanma, yönetme."))
+		if !goodKind(g) || g.TargetID == "" || g.Level < core.LevelView || g.Level > core.LevelManage || seen[key] {
+			return core.Bad("grants", "bad_grant", core.T("Choose each app, project or repository once, with one of: view, use, manage.", "Her uygulamayı, projeyi ya da kod deposunu bir kez, şu düzeylerden biriyle seçin: görme, kullanma, yönetme."))
 		}
 		seen[key] = true
 	}
@@ -244,7 +255,7 @@ func (s *Service) getRoleOptions(c *gin.Context) {
 	}
 	apps := []app{}
 	for _, a := range all {
-		if u.AppLevel(a.ID, a.RepoID) >= core.LevelView {
+		if u.GrantedOn(a) >= core.LevelView {
 			apps = append(apps, app{a.ID, a.Name})
 		}
 	}
@@ -254,6 +265,37 @@ func (s *Service) getRoleOptions(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	projects, err := s.projectOptions(ctx, u)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	repos = slices.DeleteFunc(repos, func(r repo) bool { return u.RepoLevel(r.ID) < core.LevelView })
-	httpx.OK(c, gin.H{"caps": capOptions, "apps": apps, "repos": repos})
+	httpx.OK(c, gin.H{"caps": capOptions, "apps": apps, "repos": repos, "projects": projects})
+}
+
+type projectOption struct {
+	ID           string             `json:"id"` // "" when only some of its environments can be given
+	Name         string             `json:"name"`
+	Environments []core.Environment `json:"environments"`
+}
+
+func (s *Service) projectOptions(ctx context.Context, u *core.Principal) ([]projectOption, error) {
+	all, err := s.store.Projects(ctx)
+	out := []projectOption{}
+	for _, p := range all {
+		o := projectOption{Name: p.Name, Environments: []core.Environment{}}
+		if u.ProjectLevel(p.ID) >= core.LevelView {
+			o.ID = p.ID
+		}
+		for _, e := range p.Environments {
+			if u.EnvironmentLevel(e) >= core.LevelView {
+				o.Environments = append(o.Environments, e)
+			}
+		}
+		if o.ID != "" || len(o.Environments) > 0 {
+			out = append(out, o)
+		}
+	}
+	return out, err
 }

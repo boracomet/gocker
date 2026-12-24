@@ -312,6 +312,15 @@ func (f *fakeCode) Give(_ context.Context, id, user, app string) error {
 	f.apps[app] = id
 	return nil
 }
+func (f *fakeCode) Copy(_ context.Context, from, to, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.apps[from] == "" {
+		return core.Conflict("code_missing", core.T("missing", "eksik"))
+	}
+	f.apps[to] = f.apps[from]
+	return nil
+}
 func (f *fakeCode) Unpack(_ context.Context, app, dir string, log io.Writer) (core.Commit, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

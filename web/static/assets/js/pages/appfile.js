@@ -26,7 +26,7 @@ export function appFileCard(a) {
         : [h('p', { class: 'muted' }, a.rootDir ? t('Save this as gocker.yaml in the folder {0} of your code.', 'Bunu kodunuzdaki {0} klasörüne gocker.yaml adıyla kaydedin.', a.rootDir) : t('Save this as gocker.yaml at the top of your code.', 'Bunu kodunuzun en üst klasörüne gocker.yaml adıyla kaydedin.')),
           h('textarea', { class: 'input mono', rows: Math.min(18, text.split('\n').length + 1), readonly: true, 'aria-label': 'gocker.yaml', value: text }),
           h('div', null, btn(t('Copy', 'Kopyala'), () => copy(text), { icon: 'copy', kind: 's' }))],
-      hidden.length > 0 && h('p', { class: 'small muted' }, t('These variables stay in the panel, because they are secret or shared: {0}', 'Şu değişkenler gizli ya da ortak olduğu için panelde kalır: {0}', hidden.join(', ')))), { wide: true });
+      hidden.length > 0 && h('p', { class: 'small muted' }, t('These variables stay in the panel, because they are secret, shared or from the project: {0}', 'Şu değişkenler gizli, ortak ya da projeden geldiği için panelde kalır: {0}', hidden.join(', ')))), { wide: true });
   };
   return card(t('Settings in the code', 'Ayarlar kodun içinde'), h('div', { class: 'between' },
     h('p', { class: 'muted' }, a.fromFile.length > 0

@@ -80,7 +80,7 @@ func (s *Service) connection(ctx context.Context, app core.App, reveal bool) ([]
 	if !ok {
 		return none, nil
 	}
-	env, err := s.st.Env(ctx, app.ID)
+	env, err := s.st.StartEnv(ctx, app)
 	if err != nil {
 		return nil, err
 	}

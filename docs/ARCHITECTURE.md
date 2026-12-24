@@ -29,7 +29,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
-| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, domains, redirects, crash watching |
+| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
@@ -77,6 +77,12 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
 
+## Names and certificates
+
+A host is looked up in the table of the proxy as it is, then with its first part replaced by a star. A star never covers a name under which the panel is opened, because browsers would send the panel's cookies to the app.
+
+A name gets its certificate over port 80, or through a DNS record when its domain is at the connected Cloudflare account. A name with a star can only use the second way. The names that apps get by themselves (`internal/deploy/address.go`) share the certificate of `*.<that name>` whenever it can be had, which spares the few that the authority gives out per week and keeps the names of apps out of the public lists. When names begin to share one, the certificate from before stays in use until the new one is there.
+
 ## Several machines
 
 The panel stays one program on one machine. A server needs SSH and Docker, nothing of Gocker. The panel keeps one SSH connection per server, speaks the Docker API through it, and remembers the server's key, so another machine in between is noticed. Visitors either come to the server itself, where a small container of ours holds the ports 80 and 443 and gets its routes from the panel, or through the panel's machine.
@@ -90,5 +96,7 @@ Every panel writes a number (its turn) to its servers. When a panel moves to ano
 ## Access
 
 A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak (exception: notification channels, which whoever has `alerts.manage` chooses). Lists contain only what the role may see. Whoever created an app manages it while their role may still create such apps. `core.Principal.LevelOn` is the only place that decides this.
+
+A grant can also be on a project or on one of its environments; it covers the apps in it, also later ones, and `manage` opens its variables. So whoever moves an app into an environment needs *manage* there, and nobody can lose or gain an app by moving it without that right.
 
 Built-in roles: `owner`, `admin`, `developer`, `viewer` (seeded in `internal/store`). Only an owner may create, change or remove an owner. Nobody can hand out a capability or grant they do not have, or change their own role. The last owner cannot be removed or disabled.

@@ -27,6 +27,7 @@ const (
 type AppView struct {
 	core.App
 	Level    core.Level       `json:"level"`
+	In       string           `json:"in"` // the names of its project and environment, "" when it is in none
 	URL      string           `json:"url"`
 	LocalURL string           `json:"localUrl"`
 	State    string           `json:"state"`
@@ -93,10 +94,14 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	for _, d := range ready {
 		waiting[d.AppID] = d
 	}
+	in, err := s.placeNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	targets := s.snapshotTargets()
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
+		v := AppView{App: a, Level: p.LevelOn(a), In: in[a.EnvironmentID], RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
 		g := guards[a.ID]
 		v.Guarded, v.Paused = g.Lock != nil || len(g.From) > 0, notices[a.ID].On
 		if v.Domains == nil {
@@ -172,7 +177,7 @@ func (s *Service) sentCode(ctx context.Context) (map[string]*sentCode, error) {
 func standing(d core.Domain, web bool) int {
 	_, fromIP := ipInName(d.Host)
 	switch {
-	case d.Status != domainActive, d.Service != "" && web:
+	case d.Status != domainActive, d.Service != "" && web, core.IsStar(d.Host): // nobody can open a star
 		return 0
 	case d.Service != "":
 		return 1
@@ -321,7 +326,7 @@ func (s *Service) domainURL(app core.App, d core.Domain) string {
 	if d.Via == core.ViaTunnel {
 		return "https://" + d.Host
 	}
-	if s.direct(app) {
+	if s.straight(app, d) {
 		if d.HTTPS {
 			return "https://" + d.Host
 		}

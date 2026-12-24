@@ -14,6 +14,8 @@ import { files } from './files.js';
 import { trialCard, tryFirst } from './trial.js';
 import { configCard } from './configs.js';
 import { appFileCard, fromFile, keepFromFile } from './appfile.js';
+import { allProjects, environmentField, givenList } from './projects.js';
+import { copyCard, copyNote } from './copy.js';
 import { lead } from './cloudflare.js';
 import { guardCard, noticeCard } from './visitors.js';
 import { hurried, releaseCard, waitingNote } from './release.js';
@@ -66,11 +68,11 @@ export default async function app({ params, signal, refresh }) {
   const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && (a.driver === 'docker' || (multi && !locked)) && ['terminal', t('Terminal', 'Terminal'), base + '/terminal'], manage && a.driver === 'docker' && ['files', t('Files', 'Dosyalar'), base + '/files'], manage && (a.driver === 'docker' || (multi && !locked && a.compose.service)) && ['tasks', t('Tasks', 'Görevler'), base + '/tasks'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], (a.web || multi) && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && a.source === 'git' && ['scan', t('Code scan', 'Kod taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
   let bar = strip();
   const top = [
-    head(a.name, null, [
+    head(a.name, a.in || null, [
       opens() && running && published && btn(t('Open', 'Aç'), null, { href: a.url, target: '_blank', icon: 'open' }),
       a.source === 'upload' && manage && !locked && btn(t('Send new code', 'Yeni kod gönder'), newCode, { kind: 'primary', icon: 'upload' }),
       use && data.canTry && !a.trial && btn(t('Try first', 'Önce dene'), async () => { const d = await tryFirst(a); if (d) go(`/apps/${id}/versions/${d.id}`); }, { icon: 'flow' }),
-      use && btn(a.trial ? t('Try the newest', 'En yenisini dene') : a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: a.trial || (a.source === 'upload' && manage && !locked) ? '' : 'primary', icon: 'rocket' }),
+      use && btn(a.trial ? t('Try the newest', 'En yenisini dene') : !a.latest ? t('Publish', 'Yayınla') : a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: a.trial || (a.source === 'upload' && manage && !locked) ? '' : 'primary', icon: 'rocket' }),
     ].filter(Boolean), ['#/apps', t('Apps', 'Uygulamalar')]),
     bar,
   ];
@@ -202,12 +204,13 @@ export default async function app({ params, signal, refresh }) {
   }
 
   async function variables() {
-    const [{ items, fromFile: said }, { items: shared }] = await Promise.all([get(`/apps/${id}/env`, { signal }), can('settings.manage') ? get('/variables', { signal }) : { items: [] }]), building = a.source === 'git' && a.driver === 'docker', given = said.filter((v) => !items.some((i) => i.key === v.key)), editor = envEditor(items, true, building, shared), msg = h('div');
-    return h('div', { class: 'stack' }, msg, h('section', { class: 'card' }, h('p', { class: 'muted', style: 'margin-bottom:1rem' }, t('Settings your app reads when it starts, such as passwords and keys. Stored encrypted; secret ones are never shown again.', 'Uygulamanızın başlarken okuduğu ayarlar: parolalar, anahtarlar gibi. Şifreli saklanır, gizli olanlar bir daha gösterilmez.')),
+    const [{ items, fromFile, given: placed, reaches }, { items: shared }] = await Promise.all([get(`/apps/${id}/env`, { signal }), can('settings.manage') ? get('/variables', { signal }) : { items: [] }]), building = a.source === 'git' && a.driver === 'docker', has = (list, v) => list.some((i) => i.key === v.key), outer = placed.filter((v) => !has(items, v)), given = fromFile.filter((v) => !has(items, v) && !has(placed, v)), editor = envEditor(items, true, building, shared), msg = h('div');
+    return h('div', { class: 'stack' }, msg, copyNote(a, reaches), h('section', { class: 'card' }, h('p', { class: 'muted', style: 'margin-bottom:1rem' }, t('Settings your app reads when it starts, such as passwords and keys. Stored encrypted; secret ones are never shown again.', 'Uygulamanızın başlarken okuduğu ayarlar: parolalar, anahtarlar gibi. Şifreli saklanır, gizli olanlar bir daha gösterilmez.')),
       building && h('details', { class: 'small', style: 'margin-bottom:1rem' }, h('summary', null, t('Does the build need a secret, such as a key for private packages?', 'Hazırlama sırasında gizli bir değer mi gerekiyor, örneğin özel paketlerin anahtarı?')), h('div', { class: 'stack-s muted' },
         h('p', null, t('Choose “While building too” next to it. It is there while packages are installed and the app is built, and leaves no trace in the finished image. But the code that is built can read it, so choose only what is needed.', 'Yanındaki “Hazırlanırken de” seçeneğini işaretleyin. Değer, paketler kurulurken ve uygulama hazırlanırken kullanılır, bitmiş imajda iz bırakmaz. Ama hazırlanan kod onu okuyabilir; bu yüzden yalnızca gerekeni seçin.')),
         h('p', null, t('With your own Dockerfile, write this where a command needs it:', 'Kendi Dockerfile’ınızı kullanıyorsanız, gereken komutta şunu yazın:')), h('code', { class: 'break' }, 'RUN --mount=type=secret,id=NPM_TOKEN NPM_TOKEN="$(cat /run/secrets/NPM_TOKEN)" npm ci'))),
-      given.length > 0 && h('div', { class: 'stack-s', style: 'margin-bottom:1rem' }, h('p', { class: 'muted' }, t('These come from gocker.yaml in the code. To use another value, add one with the same name below.', 'Bunlar koddaki gocker.yaml dosyasından geliyor. Başka bir değer kullanmak için aşağıya aynı adla bir tane ekleyin.')), h('div', { class: 'list' }, given.map((v) => h('div', null, h('span', { class: 'mono break grow' }, v.key, ' = ', v.value))))),
+      givenList(outer, [t('These come from the project {0}. To use another value in this app, add one with the same name below.', 'Bunlar {0} projesinden geliyor. Bu uygulamada başka bir değer kullanmak için aşağıya aynı adla bir tane ekleyin.', a.in), ' ', h('a', { href: '#/projects' }, t('See the project', 'Projeyi gör'))]),
+      givenList(given, t('These come from gocker.yaml in the code. To use another value, add one with the same name below.', 'Bunlar koddaki gocker.yaml dosyasından geliyor. Başka bir değer kullanmak için aşağıya aynı adla bir tane ekleyin.')),
       locked ? h('div', { class: 'stack' }, readOnly(editor.el), lockedNote())
         : form({ onsubmit: async () => { const r = await put(`/apps/${id}/env`, { items: editor.get() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, editor.el)));
   }
@@ -224,7 +227,7 @@ export default async function app({ params, signal, refresh }) {
       return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
     };
     // Only the server knows the proxy's ports: a.url is right for the first name that works, and so for others of the same kind.
-    const href = (d) => { if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
+    const href = (d) => { if (d.host.startsWith('*.')) return ''; if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
     const answer = (d) => {
       const r = checked.get(d.id);
       if (!r || (d.lastError && d.lastError !== tx(r.message))) return d.lastError; // something newer happened
@@ -295,7 +298,7 @@ export default async function app({ params, signal, refresh }) {
         text.textContent = covered && way ? '' : !name ? t('Under one of your domains at Cloudflare ({0}) Gocker does the rest by itself.', 'Cloudflare’deki alan adlarınızdan birinin altında ({0}) gerisini Gocker kendisi yapar.', zones.join(', ')) : byHand;
       };
       show();
-      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, via, own, to);
+      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.')), via, own, to);
     }
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again
@@ -350,11 +353,12 @@ export default async function app({ params, signal, refresh }) {
     tell();
     const fixed = locked || a.fromFile.includes('volumes');
     const configs = manage && !multi && await configCard(id, { proc, locked, lockedNote, saved: (need) => need && needsPublish(msg) }, signal);
-    const rules = manage && await releaseCard(id, signal);
+    const rules = manage && await releaseCard(id, signal), projects = await allProjects(signal);
     const [moving, old, file, parts] = manage && !proc ? await Promise.all([movingCard(), leftCard(), fileCard(msg), multi ? get(`/apps/${id}/services`, { signal }).then((r) => r.items).catch(() => []) : null]) : [];
     return h('div', { class: 'stack-l' }, msg,
       h('section', { class: 'card' }, keepFromFile(a, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, { ...(multi ? several(v) : v), tags: v.tags.split(',') }); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
         h('div', { class: 'cols' }, field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }), field('tags', t('Tags', 'Etiketler'), { value: a.tags.join(', '), placeholder: t('shop, client A', 'mağaza, müşteri A'), help: t('For finding apps in the list. Separate them with commas.', 'Uygulamaları listede bulmak için. Virgülle ayırın.') })),
+        !locked && environmentField(projects, a.environmentId),
         git ? h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: a.branch, mono: true, disabled: locked }), field('rootDir', t('Folder', 'Klasör'), { value: a.rootDir, mono: true, disabled: locked, placeholder: t('top of the repository', 'deponun en üstü') })) : code ? field('rootDir', t('Folder', 'Klasör'), { value: a.rootDir, mono: true, disabled: locked, placeholder: t('top of the folder you send', 'gönderdiğiniz klasörün en üstü') }) : !multi && field('image', t('Image', 'İmaj'), { value: a.image, mono: true, help: a.source === 'image' && publicOnly() }),
         git && check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), a.autoDeploy),
         multi && code && field('composeFile', t('Compose file', 'Compose dosyası'), { value: a.compose.file, mono: true, disabled: locked, placeholder: 'compose.yaml', help: t('Only when it has another name, such as docker-compose.prod.yml.', 'Yalnızca adı farklıysa, örneğin docker-compose.prod.yml.') }),
@@ -370,7 +374,7 @@ export default async function app({ params, signal, refresh }) {
         a.web && !multi && (data.volumes.length === 0 || a.copies > 1) && field('copies', t('How many copies run', 'Kaç kopya çalışsın'), { type: 'number', min: 1, max: 10, value: a.copies, help: t('Several copies share the visitors and answer for each other when one fails. Only for apps that keep their data elsewhere, such as in a database. Limits count for each copy.', 'Birkaç kopya ziyaretçileri paylaşır, biri kapanırsa diğerleri yanıt verir. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için. Sınırlar her kopya için ayrı geçerlidir.') })))),
       file,
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), fixed ? h('div', { class: 'stack' }, h('div', null, vols, where), locked ? lockedNote() : fromFile()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),
-      manage && code && !multi && appFileCard(a), configs, rules, moving, old,
+      manage && code && !multi && appFileCard(a), configs, rules, manage && !locked && !kin && can('apps.create') && copyCard(a, projects), moving, old,
       card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: !kin && (multi || data.volumes.length > 0) && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
   }
 

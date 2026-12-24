@@ -140,7 +140,7 @@ func (s *Service) Prove(ctx context.Context, host, text string) (undo func(), er
 	if !ok || c == nil {
 		return nil, errNotCovered
 	}
-	name := "_acme-challenge." + host
+	name := "_acme-challenge." + strings.TrimPrefix(host, "*.") // the same for a name with a star
 	id, err := c.addRecord(ctx, z.ID, record{Type: "TXT", Name: name, Content: `"` + text + `"`, TTL: 60, Comment: s.sign()})
 	if err != nil {
 		return nil, known(err)

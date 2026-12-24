@@ -172,7 +172,28 @@ CREATE TABLE app_releases ( -- who lets new versions go live, and when none does
 ALTER TABLE deployments ADD COLUMN waits_for TEXT NOT NULL DEFAULT ''; -- of a version that is ready but not live yet
 ALTER TABLE deployments ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE deployments ADD COLUMN in_freeze INTEGER NOT NULL DEFAULT 0; -- it may go live although no version does right now
-CREATE INDEX deployments_waiting ON deployments(app_id) WHERE status='waiting';`
+CREATE INDEX deployments_waiting ON deployments(app_id) WHERE status='waiting';
+CREATE TABLE projects ( -- apps that belong together
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE environments ( -- the places where the apps of a project run, such as the live one and one for tests
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL
+) STRICT;
+CREATE INDEX environments_project ON environments(project_id);
+ALTER TABLE apps ADD COLUMN environment_id TEXT NOT NULL DEFAULT ''; -- '' = in no project
+CREATE TABLE new_grants (
+  role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('app','repo','project','environment')), target_id TEXT NOT NULL,
+  level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 3),
+  PRIMARY KEY (role_id, kind, target_id)
+) STRICT;
+INSERT INTO new_grants (role_id, kind, target_id, level) SELECT role_id, kind, target_id, level FROM role_grants;
+DROP TABLE role_grants;
+ALTER TABLE new_grants RENAME TO role_grants;
+CREATE TABLE group_env ( -- variables that every app in a project or an environment gets
+  owner TEXT NOT NULL, key TEXT NOT NULL, value_enc TEXT NOT NULL, secret INTEGER NOT NULL, build INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (owner, key)
+) STRICT;`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

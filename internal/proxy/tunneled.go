@@ -24,7 +24,7 @@ func (p *Proxy) Tunneled(appID string) http.Handler {
 // TunneledNames answers for every name that leads through the permanent tunnel, and for no other.
 func (p *Proxy) TunneledNames() http.Handler {
 	return p.behindTunnel(func(t *table, r *http.Request) *place {
-		if to := t.hosts[cleanHost(r.Host)]; to != nil && to.tunnel {
+		if to := p.find(t, cleanHost(r.Host)); to != nil && to.tunnel {
 			return to
 		}
 		return nil

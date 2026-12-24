@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,3 +101,38 @@ func TestSecretSettingAndReopen(t *testing.T) {
 }
 
 func mkdir(d string) error { return os.MkdirAll(d, 0o700) }
+
+// Rights that were given before roles could be for projects stay as they were.
+func TestGrantsSurviveTheUpdate(t *testing.T) {
+	dir := t.TempDir()
+	box, _ := secret.Open(dir, "")
+	file := filepath.Join(dir, "g.db")
+	db, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range append(slices.Clone(migrations[:3]), `PRAGMA user_version = 3`,
+		`INSERT INTO roles (id, name, caps, created_at) VALUES ('role_1','Team','[]',1)`,
+		`INSERT INTO role_grants (role_id, kind, target_id, level) VALUES ('role_1','app','*',1), ('role_1','repo','repo_1',3)`) {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	s, err := Open(file, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var got string
+	if err := s.DB.QueryRow(`SELECT group_concat(kind || target_id || level, ' ') FROM role_grants WHERE role_id = 'role_1'`).Scan(&got); err != nil || got != "app*1 reporepo_13" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := s.DB.Exec(`DELETE FROM roles WHERE id = 'role_1'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM role_grants WHERE role_id = 'role_1'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d grants of a role that is gone, %v", n, err)
+	}
+}
