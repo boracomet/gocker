@@ -67,6 +67,8 @@ type Service struct {
 	run    context.Context // while Run works
 	wg     sync.WaitGroup
 	looked time.Time // when somebody last had the page open
+
+	turn int // see core.SettingTurn
 }
 
 // Row is a server as it is stored.
@@ -117,6 +119,9 @@ type point struct {
 // New reads the servers, so that apps on them can be looked after from the first moment.
 func New(o Options) (*Service, error) {
 	s := &Service{o: o, st: o.Store, all: map[string]*server{}}
+	if _, err := s.st.Setting(context.Background(), core.SettingTurn, &s.turn); err != nil {
+		return nil, err
+	}
 	rows, err := s.rows(context.Background())
 	if err != nil {
 		return nil, err
@@ -154,6 +159,9 @@ func (r Row) target() target { return target{r.Host, r.Port, r.User, r.HostKey} 
 func (s *Service) add(r Row) *server {
 	v := &server{row: r, cpu: -1, wake: make(chan struct{}, 1)}
 	v.link = newLink(r.target(), v.name, s.key)
+	s.mu.Lock()
+	v.link.turn = s.turn
+	s.mu.Unlock()
 	v.drv = runtime.NewDocker(runtime.DockerOptions{
 		Dir: filepath.Join(s.o.DataDir, "servers", r.ID), Logins: s.o.Logins,
 		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket,
@@ -261,6 +269,11 @@ func (s *Service) tend(ctx context.Context, v *server) {
 func (s *Service) check(ctx context.Context, v *server) {
 	f, err := v.link.probe(ctx)
 	var engine core.DriverStatus
+	if err == nil && v.link.behind(f) {
+		if err := v.link.claim(ctx); err != nil {
+			slog.Warn("the server does not remember that this panel looks after it", "err", err)
+		}
+	}
 	if err == nil {
 		if f.socket == "" {
 			engine = core.DriverStatus{Name: core.DriverDocker, Engine: "Docker", Problem: f.noEngine(v.name()).Message}

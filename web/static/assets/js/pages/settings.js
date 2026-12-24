@@ -8,6 +8,7 @@ import { portProblems } from '../parts.js';
 import { passwordField } from './gate.js';
 import cloudflare from './cloudflare.js';
 import logTargets from './logtargets.js';
+import { moveCard } from './move.js';
 import { possible, elsewhere, create, use } from '../passkey.js';
 
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
@@ -213,13 +214,16 @@ export default async function settings({ params, signal, refresh }) {
   }
 
   async function panelTab() {
-    const [sec, proxy, drivers, oidc, fresh] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal })]);
+    const [sec, proxy, drivers, oidc, fresh, move] = await Promise.all([get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal }), can('*') && get('/backups/move', { signal })]);
+    const [came, leave] = move?.possible ? moveCard(move, signal) : [];
     return h('div', { class: 'stack-l' },
+      came,
       fresh && versionCard(fresh),
       card(t('Sign-in rules', 'Giriş kuralları'), form({ class: 'narrow', onsubmit: async (v) => { await put('/settings/security', { requireTwoFactor: v.requireTwoFactor, checkBreaches: v.checkBreaches, sessionDays: v.sessionDays }); toast(t('Saved', 'Kaydedildi')); await reloadMe(); refresh(); } }, field('requireTwoFactor', t('Who must use two-step sign-in', 'Kimler iki adımlı giriş kullanmak zorunda'), { value: sec.requireTwoFactor, options: [['off', t('nobody', 'kimse')], ['admins', t('owners and administrators', 'sahipler ve yöneticiler')], ['everyone', t('everybody', 'herkes')]] }), check('checkBreaches', t('Refuse passwords that leaked elsewhere', 'Başka yerlerde sızmış parolaları reddet'), sec.checkBreaches, t('Asks haveibeenpwned.com with only the first 5 characters of a scrambled form. The password itself never leaves this machine.', 'haveibeenpwned.com’a parolanın karıştırılmış halinin yalnızca ilk 5 karakteriyle sorulur. Parolanın kendisi bu makineden çıkmaz.')), field('sessionDays', t('Stay signed in for (days)', 'Oturum kaç gün açık kalsın'), { type: 'number', min: 1, max: 90, value: sec.sessionDays }))),
       card(t('Sign in with another account', 'Başka bir hesapla giriş'), provider(oidc)),
       card(t('Certificates for https', 'https sertifikaları'), h('div', { class: 'stack' }, portProblems(proxy.httpProblem, proxy.httpsProblem), h('dl', { class: 'kv' }, h('dt', null, 'http'), h('dd', { class: 'mono break' }, proxy.http), h('dt', null, 'https'), h('dd', { class: 'mono break' }, proxy.https)), form({ class: 'narrow', onsubmit: async (v) => { await put('/proxy', v); toast(t('Saved', 'Kaydedildi')); } }, field('email', t("E-mail for Let's Encrypt", "Let's Encrypt için e-posta"), { type: 'email', value: proxy.email, help: t("Optional. Let's Encrypt no longer writes when a certificate is about to end. Gocker tells you when it cannot renew one: choose that event under Notifications.", "İsteğe bağlı. Let's Encrypt artık süresi dolmak üzere olan sertifikalar için yazmıyor. Gocker birini yenileyemezse size bildirir: bu olayı Bildirimler bölümünde seçin.") })), proxy.certificates?.length > 0 && h('div', { class: 'list' }, proxy.certificates.map((c) => h('div', { style: 'padding-inline:0' }, icon('lock'), h('div', { class: 'grow break' }, c.host, c.error && h('div', { class: 'small muted' }, c.error)), c.error ? status('bad', t('Problem', 'Sorun var')) : h('span', { class: 'small muted' }, t('until {0}', 'bitiş: {0}', dateTime(c.expiresAt)))))))),
       card(t('Where apps can run', 'Uygulamalar nerede çalışabilir'), h('div', { class: 'stack' }, drivers.items.map((d) => h('div', null, h('div', { class: 'between' }, h('strong', null, d.name === 'docker' ? t('In containers', 'Konteynerlerde') : t('Directly on this machine', 'Doğrudan bu makinede')), d.available ? status('ok', [d.engine, d.version].filter(Boolean).join(' ')) : status('warn', t('Not available', 'Kullanılamıyor'))), !d.available && h('p', { class: 'small muted' }, tx(d.problem), ' ', tx(d.fix), ' ', d.helpUrl && h('a', { href: d.helpUrl, target: '_blank', rel: 'noopener' }, t('Help', 'Yardım'))))))),
+      leave,
       !fresh && h('p', { class: 'small muted' }, `Gocker ${state.info.version} · ${state.info.os}/${state.info.arch}`));
   }
 }

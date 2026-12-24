@@ -107,12 +107,28 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	next, err := panel(ctx, cfg, guard)
-	if ctx.Err() != nil {
-		return err // somebody stops Gocker, so nothing takes over
+	for {
+		if err := backup.Land(ctx, cfg.DataDir, cfg.Source()); err != nil {
+			slog.Error("the panel that was sent here could not be put in place", "err", err)
+		}
+		if since, yes := backup.Resting(cfg.DataDir); yes {
+			if err := rest(ctx, cfg, since); err != nil || ctx.Err() != nil {
+				return err
+			}
+			continue
+		}
+		next, err := panel(ctx, cfg, guard)
+		if ctx.Err() != nil {
+			return err // somebody stops Gocker, so nothing takes over
+		}
+		if !errors.Is(err, errAgain) {
+			return guard.End(next, err)
+		}
 	}
-	return guard.End(next, err)
 }
+
+// errAgain ends the panel so that it starts anew: it was moved here, or to another computer.
+var errAgain = errors.New("the panel starts again")
 
 // panel runs everything until ctx ends. next is the version that shall take over, when that is why it ended.
 func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *update.Next, err error) {
@@ -229,7 +245,10 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
-	copies := backup.New(backup.Options{Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm()})
+	copies := backup.New(backup.Options{
+		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(),
+		Again: func() { replace(nil, errAgain) }, Newcomer: people.Newcomer, Arrived: apps.LeadHere,
+	})
 
 	busy := func() core.Text {
 		switch {
