@@ -44,7 +44,7 @@ type world struct {
 	people map[string]*core.Principal
 }
 
-var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond, wake: 50 * time.Millisecond}
+var quick = timings{again: time.Millisecond, stopLimit: 20 * time.Millisecond, startLimit: 5 * time.Second, startTries: 3, bootLimit: 20 * time.Millisecond, stall: 10 * time.Second, silence: 5 * time.Second, retry: time.Millisecond, leave: time.Millisecond, look: time.Millisecond, wake: 50 * time.Millisecond, moment: time.Hour}
 
 func openStore(t *testing.T, dir, passphrase string) *store.Store {
 	t.Helper()

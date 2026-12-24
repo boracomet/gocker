@@ -128,31 +128,14 @@ func (s *Service) provePanel(ctx context.Context, f io.ReadSeeker, r record) (co
 
 // proveDump lets a database that was only started for this read a dump.
 func (s *Service) proveDump(ctx context.Context, f *os.File, m *manifest, app core.App) (core.Text, error) {
-	drv, err := s.driver(app)
-	if err != nil {
-		return core.Text{}, err
-	}
-	box, ok := drv.(interface {
-		core.Execer
-		core.Sandboxer
-	})
-	dep, known := s.o.Deployer.(sparer)
-	if !ok || !known {
-		return core.Text{}, errNoDriver
-	}
 	if err := s.need(s.folder, 2*m.size()); err != nil {
 		return core.Text{}, err
 	}
-	spec, err := dep.Spare(ctx, app)
-	if err != nil {
-		return core.Text{}, err
-	}
-	id, drop, err := box.Sandbox(ctx, spec)
+	d, drop, err := s.spareServer(ctx, app, m.App.Engine, "")
 	if err != nil {
 		return core.Text{}, err
 	}
 	defer drop()
-	d := &server{engines[m.App.Engine], m.App.Engine, app, box, id}
 	if err := s.awake(ctx, d); err != nil {
 		return core.Text{}, err
 	}
@@ -182,6 +165,35 @@ func (s *Service) proveDump(ctx context.Context, f *os.File, m *manifest, app co
 		tables += n
 	}
 	return join(textDumpLoaded, core.Tf("Tables: %d.", "Tablo: %d.", tables)), nil
+}
+
+// spareServer starts an empty copy of a database that has no network. Until drop is called it is there for us alone.
+// With a command it does that instead of starting its database.
+func (s *Service) spareServer(ctx context.Context, app core.App, engine, command string) (d *server, drop func(), err error) {
+	drv, err := s.driver(app)
+	if err != nil {
+		return nil, nil, err
+	}
+	box, ok := drv.(interface {
+		core.Execer
+		core.Sandboxer
+	})
+	dep, known := s.o.Deployer.(sparer)
+	if !ok || !known {
+		return nil, nil, errNoDriver
+	}
+	spec, err := dep.Spare(ctx, app)
+	if err != nil {
+		return nil, nil, err
+	}
+	if command != "" {
+		spec.App.RunCmd = command
+	}
+	id, drop, err := box.Sandbox(ctx, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &server{recipe: engines[engine], engine: engine, app: app, drv: box, id: id}, drop, nil
 }
 
 // awake waits until a new database takes commands. While it sets itself up it answers for a moment, ends and starts

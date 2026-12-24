@@ -397,6 +397,17 @@ Both need *manage* on the app and *confirm*, and a running container (409 `no_co
 
 Every route with an ID also needs *manage* on that backup's app, or `*` for a panel backup; otherwise it answers 404. Backups of a deleted app belong to `*`. `error` is a sentence in the person's language and can also be a note on a finished backup. Refusals are 409 with a code such as `backup_busy`, `no_storage`, `no_space`, `volume_missing`, `backup_damaged`.
 
+### Back to a moment
+
+For PostgreSQL from the catalogue, version 13 or newer. All *(backups.manage)*, and *manage* on the app; otherwise 404.
+
+| Route | Body → answer |
+|---|---|
+| `GET /backups/moments` | → `{items: [{id, name, on: bool, days, size, spans: [{from, until}], problem}]}`: every PostgreSQL of the catalogue that the person may manage. One can go back to any time in `spans`; it is empty until the first full copy is complete |
+| `PUT /backups/moments/:app` | `{days: 1-30}` turns it on, or changes how far back → `{item}`. 409 `start_first`, `old_postgres`, `wal_level`, `tablespaces`, `follows_another`, `not_postgres` |
+| `DELETE /backups/moments/:app` *confirm* | turns it off and deletes what was stored for it; backups stay |
+| `POST /backups/moments/:app` | `{at, back?: bool}` sets the moment up in a copy and makes a backup of it, in the background → `{item}`. With `back` *(confirm)* that backup is put back at once, the same way as `POST /backups/:id/restore`. 400 `no_such_moment` |
+
 ### Copies elsewhere
 
 All *(`*`)*, because the panel's own backup goes there with every secret in it. Copies are encrypted with a passphrase before they leave the machine.

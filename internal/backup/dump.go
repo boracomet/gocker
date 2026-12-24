@@ -168,6 +168,7 @@ type server struct {
 	app    core.App
 	drv    core.Execer
 	id     string // of the container
+	user   string // who runs the commands, "" = that of the image
 }
 
 // serverOf returns errNoDump for everything that is not a running database of the catalogue.
@@ -190,7 +191,7 @@ func (s *Service) serverOf(ctx context.Context, app core.App) (*server, error) {
 	}
 	for _, in := range all {
 		if in.AppID == app.ID && in.DeploymentID == app.CurrentID && in.Running {
-			return &server{r, app.TemplateID, app, x, in.ID}, nil
+			return &server{recipe: r, engine: app.TemplateID, app: app, drv: x, id: in.ID}, nil
 		}
 	}
 	return nil, errNoDump
@@ -206,7 +207,7 @@ func (e *scriptError) Error() string { return fmt.Sprintf("exit code %d: %s", e.
 
 func (d *server) run(ctx context.Context, script string, env []string, in io.Reader, out io.Writer) error {
 	said := &tail{max: 2000}
-	code, err := d.drv.Exec(ctx, d.id, core.ExecSpec{Cmd: []string{"sh", "-c", script}, Env: env, Stdin: in, Stdout: out, Stderr: said})
+	code, err := d.drv.Exec(ctx, d.id, core.ExecSpec{Cmd: []string{"sh", "-c", script}, Env: env, User: d.user, Stdin: in, Stdout: out, Stderr: said})
 	if err == nil && code != 0 {
 		err = &scriptError{code, strings.TrimSpace(string(said.b))}
 	}

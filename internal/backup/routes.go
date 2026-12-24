@@ -22,6 +22,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	g.POST("/upload", s.o.Confirm, s.receive)
 	s.remoteRoutes(g)
 	s.moveRoutes(open, g)
+	s.momentRoutes(g)
 	g.GET("/:id/download", s.o.Confirm, s.download)
 	g.POST("/:id/restore", s.o.Confirm, s.restore)
 	g.POST("/:id/try", s.tryOut)
