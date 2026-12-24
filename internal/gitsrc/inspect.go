@@ -78,8 +78,8 @@ func (s *Service) removeLeftovers() {
 
 func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (Detected, error) {
 	return s.lookInto(sub, func(dir string, o treeOptions) (treeNotes, error) {
-		_, note, err := s.download(ctx, r, branch, "", dir, o, func(string) {})
-		return note, err
+		_, p, err := s.download(ctx, r, branch, "", dir, o, func(string) {})
+		return p.note, err
 	})
 }
 

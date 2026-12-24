@@ -346,6 +346,26 @@ func (g *github) contains(ctx context.Context, token, full, branch, sha string) 
 	return c.Status == "ahead" || c.Status == "identical", err
 }
 
+// submodule returns the commit that a project names for the submodule in the folder name, "" when there is none.
+// The archives of GitHub only hold an empty folder in its place.
+func (g *github) submodule(ctx context.Context, token, full, sha, name string) (string, error) {
+	var raw json.RawMessage // a list when it is a normal folder
+	_, _, err := g.do(ctx, call{path: repoPath(full, "/contents/"+escapeRef(name)+"?ref="+sha), token: token, need: needContents, out: &raw})
+	if apiStatus(err) == http.StatusNotFound {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	var c struct{ Type, SHA string }
+	if json.Unmarshal(raw, &c) != nil || c.Type != "submodule" {
+		return "", nil
+	}
+	if !validSHA(c.SHA) {
+		return "", errGitHubOdd.With(errors.New("no commit of the submodule in the answer"))
+	}
+	return c.SHA, nil
+}
+
 // archive opens the .tar.gz of one commit. GitHub sends us on to another host for the
 // download; the address it gives is enough there, so the token is not sent along.
 func (g *github) archive(ctx context.Context, token, full, sha string) (io.ReadCloser, error) {

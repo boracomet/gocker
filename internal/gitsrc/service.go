@@ -65,7 +65,11 @@ type Service struct {
 	inspectDir string // holds temporary checkouts and nothing else, "" = the system's temporary folder
 	sweep      sync.Once
 
+	largeDir string       // keeps large files of Git LFS, "" = nowhere
+	largeUse sync.RWMutex // read: files in it are in use; write: some of them are removed
+
 	following sync.Mutex // for changes of settingFollow
+	allowing  sync.Mutex // for changes of settingMayRead
 
 	mu       sync.Mutex
 	deployer core.Deployer
@@ -92,7 +96,7 @@ func New(o Options) *Service {
 		tokens:    map[string]appToken{},
 	}
 	if o.DataDir != "" {
-		s.inspectDir, s.uploadDir = filepath.Join(o.DataDir, "inspect"), filepath.Join(o.DataDir, "uploads")
+		s.inspectDir, s.uploadDir, s.largeDir = filepath.Join(o.DataDir, "inspect"), filepath.Join(o.DataDir, "uploads"), filepath.Join(o.DataDir, "lfs")
 	}
 	api := &http.Transport{
 		Proxy:             http.ProxyFromEnvironment,

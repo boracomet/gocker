@@ -31,7 +31,22 @@ func (s *Service) listRepos(c *gin.Context) {
 }
 
 func (s *Service) getRepo(c *gin.Context, r repoRow) {
-	httpx.OK(c, gin.H{"item": r.view(httpx.User(c)), "webhook": s.webhookInfo(r)})
+	v, err := s.fullView(c.Request.Context(), r, httpx.User(c))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"item": v, "webhook": s.webhookInfo(r)})
+}
+
+func (s *Service) fullView(ctx context.Context, r repoRow, p *core.Principal) (repoView, error) {
+	v := r.view(p)
+	if v.Level < core.LevelManage {
+		return v, nil
+	}
+	all, err := s.mayReadIDs(ctx)
+	v.MayRead = all[r.ID]
+	return v, err
 }
 
 // addRepo connects a repository, through an account or by its public address.
@@ -145,24 +160,40 @@ func (s *Service) findOnAccount(ctx context.Context, accountID, full string) (co
 
 func (s *Service) patchRepo(c *gin.Context, r repoRow) {
 	var in struct {
-		PollSeconds *int `json:"pollSeconds"`
+		PollSeconds *int      `json:"pollSeconds"`
+		MayRead     *[]string `json:"mayRead"`
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	if in.PollSeconds == nil || !slices.Contains([]int{0, 30, 60, 300, 900}, *in.PollSeconds) {
+	if (in.PollSeconds == nil && in.MayRead == nil) || (in.PollSeconds != nil && !slices.Contains([]int{0, 30, 60, 300, 900}, *in.PollSeconds)) {
 		httpx.Fail(c, core.Bad("pollSeconds", "poll_invalid", core.T("Please choose one of the offered intervals.", "Lütfen sunulan aralıklardan birini seçin.")))
 		return
 	}
 	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
-	if _, err := s.store.DB.ExecContext(ctx, `UPDATE repos SET poll_seconds=? WHERE id=?`, *in.PollSeconds, r.ID); err != nil {
+	noted := map[string]any{"name": r.FullName}
+	if in.MayRead != nil {
+		if err := s.setMayRead(ctx, p, r.ID, *in.MayRead); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		noted["mayRead"] = *in.MayRead
+	}
+	if in.PollSeconds != nil {
+		if _, err := s.store.DB.ExecContext(ctx, `UPDATE repos SET poll_seconds=? WHERE id=?`, *in.PollSeconds, r.ID); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		s.newInterval(r.ID)
+		r.PollSeconds, noted["pollSeconds"] = *in.PollSeconds, *in.PollSeconds
+	}
+	s.audit.Record(ctx, p, "repo.update", core.GrantRepo, r.ID, noted)
+	v, err := s.fullView(ctx, r, p)
+	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.newInterval(r.ID)
-	s.audit.Record(ctx, p, "repo.update", core.GrantRepo, r.ID, map[string]any{"name": r.FullName, "pollSeconds": *in.PollSeconds})
-	r.PollSeconds = *in.PollSeconds
-	httpx.OK(c, gin.H{"item": r.view(p)})
+	httpx.OK(c, gin.H{"item": v})
 }
 
 func (s *Service) deleteRepo(c *gin.Context, r repoRow) {

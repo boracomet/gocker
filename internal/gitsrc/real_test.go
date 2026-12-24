@@ -235,3 +235,42 @@ func TestRealGitHub(t *testing.T) {
 		}
 	}
 }
+
+// TestRealParts downloads public repositories with submodules or large files and looks whether everything came along:
+//
+//	GOCKER_PARTS_TEST="https://github.com/owner/name https://gitlab.com/owner/name" go test -v -run TestRealParts ./internal/gitsrc/
+func TestRealParts(t *testing.T) {
+	list := strings.Fields(os.Getenv("GOCKER_PARTS_TEST"))
+	if len(list) == 0 {
+		t.Skip("set GOCKER_PARTS_TEST to the addresses of public repositories")
+	}
+	b := newBench(t)
+	real := New(Options{Store: b.db, Audit: b.db})
+	b.s.gh, b.s.git, b.s.largeDir = real.gh, real.git, t.TempDir()
+	for _, address := range list {
+		var out struct{ Item repoView }
+		if c := b.call("POST", "/repos", fmt.Sprintf(`{"cloneUrl":%q}`, address), &out); c != 200 {
+			t.Errorf("%s: %d", address, c)
+			continue
+		}
+		var log bytes.Buffer
+		dir := t.TempDir()
+		if _, err := b.s.Checkout(t.Context(), out.Item.ID, "", "", dir, &log); err != nil {
+			t.Errorf("%s: %v\n%s", address, err, &log)
+			continue
+		}
+		files, size := 0, int64(0)
+		var names []string
+		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
+			if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+				rel, _ := filepath.Rel(dir, p)
+				files, size, names = files+1, size+fi.Size(), append(names, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if left := pointersIn(dir, names); len(left) > 0 || strings.Contains(log.String(), "Note:") {
+			t.Errorf("%s: %d placeholders are left", address, len(left))
+		}
+		t.Logf("%s: %d files, %d bytes\n%s", address, files, size, &log)
+	}
+}

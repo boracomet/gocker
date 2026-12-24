@@ -27,8 +27,6 @@ const (
 	peekFileBytes  = 1 << 20
 )
 
-var lfsPrefix = []byte("version https://git-lfs.github.com/spec/v1")
-
 // treeOptions limits what is written to disk.
 type treeOptions struct {
 	bytes   int64
@@ -41,10 +39,15 @@ type treeOptions struct {
 
 var fullTree = treeOptions{bytes: maxTreeBytes, entries: maxTreeEntries}
 
-// treeNotes tells about things in a repository that Gocker does not fetch.
+// treeNotes tells what a download did not bring, and how much it brought.
 type treeNotes struct {
-	submodules, lfs bool
-	hidden          bool // GitHub left files out of the download, as .gitattributes says
+	from     string            // the address it came from in the end
+	modules  map[string]string // folder → commit of the submodules; an archive of GitHub does not tell them
+	pointers []pointer         // files that only say which large file belongs in their place
+	hidden   bool              // GitHub left files out of the download, as .gitattributes says
+
+	bytes   int64
+	entries int
 }
 
 var (
@@ -113,9 +116,10 @@ func extract(r io.Reader, dir string, o treeOptions) (treeNotes, error) {
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
-		if x.o.bytes -= max(h.Size, 0); x.o.bytes < 0 {
+		if x.note.bytes += max(h.Size, 0); x.note.bytes > o.bytes {
 			return x.note, errTreeTooBig
 		}
+		x.note.entries++
 		if err := x.entry(h, tr); err != nil {
 			return x.note, err
 		}
@@ -133,9 +137,6 @@ func (x *extractor) entry(h *tar.Header, r io.Reader) error {
 	name, err := entryName(h.Name)
 	if err != nil || name == "" {
 		return err
-	}
-	if name == ".gitmodules" {
-		x.note.submodules = true
 	}
 	if x.o.peek && !nearTop(name, x.o.under) {
 		return nil
@@ -274,12 +275,14 @@ func (x *extractor) file(name string, h *tar.Header, r io.Reader) error {
 	if x.o.peek {
 		r = io.LimitReader(r, peekFileBytes)
 	}
-	if attributes := path.Base(name) == ".gitattributes" && h.Size < 64<<10; attributes || (h.Size < 1024 && !x.note.lfs) {
+	if attributes := path.Base(name) == ".gitattributes" && h.Size < 64<<10; attributes || h.Size < 1024 {
 		small, err := io.ReadAll(r)
 		if err != nil {
 			return errTreeDamaged.With(err)
 		}
-		x.note.lfs = x.note.lfs || bytes.HasPrefix(small, lfsPrefix)
+		if oid, size, ok := parsePointer(small); ok && len(x.note.pointers) < maxPointers {
+			x.note.pointers = append(x.note.pointers, pointer{name: name, oid: oid, size: size})
+		}
 		x.note.hidden = x.note.hidden || (attributes && (bytes.Contains(small, []byte("export-ignore")) || bytes.Contains(small, []byte("export-subst"))))
 		r = bytes.NewReader(small)
 	}

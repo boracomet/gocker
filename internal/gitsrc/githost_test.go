@@ -109,36 +109,42 @@ func TestReadTree(t *testing.T) {
 	rec := func(mode, kind, size, name string) string {
 		return mode + " " + kind + " " + shaA + " " + size + "\t" + name + "\x00"
 	}
-	links, small, note, err := readTree(strings.NewReader(rec("100644", "blob", "    130", "a b.bin") + rec("120000", "blob", "      4", "l") + rec("160000", "commit", "      -", "mod")))
-	if err != nil || len(links) != 1 || len(small) != 1 || small[0] != "a b.bin" || !note.submodules {
+	links, small, note, err := readTree(strings.NewReader(rec("100644", "blob", "    130", "a b.bin")+rec("120000", "blob", "      4", "l")+rec("160000", "commit", "      -", "mod")), fullTree)
+	if err != nil || len(links) != 1 || len(small) != 1 || small[0] != "a b.bin" || note.modules["mod"] != shaA || note.bytes != 134 || note.entries != 3 {
 		t.Errorf("%v %v %+v %v", links, small, note, err)
 	}
-	if _, _, _, err := readTree(strings.NewReader(rec("100644", "blob", "2000000000", "big"))); code(err) != "repo_too_big" {
+	if _, _, _, err := readTree(strings.NewReader(rec("100644", "blob", "2000000000", "big")), fullTree); code(err) != "repo_too_big" {
 		t.Errorf("big file: %v", err)
 	}
-	if _, _, _, err := readTree(strings.NewReader("")); code(err) != "repo_empty" {
+	if _, _, _, err := readTree(strings.NewReader(""), fullTree); code(err) != "repo_empty" {
 		t.Errorf("no files: %v", err)
 	}
 	folder := rec("040000", "tree", "      -", "d")
-	if _, _, _, err := readTree(strings.NewReader(folder)); code(err) != "repo_empty" {
+	if _, _, _, err := readTree(strings.NewReader(folder), fullTree); code(err) != "repo_empty" {
 		t.Errorf("only a folder: %v", err)
 	}
-	if _, _, _, err := readTree(strings.NewReader(strings.Repeat(folder, maxTreeEntries+1))); code(err) != "repo_too_big" {
+	if _, _, _, err := readTree(strings.NewReader(strings.Repeat(folder, maxTreeEntries+1)), fullTree); code(err) != "repo_too_big" {
 		t.Errorf("too many folders: %v", err)
 	}
 	for _, n := range []int{maxPath + 1, 70 << 10} { // the second is longer than the read buffer
-		if _, _, _, err := readTree(strings.NewReader(rec("120000", "blob", "1", strings.Repeat("n", n)))); code(err) != "repo_bad_file_name" {
+		if _, _, _, err := readTree(strings.NewReader(rec("120000", "blob", "1", strings.Repeat("n", n))), fullTree); code(err) != "repo_bad_file_name" {
 			t.Errorf("a path of %d bytes: %v", n, err)
 		}
 	}
 	link := rec("120000", "blob", "1", strings.Repeat("n", maxPath))
-	if _, _, _, err := readTree(strings.NewReader(strings.Repeat(link, maxTreeNames/maxPath+1))); code(err) != "repo_too_big" {
+	if _, _, _, err := readTree(strings.NewReader(strings.Repeat(link, maxTreeNames/maxPath+1)), fullTree); code(err) != "repo_too_big" {
 		t.Errorf("too much text in paths: %v", err)
 	}
 }
 
 // gitServer serves a real repository with Git's own HTTP program. commits are oldest first.
 func gitServer(t *testing.T) (g *gitHost, base, root string, commits []string, run func(args ...string) string) {
+	t.Helper()
+	return gitServerBehind(t, func(http.ResponseWriter, *http.Request) bool { return false })
+}
+
+// gitServerBehind is the same with something in front that may answer first.
+func gitServerBehind(t *testing.T, front func(w http.ResponseWriter, r *http.Request) bool) (g *gitHost, base, root string, commits []string, run func(args ...string) string) {
 	t.Helper()
 	bin, err := exec.LookPath("git")
 	if err != nil {
@@ -172,7 +178,7 @@ func gitServer(t *testing.T) (g *gitHost, base, root string, commits []string, r
 		if i == 0 {
 			_ = os.Mkdir(filepath.Join(work, "sub"), 0o755)
 			_ = os.Symlink("../file.txt", filepath.Join(work, "sub", "link"))
-			_ = os.WriteFile(filepath.Join(work, "movie.mp4"), []byte(string(lfsPrefix)+"\noid sha256:"+strings.Repeat("0", 64)+"\nsize 12345\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(work, "movie.mp4"), []byte(pointerText(strings.Repeat("0", 64), 12345)), 0o644)
 		}
 		run("-C", work, "add", "-A")
 		run("-C", work, "commit", "-q", "-m", "version "+text)
@@ -181,6 +187,9 @@ func gitServer(t *testing.T) (g *gitHost, base, root string, commits []string, r
 	run("-C", work, "push", "-q", repo, "main")
 	h := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}, Stderr: io.Discard}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if front(w, r) {
+			return
+		}
 		if r.Header.Get("Git-Protocol") != "" {
 			h := *h
 			h.Env = append(h.Env[:2:2], "GIT_PROTOCOL="+r.Header.Get("Git-Protocol"))
@@ -325,7 +334,7 @@ func TestFoldersOfARepositoryAreCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := r.inspectTree(context.Background(), strings.TrimSpace(commit)); code(err) != "repo_too_big" {
+	if _, _, _, err := r.inspectTree(context.Background(), strings.TrimSpace(commit), fullTree); code(err) != "repo_too_big" {
 		t.Errorf("%v", err)
 	}
 }
