@@ -18,15 +18,34 @@ var errOldStore = errors.New("a store of packages that only rpm itself can read"
 
 // readRPM reads the packages out of the SQLite database that rpm keeps since version 4.16.
 func readRPM(ctx context.Context, open reader, dir string, add func(name, source, version string)) error {
-	for _, folder := range []string{"/var/lib/rpm/", "/usr/lib/sysimage/rpm/"} {
-		file, err := save(ctx, open, folder+"rpmdb.sqlite", dir, maxRPMStore)
+	type one struct{ name, source, version string }
+	var list []one
+	for n, folder := range []string{"/var/lib/rpm/", "/usr/lib/sysimage/rpm/"} {
+		to := filepath.Join(dir, strconv.Itoa(n))
+		file, err := save(ctx, open, folder+"rpmdb.sqlite", to, maxRPMStore)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		return readRPMFile(ctx, file, add)
+		// What was written last may stand only here, until rpm tidies up.
+		if _, err := save(ctx, open, folder+"rpmdb.sqlite-wal", to, maxRPMStore); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		var here []one
+		if err := readRPMFile(ctx, file, func(name, source, version string) { here = append(here, one{name, source, version}) }); err != nil {
+			return err
+		}
+		if len(here) > len(list) { // some images carry a second, nearly empty one
+			list = here
+		}
+	}
+	if len(list) > 0 {
+		for _, p := range list {
+			add(p.name, p.source, p.version)
+		}
+		return nil
 	}
 	for _, name := range []string{"/var/lib/rpm/Packages", "/usr/lib/sysimage/rpm/Packages.db", "/var/lib/rpm/Packages.db"} {
 		if f, body, err := openFile(ctx, open, name); err == nil {
@@ -41,9 +60,10 @@ func readRPM(ctx context.Context, open reader, dir string, add func(name, source
 	return errNoListKnown
 }
 
+// readRPMFile opens our own copy, so SQLite may write what it needs to take in the -wal file.
 func readRPMFile(ctx context.Context, file string, add func(name, source, version string)) error {
 	at := url.URL{Path: filepath.ToSlash(file)}
-	db, err := sql.Open("sqlite", "file:"+at.EscapedPath()+"?mode=ro&immutable=1")
+	db, err := sql.Open("sqlite", "file:"+at.EscapedPath()+"?mode=rw")
 	if err != nil {
 		return err
 	}

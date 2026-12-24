@@ -352,6 +352,11 @@ func (s *Service) download(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if r.Kind == kindPanel { // every account and secret is in it
+		if s.o.Person(c); c.IsAborted() {
+			return
+		}
+	}
 	f, err := s.openBackup(r)
 	if err != nil {
 		httpx.Fail(c, err)

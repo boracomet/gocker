@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 func TestSessionLife(t *testing.T) {
@@ -462,6 +465,7 @@ func TestTokenForSomeApps(t *testing.T) {
 	}
 	owner.want(400, "bad_level", "POST", "/me/tokens", obj{"name": "x", "apps": []string{"app_blog"}})
 	owner.want(400, "bad_level", "POST", "/me/tokens", obj{"name": "x", "apps": []string{"app_blog"}, "level": "everything"})
+	owner.want(400, "bad_level", "POST", "/me/tokens", obj{"name": "x", "apps": []string{"app_blog"}, "level": "manage", "full": true})
 
 	who := func(token string) *core.Principal {
 		t.Helper()
@@ -513,4 +517,52 @@ func TestTokenForSomeApps(t *testing.T) {
 			t.Errorf("%v", x)
 		}
 	}
+}
+
+// guarded is a part of the panel that asks for the password.
+type guarded struct{}
+
+func (guarded) Routes(_, api *gin.RouterGroup) {
+	api.POST("/confirmed", RequireConfirm(), func(c *gin.Context) { httpx.OK(c, nil) })
+	api.POST("/person", RequirePerson(), func(c *gin.Context) { httpx.OK(c, nil) })
+}
+
+// Only a key with full rights may do what needs the password, and no key can touch accounts or keys.
+func TestFullToken(t *testing.T) {
+	e := newEnv(t)
+	e.h = httpx.New(httpx.Options{Auth: e.s, Modules: []httpx.Module{e.s, guarded{}}})
+	owner := e.login(e.addUser("ayse", core.RoleOwner))
+	e.addUser("can", core.RoleViewer)
+	make := func(in obj) (*client, obj) {
+		in["name"], in["days"] = "claude", 0
+		r := owner.want(200, "", "POST", "/me/tokens", in)
+		return &client{e: e, bearer: r.str("token")}, r.body["item"].(obj)
+	}
+	look, item := make(obj{})
+	if item["readOnly"] != true || item["full"] != false {
+		t.Errorf("a key without a choice: %v", item)
+	}
+	work, _ := make(obj{"readOnly": false})
+	full, item := make(obj{"full": true})
+	if item["readOnly"] != false || item["full"] != true {
+		t.Errorf("%v", item)
+	}
+	for name, x := range map[string]struct {
+		c    *client
+		code int
+		want string
+	}{"look": {look, 403, "forbidden"}, "work": {work, 403, "token_not_allowed"}, "full": {full, 200, ""}} {
+		x.c.want(x.code, x.want, "POST", "/confirmed", obj{})
+		x.c.want(403, map[bool]string{true: "forbidden", false: "token_not_allowed"}[name == "look"], "POST", "/person", obj{})
+		if name == "look" {
+			continue
+		}
+		for _, r := range [][2]string{{"POST", "/me/tokens"}, {"POST", "/me/password"}, {"POST", "/invites"}, {"DELETE", "/users/can"}, {"PUT", "/settings/oidc"}, {"PUT", "/settings/security"}} {
+			x.c.want(403, "token_not_allowed", r[0], r[1], obj{})
+		}
+	}
+	owner.want(200, "", "POST", "/person", obj{})
+	e.clock.add(confirmFor)
+	owner.want(403, "confirm_required", "POST", "/person", obj{})
+	owner.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "late", "full": true, "days": 0})
 }

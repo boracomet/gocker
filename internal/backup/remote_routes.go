@@ -14,7 +14,7 @@ import (
 func (s *Service) remoteRoutes(g *gin.RouterGroup) {
 	r := g.Group("/remote", httpx.Need(core.CapAll)) // the panel's own backup goes there, with every secret in it
 	r.GET("", s.getRemote)
-	r.PUT("", s.o.Confirm, s.putRemote)
+	r.PUT("", s.o.Person, s.putRemote) // copies of the whole panel go there
 	r.DELETE("", s.o.Confirm, s.deleteRemote)
 	r.POST("/scan", s.scanRemote)
 	r.POST("/copies/:id/fetch", s.o.Confirm, s.fetchCopy)

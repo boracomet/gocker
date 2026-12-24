@@ -205,6 +205,16 @@ func (g *gather) modules(ctx context.Context, p piece, depth int) error {
 		if err != nil || name == "" {
 			continue // Git has no submodule at such a place either
 		}
+		// Counted before GitHub is asked: a long list of made-up ones would use up the questions of the whole account.
+		if g.count++; g.count > maxModules || depth > maxModuleDepth {
+			say(g.log, core.Tf(
+				"Note: the folder “%s” stays empty. Gocker downloads at most %d submodules, %d levels deep.",
+				"Not: “%s” klasörü boş kalıyor. Gocker en fazla %d alt modül indirir, en çok %d kat derine iner.", oneLine(path.Join(p.dir, name), 200), maxModules, maxModuleDepth))
+			if g.count > maxModules {
+				return nil
+			}
+			continue
+		}
 		sha := p.note.modules[name]
 		if p.github != "" {
 			if sha, err = g.s.gh.submodule(ctx, p.token, p.github, p.sha, name); err != nil {
@@ -213,12 +223,6 @@ func (g *gather) modules(ctx context.Context, p piece, depth int) error {
 		}
 		if !validSHA(sha) {
 			continue // an entry that was left behind: the project has no submodule there
-		}
-		if g.count++; g.count > maxModules || depth > maxModuleDepth {
-			say(g.log, core.Tf(
-				"Note: the folder “%s” stays empty. Gocker downloads at most %d submodules, %d levels deep.",
-				"Not: “%s” klasörü boş kalıyor. Gocker en fazla %d alt modül indirir, en çok %d kat derine iner.", oneLine(path.Join(p.dir, name), 200), maxModules, maxModuleDepth))
-			continue
 		}
 		part, err := g.fetch(ctx, p, module{path: path.Join(p.dir, name), url: moduleURL(p.url, m.url)}, sha)
 		if err != nil {

@@ -9,10 +9,11 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 ![The overview page: every app with its state, address and version](docs/img/overview.webp)
 
-- **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
+- **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. Submodules and large files (Git LFS) come along. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
 - **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
 - **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too, and settings can travel with the code in an optional [gocker.yaml](docs/APP-FILE.md). On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and so do a pasted `docker run` command and images from private registries.
+- **Moving in from Coolify or Dokploy.** Give the address and a key of the old panel; Gocker reads your apps, databases, variables and addresses from it and shows what it can bring. Nothing changes over there, and for the data you get the commands to copy.
 - **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer. If you like, a strong machine makes the new versions, so a small server only has to run them.
 - **Several copies of an app** share its visitors and answer for each other. A new version can first go to a few of them.
 - **Projects, when apps belong together.** A project has environments such as Live and Test; its apps share variables, and a role can be for one of them. A copy of an app lets you try something without touching the live one. For a few apps you need none of this.
@@ -27,10 +28,12 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Private by default.** The panel only answers on the machine itself. A guided split tunnel (WireGuard) lets your own devices in and nobody else.
 - **Two-step sign-in with your fingerprint**, your face, a security key or an authenticator app, or your company's own sign-in (OpenID Connect). Password check, activity list, and API keys that can be limited to a few apps.
 - **Resources, visits, warnings and a security check** in plain words, with the command to copy for every fix. Gocker can also watch any address and tell you when it stops answering.
+- **A firewall that needs no expert.** Attackers and password guessers are shut out by themselves, sites can be closed to countries, and Gocker tells a rush of real visitors from an attack. On Linux it also closes the ports nobody needs, with a trial of one minute so that you cannot lock yourself out.
+- **Claude can run it for you.** Give Claude or another assistant a key of its own, like an app password: it may only look, work, or have full control. Then say what you want.
 - **A command line in the browser**, the files inside an app, commands at fixed times, and logs and the activity list sent on to Loki, syslog or another service. Prometheus and Grafana can read what Gocker measures.
-- **Code scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares your packages with the public list of known holes (osv.dev).
+- **Security scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares the packages in your code and in the images your apps run from with the public list of known holes (osv.dev), and shows the ones you can close today.
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
-- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage. Gocker can open the newest one once a week, and tells you when it does not work.
+- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage. Gocker can open the newest one once a week, and tells you when it does not work. A PostgreSQL from the catalogue can also go back to any second of the last days, up to 30.
 - **Small or shared database.** Everything sits in one SQLite file; one setting puts it into PostgreSQL instead.
 - **New versions of Gocker** come from the releases on GitHub and install themselves. If one does not start, the one from before comes back.
 - **Nine languages**: English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Light and dark.
@@ -206,6 +209,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker setup-token` | show the first sign-in address again |
 | `gocker reset-password <email>`, `gocker disable-2fa <email>` | when somebody is locked out |
 | `gocker backup <file>`, `gocker restore <file>` | the panel's own data and encryption key |
+| `gocker firewall off` | open every port again, when your own rules shut you out |
 | `gocker wake` | bring a panel back that rests because it moved to another computer |
 
 | Variable | Default | |
@@ -222,12 +226,14 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 
 ## Good to know
 
-- Not supported: Git submodules and LFS, and mailbox hosting (Gocker sends mail, it does not receive it).
+- Not supported: mailbox hosting (Gocker sends mail, it does not receive it).
 - Several copies of an app run on one machine, not spread over several, and only when the app keeps no data in its own folders. Compose projects run once.
 - While an app with stored data moves to another machine it stands still, and so do the apps of a computer while its panel moves.
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
+- The protection against attacks runs in Gocker itself. An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider. Apps on other servers are not covered yet.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
+- Going back to a moment works with PostgreSQL 13 or newer from the catalogue. That history stays on the panel's machine and does not go to the S3 storage; the last minute or so may be missing from it.
 - Code you send as a folder or zip file is kept on the machine, but not in the panel's own backup. Keep the folder: after restoring a panel on another machine, send it again.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md). Settings in the code: [docs/APP-FILE.md](docs/APP-FILE.md).
 

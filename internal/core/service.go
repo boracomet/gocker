@@ -284,7 +284,8 @@ const (
 	EventTaskFailed     = "task.failed" // a scheduled command; told once until it works again
 	EventServerDown     = "server.down" // a server of this panel cannot be reached
 	EventServerUp       = "server.up"
-	EventUpdate         = "panel.update" // a new version of Gocker is out, was installed, or did not come up
+	EventAttack         = "security.attack" // an app gets far more requests than usual, or no longer
+	EventUpdate         = "panel.update"    // a new version of Gocker is out, was installed, or did not come up
 )
 
 // Event is something worth telling people about.

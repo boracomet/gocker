@@ -228,3 +228,42 @@ func TestNewest(t *testing.T) {
 		t.Errorf("%d", len(got))
 	}
 }
+
+func TestAnything(t *testing.T) {
+	srv, p := setup(t)
+	last := func() string { return p.did[len(p.did)-1] }
+	if text, bad := use(t, srv, "full", "panel_request", `{"method":"PUT","path":"/api/v1/apps/app_1/env","body":{"items":[]}}`); bad || last() != `PUT /apps/app_1/env {"items":[]}` {
+		t.Errorf("%v %s %s", bad, text, last())
+	}
+	if text, bad := use(t, srv, "full", "panel_request", `{"method":"GET","path":"/repos"}`); bad || !strings.Contains(text, "trunk") {
+		t.Errorf("%v %s", bad, text)
+	}
+	n := len(p.did)
+	if text, bad := use(t, srv, "look", "panel_request", `{"method":"PUT","path":"/apps/app_1/env","body":{"items":[]}}`); !bad || len(p.did) != n {
+		t.Errorf("a key that may only look: %s", text)
+	}
+	if text, bad := use(t, srv, "full", "panel_request", `{"method":"GET","path":"/system"}`); !bad || !strings.Contains(text, core.ErrForbidden.Message.EN) {
+		t.Errorf("%v %s", bad, text)
+	}
+	begin := time.Now()
+	if text, bad := use(t, srv, "look", "panel_request", `{"method":"GET","path":"/apps/app_1/logs?tail=7"}`); bad || !strings.Contains(text, "first 7") || !strings.Contains(text, "second") || time.Since(begin) > 3*time.Second {
+		t.Errorf("a live stream: %v %q after %s", bad, text, time.Since(begin))
+	}
+	for _, path := range []string{"", "/", "/mcp", "/api/v1/mcp", "//example.com/x", "/apps/../mcp", "/apps/%2e%2e/mcp"} {
+		if text, bad := use(t, srv, "full", "panel_request", fmt.Sprintf(`{"method":"GET","path":%q}`, path)); !bad {
+			t.Errorf("%q: %s", path, text)
+		}
+	}
+	text, _ := use(t, srv, "look", "panel_guide", `{}`)
+	for _, c := range []string{"Base path `/api/v1`", "- Firewall", "- Backups"} {
+		if !strings.Contains(text, c) {
+			t.Errorf("the guide lacks %q", c)
+		}
+	}
+	if text, _ = use(t, srv, "look", "panel_guide", `{"about":"firewall"}`); !strings.Contains(text, "/firewall/ports/keep") || strings.Contains(text, "## Backups") {
+		t.Errorf("%s", text)
+	}
+	if text, _ = use(t, srv, "look", "panel_guide", `{"about":"rollback"}`); !strings.Contains(text, "rollback") || len(text) > 5000 {
+		t.Errorf("%d %s", len(text), text)
+	}
+}

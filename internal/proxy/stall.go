@@ -28,6 +28,8 @@ type answer struct {
 
 	private bool         // not everybody may see it, so no cache on the way may keep it for others
 	notice  *core.Notice // what the owner of the app says when it cannot be opened
+	door    bool         // the app itself was not asked, see Caller
+	wrong   bool
 
 	status int   // that was sent
 	sent   int64 // bytes of the body

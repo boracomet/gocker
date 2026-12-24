@@ -96,6 +96,7 @@ type Principal struct {
 	SessionID string // hash of the session, empty for API tokens
 	TokenID   string // set for API tokens
 	ReadOnly  bool   // read-only API token
+	Full      bool   // API token that may also do what needs the password in the panel
 	IP        string
 }
 

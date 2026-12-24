@@ -19,6 +19,7 @@ type page struct {
 	again  bool      // offer to load the page again
 	form   *passForm // ask for the password
 	owners bool      // the owner's own words may take the place of these
+	riddle string    // for the browser to solve, see proveJS
 }
 
 func pageUnknown() page {
@@ -111,7 +112,7 @@ button{margin-top:8px;border-color:var(--main);background:var(--main);color:var(
 .wrong{margin:0;color:var(--bad);font-weight:600}
 </style>
 </head>
-<body><main><h1>{{.Title}}</h1><p class="what">{{.What}}</p>{{with .Todo}}<p>{{.}}</p>{{end}}{{with .Form}}<form method="post" action="{{.Action}}">{{with $.Wrong}}<p class="wrong" role="alert">{{.}}</p>{{end}}<label for="p">{{$.Label}}</label><input id="p" type="password" name="{{.Field}}" autocomplete="current-password" maxlength="{{.Max}}" required autofocus><button>{{$.Enter}}</button></form>{{end}}{{with .Again}}<a href="">{{.}}</a>{{end}}</main></body>
+<body><main><h1>{{.Title}}</h1><p class="what">{{.What}}</p>{{with .Todo}}<p>{{.}}</p>{{end}}{{with .Form}}<form method="post" action="{{.Action}}">{{with $.Wrong}}<p class="wrong" role="alert">{{.}}</p>{{end}}<label for="p">{{$.Label}}</label><input id="p" type="password" name="{{.Field}}" autocomplete="current-password" maxlength="{{.Max}}" required autofocus><button>{{$.Enter}}</button></form>{{end}}{{with .Again}}<a href="">{{.}}</a>{{end}}</main>{{with .Riddle}}<script data-q="{{.}}">{{$.Prove}}</script>{{end}}</body>
 </html>
 `))
 
@@ -135,17 +136,20 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	send := "'none'"
+	send, script := "'none'", ""
 	if p.form != nil {
 		send = "'self'"
 	}
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action "+send)
+	if p.riddle != "" {
+		script = "script-src '" + proveHash + "'; "
+	}
+	h.Set("Content-Security-Policy", "default-src 'none'; "+script+"style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action "+send)
 	w.WriteHeader(p.status)
 	again := ""
 	if p.again {
 		again = core.T("Try again", "Tekrar dene").In(locale)
 	}
-	show := map[string]any{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again}
+	show := map[string]any{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again, "Riddle": p.riddle, "Prove": template.JS(proveJS)}
 	if p.form != nil {
 		show["Form"], show["Wrong"] = p.form, p.form.wrong.In(locale)
 		show["Label"], show["Enter"] = core.T("Password", "Parola").In(locale), core.T("Open the site", "Siteyi aç").In(locale)

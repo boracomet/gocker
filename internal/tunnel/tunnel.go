@@ -134,6 +134,15 @@ func (s *Service) compare(ctx context.Context, t tunnelSettings, peers []peer) (
 	return outdated || len(seen) != len(peers)
 }
 
+// Port is the UDP port of the private network, 0 while there is none.
+func (s *Service) Port() int {
+	t, enabled, damage, err := s.savedTunnel(context.Background())
+	if err != nil || damage != nil || !enabled {
+		return 0
+	}
+	return t.Port
+}
+
 // oldPort reports whether a running tunnel still listens on another port than the saved one: then nobody has
 // the saved one. For the low ports the answer is not known, because trying them can fail for lack of rights.
 func (s *Service) oldPort(t tunnelSettings) bool { return t.Port >= 1024 && !s.udpTaken(t.Port) }

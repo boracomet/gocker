@@ -46,6 +46,7 @@ import (
 	"github.com/boracomet/gocker/internal/security"
 	"github.com/boracomet/gocker/internal/servers"
 	"github.com/boracomet/gocker/internal/share"
+	"github.com/boracomet/gocker/internal/shield"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/tasks"
 	"github.com/boracomet/gocker/internal/terminal"
@@ -221,8 +222,12 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		PanelName: private, PanelAddress: func() string { _, at := tun.PrivateName(); return at }, PanelSecure: func() bool { return front.Secure(private()) },
 		OnPanel: func() { front.Retry(private()) },
 	})
+	shields, err := shield.New(shield.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Dir: cfg.Path("countries"), Machine: machine(cfg, tun.Port)})
+	if err != nil {
+		return nil, err
+	}
 	front = proxy.New(proxy.Options{
-		Seen:     visits.Seen,
+		Seen: visits.Seen, Shield: shields,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
 		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: names, Own: tun.PanelNames,
@@ -243,14 +248,14 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass})
 	usage.Export(apps.Export, visits.Export, sites.Export)
-	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Servers: machines})
+	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines})
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
 	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{
-		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(),
+		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(),
 		Again: func() { replace(nil, errAgain) }, Newcomer: people.Newcomer, Arrived: apps.LeadHere,
 	})
 
@@ -284,7 +289,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, roads, machines, names, forward, jobs, inside, assistants, fresh, desk},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, roads, machines, names, forward, jobs, inside, assistants, fresh, shields, desk},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -324,7 +329,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard) (next *u
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, jobs.Run, fresh.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

@@ -123,18 +123,9 @@ CREATE TABLE shared_env ( -- variables that several apps use
   key TEXT PRIMARY KEY, value_enc TEXT NOT NULL, secret INTEGER NOT NULL, updated_at INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE app_env ADD COLUMN shared TEXT NOT NULL DEFAULT ''; -- the key in shared_env the value comes from
-ALTER TABLE shared_env ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the place in the vault it is read from, '' = written here
-ALTER TABLE shared_env ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0; -- when that worked the last time
-ALTER TABLE shared_env ADD COLUMN problem TEXT NOT NULL DEFAULT ''; -- why it did not work since
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
-ALTER TABLE apps ADD COLUMN also_on TEXT NOT NULL DEFAULT ''; -- more machines where it runs, with commas between them
-ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
-ALTER TABLE api_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT ''; -- the only apps it is for, as JSON; '' = everything its person may do
-ALTER TABLE api_tokens ADD COLUMN level INTEGER NOT NULL DEFAULT 0; -- and the most it may do with them
-ALTER TABLE log_targets ADD COLUMN audit INTEGER NOT NULL DEFAULT 0; -- gets the activity list too
-ALTER TABLE log_targets ADD COLUMN audit_seen INTEGER NOT NULL DEFAULT 0; -- the last entry that arrived there
 ALTER TABLE metrics ADD COLUMN disk_read INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE metrics ADD COLUMN disk_write INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE traffic_versions ( -- the same as traffic for each of two versions, while they run side by side
@@ -147,7 +138,37 @@ ALTER TABLE deployments ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE app_trials ( -- the version of an app that runs beside the live one, and who gets it
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, deployment_id TEXT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,
   key_enc TEXT NOT NULL, percent INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL
+) STRICT;`
+
+// TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
+const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
+
+// protection came with 0.3 as well, as a step of its own: panels built from the code before it already had the others.
+const protection = `
+ALTER TABLE api_tokens ADD COLUMN full_rights INTEGER NOT NULL DEFAULT 0; -- also what needs the password in the panel
+CREATE TABLE shield_bans ( -- addresses that get no answer; kept for a week after the end, so that the next one lasts longer
+  address TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, app_id TEXT NOT NULL DEFAULT '',
+  since INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0, times INTEGER NOT NULL DEFAULT 1, note TEXT NOT NULL DEFAULT ''
 ) STRICT;
+CREATE TABLE shield_attacks (
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL DEFAULT 0,
+  peak INTEGER NOT NULL DEFAULT 0, asked INTEGER NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0, verdict TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE TABLE shield_counts ( -- requests that were stopped, per hour
+  at INTEGER NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (at, what)
+) STRICT;`
+
+// version03Last is the rest of 0.3, a step of its own for the same reason.
+const version03Last = `
+ALTER TABLE shared_env ADD COLUMN source TEXT NOT NULL DEFAULT ''; -- the place in the vault it is read from, '' = written here
+ALTER TABLE shared_env ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0; -- when that worked the last time
+ALTER TABLE shared_env ADD COLUMN problem TEXT NOT NULL DEFAULT ''; -- why it did not work since
+ALTER TABLE apps ADD COLUMN also_on TEXT NOT NULL DEFAULT ''; -- more machines where it runs, with commas between them
+ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
+ALTER TABLE api_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT ''; -- the only apps it is for, as JSON; '' = everything its person may do
+ALTER TABLE api_tokens ADD COLUMN level INTEGER NOT NULL DEFAULT 0; -- and the most it may do with them
+ALTER TABLE log_targets ADD COLUMN audit INTEGER NOT NULL DEFAULT 0; -- gets the activity list too
+ALTER TABLE log_targets ADD COLUMN audit_seen INTEGER NOT NULL DEFAULT 0; -- the last entry that arrived there
 CREATE TABLE uploads ( -- code that people sent themselves; the files are in the folder uploads
   id TEXT PRIMARY KEY, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, -- none until an app uses it
   name TEXT NOT NULL, size INTEGER NOT NULL, files INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -203,12 +224,9 @@ CREATE TABLE app_previews ( -- apps that get a copy for every open change reques
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, rules_enc TEXT NOT NULL -- core.PreviewRules as JSON
 ) STRICT;`
 
-// TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
-const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`
-
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, version03}
+var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

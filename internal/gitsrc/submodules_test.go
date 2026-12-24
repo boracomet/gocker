@@ -263,8 +263,14 @@ func TestSubmodulesFromGitHub(t *testing.T) {
 		"acme/lib":    archive(t, file{name: "r/lib.txt", body: "lib"}),
 		"acme/hidden": archive(t, file{name: "r/hidden.txt", body: "hidden"}),
 	}
+	long := ""
+	for i := range 3 * maxModules {
+		long += fmt.Sprintf("[submodule \"%d\"]\npath=p%d\nurl=../lib\n", i, i)
+	}
+	madeUp := archive(t, file{name: "r/", kind: tar.TypeDir}, file{name: "r/.gitmodules", body: long})
 	private := map[string]bool{"acme/hidden": true, "acme/blog": true}
 	var used []string
+	asked := 0
 	b.gh.set(func() {
 		b.gh.override = func(w http.ResponseWriter, r *http.Request) bool {
 			for full, body := range tarballs {
@@ -287,6 +293,8 @@ func TestSubmodulesFromGitHub(t *testing.T) {
 				case rest == "/contents/hidden":
 					_, _ = io.WriteString(w, `{"type":"submodule","sha":"`+shaC+`"}`)
 					return true
+				case strings.HasPrefix(rest, "/contents/p"):
+					asked++
 				case rest == "/contents/real":
 					_, _ = io.WriteString(w, `[{"type":"file","name":"a"}]`)
 					return true
@@ -345,6 +353,16 @@ func TestSubmodulesFromGitHub(t *testing.T) {
 	if may, err := b.s.mayRead(context.Background(), id); len(may) != 0 || err != nil {
 		t.Errorf("%v %v", may, err)
 	}
+	// A long list of made-up ones does not use up what GitHub answers in an hour.
+	b.gh.set(func() { tarballs["acme/blog"] = madeUp })
+	if _, err := b.s.Checkout(context.Background(), id, "main", "", t.TempDir(), &log); err != nil {
+		t.Error(err)
+	}
+	b.gh.set(func() {
+		if asked != maxModules {
+			t.Errorf("GitHub was asked %d times", asked)
+		}
+	})
 }
 
 // Whoever writes the code must not get a submodule out of the folder of the project.
@@ -473,6 +491,21 @@ func TestLargeFiles(t *testing.T) {
 			t.Errorf("%q", vault.auth)
 		}
 	})
+	// Nor does one that only looks like the address of this repository.
+	for _, up := range []string{"/../", "/%2e%2e/", "%2f..%2f"} {
+		vault.set(func() { vault.auth = nil })
+		b.s.forgetLarge(id)
+		push(map[string]string{".lfsconfig": "[lfs]\nurl = " + addr + up + "other.git/info/lfs\n"})
+		if _, err := checkout(); err != nil || !strings.Contains(log.String(), ".lfsconfig") {
+			t.Errorf("%s: %v\n%s", up, err, &log)
+		}
+		vault.set(func() {
+			if len(vault.auth) != 0 {
+				t.Errorf("%s: asked with %q", up, vault.auth)
+			}
+		})
+	}
+	push(map[string]string{".lfsconfig": "[lfs]\n"})
 	// A file that is not what its number says is not used.
 	b.s.forgetLarge(id)
 	vault.set(func() { vault.files[oid] = "another picture" })

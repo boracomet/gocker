@@ -52,8 +52,8 @@ var (
 		"The server of the large files does not answer properly right now.",
 		"Büyük dosyaların sunucusu şu anda düzgün yanıt vermiyor."))
 	errLFSAddress = core.Conflict("lfs_address", core.T(
-		"The address in the file .lfsconfig must start with https://.",
-		".lfsconfig dosyasındaki adres https:// ile başlamalı."))
+		"The address in the file .lfsconfig must start with https:// and hold no “..”.",
+		".lfsconfig dosyasındaki adres https:// ile başlamalı, içinde “..” olmamalı."))
 	errLFSDamaged = core.Unavailable("lfs_damaged", core.T(
 		"A large file did not arrive as it should be.", "Büyük bir dosya olması gerektiği gibi gelmedi."))
 )
@@ -433,7 +433,8 @@ type lfsServer struct {
 func (g *gather) lfsFor(ctx context.Context, p piece, conf lfsConf) (l lfsServer, err error) {
 	if conf.url != "" {
 		u, err := url.Parse(conf.url)
-		if err != nil || u.Scheme != "https" || u.Host == "" {
+		// With ".." an address that looks like ours could end at another repository, and take our access there.
+		if err != nil || u.Scheme != "https" || u.Host == "" || slices.Contains(strings.Split(u.Path, "/"), "..") {
 			return l, errLFSAddress
 		}
 		u.User, u.Fragment = nil, ""

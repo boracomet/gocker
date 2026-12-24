@@ -31,6 +31,7 @@ type Options struct {
 	Notify   core.Notifier
 	Audit    core.Auditor
 	Confirm  gin.HandlerFunc // the *confirm* rule; without it nothing can be downloaded, restored or deleted
+	Person   gin.HandlerFunc // the same, but no key passes: before everything that is about the whole panel; nil = Confirm
 
 	// Again ends the panel and starts it anew, for a move to or from another computer. Without it there is none.
 	Again func()
@@ -98,6 +99,9 @@ type timings struct {
 func New(o Options) *Service {
 	if o.Confirm == nil {
 		o.Confirm = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
+	}
+	if o.Person == nil {
+		o.Person = o.Confirm
 	}
 	s := &Service{
 		o: o, st: o.Store, folder: filepath.Join(o.DataDir, "backups"),

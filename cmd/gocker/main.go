@@ -18,6 +18,8 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/gitsrc"
 	gruntime "github.com/boracomet/gocker/internal/runtime"
+	"github.com/boracomet/gocker/internal/store"
+	"github.com/boracomet/gocker/internal/update"
 )
 
 // version is set by the release build.
@@ -35,6 +37,7 @@ const (
   gocker backup <file.tar.gz>     save the panel's settings, people and keys
   gocker restore <file.tar.gz>    put a backup back (stop Gocker first)
   gocker wake                     let a panel that moved to another computer go on here
+  gocker firewall off             open every port again, when your own rules shut you out
   gocker healthcheck              exit 0 when the panel answers
   gocker version
 
@@ -57,6 +60,7 @@ With a panel, here or on a server (gocker help <command> tells more):
   gocker backup <dosya.tar.gz>    panelin ayarlarını, kişilerini ve anahtarlarını kaydeder
   gocker restore <dosya.tar.gz>   bir yedeği geri yükler (önce Gocker'ı durdurun)
   gocker wake                     başka bilgisayara taşınan paneli burada yeniden açar
+  gocker firewall off             kendi kurallarınız sizi dışarıda bıraktıysa bütün portları açar
   gocker healthcheck              panel yanıt veriyorsa 0 ile çıkar
   gocker version
 
@@ -113,7 +117,11 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "version", "--version", "-v":
-		fmt.Printf("gocker %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("gocker %s %s/%s", version, runtime.GOOS, runtime.GOARCH)
+		if slices.Contains(args, update.AskSchema) {
+			fmt.Printf(" schema %d", store.Steps())
+		}
+		fmt.Println()
 		return nil
 	case "help", "--help", "-h":
 		if len(args) == 0 {
@@ -182,6 +190,11 @@ func run(args []string) error {
 		return restoreBackup(cfg, file)
 	case "wake":
 		return wake(ctx, cfg)
+	case "firewall":
+		if a, err := arg("off"); err != nil || a != "off" {
+			return errFirewall
+		}
+		return firewallOff(ctx, cfg)
 	case "healthcheck":
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

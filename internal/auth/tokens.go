@@ -23,6 +23,7 @@ type tokenItem struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	ReadOnly   bool   `json:"readOnly"`
+	Full       bool   `json:"full"`
 	CreatedAt  int64  `json:"createdAt"`
 	LastUsedAt int64  `json:"lastUsedAt"`
 	ExpiresAt  int64  `json:"expiresAt"`
@@ -45,9 +46,9 @@ func (s *Service) getTokens(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	rows, err := s.store.DB.QueryContext(ctx, `SELECT id, name, read_only, created_at, last_used_at, expires_at, apps, level FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC`, u.UserID)
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT id, name, read_only, full_rights, created_at, last_used_at, expires_at, apps, level FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC`, u.UserID)
 	items, err := collect(rows, err, func(r *sql.Rows) (t tokenItem, err error) {
-		if err = r.Scan(&t.ID, &t.Name, &t.ReadOnly, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt, &t.only, &t.Level); err != nil {
+		if err = r.Scan(&t.ID, &t.Name, &t.ReadOnly, &t.Full, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt, &t.only, &t.Level); err != nil {
 			return t, err
 		}
 		return t, t.name(u, apps)
@@ -89,9 +90,9 @@ func (s *Service) newToken(name string, readOnly bool, days int) (t tokenItem, t
 }
 
 func insertToken(ctx context.Context, tx *sql.Tx, userID string, t tokenItem, token string) error {
-	res, err := tx.ExecContext(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, read_only, created_at, expires_at, apps, level)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM api_tokens WHERE user_id = ?) < ?`,
-		t.ID, userID, t.Name, hashToken(token), t.ReadOnly, t.CreatedAt, t.ExpiresAt, t.only, int(t.Level), userID, maxTokens)
+	res, err := tx.ExecContext(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, read_only, full_rights, created_at, expires_at, apps, level)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM api_tokens WHERE user_id = ?) < ?`,
+		t.ID, userID, t.Name, hashToken(token), t.ReadOnly, t.Full, t.CreatedAt, t.ExpiresAt, t.only, int(t.Level), userID, maxTokens)
 	return affected(res, err, errTokenLimit)
 }
 
@@ -99,6 +100,7 @@ func (s *Service) postToken(c *gin.Context) {
 	var in struct {
 		Name     string `json:"name"`
 		ReadOnly *bool  `json:"readOnly"`
+		Full     bool   `json:"full"`
 		Days     int    `json:"days"`
 
 		Apps  []string   `json:"apps"` // left out = everything the person may do
@@ -118,7 +120,8 @@ func (s *Service) postToken(c *gin.Context) {
 	}
 	u, ctx := httpx.User(c), c.Request.Context()
 	// Only an explicit "readOnly": false gives a token that can change things.
-	t, token := s.newToken(name, in.ReadOnly == nil || *in.ReadOnly, in.Days)
+	t, token := s.newToken(name, !in.Full && (in.ReadOnly == nil || *in.ReadOnly), in.Days)
+	t.Full = in.Full
 	if err := s.limitToken(ctx, u, &t, in.Apps, in.Level); err != nil {
 		httpx.Fail(c, err)
 		return
@@ -133,7 +136,7 @@ func (s *Service) postToken(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	detail := map[string]any{"name": t.Name, "readOnly": t.ReadOnly, "days": in.Days}
+	detail := map[string]any{"name": t.Name, "readOnly": t.ReadOnly, "full": t.Full, "days": in.Days}
 	if t.Limited {
 		detail["apps"], detail["level"] = t.Apps, t.Level
 	}
@@ -156,6 +159,9 @@ func (s *Service) limitToken(ctx context.Context, u *core.Principal, t *tokenIte
 	}
 	if level < core.LevelView || level > core.LevelManage {
 		return core.Bad("level", "bad_level", core.T("Choose what the key may do with these apps.", "Anahtarın bu uygulamalarla ne yapabileceğini seçin."))
+	}
+	if t.Full { // it would pass everything that asks for the password, such as deleting these apps
+		return core.Bad("level", "bad_level", core.T("A key for some apps cannot have full control.", "Yalnızca bazı uygulamalar için olan bir anahtar tam yetkili olamaz."))
 	}
 	if len(ids) == 0 || len(ids) > maxTokenApps {
 		return errTokenApps

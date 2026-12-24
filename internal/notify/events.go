@@ -33,6 +33,7 @@ var offered = []struct {
 	{core.EventUpdate, core.T("A new version of Gocker is out or was installed", "Gocker'ın yeni bir sürümü çıktı ya da kuruldu")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
 	{core.EventCertificate, core.T("A certificate could not be renewed or ends soon", "Bir sertifika yenilenemedi ya da süresi yakında doluyor")},
+	{core.EventAttack, core.T("An app may be under attack", "Bir uygulama saldırı altında olabilir")},
 	{core.EventScanFound, core.T("A serious problem was found in an app's code", "Bir uygulamanın kodunda ciddi bir sorun bulundu")},
 }
 

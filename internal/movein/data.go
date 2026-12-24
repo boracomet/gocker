@@ -42,8 +42,8 @@ func (i Item) Steps(slug, here string) []Step {
 	if !plainName(i.Host) || i.Kind == KindCompose { // each of its containers would need its own
 		return nil
 	}
-	// The old panels put a number or a date behind the name.
-	there := `$(docker ps -q --filter 'name=^/?` + i.Host + `([.-]|$)' | head -n 1)`
+	// The old panels put a number or a date behind the name. A preview of the app has a word there.
+	there := `$(docker ps -q --filter 'name=^/?` + i.Host + `([.-][0-9]|$)' | head -n 1)`
 	here = `$(docker ps -q --filter ` + here + ` | head -n 1)`
 	engine := i.Template
 	if i.Kind == KindDatabase && engine == "" { // PostgreSQL with extensions keeps its own image

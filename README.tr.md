@@ -4,10 +4,11 @@
 
 Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. Linux, macOS, Windows ve FreeBSD için tek ve küçük bir Go programı. [English](README.md)
 
-- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
+- **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Alt modüller ve büyük dosyalar (Git LFS) da gelir. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
 - **Ya da GitHub olmadan.** Bir klasörü ya da zip dosyasını tarayıcıya bırakın veya projenizin içinde `gocker create blog .` yazın.
 - **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur; isterseniz ayarlar da kodla birlikte [gocker.yaml](docs/APP-FILE.md) dosyasında durur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız, yapıştırdığınız bir `docker run` komutu ve özel imaj depolarındaki imajlar da çalışır.
+- **Coolify'den ya da Dokploy'dan taşınma.** Eski panelin adresini ve bir anahtarını verirsiniz; Gocker oradaki uygulamaları, veritabanlarını, değişkenleri ve adresleri okur, neleri getirebileceğini gösterir. Eski panelde hiçbir şey değişmez; veriler için kopyalanacak komutları verir.
 - **Birden çok makine, tek panel.** Sunucuyu adresi ve parolasıyla ekleyin; orada yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır, panelin kendisi de başka bir bilgisayara taşınabilir. İsterseniz yeni sürümleri güçlü makine hazırlar, küçük sunucu yalnızca çalıştırır.
 - **Bir uygulamanın birkaç kopyası** ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
 - **Birbirine ait uygulamalar için projeler.** Projenin Canlı ve Test gibi ortamları olur; uygulamaları değişkenleri paylaşır, bir rolü tek bir ortama verebilirsiniz. Bir uygulamanın kopyasında, yayındakine dokunmadan deneme yaparsınız. Birkaç uygulama için bunların hiçbiri gerekmez.
@@ -22,10 +23,12 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Baştan özel.** Panel yalnızca makinenin kendisinde açılır. Adım adım kurulan split tunnel (WireGuard) kendi cihazlarınızı içeri alır, başka kimseyi almaz.
 - **Parmak iziyle iki adımlı giriş**; yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması da olur; şirketinizin kendi girişi (OpenID Connect) de bağlanabilir. Parola kontrolü, hareket kaydı ve yalnızca seçtiğiniz uygulamalara açılabilen API anahtarları.
 - **Kaynak takibi, ziyaretler, uyarılar ve güvenlik kontrolü**: sade bir dille, her düzeltme için kopyalanacak komutla. Gocker istediğiniz bir adresi izler ve yanıt vermeyince size haber verir.
+- **Uzmanlık istemeyen güvenlik duvarı.** Saldırganlar ve parola deneyenler kendiliğinden dışarıda kalır, siteler istediğiniz ülkelere kapanır, Gocker gerçek ziyaretçi kalabalığını saldırıdan ayırır. Linux'ta gereksiz portları da kapatır; yeni kurallar önce bir dakika denenir, kendinizi dışarıda bırakamazsınız.
+- **İsterseniz Claude yönetir.** Claude'a ya da başka bir asistana uygulama parolası gibi ona özel bir anahtar verin: yalnızca baksın, çalışsın ya da tam yetkili olsun. Sonra ne istediğinizi söyleyin.
 - **Tarayıcıda komut satırı**, uygulamanın içindeki dosyalar, belirli saatlerde çalışan komutlar ve günlükleri, isterseniz hareket kaydını da Loki, syslog ya da başka bir hizmete gönderme. Gocker'ın ölçtüklerini Prometheus ve Grafana okuyabilir.
-- **Her yeni sürümde kod taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle paketlerinizi herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır.
+- **Her yeni sürümde güvenlik taraması**: kodda unutulmuş parolaları ve riskli Dockerfile satırlarını bulur. Tek düğmeyle kodunuzdaki ve uygulamalarınızın çalıştığı imajlardaki paketleri herkese açık bilinen açıklar listesiyle (osv.dev) de karşılaştırır, bugün kapatabileceklerinizi gösterir.
 - **E-posta**: kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve e-posta için gereken DNS kayıtlarının kontrolü.
-- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir.
+- **Yedekler**: panelin, uygulama verilerinin ve çalışan veritabanlarının yedeği, isterseniz her gün. Şifreli kopyaları herhangi bir S3 depolamasına gider. Gocker en yenisini haftada bir açıp dener, çalışmayan bir yedek olursa size haber verir. Katalogdaki PostgreSQL ayrıca son günlerin (en çok 30) istediğiniz saniyesine dönebilir.
 - **SQLite ya da PostgreSQL.** Her şey tek bir SQLite dosyasında durur; tek bir ayarla PostgreSQL'e geçer.
 - **Gocker'ın yeni sürümleri** GitHub'dan gelir ve kendiliğinden kurulur. Yeni sürüm açılmazsa önceki geri gelir.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
@@ -112,6 +115,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 | `gocker setup-token` | ilk giriş adresini yeniden gösterir |
 | `gocker reset-password <e-posta>`, `gocker disable-2fa <e-posta>` | birisi içeri giremediğinde |
 | `gocker backup <dosya>`, `gocker restore <dosya>` | panelin kendi verisi ve şifreleme anahtarı |
+| `gocker firewall off` | kendi kurallarınız sizi dışarıda bırakırsa bütün portları yeniden açar |
 | `gocker wake` | başka bir bilgisayara taşındığı için dinlenen paneli geri getirir |
 
 | Değişken | Varsayılan | |
@@ -128,12 +132,13 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 
 ## Bilmeniz iyi olur
 
-- Desteklenmeyenler: Git alt modülleri ve LFS, posta kutusu barındırma (Gocker posta gönderir, almaz).
+- Desteklenmeyen: posta kutusu barındırma (Gocker posta gönderir, almaz).
 - Bir uygulamanın kopyaları tek bir makinede çalışır, makinelere yayılmaz; uygulama kendi klasörlerinde veri saklıyorsa tek kopya çalışır. Compose projeleri bir kez çalışır.
 - Verisi olan bir uygulama başka bir makineye taşınırken durur; panel taşınırken de o bilgisayardaki uygulamalar durur.
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
+- İstenen ana dönüş, katalogdaki PostgreSQL 13 ve üstüyle çalışır. Bu geçmiş panelin makinesinde durur, S3 depolamasına gitmez; en son bir dakika kadarı eksik kalabilir.
 - Klasör ya da zip olarak gönderdiğiniz kod makinede saklanır ama panelin kendi yedeğine girmez. Klasörü saklayın: paneli başka bir makineye geri yüklerseniz yeniden gönderin.
 - İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Koddaki ayarlar: [docs/APP-FILE.md](docs/APP-FILE.md) (İngilizce).
 

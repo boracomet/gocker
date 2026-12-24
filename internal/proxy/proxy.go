@@ -47,7 +47,8 @@ type Options struct {
 
 	Own func() []string // every name of the panel, also those that lead to it in another way; may be nil
 
-	Seen func(Visit) // called after every request that went to an app; must be quick
+	Seen   func(Visit) // called after every request that went to an app; must be quick
+	Shield Shield      // may be nil
 
 	// PrivateHost is the panel's name in a private network, "" when it has none. It can only be proven with a DNS record.
 	PrivateHost func() string
@@ -212,14 +213,42 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	case to == nil && p.table.Load() == nil:
 		showPage(w, r, pageStarting()) // a 404 would tell search engines that the site is gone
 	case to == nil:
+		if p.o.Shield != nil {
+			c := p.caller(r, "")
+			if p.held(w, c) {
+				return
+			}
+			p.o.Shield.Seen(c, http.StatusNotFound)
+		}
 		showPage(w, r, pageUnknown())
 	case to.redirect != nil:
 		sendOn(w, r, to.redirect)
-	case p.refuses(w, r, to.app), p.paused(w, r, to.app): // it has answered already
-	case to.app.target == "":
-		showPage(w, r, pageStopped(to.app.name))
 	default:
-		p.pass(w, r, to.app)
+		p.lead(w, r, to.app)
+	}
+}
+
+// lead brings a visitor to an app, past everything that may keep him out. The shield comes first: it also has to see who
+// tries passwords at the door of the app.
+func (p *Proxy) lead(w *answer, r *http.Request, to *app) {
+	if p.o.Shield != nil && !p.ownCheck(r, to.id) {
+		c := p.caller(r, to.id)
+		if p.held(w, c) {
+			return
+		}
+		w.door = true
+		defer func() {
+			c.Door, c.Wrong = w.door, w.wrong
+			p.o.Shield.Seen(c, w.status)
+		}()
+	}
+	switch {
+	case p.refuses(w, r, to), p.paused(w, r, to): // it has answered already
+	case to.target == "":
+		showPage(w, r, pageStopped(to.name))
+	default:
+		w.door = false
+		p.pass(w, r, to)
 	}
 }
 

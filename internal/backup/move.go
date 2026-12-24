@@ -52,10 +52,10 @@ func shortPassphrase() error {
 func (s *Service) moveRoutes(open, api *gin.RouterGroup) {
 	g := api.Group("/move", httpx.Need(core.CapAll)) // the file holds every secret
 	g.GET("", s.getMove)
-	g.POST("", s.o.Confirm, s.postMove)
-	g.GET("/file", s.o.Confirm, s.moveFile)
+	g.POST("", s.o.Person, s.postMove)
+	g.GET("/file", s.o.Person, s.moveFile)
 	g.DELETE("", s.deleteMove)
-	g.POST("/rest", s.o.Confirm, s.postRest)
+	g.POST("/rest", s.o.Person, s.postRest)
 	g.POST("/arrival", s.retryArrival)
 	g.DELETE("/arrival", s.hideArrival)
 	open.GET("/setup/move", s.getArrival)

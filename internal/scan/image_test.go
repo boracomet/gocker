@@ -155,15 +155,19 @@ func header(name, version, release, source string, epoch uint32) []byte {
 
 func TestReadRPM(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "rpmdb.sqlite")
-	db, err := sql.Open("sqlite", "file:"+file)
+	db, err := sql.Open("sqlite", "file:"+file+"?_pragma=journal_mode(wal)&_pragma=wal_autocheckpoint(0)")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Close()
 	if _, err = db.Exec(`CREATE TABLE Packages (hnum INTEGER PRIMARY KEY, blob BLOB NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	broken := header("broken", "1", "1", "", 0)
 	binary.BigEndian.PutUint32(broken, 1<<30)
+	if _, err = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
 	for _, b := range [][]byte{
 		header("openssl-libs", "3.0.7", "24.el9", "openssl-3.0.7-24.el9.src.rpm", 1),
 		header("gpg-pubkey", "1", "1", "", 0), header("kernel-headers", "5.14", "1", "kernel-5.14-1.src.rpm", 0), broken, {1, 2},
@@ -173,10 +177,13 @@ func TestReadRPM(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_ = db.Close()
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(file) // while it is still open: all packages are only in the second file, as in real images
 	if err != nil {
 		t.Fatal(err)
+	}
+	last, err := os.ReadFile(file + "-wal")
+	if err != nil || len(last) == 0 {
+		t.Fatal(len(last), err)
 	}
 	for id, want := range map[string]string{
 		"rocky": "Rocky Linux:9 openssl 1:3.0.7-24.el9\nRocky Linux:9 tzdata 2024a-1.el9",
@@ -185,7 +192,13 @@ func TestReadRPM(t *testing.T) {
 	} {
 		dir := filepath.Join(t.TempDir(), "new")
 		im := Image{}
-		list, err := readImage(context.Background(), box{"/etc/os-release": "ID=" + id + "\nVERSION_ID=9.6", "/var/lib/rpm/rpmdb.sqlite": string(raw)}.open, dir, &im)
+		in := box{"/etc/os-release": "ID=" + id + "\nVERSION_ID=9.6", "/var/lib/rpm/rpmdb.sqlite": string(raw), "/usr/lib/sysimage/rpm/rpmdb.sqlite": string(raw)}
+		if id == "rocky" { // and somebody has put a list of another system beside it
+			in["/var/lib/rpm/rpmdb.sqlite-wal"], in["/var/lib/dpkg/status"] = string(last), "Package: a\nVersion: 1\n"
+		} else { // the first one is there, but empty
+			in["/usr/lib/sysimage/rpm/rpmdb.sqlite-wal"] = string(last)
+		}
+		list, err := readImage(context.Background(), in.open, dir, &im)
 		if err != nil || names(list) != want || im.Packages != 2 {
 			t.Errorf("%s: %v, %d packages\n%s", id, err, im.Packages, names(list))
 		}

@@ -133,6 +133,21 @@ func systemPackages(ctx context.Context, open reader, dir string, sys system, ma
 			}
 		}
 	}
+	rpm := func() error {
+		return readRPM(ctx, open, dir, func(name, source, version string) {
+			if strings.HasPrefix(ecos[0], ecoRocky) { // its list names the source package, the other ones each part of it
+				name = source
+			}
+			add(name, version)
+		})
+	}
+	// Somebody may have put a list of another system into the image as well, so the own one goes first.
+	first := strings.HasPrefix(ecos[0], ecoRocky) || strings.HasPrefix(ecos[0], ecoAlma) || strings.HasPrefix(ecos[0], ecoRedHat)
+	if first {
+		if err := rpm(); !errors.Is(err, errNoListKnown) {
+			return err
+		}
+	}
 	for _, name := range []string{"/lib/apk/db/installed", "/usr/lib/apk/db/installed"} {
 		if err := each(name, func(r io.Reader) error { return readApk(r, add) }); err != nil {
 			return err
@@ -150,12 +165,10 @@ func systemPackages(ctx context.Context, open reader, dir string, sys system, ma
 	if found {
 		return nil
 	}
-	return readRPM(ctx, open, dir, func(name, source, version string) {
-		if strings.HasPrefix(ecos[0], ecoRocky) { // its list names the source package, the other ones each part of it
-			name = source
-		}
-		add(name, version)
-	})
+	if first {
+		return errNoListKnown
+	}
+	return rpm()
 }
 
 // kernel tells whether a package belongs to the kernel. A container runs on the one of its machine, and what an image

@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -104,6 +106,12 @@ func mkdir(d string) error { return os.MkdirAll(d, 0o700) }
 
 // Rights that were given before roles could be for projects stay as they were.
 func TestGrantsSurviveTheUpdate(t *testing.T) {
+	for old := 3; old < len(migrations); old++ { // 3 is what 0.2 left behind; panels built from the code in between have more
+		t.Run(strconv.Itoa(old), func(t *testing.T) { grantsSurvive(t, old) })
+	}
+}
+
+func grantsSurvive(t *testing.T, old int) {
 	dir := t.TempDir()
 	box, _ := secret.Open(dir, "")
 	file := filepath.Join(dir, "g.db")
@@ -111,7 +119,7 @@ func TestGrantsSurviveTheUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range append(slices.Clone(migrations[:3]), `PRAGMA user_version = 3`,
+	for _, q := range append(slices.Clone(migrations[:old]), fmt.Sprintf(`PRAGMA user_version = %d`, old),
 		`INSERT INTO roles (id, name, caps, created_at) VALUES ('role_1','Team','[]',1)`,
 		`INSERT INTO role_grants (role_id, kind, target_id, level) VALUES ('role_1','app','*',1), ('role_1','repo','repo_1',3)`) {
 		if _, err := db.Exec(q); err != nil {
