@@ -217,6 +217,7 @@ export default async function takeover({ signal, refresh }) {
         s.commands.length > 0 && card(t('Remove what is left of {0}', '{0} panelinden kalanları kaldırın', name), h('div', { class: 'stack' },
           note('warn', t('These commands delete {0} and all its data for good. Wait a few days, until you are sure that nothing is missing, and make a backup first.', 'Bu komutlar {0} panelini ve bütün verilerini kalıcı olarak siler. Hiçbir şeyin eksik olmadığından emin olana kadar birkaç gün bekleyin ve önce yedek alın.', name)),
           there.length > 0 && note('warn', t('These apps did not come along and are lost with {0}: {1}.', 'Şu uygulamalar gelmedi ve {0} ile birlikte kaybolur: {1}.', name, there.join(', '))),
+          s.keep.length > 0 && note('warn', t('Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.', '{0} klasörünü yerinde bırakın. Şu bölümünü buradaki bir uygulama hâlâ kullanıyor ya da o kopyalanmadı: {1}.', s.panel === 'coolify' ? '/data/coolify' : '/etc/dokploy', s.keep.join(', '))),
           h('p', { class: 'muted' }, can('*') ? around(t('Run them one after another on this machine, for example in the {0}.', 'Bunları bu makinede sırayla çalıştırın, örneğin şurada: {0}.'), h('a', { href: '#/terminal' }, t('Terminal', 'Terminal'))) : t('Run them one after another on this machine.', 'Bunları bu makinede sırayla çalıştırın.')),
           s.commands.map((c) => command(c.command, tx(c.title))))),
         h('div', { class: 'row' }, toApps(true))];

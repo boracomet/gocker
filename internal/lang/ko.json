@@ -1519,6 +1519,7 @@
 "Leave out": "건너뛰기",
 "Leave out hidden files": "숨김 파일 빼기",
 "Leave that window open and go to the address below. Closing the window or typing exit ends the connection.": "그 창을 열어 둔 채 아래 주소로 가세요. 창을 닫거나 exit를 입력하면 연결이 끝나요.",
+"Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.": "폴더 {0}은(는) 그대로 두세요. 다음 부분은 여기서 아직 사용 중이거나 복사되지 않았습니다: {1}.",
 "Leave this version out?": "이 버전을 건너뛸까요?",
 "Left out": "건너뜀",
 "Let Gocker read the code": "Gocker가 코드를 읽게 하기",

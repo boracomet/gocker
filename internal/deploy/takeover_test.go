@@ -305,6 +305,39 @@ func TestCommandsNeverDeleteWhatStayedInTheOldPanel(t *testing.T) {
 	}
 }
 
+func TestCommandsLeaveWhatIsStillUsed(t *testing.T) {
+	c := newConversion(t)
+	c.run()
+	st := c.taken.state
+	all := func() (out string) {
+		for _, one := range st.commands() {
+			out += one["command"].(string) + "\n"
+		}
+		return out
+	}
+	if got := all(); !strings.Contains(got, "docker volume rm old_db\n") || len(st.keep()) != 0 {
+		t.Errorf("everything was copied: %q, %q", got, st.keep())
+	}
+	st.Items[0].Held.Volumes = []string{"old_db"}
+	if got := all(); strings.Contains(got, "old_db") || !strings.Contains(got, "rm -rf /data/coolify") {
+		t.Errorf("the app goes on with that storage: %q", got)
+	}
+	st.Items[0].Held.Volumes, st.Items[1].Held.Paths = nil, []string{"/data/coolify/shared/uploads"}
+	if got := all(); strings.Contains(got, "rm -rf") || !slices.Equal(st.keep(), []string{"/data/coolify/shared/uploads"}) {
+		t.Errorf("the app goes on with that folder: %q, %q", got, st.keep())
+	}
+	st.Items[1].Held.Paths, st.Held.Paths = nil, []string{"/data/coolify/x"}
+	if got := all(); strings.Contains(got, "rm -rf") {
+		t.Errorf("a container of somebody uses it: %q", got)
+	}
+	// The same storage in an app that stayed over there.
+	st.Held.Paths = nil
+	st.Items = append(st.Items, &takeItem{ID: "3", Name: "Stayed", Status: itemLeft, Copies: st.Items[0].Copies})
+	if got := all(); strings.Contains(got, "old_db") || strings.Contains(got, "rm -rf") {
+		t.Errorf("an app that stayed loses its data: %q", got)
+	}
+}
+
 func TestPreparedVersionCannotStartBeforeItsData(t *testing.T) {
 	c := newConversion(t)
 	c.prepareOnly()

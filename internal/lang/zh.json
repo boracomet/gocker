@@ -1519,6 +1519,7 @@
 "Leave out": "跳过",
 "Leave out hidden files": "不显示隐藏文件",
 "Leave that window open and go to the address below. Closing the window or typing exit ends the connection.": "保持那个窗口打开，然后访问下面的地址。关闭窗口或输入 exit 会结束连接。",
+"Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.": "请保留文件夹 {0}。这里仍有内容在使用其中的这一部分，或者它没有被复制：{1}。",
 "Leave this version out?": "要跳过这个版本吗？",
 "Left out": "已跳过",
 "Let Gocker read the code": "让 Gocker 读取代码",

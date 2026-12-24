@@ -1519,6 +1519,7 @@
 "Leave out": "見送る",
 "Leave out hidden files": "隠しファイルを表示しない",
 "Leave that window open and go to the address below. Closing the window or typing exit ends the connection.": "そのウィンドウは開いたまま、下のアドレスを開いてください。ウィンドウを閉じるか exit と入力すると、接続が切れます。",
+"Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.": "フォルダー {0} はそのまま残してください。次の部分はまだここで使われているか、コピーされていません: {1}。",
 "Leave this version out?": "このバージョンを見送りますか？",
 "Left out": "スキップ",
 "Let Gocker read the code": "Gockerがコードを読めるようにする",

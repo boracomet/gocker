@@ -253,7 +253,8 @@ type Holding struct {
 	Reaches  []core.Text // what it reaches on the machine itself: a person has to agree
 	Built    bool        // its image was made on this machine and may be nowhere else
 
-	told Item // as the old panel described it
+	live []core.Neighbor // its containers without previews, the newest that runs first
+	told Item            // as the old panel described it
 	near []core.Neighbor
 	apps []core.NeighborService
 }
@@ -316,6 +317,7 @@ func hold(i Item, neighbors []core.Neighbor, services []core.NeighborService) Ho
 		}
 		return strings.Compare(b.Name, a.Name)
 	})
+	h.live = live
 	switch {
 	case len(live) == 0 && h.Blocked.IsZero():
 		h.note(core.T(
