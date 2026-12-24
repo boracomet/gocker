@@ -222,11 +222,11 @@ func (s *Service) openPreview(ctx context.Context, from core.App, by string, c c
 	if err := s.copyGuard(ctx, from, made); err != nil {
 		return undo(err)
 	}
-	s.o.Audit.Record(ctx, nil, "app.create", "app", made.ID, map[string]any{"name": made.Name, "from": from.Name, "request": c.Number})
 	s.welcome(ctx, nil, made)
 	if _, err := s.Deploy(ctx, core.DeployRequest{AppID: made.ID, Trigger: core.TriggerCreate}); err != nil {
 		return undo(err)
 	}
+	s.o.Audit.Record(ctx, nil, "app.create", "app", made.ID, map[string]any{"name": made.Name, "from": from.Name, "request": c.Number})
 	return nil
 }
 

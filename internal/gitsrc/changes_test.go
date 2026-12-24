@@ -59,7 +59,7 @@ func TestPullRequestsOnGitHub(t *testing.T) {
 	if err != nil || got.Foreign != 2 || !slices.Equal(got.Open, want) {
 		t.Errorf("%+v %v", got, err)
 	}
-	for n, want := range map[int]bool{9: true, 4: false} {
+	for n, want := range map[int]bool{9: true, 4: false, 77: false} {
 		if open, err := b.s.ChangeOpen(ctx, repo, n); err != nil || open != want {
 			t.Errorf("%d: %v %v", n, open, err)
 		}
@@ -101,8 +101,10 @@ func TestRequestsOnOtherServers(t *testing.T) {
 			if err != nil || got.Foreign != 1 || len(got.Open) != 1 || got.Open[0] != (core.ChangeRequest{Number: 9, Title: "Change 9", URL: "https://github.com/acme/blog/pull/9", Branch: "door", Into: "main"}) {
 				t.Errorf("%+v %v", got, err)
 			}
-			if open, err := b.s.ChangeOpen(ctx, repo.Item.ID, 9); err != nil || !open {
-				t.Errorf("%v %v", open, err)
+			for n, want := range map[int]bool{9: true, 8: false, 77: false} { // 8 is from elsewhere, 77 was deleted
+				if open, err := b.s.ChangeOpen(ctx, repo.Item.ID, n); err != nil || open != want {
+					t.Errorf("%d: %v %v", n, open, err)
+				}
 			}
 		})
 	}

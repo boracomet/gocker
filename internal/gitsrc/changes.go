@@ -154,7 +154,11 @@ func (s *Service) ChangeOpen(ctx context.Context, repoID string, number int) (bo
 		return false, err
 	}
 	var c forgeChange
-	if _, err := get(fmt.Sprintf("/%d", number), &c); err != nil {
+	_, err = get(fmt.Sprintf("/%d", number), &c)
+	if e := (*core.Error)(nil); errors.As(err, &e) && (e.Code == errForgeMissing.Code || e.Code == errGitHubNotFound.Code) {
+		return false, nil // somebody deleted it; whoever asks has just read the list, so the repository is there
+	}
+	if err != nil {
 		return false, err
 	}
 	_, into, own := c.plain()

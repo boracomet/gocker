@@ -104,6 +104,6 @@ type ChangeRequests struct {
 // ChangeLister knows the change requests of connected repositories.
 type ChangeLister interface {
 	ChangeRequests(ctx context.Context, repoID string) (ChangeRequests, error)
-	// ChangeOpen asks about a single one, also when the list was too long to hold it.
+	// ChangeOpen asks about a single one that was not in the list just read, because that can be too long to hold it.
 	ChangeOpen(ctx context.Context, repoID string, number int) (bool, error)
 }

@@ -148,6 +148,9 @@ func (s *Service) projectViews(ctx context.Context, p *core.Principal) ([]projec
 					continue
 				}
 				ev.Used++
+				if a.Preview.Of != "" { // they come and go with their app
+					continue
+				}
 				if l := p.LevelOn(a); l >= core.LevelView {
 					ev.Apps = append(ev.Apps, groupApp{a.ID, a.Name, l})
 				}
