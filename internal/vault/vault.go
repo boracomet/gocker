@@ -201,8 +201,8 @@ func (c Client) call(ctx context.Context, method, path string, out any) error {
 		return err
 	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusUnauthorized:
 		return ErrDenied
-	case res.StatusCode == http.StatusNotFound:
-		return ErrMissing
+	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusMethodNotAllowed:
+		return ErrMissing // the last two: that part of the vault knows no such path
 	case res.StatusCode >= 300:
 		return fmt.Errorf("the vault answered %d", res.StatusCode) // 503: it is sealed
 	case out == nil:

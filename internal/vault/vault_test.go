@@ -74,12 +74,15 @@ func TestRead(t *testing.T) {
 	mux.HandleFunc("GET /v1/secret/data/closed", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) })
 	mux.HandleFunc("GET /v1/secret/data/sealed", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
 	mux.HandleFunc("GET /v1/secret/data/away", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/v1/secret/data/blog", 307) })
+	mux.HandleFunc("GET /v1/db/data/creds", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(405) }) // no store of that kind
+	say("db/creds", `{"data":{"password":"made"}}`)
+	mux.HandleFunc("GET /v1/db/data/roles", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(400) })
 	say("auth/token/lookup-self", `{"data":{"ttl":3600,"renewable":true}}`)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	c, ctx := Client{Address: srv.URL, Namespace: "admin", Token: "tok"}, context.Background()
 
-	for path, want := range map[string]string{"secret/blog": "p w", "secret/data/blog": "p w", "team/kv/data/shop": "p w", "old/blog": "older"} {
+	for path, want := range map[string]string{"secret/blog": "p w", "secret/data/blog": "p w", "team/kv/data/shop": "p w", "old/blog": "older", "db/creds": "made"} {
 		got, err := c.Read(ctx, path)
 		if err != nil || got["password"] != want {
 			t.Errorf("%s: %v %v", path, got, err)
@@ -89,7 +92,7 @@ func TestRead(t *testing.T) {
 	if _, there := got["none"]; err != nil || got["port"] != "5432" || got["on"] != "true" || there {
 		t.Errorf("%v %v", got, err)
 	}
-	for path, want := range map[string]error{"secret/nothing": ErrMissing, "secret/gone": ErrMissing, "secret/closed": ErrDenied} {
+	for path, want := range map[string]error{"secret/nothing": ErrMissing, "secret/gone": ErrMissing, "db/roles": ErrMissing, "secret/closed": ErrDenied} {
 		if _, err := c.Read(ctx, path); !errors.Is(err, want) {
 			t.Errorf("%s: %v", path, err)
 		}

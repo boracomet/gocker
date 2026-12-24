@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -19,20 +20,23 @@ type fakeVault struct {
 	value   string
 	down    bool
 	renewed int
+	ttl     int
+	asked   int
 }
 
 func newVault(t *testing.T) *fakeVault {
-	v := &fakeVault{value: "first-secret"}
+	v := &fakeVault{value: "first-secret", ttl: 7200}
 	v.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v.mu.Lock()
 		defer v.mu.Unlock()
+		v.asked++
 		switch {
 		case v.down:
 			w.WriteHeader(503)
 		case r.Header.Get("X-Vault-Token") != "tok":
 			w.WriteHeader(403)
 		case r.URL.Path == "/v1/auth/token/lookup-self":
-			_, _ = w.Write([]byte(`{"data":{"ttl":7200,"renewable":true}}`))
+			_, _ = fmt.Fprintf(w, `{"data":{"ttl":%d,"renewable":true}}`, v.ttl)
 		case r.URL.Path == "/v1/auth/token/renew-self" && r.Method == "POST":
 			v.renewed++
 			_, _ = w.Write([]byte(`{}`))
@@ -132,11 +136,42 @@ func TestVault(t *testing.T) {
 	if one = w.ok("owner", "GET", "/variables", "")["items"].([]any)[0].(map[string]any); one["source"] != "secret/mail#password" {
 		t.Errorf("%v", one)
 	}
-	w.keepVault()
+	if again := w.keepVault(); again != time.Hour {
+		t.Error(again)
+	}
 	if v.mu.Lock(); v.renewed != 1 {
 		t.Error("the token was not renewed")
 	}
+	v.ttl = 1200 // it would run out before the next hour
 	v.mu.Unlock()
+	if again := w.keepVault(); again != 10*time.Minute {
+		t.Error(again)
+	}
+	v.set("third-secret", true)
+	if again := w.keepVault(); again != renewAgain {
+		t.Error(again)
+	}
+
+	// While the vault is away, one question is enough for all places.
+	for i := range 3 {
+		w.must(w.st.SetSharedVar(bg, core.EnvVar{Key: fmt.Sprintf("S%d", i), Value: "old", Secret: true}, fmt.Sprintf("secret/s%d#x", i)))
+	}
+	w.must(w.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "A", Shared: "S0"}, {Key: "B", Shared: "S1"}, {Key: "C", Shared: "S2"}}))
+	v.mu.Lock()
+	before := v.asked
+	v.mu.Unlock()
+	if behind, err := w.readShared(bg, app.ID); err != nil || len(behind) != 3 {
+		t.Error(behind, err)
+	}
+	if v.mu.Lock(); v.asked != before+1 {
+		t.Errorf("asked %d times", v.asked-before)
+	}
+	v.mu.Unlock()
+	w.must(w.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "MAIL_PASSWORD", Shared: "SMTP_PASS"}}))
+	for i := range 3 {
+		w.must(w.st.DeleteSharedVar(bg, fmt.Sprintf("S%d", i)))
+	}
+	v.set("third-secret", false)
 
 	w.ok("owner", "PUT", "/variables/SMTP_PASS", `{"value":"by hand","source":"","secret":true}`)
 	w.ok("owner", "DELETE", "/vault", "")

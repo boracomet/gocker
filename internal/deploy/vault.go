@@ -22,6 +22,7 @@ const (
 	settingVault = "vault"
 	secretVault  = "vault.token"
 	renewEvery   = time.Hour
+	renewAgain   = 5 * time.Minute // when the vault did not answer
 )
 
 type vaultSetting struct {
@@ -133,6 +134,7 @@ func (s *Service) readShared(ctx context.Context, appID string) (behind []string
 	seen := map[string]answer{} // several values often lie at one path
 	var c vault.Client
 	var ok, looked bool
+	var away error // it did not answer once, so nobody waits for it again at every other path
 	for _, v := range all {
 		if !names[v.Key] || v.Source == "" {
 			continue
@@ -146,10 +148,15 @@ func (s *Service) readShared(ctx context.Context, appID string) (behind []string
 		path, field, serr := vault.Split(v.Source)
 		a, known := seen[path]
 		if !known {
-			if a.err = serr; !ok || serr != nil {
+			switch {
+			case !ok || serr != nil:
 				a.err = errNoVault
-			} else {
-				a.fields, a.err = c.Read(ctx, path)
+			case away != nil:
+				a.err = away
+			default:
+				if a.fields, a.err = c.Read(ctx, path); vaultProblem(a.err) == vaultAway {
+					away = a.err
+				}
 			}
 			seen[path] = a
 		}
@@ -175,19 +182,41 @@ func (s *Service) readShared(ctx context.Context, appID string) (behind []string
 	return behind, nil
 }
 
-// keepVault makes the token last longer, once an hour.
-func (s *Service) keepVault() {
+// keepVault makes the token last longer. It says when to do that again: after an hour, or sooner when the token would
+// run out before.
+func (s *Service) keepVault() (again time.Duration) {
 	ctx, cancel := context.WithTimeout(s.base, time.Minute)
 	defer cancel()
+	again = renewEvery
 	c, ok, err := s.vault(ctx)
 	if err == nil && ok {
 		var l vault.Life
 		if l, err = c.Look(ctx); err == nil && l.Renewable && l.Left > 0 {
+			again = min(again, l.Left/2)
 			err = c.Renew(ctx)
 		}
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("token of the vault not renewed", "err", err)
+	}
+	if err != nil && vaultProblem(err) == vaultAway {
+		again = min(again, renewAgain)
+	}
+	return again
+}
+
+// watchVault does that for as long as the panel runs, and at once when somebody connects a vault.
+func (s *Service) watchVault() {
+	for {
+		t := time.NewTimer(max(s.keepVault(), time.Minute))
+		select {
+		case <-s.base.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		case <-s.newVault:
+			t.Stop()
+		}
 	}
 }
 
@@ -280,6 +309,10 @@ func (s *Service) putVault(c *gin.Context) {
 	if err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	select {
+	case s.newVault <- struct{}{}:
+	default:
 	}
 	s.o.Audit.Record(ctx, httpx.User(c), "vault.connect", "settings", settingVault, map[string]any{"address": next.Address})
 	httpx.OK(c, v)

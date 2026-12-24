@@ -102,6 +102,7 @@ type Service struct {
 
 	looks    map[string]look // what the last look at the change requests of an app found
 	lookSoon chan struct{}   // look at them now
+	newVault chan struct{}   // somebody connected one
 
 	soon chan struct{} // the periodic check should look now
 
@@ -134,6 +135,7 @@ func New(o Options) *Service {
 		soon:     make(chan struct{}, 1),
 		looks:    map[string]look{},
 		lookSoon: make(chan struct{}, 1),
+		newVault: make(chan struct{}, 1),
 
 		routeStale: true, // the proxy knows nothing yet
 	}
@@ -169,9 +171,10 @@ func (s *Service) Run(ctx context.Context) {
 	close(s.ready)
 	s.reconcile(ctx)
 	s.spawn(s.watchChanges)
+	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	var thawed, renewed time.Time
+	var thawed time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -181,10 +184,6 @@ func (s *Service) Run(ctx context.Context) {
 			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
 				thawed = now
 				s.thaw(ctx)
-				if now.Sub(renewed).Abs() >= renewEvery {
-					renewed = now
-					s.spawn(s.keepVault)
-				}
 			}
 		case <-s.soon:
 			s.reconcile(ctx)
