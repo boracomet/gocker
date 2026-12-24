@@ -32,6 +32,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
+| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here; it never writes there |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |

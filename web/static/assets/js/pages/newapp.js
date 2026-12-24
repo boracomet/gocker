@@ -27,7 +27,8 @@ export default async function newapp({ query, signal, refresh }) {
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
         { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you have one, like nginx:1.29, or a docker run command.', 'Elinizde nginx:1.29 gibi bir imaj ya da bir docker run komutu varsa.'), disabled: !docker?.available },
         { value: 'compose', icon: 'stack', title: t('A compose file', 'Bir compose dosyası'), text: from.process ? t('Several containers that belong together, new or already running.', 'Birbirine ait birkaç konteyner; yeni ya da zaten çalışan.') : t('Several containers that belong together.', 'Birbirine ait birkaç konteyner.'), disabled: !docker?.available },
-      ], null, (v) => ({ git, folder, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()));
+      ], null, (v) => ({ git, folder, image, compose, app: () => shelf('app'), database: () => shelf('database') })[v]()),
+      can('settings.manage') && h('p', { class: 'muted' }, t('Your apps are in Coolify or Dokploy?', 'Uygulamalarınız Coolify ya da Dokploy’da mı?'), ' ', h('a', { href: '#/apps/movein' }, t('Bring them over', 'Buraya getirin'))));
   }
 
   // Where it runs is only a question when there is more than one machine.

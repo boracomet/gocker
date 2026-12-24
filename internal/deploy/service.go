@@ -257,6 +257,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/start", s.act("app.start", s.Start))
 	api.POST("/compose/read", httpx.Need(core.CapAppsCreate), s.readCompose)
 	api.POST("/command/read", httpx.Need(core.CapAppsCreate), s.readCommand)
+	api.POST("/movein/look", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.lookMove)
+	api.POST("/movein/bring", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.bringMove)
 	api.GET("/compose/found", httpx.Need(core.CapHostRun), s.foundProjects)
 	api.GET("/apps/:id/compose", s.getCompose)
 	api.PUT("/apps/:id/compose", s.putCompose)
