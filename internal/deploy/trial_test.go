@@ -106,8 +106,14 @@ func TestTrialOpensForEverybody(t *testing.T) {
 	}
 	b.drv.with(func() { b.drv.inst[second.InstanceID].Addr = addr; b.drv.calls = nil })
 
+	before, err := b.st.Deployment(bg, second.ID)
+	b.must(err)
+	time.Sleep(5 * time.Millisecond)
 	d, err := b.OpenTrial(bg, app.ID)
 	b.must(err)
+	if d.FinishedAt != before.FinishedAt {
+		t.Error("the time on trial counts as time it took to publish")
+	}
 	a, _ := b.st.App(bg, app.ID)
 	if d.ID != second.ID || d.Status != core.DeployLive || a.CurrentID != second.ID || b.status(second.ID) != core.DeployLive || b.status(first.ID) != core.DeployReplaced {
 		t.Fatalf("live is %s, the versions are %s and %s", a.CurrentID, b.status(first.ID), b.status(second.ID))
@@ -446,6 +452,22 @@ func TestTrialOverHTTP(t *testing.T) {
 	if tr := w.trial(app.ID); tr.Percent != 50 || len(tr.From) != 4 {
 		t.Fatalf("one setting changed another: %+v", tr)
 	}
+	// Both versions write; each has its own output.
+	for query, version := range map[string]string{"": item(mine, "item", "current", "id").(string), "?version=trial": id} {
+		w.drv.with(func() { w.drv.logs = "hello\n" })
+		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+		if got := <-w.sse(ctx, "viewer", path+"/logs"+query); got != `log {"line":"hello"}` {
+			t.Errorf("%q: %s", query, got)
+		}
+		cancel()
+		d, err := w.st.Deployment(bg, version)
+		w.must(err)
+		w.drv.with(func() {
+			if w.drv.read != d.InstanceID {
+				t.Errorf("%q reads %s, want %s", query, w.drv.read, d.InstanceID)
+			}
+		})
+	}
 	for _, call := range [][2]string{{"PATCH", "/trial"}, {"POST", "/trial/open"}, {"DELETE", "/trial"}} {
 		if status, _, _ := w.call("viewer", call[0], path+call[1], `{}`); status != 403 {
 			t.Errorf("a viewer may %s %s: %d", call[0], call[1], status)
@@ -456,6 +478,9 @@ func TestTrialOverHTTP(t *testing.T) {
 	}
 	if v := w.ok("dev", "POST", path+"/trial/open", ""); item(v, "deployment", "status") != core.DeployLive {
 		t.Fatalf("opened: %v", v)
+	}
+	if status, code, _ := w.call("dev", "GET", path+"/logs?version=trial", ""); status != 409 || code != "no_trial" {
+		t.Fatalf("output of a trial that is over: %d %s", status, code)
 	}
 	if status, code, _ := w.call("dev", "DELETE", path+"/trial", ""); status != 409 || code != "no_trial" {
 		t.Fatalf("taken back after it was opened: %d %s", status, code)

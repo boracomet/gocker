@@ -11,6 +11,7 @@ import { visits } from './visits.js';
 import { screen } from './terminal.js';
 import { tasks } from './tasks.js';
 import { files } from './files.js';
+import { trialCard, tryFirst } from './trial.js';
 import { lead } from './cloudflare.js';
 
 const HERE = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -49,7 +50,8 @@ export default async function app({ params, signal, refresh }) {
   const top = [
     head(a.name, null, [
       opens() && running && published && btn(t('Open', 'Aç'), null, { href: a.url, target: '_blank', icon: 'open' }),
-      use && btn(a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: 'primary', icon: 'rocket' }),
+      use && data.canTry && !a.trial && btn(t('Try first', 'Önce dene'), async () => { const d = await tryFirst(a); if (d) go(`/apps/${id}/versions/${d.id}`); }, { icon: 'flow' }),
+      use && btn(a.trial ? t('Try the newest', 'En yenisini dene') : a.source === 'git' ? t('Publish newest code', 'En yeni kodu yayınla') : t('Publish again', 'Yeniden yayınla'), publish, { kind: a.trial ? '' : 'primary', icon: 'rocket' }),
     ].filter(Boolean), ['#/apps', t('Apps', 'Uygulamalar')]),
     bar,
   ];
@@ -98,6 +100,7 @@ export default async function app({ params, signal, refresh }) {
     return h('div', { class: 'stack-l' },
       bad && note('bad', h('strong', null, tx(a.health) || publishError(a.latest) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad())),
       !bad && a.latest?.status === 'failed' && note('warn', a.state === 'running' ? t('The newest version could not start, so the one before it keeps running. ', 'En yeni sürüm başlatılamadı, bu yüzden bir önceki çalışmaya devam ediyor. ') : t('The newest version could not start. ', 'En yeni sürüm başlatılamadı. '), h('a', { href: `${base}/versions/${a.latest.id}` }, t('See why', 'Nedenine bak'))),
+      a.trial && trialCard(a, data.you, signal, refresh),
       card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, appState(a), use && published && h('div', { class: 'row' }, running ? [btn(t('Restart', 'Yeniden başlat'), act('restart', t('Restarted', 'Yeniden başlatıldı')), { icon: 'restart', kind: 's' }), btn(t('Stop', 'Durdur'), async () => { if (await confirm(t('Stop {0}?', '{0} durdurulsun mu?', a.name), t('Nobody can reach it until you start it again. Its data stays.', 'Yeniden başlatana kadar kimse ulaşamaz. Verileri kalır.'), t('Stop', 'Durdur'))) await act('stop', t('Stopped', 'Durduruldu'))(); }, { icon: 'stop', kind: 's' })] : btn(t('Start', 'Başlat'), act('start', t('Started', 'Başlatıldı')), { icon: 'play', kind: 's primary' }))),
         h('dl', { class: 'kv' },
           a.web && [h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, address())],
@@ -130,12 +133,14 @@ export default async function app({ params, signal, refresh }) {
   async function version(depId) {
     let { item: d } = await get('/deployments/' + depId, { signal });
     const log = logView(t('Publishing log', 'Yayın günlüğü')), info = h('div', { class: 'stack' });
-    const stages = [['queued', t('Waiting', 'Sırada')], ['building', t('Building', 'Hazırlanıyor')], ['starting', t('Starting', 'Başlatılıyor')], ['live', t('Live', 'Yayında')]];
+    const stages = [['queued', t('Waiting', 'Sırada')], ['building', t('Building', 'Hazırlanıyor')], ['starting', t('Starting', 'Başlatılıyor')], d.trial ? ['trial', t('On trial', 'Deneniyor')] : ['live', t('Live', 'Yayında')]];
     const draw = () => fill(info,
       h('div', { class: 'between' }, h('div', null, h('h2', { class: 'break' }, deployTitle(d)), h('p', { class: 'small muted' }, `#${d.number} · ` + deployMeta(d), d.commitAuthor && ` · ${d.commitAuthor}`)), h('div', { class: 'row' }, deployState(d), use && isBusy(d) && btn(t('Cancel', 'İptal et'), async () => { await post(`/deployments/${depId}/cancel`); }, { kind: 's' }))),
       isBusy(d) && h('ol', { class: 'row small', style: 'gap:.4rem 1.2rem' }, stages.map(([s, label], i) => { const now = stages.findIndex((x) => x[0] === d.status); return h('li', null, i < now ? status('ok', label) : i === now ? status('busy', label) : status('', label)); })),
       d.status === 'live' && d.id === (a.currentDeploymentId || d.id) && (a.state === 'crashed' ? note('bad', h('strong', null, tx(a.health) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad()))
         : a.url && a.state !== 'stopped' && note('ok', h('strong', null, t('It is online.', 'Yayında.')), ' ', address())),
+      d.status === 'trial' && note('ok', h('strong', null, t('It runs beside the live version.', 'Yayındaki sürümün yanında çalışıyor.')), ' ', h('a', { href: base }, t('Look at it and decide who gets it', 'Bakın ve kimlerin göreceğine karar verin'))),
+      d.status === 'canceled' && publishError(d) && note('info', publishError(d)),
       d.status === 'failed' && note('bad', h('strong', null, publishError(d) || t('This version could not go live.', 'Bu sürüm yayına alınamadı.')), a.state === 'running' && d.id === a.latest?.id && a.current?.number < d.number && h('p', null, t('The version before it keeps running.', 'Bir önceki sürüm çalışmaya devam ediyor.'))));
     draw();
     // Reconnects start over with the lines so far, so the view is emptied each time the stream opens.
@@ -146,12 +151,18 @@ export default async function app({ params, signal, refresh }) {
   async function logs() {
     if (!a.currentDeploymentId) return h('div', { class: 'card' }, empty(t('Nothing to show yet', 'Henüz gösterecek bir şey yok'), t('Publish the app first.', 'Önce uygulamayı yayınlayın.')));
     const text = h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.'));
-    return h('section', { class: 'stack-s' }, text, await perService(true, output));
+    if (!a.trial) return h('section', { class: 'stack-s' }, text, await perService(true, output));
+    // Two versions write at the same time; the reader chooses one.
+    const box = h('div');
+    let stop;
+    const show = (version) => { stop?.abort(); stop = new AbortController(); fill(box, output('', AbortSignal.any([signal, stop.signal]), version)); };
+    show('');
+    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '', options: [['', `#${a.current.number} · ` + t('live', 'yayında')], ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
   }
-  function output(service, signal) {
+  function output(service, signal, version = '') {
     const log = logView(t('What the app prints', 'Uygulamanın yazdıkları')), msg = h('div');
     const search = h('input', { class: 'input', type: 'search', style: 'max-width:300px', placeholder: t('Show only lines with…', 'Yalnızca şunu içeren satırlar…'), 'aria-label': t('Filter the output', 'Çıktıyı süz'), spellcheck: 'false', oninput: () => log.filter(search.value) });
-    live(`/apps/${id}/logs?tail=300&service=${encodeURIComponent(service)}`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
+    live(`/apps/${id}/logs?tail=300&service=${encodeURIComponent(service)}&version=${version}`, { open: () => { fill(msg); log.clear(); }, log: (m) => log.add(m.line), error: () => fill(msg, note('warn', t('The output cannot be read right now. ', 'Çıktı şu anda okunamıyor. '), btn(t('Try again', 'Tekrar dene'), refresh, { kind: 's' }))) }, signal);
     return h('div', { class: 'stack-s' }, search, msg, log.el);
   }
 

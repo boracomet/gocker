@@ -231,7 +231,7 @@ func (s *Service) OpenTrial(ctx context.Context, appID string) (d core.Deploymen
 			return errTrialDown.With(err)
 		}
 		old := *cur
-		next.Status, next.Error, next.InstanceAddr, next.FinishedAt = core.DeployLive, core.Text{}, inst.Addr, core.Now()
+		next.Status, next.Error, next.InstanceAddr = core.DeployLive, core.Text{}, inst.Addr // it was finished when the trial began
 		if _, err := s.makeLive(ctx, next); err != nil {
 			return err
 		}

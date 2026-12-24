@@ -105,7 +105,7 @@ People and roles *(users.manage)*
 
 ## Apps — `internal/deploy`
 
-`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null}`.
+`AppView` = `core.App` + `{level, url, localUrl, state, health: Text, repoName, domains: [Domain], current: Deployment|null, latest: Deployment|null, share: Share|null, trial: Trial|null}`. `Trial` is a second version that runs beside the live one: `{version: Deployment, percent, from: [address or network], key, startedAt, running: bool}`; `key` is `""` for people who only *view*. A visitor of `<url>/?gocker-try=<key>` gets that version, `?gocker-try=off` leads back.
 `state`: `running`, `stopped`, `deploying`, `crashed`, `failed` (never went live), `new`. `url` is the best address to open: the first active domain, else `localUrl`; both are `""` for apps without a web page.
 `Share`: `{status, url, problem: Text, since}`, the temporary address from Cloudflare; null when nobody asked for one. `status`: `preparing` (fetching the program), `connecting` (it does not work yet, or not at the moment; Cloudflare may need many minutes for a new address, and it fails after an hour), `open`, `failed` (`problem` says why).
 
@@ -113,7 +113,7 @@ People and roles *(users.manage)*
 |---|---|
 | `GET /apps` | → `{items: [AppView]}` |
 | `POST /apps` *(apps.create, and `use` on the repository)* | `{name, source, driver?, repoId?, branch?, rootDir?, buildMethod?, dockerfile?, buildCmd?, runCmd?, image?, templateId?, port?, web?, healthPath?, autoDeploy?, memoryMb?, cpuMilli?, env?: [EnvVar], volumes?: [Volume]}` → `{item, deployment}`; deploys at once. `driver: "process"` needs *host.run*. An `image` called `gocker/…` is refused: those are the images built here for other apps |
-| `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}]}`; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
+| `GET /apps/:id` *(view)* | → `{item: AppView, volumes: [Volume], connection: [{label: Text, value, secret: bool}], canTry: bool, you}`; `canTry` tells whether a new version can start beside the live one, `you` is the caller's own address, `""` when it is the machine itself; `connection` is for databases (host, user, address inside the network). Secret values only with *manage* and not for read-only keys, otherwise `""` |
 | `PATCH /apps/:id` *(manage)* | the changeable fields of `POST`, `tags: [string]` (at most 10) and `noIndex: bool` (the proxy adds `X-Robots-Tag: noindex, nofollow`) → `{item, needsDeploy: bool}`. For an app with `driver: "process"`, `branch`, `rootDir` and the commands also need *host.run* |
 | `DELETE /apps/:id?data=1` *(manage)* *confirm* | `data=1` also deletes its stored data |
 | `GET /apps/:id/env` *(manage)*, `PUT` *(manage)* | `{items: [EnvVar]}`; secret values are `""` when read, and `null` in PUT keeps the old value. `build: true` on a secret passes it to the build of a container too, as a BuildKit secret that leaves no trace in the image; without the field the stored choice stays. 409 `secrets_need_buildkit` in the deployment when Docker has no buildx. Without `items` 400 `missing_items`; `[]` removes everything. PUT answers `{needsDeploy: bool}`. For an app with `driver: "process"` PUT also needs *host.run*: a variable such as `NODE_OPTIONS` can start any program on the machine. `shared` names the shared variable that gives value and secrecy: only people with *settings.manage* may choose one (403 `share_right`); missing in PUT, it stays as long as the value does not change |
@@ -121,7 +121,11 @@ People and roles *(users.manage)*
 | `PUT /variables/:key` *(settings.manage)* | `{value, secret}` adds or changes one → `{item}`; `value: null` keeps the old one. Apps get the new value with their next version |
 | `DELETE /variables/:key` *(settings.manage)* | 409 `in_use` while an app uses it |
 | `PUT /apps/:id/volumes` *(manage)* | `{items: [Volume]}` → `{items, needsDeploy: bool}`; without `items` 400 `missing_items`; needs *host.run* too for `driver: "process"` |
-| `POST /apps/:id/deploy` *(use)* | `{commitSha?}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters |
+| `POST /apps/:id/deploy` *(use)* | `{commitSha?, trial?: bool}` → `{deployment}`; `commitSha` is the full number, 40 or 64 characters. `trial` starts the version beside the live one (status `trial`); 409 with the reason when the app cannot do that, e.g. because it stores data. While a version is on trial, every new one takes its place and keeps its link, share and addresses, also without `trial` |
+| `PATCH /apps/:id/trial` *(use)* | `{percent?: 0–100, from?: [address or network]}` → `{trial: Trial}`: who gets the version on trial, besides people with the link |
+| `POST /apps/:id/trial/open` *(use)* | → `{deployment}`: it takes the place of the live one at once, without starting anything anew. 409 while a newer version is being built or when it does not answer |
+| `DELETE /apps/:id/trial` *(use)* | → `{deployment}`: everybody gets the live version again, the other one ends as `canceled` |
+| `GET /apps/:id/traffic?range=1h\|24h\|7d\|30d&since=` *(view)* | → `{stepSeconds, points: [Point], total: Point, paths: [{path} + Point], versions: [{deployment} + Point]}`; Point: `{at, requests, refused, failed, bytes, p50, p95, p99}`. `versions` holds the visits of versions while two of them ran side by side, `since` (ms) counts only those from then on. A request the live version had to answer because the one on trial did not counts as failed for the latter |
 | `POST /apps/:id/rollback` *(use)* | `{deploymentId}` → `{deployment}` |
 | `POST /apps/:id/restart`, `/stop`, `/start` *(use)* | → `{}` |
 | `GET /apps/:id/deployments?limit=30` *(view)* | → `{items: [Deployment + {createdByName, canRollback}]}` |
@@ -129,7 +133,7 @@ People and roles *(users.manage)*
 | `GET /deployments/:id` *(view)* | → `{item, log: string}` (last 256 KB) |
 | `GET /deployments/:id/stream` *(view)* | live: `log` `{line}`, `status` `Deployment`, `end` `{}`; starts with the lines so far |
 | `POST /deployments/:id/cancel` *(use)* | → `{}` |
-| `GET /apps/:id/logs?tail=300` *(view)* | live: `log` `{line}` |
+| `GET /apps/:id/logs?tail=300&version=` *(view)* | live: `log` `{line}`; `version=trial` is the output of the version on trial |
 | `GET /events` | live for the whole panel: `status` `{appId, state, deployment}`, only visible apps; `state: "deleted"` when one is gone |
 | `GET /apps/:id/domains`, `POST` *(manage)* `{host, https}`, `DELETE /apps/:id/domains/:domainId` *(manage)* | any name under which the panel itself is opened answers 409 `domain_taken` |
 | `POST /apps/:id/domains/ip` *(manage)* | `{address?}` gives the app a name that holds an IP address, e.g. `blog.203-0-113-7.sslip.io` → `{item, url}`; from then on a domain like others. Without `address` the public IPv4 address of the machine is used; 400 `address_unknown` when Gocker cannot see one, `bad_address` |

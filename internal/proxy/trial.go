@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
@@ -145,6 +147,39 @@ func (p *Proxy) side(w http.ResponseWriter, r *http.Request, live *app) (*app, *
 		return t.app, r
 	}
 	return live, r
+}
+
+// spare notes that the live version had to answer for the second one.
+type spare struct{ used bool }
+
+type spareKey struct{} // the *spare of a request
+
+// instead asks the live version when the second one gives no answer: whoever got the new version by chance must not
+// notice that it crashed. Nothing is done twice, only what surely never arrived or merely reads is asked again.
+type instead struct {
+	http.RoundTripper
+	live string
+}
+
+func (t instead) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := t.RoundTripper.RoundTrip(r)
+	if err == nil || r.Context().Err() != nil {
+		return res, err
+	}
+	if _, streams := r.Body.(*upload); streams {
+		return nil, err // it is closed by now
+	}
+	var op *net.OpError
+	arrived := !errors.As(err, &op) || op.Op != "dial"
+	if arrived && (r.Method != http.MethodGet && r.Method != http.MethodHead || r.ContentLength != 0) {
+		return nil, err
+	}
+	if s, ok := r.Context().Value(spareKey{}).(*spare); ok {
+		s.used = true
+	}
+	again := r.Clone(r.Context())
+	again.URL.Host = t.live
+	return t.RoundTripper.RoundTrip(again)
 }
 
 // remembers lets the answers of an app carry the cookie. It is added to the answer itself: what is set on the writer

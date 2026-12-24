@@ -43,6 +43,7 @@ func (p *Proxy) build(routes []core.Route) *table {
 			second := p.version(r, t.Target)
 			remembers(a.forward)
 			remembers(second.forward)
+			second.forward.Transport = instead{p.transport, a.target}
 			a.version, second.version, a.trial = t.Live, t.Version, newTrial(second, t)
 		}
 		if r.Redirect == nil {
