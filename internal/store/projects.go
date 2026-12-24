@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -146,7 +147,9 @@ func (s *Store) GivenEnv(ctx context.Context, environmentID string) ([]core.EnvV
 		return []core.EnvVar{}, nil
 	}
 	e, err := s.Environment(ctx, environmentID)
-	if err != nil {
+	if errors.Is(err, core.ErrNotFound) { // deleted in the moment the app was made: it has to start anyway
+		return []core.EnvVar{}, nil
+	} else if err != nil {
 		return nil, err
 	}
 	near, err := s.GroupEnv(ctx, e.ID)

@@ -109,6 +109,24 @@ func TestProjectVariablesReachTheApps(t *testing.T) {
 }
 
 // The settings in the code are the same everywhere, so what a project says about a place is stronger.
+// An environment can be deleted in the very moment an app is put into it. The app must still start, and can be moved.
+func TestAppWhoseEnvironmentIsGone(t *testing.T) {
+	w := newWeb(t)
+	_, envs := w.project("Shop", "Live")
+	app := w.addApp(nil, []core.EnvVar{{Key: "OWN", Value: "1"}}, nil)
+	w.must(w.st.SetAppEnvironment(bg, app.ID, "env_gone"))
+	if env := w.spec(w.live(app.ID)).Env; value(env, "OWN") != "1" {
+		t.Errorf("%v", env)
+	}
+	if out := w.put(app, envs[0]); item(out, "item", "in") != "Shop / Live" {
+		t.Errorf("%v", out)
+	}
+	w.must(w.st.SetAppEnvironment(bg, app.ID, "env_gone"))
+	if out := w.put(app, ""); item(out, "item", "projectId") != "" {
+		t.Errorf("%v", out)
+	}
+}
+
 func TestProjectVariablesAndGockerYAML(t *testing.T) {
 	w := newWeb(t)
 	_, envs := w.project("Shop", "Test")
