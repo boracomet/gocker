@@ -190,14 +190,40 @@ func TestRealFromOlder(t *testing.T) {
 		t.Fatalf("backup: %v: %s", err, out)
 	}
 	stop()
-
-	// This one, with the same data.
-	stop = run(newer)
-	if withApps {
-		if now := []string{container(page.Item.ID), container(base.Item.ID)}; !slices.Equal(now, running) {
-			t.Errorf("the update started the apps again: %v, before %v", now, running)
+	untouched := func(when string) {
+		t.Helper()
+		if withApps {
+			if now := []string{container(page.Item.ID), container(base.Item.ID)}; !slices.Equal(now, running) {
+				t.Errorf("%s the apps were started again: %v, before %v", when, now, running)
+			}
 		}
 	}
+
+	// The way back, step by step as in the installer: this one has opened the data, the version from before does not
+	// touch it any more, and works again once its copy is back.
+	run(newer)()
+	if out, err := in(cfg.DataDir, older, "serve").CombinedOutput(); err == nil || !strings.Contains(string(out), "newer Gocker") {
+		t.Fatalf("the version from before opened newer data: %v: %s", err, out)
+	}
+	if out, err := in(cfg.DataDir, older, "restore", copied).CombinedOutput(); err != nil {
+		t.Fatalf("restore: %v: %s", err, out)
+	}
+	stop = run(older)
+	// A copy holds no sessions, so everybody signs in again.
+	owner.call("GET", "/me", nil, nil, 401)
+	owner.call("POST", "/auth/login", m{"email": "owner@example.com", "password": e2ePassword}, nil, 200)
+	helper.call("POST", "/auth/login", m{"email": "helper@example.com", "password": "another-long-password-77"}, nil, 200)
+	shopRole(owner)
+	if withApps {
+		s := site{t, owner, cfg, page.Item.ID, page.Item.Slug}
+		eventually(t, "the page after going back", time.Minute, func() bool { code, body := s.visit(); return code == 200 && strings.Contains(body, kept) })
+	}
+	untouched("after going back")
+	stop()
+
+	// This one, with the same data, to stay.
+	stop = run(newer)
+	untouched("after the update")
 	var me struct {
 		User    struct{ Email string }
 		Version string
@@ -317,11 +343,7 @@ func TestRealFromOlder(t *testing.T) {
 	}
 	stop()
 
-	// The version from before does not touch what this one wrote: the installer brings the copy back with it.
-	if out, err := in(cfg.DataDir, older, "serve").CombinedOutput(); err == nil || !strings.Contains(string(out), "newer Gocker") {
-		t.Errorf("%v: %s", err, out)
-	}
-	// And a copy that it made opens here.
+	// A copy that the version from before made opens here, too.
 	other := filepath.Join(dir, "other")
 	if out, err := in(other, newer, "restore", copied).CombinedOutput(); err != nil {
 		t.Fatalf("restore: %v: %s", err, out)
