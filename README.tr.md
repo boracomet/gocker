@@ -33,7 +33,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Gocker'ın yeni sürümleri** GitHub'dan gelir ve kendiliğinden kurulur. Yeni sürüm açılmazsa önceki geri gelir.
 - Dokuz dil (Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece), açık ve koyu görünüm.
 
-![Genel bakış sayfası](docs/img/overview.webp)
+![Genel bakış sayfası: her uygulama durumu, adresi ve sürümüyle](docs/img/overview-tr.webp)
 
 ## Ne kadar bellek ister
 
