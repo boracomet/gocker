@@ -2,9 +2,10 @@ package scan
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // isDockerfile: Dockerfile, Dockerfile.prod, web.Dockerfile, Containerfile; no templates.
@@ -27,9 +28,9 @@ type instruction struct {
 }
 
 var (
-	escapeLine = regexp.MustCompile("(?i)^#\\s*escape\\s*=\\s*([\\\\`])\\s*$")
-	directive  = regexp.MustCompile(`^#\s*[A-Za-z]+\s*=`)
-	heredoc    = regexp.MustCompile(`(?:^|[^<\w])[0-9]*<<(-?)["']?([A-Za-z_]\w*)["']?`)
+	escapeLine = lazyre.New("(?i)^#\\s*escape\\s*=\\s*([\\\\`])\\s*$")
+	directive  = lazyre.New(`^#\s*[A-Za-z]+\s*=`)
+	heredoc    = lazyre.New(`(?:^|[^<\w])[0-9]*<<(-?)["']?([A-Za-z_]\w*)["']?`)
 )
 
 // parseDockerfile follows https://docs.docker.com/reference/dockerfile/ as far as the checks need it.

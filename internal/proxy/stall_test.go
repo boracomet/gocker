@@ -111,7 +111,7 @@ func TestVisitorsWhoStopSendingAreDropped(t *testing.T) {
 
 // Quiet is not the same as stalled: an app may think, and events may be rare.
 func TestPatientVisitorsAreNotDropped(t *testing.T) {
-	const stall = 150 * time.Millisecond
+	const stall = 500 * time.Millisecond // a slow machine needs time for six visitors at once
 	p := slowProxy(t, stall, func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(2 * stall) // a large upload has to wait in the visitor's machine
 		_, _ = io.Copy(io.Discard, r.Body)

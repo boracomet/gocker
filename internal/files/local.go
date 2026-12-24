@@ -10,12 +10,12 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // local is the disk of the machine the panel runs on. The panel's own folder stays closed: with what is in it somebody
@@ -33,8 +33,8 @@ var errView = core.Conflict("not_files", core.T(
 	"/proc içindekiler dosya değil, çalışan programlara açılan bir penceredir. Burada kapalı kalır."))
 
 var (
-	drive   = regexp.MustCompile(`^/[A-Za-z]:(/|$)`)
-	badName = regexp.MustCompile(`[\\:*?"<>|\x00-\x1f]|[. ](/|$)`) // on Windows; "a:b" would be a hidden part of a
+	drive   = lazyre.New(`^/[A-Za-z]:(/|$)`)
+	badName = lazyre.New(`[\\:*?"<>|\x00-\x1f]|[. ](/|$)`) // on Windows; "a:b" would be a hidden part of a
 )
 
 // native turns a path of the panel into one of the system.

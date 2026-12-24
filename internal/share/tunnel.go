@@ -10,19 +10,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/runtime"
 )
 
 // proofPath is a page of Gocker, not of the app: with it the address checks itself from the internet.
 const proofPath = "/.well-known/gocker-share/"
 
-var givenHost = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.com$`)
+var givenHost = lazyre.New(`^[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.com$`)
 
 // serve keeps one address open until ctx ends or it is lost.
 func (s *Service) serve(ctx context.Context, appID string, a *address) error {

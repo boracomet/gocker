@@ -4,9 +4,10 @@ import (
 	"bufio"
 	"io"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // The names osv.dev uses, https://ossf.github.io/osv-schema/#defined-ecosystems.
@@ -86,7 +87,7 @@ var lockFormats = []lockFormat{
 	{named("package-lock.json", "npm-shrinkwrap.json"), ecoNPM, parseNPM},
 	{named("pnpm-lock.yaml"), ecoNPM, parsePNPM},
 	{named("yarn.lock"), ecoNPM, parseYarn},
-	{regexp.MustCompile(`^(?:requirements|constraints)[\w.-]*\.txt$|^[\w.-]+[._-]requirements\.txt$`).MatchString, ecoPyPI, parseRequirements},
+	{lazyre.New(`^(?:requirements|constraints)[\w.-]*\.txt$|^[\w.-]+[._-]requirements\.txt$`).MatchString, ecoPyPI, parseRequirements},
 	{named("poetry.lock"), ecoPyPI, parsePoetry},
 	{named("uv.lock"), ecoPyPI, parseUV},
 	{named("cargo.lock"), ecoCrates, parseCargo},
@@ -109,9 +110,9 @@ func lockFormatOf(name string) *lockFormat {
 }
 
 var (
-	goodName    = regexp.MustCompile(`^[@A-Za-z0-9_][A-Za-z0-9@._~/+-]{0,213}$`)
-	goodVersion = regexp.MustCompile(`^v?[0-9][0-9A-Za-z.+_!~-]{0,99}$`)
-	pyDivider   = regexp.MustCompile(`[-_.]+`)
+	goodName    = lazyre.New(`^[@A-Za-z0-9_][A-Za-z0-9@._~/+-]{0,213}$`)
+	goodVersion = lazyre.New(`^v?[0-9][0-9A-Za-z.+_!~-]{0,99}$`)
+	pyDivider   = lazyre.New(`[-_.]+`)
 )
 
 // packages reads one lock file. shown is its name in the report.

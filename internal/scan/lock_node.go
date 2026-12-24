@@ -1,8 +1,9 @@
 package scan
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // yamlLine splits the simple YAML these tools write into depth, key and value.
@@ -26,7 +27,7 @@ func yamlLine(line string) (depth int, key, value string, ok bool) {
 	return depth, key, strings.Trim(strings.TrimSpace(value), `'"`), ok
 }
 
-var pnpmMajor = regexp.MustCompile(`^[0-9]+`)
+var pnpmMajor = lazyre.New(`^[0-9]+`)
 
 // parsePNPM reads pnpm-lock.yaml. Up to version 6 a package says itself that it is only for development;
 // since version 9 that follows from who needs whom.

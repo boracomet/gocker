@@ -8,13 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 	stopTimeout = 30 * time.Second // on top of the grace time, for the engine's own work
 )
 
-var containerID = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
+var containerID = lazyre.New(`^[a-f0-9]{12,64}$`)
 
 type labels map[string]string
 

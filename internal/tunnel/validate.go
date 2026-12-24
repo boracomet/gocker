@@ -2,16 +2,17 @@ package tunnel
 
 import (
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Everything that ends up in a config file or a command passes one of these, so nothing can be injected.
 var (
-	hostLabel  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	hasLetter  = regexp.MustCompile(`[a-z]`)
-	deviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,31}$`)
+	hostLabel  = lazyre.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	hasLetter  = lazyre.New(`[a-z]`)
+	deviceName = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9-]{0,31}$`)
 
 	privateRanges = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}
 	insideRanges  = append([]netip.Prefix{cgnat, netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("fe80::/10")}, privateRanges...)

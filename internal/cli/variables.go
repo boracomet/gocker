@@ -5,16 +5,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const maxValue = 32 << 10 // the panel's limit
 
-var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var variableName = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type variable struct {
 	Key    string  `json:"key"`

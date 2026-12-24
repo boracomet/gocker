@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"golang.org/x/crypto/acme"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Reasons why a host has no certificate, in words for the owner.
@@ -160,7 +160,7 @@ func kindOf(a *acme.Error) string {
 	return strings.ToLower(a.ProblemType[strings.LastIndexByte(a.ProblemType, ':')+1:])
 }
 
-var anyLink = regexp.MustCompile(`https://[^\s"'<>]+`)
+var anyLink = lazyre.New(`https://[^\s"'<>]+`)
 
 // unlockLink finds the page where the owner can unlock a name after too many failures. Let's Encrypt only
 // sends it inside a sentence, and waiting does not help without it.

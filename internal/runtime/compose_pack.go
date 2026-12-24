@@ -14,12 +14,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // A version of a compose project is kept on the panel's machine: the files as they were, and which images belong to
@@ -32,7 +32,7 @@ type packed struct {
 	Built  []string          `json:"built"`  // services whose image was built here
 }
 
-var artifactPattern = regexp.MustCompile(`^compose/([A-Za-z0-9][A-Za-z0-9_-]{0,63})/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$`)
+var artifactPattern = lazyre.New(`^compose/([A-Za-z0-9][A-Za-z0-9_-]{0,63})/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$`)
 
 func composeArtifact(appID, deploymentID string) string {
 	return "compose/" + appID + "/" + deploymentID

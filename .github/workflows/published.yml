@@ -36,7 +36,8 @@ jobs:
         run: |
           gh release download "$WANT" -D files
           cd files && ls -l && sha256sum --check checksums.txt
-          test "$(ls | wc -l)" -eq 11 # eight programs, the installer, the licences, the checksums
+          test "$(ls | wc -l)" -eq "$(($(wc -l < checksums.txt) + 1))" # nothing that has no checksum
+          test "$(ls gocker-* | wc -l)" -eq 8
       - name: Install the newest release
         if: runner.os != 'Windows'
         run: |

@@ -1,26 +1,26 @@
 package build
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 var (
-	pyFlask    = regexp.MustCompile(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:flask\.)?Flask\(`)
-	pyFactory  = regexp.MustCompile(`(?m)^def (create_app|make_app)\(`)
-	pyFastAPI  = regexp.MustCompile(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:fastapi\.)?FastAPI\(`)
-	pySettings = regexp.MustCompile(`DJANGO_SETTINGS_MODULE["']\s*,\s*["']([A-Za-z_]\w*(?:\.\w+)*?)\.settings`)
-	pyPort     = regexp.MustCompile(`\bport\s*=\s*(\d{2,5})\b`)
-	pyLocal    = regexp.MustCompile(`\bhost\s*=\s*["'](?:127\.0\.0\.1|localhost)["']`)
-	pyStatic   = regexp.MustCompile(`(?m)^\s*STATIC_ROOT\s*=`)
-	pyStream   = regexp.MustCompile(`(?m)^\s*(?:import|from) (streamlit)\b`)
-	pyMinor    = regexp.MustCompile(`\b3\.(\d{1,2})`)
-	pyPostgres = regexp.MustCompile(`(?m)\bpsycopg2(?:[^-\w]|$)`)
-	pyMySQL    = regexp.MustCompile(`\bmysqlclient\b`)
+	pyFlask    = lazyre.New(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:flask\.)?Flask\(`)
+	pyFactory  = lazyre.New(`(?m)^def (create_app|make_app)\(`)
+	pyFastAPI  = lazyre.New(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:fastapi\.)?FastAPI\(`)
+	pySettings = lazyre.New(`DJANGO_SETTINGS_MODULE["']\s*,\s*["']([A-Za-z_]\w*(?:\.\w+)*?)\.settings`)
+	pyPort     = lazyre.New(`\bport\s*=\s*(\d{2,5})\b`)
+	pyLocal    = lazyre.New(`\bhost\s*=\s*["'](?:127\.0\.0\.1|localhost)["']`)
+	pyStatic   = lazyre.New(`(?m)^\s*STATIC_ROOT\s*=`)
+	pyStream   = lazyre.New(`(?m)^\s*(?:import|from) (streamlit)\b`)
+	pyMinor    = lazyre.New(`\b3\.(\d{1,2})`)
+	pyPostgres = lazyre.New(`(?m)\bpsycopg2(?:[^-\w]|$)`)
+	pyMySQL    = lazyre.New(`\bmysqlclient\b`)
 )
 
 const defaultPython = 13
@@ -58,7 +58,7 @@ func pythonFiles(s source) []string {
 }
 
 // pythonApp finds "module:variable" of a web app, and the code it is in.
-func pythonApp(s source, re *regexp.Regexp) (target, code string) {
+func pythonApp(s source, re *lazyre.Regexp) (target, code string) {
 	for _, f := range pythonFiles(s) {
 		text := s.read(f)
 		if v := match(re, text); v != "" {
@@ -203,7 +203,7 @@ func detectPython(s source) (Plan, bool) {
 }
 
 // pythonFile finds the file whose code matches re.
-func pythonFile(s source, re *regexp.Regexp) string {
+func pythonFile(s source, re *lazyre.Regexp) string {
 	for _, f := range pythonFiles(s) {
 		if safePath.MatchString(f) && re.MatchString(s.read(f)) {
 			return f
@@ -222,8 +222,8 @@ func pythonDeps(s source) string {
 }
 
 var (
-	pyProject = regexp.MustCompile(`(?m)^\s*\[project\]`)
-	pyPoetry  = regexp.MustCompile(`(?m)^\s*\[tool\.poetry\.dependencies\]`)
+	pyProject = lazyre.New(`(?m)^\s*\[project\]`)
+	pyPoetry  = lazyre.New(`(?m)^\s*\[tool\.poetry\.dependencies\]`)
 )
 
 // pythonInstaller tells which tool the project keeps its package list with, and the file for pip.
@@ -338,7 +338,7 @@ func pythonRecipe(s source, installer, list, deps, extra string, p *Plan) {
 
 var (
 	// pyLocalFile finds requirements that point at other files of the project.
-	pyLocalFile = regexp.MustCompile(`(?m)^\s*(?:-r|-c|-e|--requirement|--constraint|--editable|\.|file:)`)
+	pyLocalFile = lazyre.New(`(?m)^\s*(?:-r|-c|-e|--requirement|--constraint|--editable|\.|file:)`)
 	// pyLocalPackage finds packages that lie in the project itself.
-	pyLocalPackage = regexp.MustCompile(`\bpath\s*=|\bworkspace\s*=|\[tool\.uv\.workspace\]|(?m:^\s*dynamic\s*=\s*\[[^\]]*dependencies)`)
+	pyLocalPackage = lazyre.New(`\bpath\s*=|\bworkspace\s*=|\[tool\.uv\.workspace\]|(?m:^\s*dynamic\s*=\s*\[[^\]]*dependencies)`)
 )

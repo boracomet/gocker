@@ -8,7 +8,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/prom"
 	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/store"
@@ -192,7 +192,7 @@ func count(slots map[int64]*sum, at int64, v proxy.Visit) {
 	slots[at].add(v)
 }
 
-var changing = regexp.MustCompile(`^(\d+|[0-9a-fA-F-]{16,}|.{41,})$`)
+var changing = lazyre.New(`^(\d+|[0-9a-fA-F-]{16,}|.{41,})$`)
 
 // plain leaves out what differs from visit to visit, so that /posts/17 and /posts/18 are counted together.
 func plain(path string) string {

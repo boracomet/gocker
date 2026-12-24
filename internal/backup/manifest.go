@@ -3,11 +3,11 @@ package backup
 import (
 	"encoding/hex"
 	"math"
-	"regexp"
 	"runtime/debug"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -88,7 +88,7 @@ func newManifest(kind string, at time.Time) manifest {
 	return m
 }
 
-var volumePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+var volumePattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 func volumeFile(volume string) string { return "volumes/" + volume + ".tar" }
 
@@ -125,10 +125,10 @@ func (m *manifest) check(kind string) error {
 }
 
 // codeFile is code that somebody sent instead of connecting a repository, as it lies in the data folder.
-var codeFile = regexp.MustCompile(`^uploads/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.tar\.gz$`)
+var codeFile = lazyre.New(`^uploads/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.tar\.gz$`)
 
 // versionFile is a stored version of a compose project, as the driver keeps it in the data folder.
-var versionFile = regexp.MustCompile(`^compose/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json|\.tar\.gz)$`)
+var versionFile = lazyre.New(`^compose/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.json|\.tar\.gz)$`)
 
 func (m *manifest) expects(f manifestFile) bool {
 	if m.Version == dumpVersion {

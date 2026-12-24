@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/engine"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -148,8 +148,8 @@ func (s *Service) places(c *gin.Context) {
 }
 
 var (
-	hostPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	userPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
+	hostPattern = lazyre.New(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	userPattern = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 )
 
 func checkAddress(host string, port int) error {

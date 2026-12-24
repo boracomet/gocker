@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // PostgreSQL writes every change into a log before it changes its files. With one full copy of those files and the log
@@ -426,7 +426,7 @@ func (s *Service) logState(ctx context.Context, d *server) (p logState, err erro
 	return p, errors.Join(errs[:]...)
 }
 
-var timelinePattern = regexp.MustCompile(`^[0-9A-F]{8}$`)
+var timelinePattern = lazyre.New(`^[0-9A-F]{8}$`)
 
 var (
 	errOldPostgres = core.Conflict("old_postgres", core.T(
@@ -778,7 +778,7 @@ func (h *history) copyDue(now time.Time, plan momentPlan, hour int) bool {
 	return age >= due && now.Hour() == hour || age >= due+day
 }
 
-var labelPattern = regexp.MustCompile(`START WAL LOCATION: ([0-9A-F]{1,8})/([0-9A-F]{1,8})`)
+var labelPattern = lazyre.New(`START WAL LOCATION: ([0-9A-F]{1,8})/([0-9A-F]{1,8})`)
 
 // copyFiles makes a full copy while the database works.
 func (s *Service) copyFiles(ctx context.Context, h *history, d *server, app core.App) {

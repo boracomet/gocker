@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 type dokployProject struct {
@@ -285,7 +285,7 @@ func (x dokployThing) code() (repo, branch, folder string) {
 	return "", "", ""
 }
 
-var sharedValue = regexp.MustCompile(`\$\{\{\s*(?:(project|environment)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+var sharedValue = lazyre.New(`\$\{\{\s*(?:(project|environment)\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
 // resolve puts in the values that belong to the whole project or environment, or to another variable of the app.
 func (i *Item) resolve(env []core.EnvVar, shared map[string]map[string]string) {

@@ -3,12 +3,12 @@ package build
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -29,7 +29,7 @@ const written = "# Written by Gocker for "
 // IsOurs tells whether Gocker wrote a Dockerfile.
 func IsOurs(dockerfile string) bool { return strings.HasPrefix(dockerfile, written) }
 
-var argName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+var argName = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 // Dockerfile writes a Dockerfile for the plan. The app's own commands and port win over the detected ones.
 // buildArgs are names of variables the build command may read; their values never appear in the file.
@@ -78,7 +78,7 @@ func (p Plan) Dockerfile(app core.App, buildArgs ...string) (string, error) {
 	return w.String(), nil
 }
 
-var argLine = regexp.MustCompile(`(?im)^[ \t]*ARG[ \t]+(.+)$`)
+var argLine = lazyre.New(`(?im)^[ \t]*ARG[ \t]+(.+)$`)
 
 // DeclaredArgs returns the names a Dockerfile takes as build arguments.
 func DeclaredArgs(dockerfile string) []string {
@@ -110,7 +110,7 @@ func (p Plan) WithSecrets(mark string, names ...string) Plan {
 	return p
 }
 
-var markWord = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
+var markWord = lazyre.New(`^[0-9a-f]{1,64}$`)
 
 // secretRun returns what stands between RUN and a command that may use the secrets, and what the command starts with.
 // They are read from files, because giving them as variables right away needs a newer Docker.
@@ -141,7 +141,7 @@ func UsesSecret(dockerfile, name string) bool {
 	return false
 }
 
-var secretMount = regexp.MustCompile(`--mount=\S*type=secret\S*`)
+var secretMount = lazyre.New(`--mount=\S*type=secret\S*`)
 
 type writer struct{ strings.Builder }
 

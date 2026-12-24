@@ -1,16 +1,16 @@
 package shield
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
-var landCode = regexp.MustCompile(`^[A-Z]{2}$`)
+var landCode = lazyre.New(`^[A-Z]{2}$`)
 
 var (
 	errStrength  = core.Bad("strength", "bad_strength", core.T("Choose calm, normal or strict.", "Gevşek, normal ya da sıkı seçeneklerinden birini seçin."))

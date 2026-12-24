@@ -10,11 +10,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -75,7 +76,7 @@ type vulnRef struct {
 
 var (
 	errMissing = errors.New("osv: no such entry")
-	vulnID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
+	vulnID     = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
 )
 
 // lookup asks about every package once. Its error is only ever the end of ctx: when the service cannot be

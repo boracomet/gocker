@@ -5,15 +5,15 @@ import (
 	"math"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
-var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+var envKey = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 // private recognises variables whose value should not be shown again.
 func private(key, value string) bool {
@@ -178,7 +178,7 @@ func firstPort(s string) int {
 }
 
 // borrowed names belong to the old panel or carry the address of its machine.
-var borrowed = regexp.MustCompile(`(?i)(^|\.)(sslip\.io|nip\.io|traefik\.me|coolify\.io|localhost)$`)
+var borrowed = lazyre.New(`(?i)(^|\.)(sslip\.io|nip\.io|traefik\.me|coolify\.io|localhost)$`)
 
 // addDomains reads names such as https://a.example.com,https://b.example.com:3000/path. A port is the one inside the container.
 func (i *Item) addDomains(list, service string) {
@@ -246,7 +246,7 @@ func (i *Item) addVolume(name, from, to string) {
 	}
 }
 
-var notPlain = regexp.MustCompile(`[^a-z0-9]+`)
+var notPlain = lazyre.New(`[^a-z0-9]+`)
 
 func (i *Item) volumeName(name, to string) string {
 	// Panels put a random part of their own in front or behind. The folder says more.

@@ -10,12 +10,12 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // A database can write its data out while it works, consistent in itself. That is better than copying its files:
@@ -24,7 +24,7 @@ import (
 
 const dumpAll = "*" // everything of the database server in one file
 
-var dumpFile = regexp.MustCompile(`^dumps/\d{1,5}$`)
+var dumpFile = lazyre.New(`^dumps/\d{1,5}$`)
 
 // recipe is how one kind of database is written out and read again.
 type recipe struct {

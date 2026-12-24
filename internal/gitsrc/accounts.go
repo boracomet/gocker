@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -79,7 +79,7 @@ func (s *Service) listAccounts(c *gin.Context) {
 	httpx.OK(c, gin.H{"items": items})
 }
 
-var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{20,1000}$`)
+var tokenPattern = lazyre.New(`^[A-Za-z0-9_.-]{20,1000}$`)
 
 type newAccount struct {
 	Provider  string `json:"provider"`

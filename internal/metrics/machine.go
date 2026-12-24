@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // raw is one reading of the counters; rates come from the difference of two.
@@ -168,7 +169,7 @@ var virtualPrefixes = []string{
 }
 
 // stacked matches a bridge such as br0 and a VLAN such as eth0.100.
-var stacked = regexp.MustCompile(`^br\d+$|^[a-z0-9]+\.\d+$`)
+var stacked = lazyre.New(`^br\d+$|^[a-z0-9]+\.\d+$`)
 
 func realInterface(name string) bool {
 	n := strings.ToLower(name)
@@ -188,7 +189,7 @@ func realInterface(name string) bool {
 }
 
 // partition matches the names Linux gives to parts of a disk, whose bytes the disk itself counts too.
-var partition = regexp.MustCompile(`^((s|h|v|xv)d[a-z]+\d+|(nvme\d+n\d+|mmcblk\d+|nbd\d+)p\d+)$`)
+var partition = lazyre.New(`^((s|h|v|xv)d[a-z]+\d+|(nvme\d+n\d+|mmcblk\d+|nbd\d+)p\d+)$`)
 
 // wholeDisk leaves out everything that is built on another disk: partitions, volumes, RAID, files used as disks.
 func wholeDisk(name string) bool {

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // The panel looks at itself from one of its servers: a standby there takes over when this machine fails, and has to
@@ -73,7 +73,7 @@ const setupScript = `g=$(command -v gocker) || g=/usr/local/bin/gocker; [ -x "$g
 exit 0
 `
 
-var setupCode = regexp.MustCompile(`setup\?token=([A-Za-z0-9_-]{8,128})`)
+var setupCode = lazyre.New(`setup\?token=([A-Za-z0-9_-]{8,128})`)
 
 // SetupCode returns it, "" when Gocker is not there, is set up already or does not tell this account.
 func (s *Service) SetupCode(ctx context.Context, server string) string {

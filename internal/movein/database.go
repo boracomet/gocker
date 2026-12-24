@@ -1,11 +1,11 @@
 package movein
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // database is what both panels tell about one.
@@ -80,12 +80,12 @@ func (i *Item) setDatabase(d database) {
 	}
 }
 
-var plainPostgres = regexp.MustCompile(`^(?:(?:docker\.io/)?(?:library/)?postgres)(?:[:@]|$)`)
+var plainPostgres = lazyre.New(`^(?:(?:docker\.io/)?(?:library/)?postgres)(?:[:@]|$)`)
 
 // extended tells whether an image brings more than PostgreSQL itself, such as PostGIS or pgvector.
 func extended(image string) bool { return image != "" && !plainPostgres.MatchString(image) }
 
-var firstNumber = regexp.MustCompile(`\d+`)
+var firstNumber = lazyre.New(`\d+`)
 
 func major(image string) int {
 	tag := image[strings.LastIndexByte(image, ':')+1:]

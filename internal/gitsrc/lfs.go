@@ -17,7 +17,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Git LFS keeps large files outside of the repository; in their place lies a small text that names them. Gocker asks
@@ -43,7 +43,7 @@ const (
 
 var (
 	lfsPrefix = []byte("version https://git-lfs.github.com/spec/v1\n")
-	lfsID     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	lfsID     = lazyre.New(`^[0-9a-f]{64}$`)
 
 	errLFSOdd = core.Conflict("lfs_unexpected", core.T(
 		"The server of the large files gave an answer that Gocker does not understand.",

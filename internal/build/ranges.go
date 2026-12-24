@@ -1,8 +1,9 @@
 package build
 
 import (
-	"regexp"
 	"strconv"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // clause is one part of a version range, like ">=3.11". minor is -1 when it is missing or a wildcard.
@@ -13,9 +14,9 @@ type clause struct {
 }
 
 var (
-	rangePart    = regexp.MustCompile(`(===|==|~=|!=|>=|<=|\^|~|>|<|=)?\s*v?(\d{1,3})(?:\.(\d{1,3}|[*xX]))?(?:\.(\d{1,3}|[*xX]))?[\w.+*-]*`)
-	hyphenRange  = regexp.MustCompile(`(\d[\w.]*)\s+-\s+(\d[\w.]*)`)
-	alternatives = regexp.MustCompile(`\|\|?`)
+	rangePart    = lazyre.New(`(===|==|~=|!=|>=|<=|\^|~|>|<|=)?\s*v?(\d{1,3})(?:\.(\d{1,3}|[*xX]))?(?:\.(\d{1,3}|[*xX]))?[\w.+*-]*`)
+	hyphenRange  = lazyre.New(`(\d[\w.]*)\s+-\s+(\d[\w.]*)`)
+	alternatives = lazyre.New(`\|\|?`)
 )
 
 // fits tells whether ok accepts every clause of one of the alternatives in want. A text without versions, like

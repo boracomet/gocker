@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const defaultNode = 24 // long-term support
@@ -33,7 +33,7 @@ func (p packageJSON) has(names ...string) bool {
 	})
 }
 
-var scriptName = regexp.MustCompile(`^[A-Za-z0-9:_.@/-]{1,100}$`)
+var scriptName = lazyre.New(`^[A-Za-z0-9:_.@/-]{1,100}$`)
 
 // script returns the first script whose name starts with prefix, or "".
 func (p packageJSON) script(prefix string) string {
@@ -67,8 +67,8 @@ type packageManager struct {
 }
 
 var (
-	pnpmLock   = regexp.MustCompile(`(?m)^lockfileVersion:\s*['"]?(\d+)`)
-	yarnFolder = regexp.MustCompile(`(?m)^nodeLinker:\s*["']?(?:node-modules|pnpm)\b`)
+	pnpmLock   = lazyre.New(`(?m)^lockfileVersion:\s*['"]?(\d+)`)
+	yarnFolder = lazyre.New(`(?m)^nodeLinker:\s*["']?(?:node-modules|pnpm)\b`)
 )
 
 // pnpmVersion picks the version that made the lock file; newer ones do not read older files.
@@ -82,7 +82,7 @@ func pnpmVersion(s source) string {
 	return "10"
 }
 
-var pmVersion = regexp.MustCompile(`^(npm|pnpm|yarn|bun)@(\d{1,3}(?:\.\d{1,3}){0,2})`)
+var pmVersion = lazyre.New(`^(npm|pnpm|yarn|bun)@(\d{1,3}(?:\.\d{1,3}){0,2})`)
 
 func findPackageManager(s source, p packageJSON) packageManager {
 	m := pmVersion.FindStringSubmatch(p.PackageManager)
@@ -137,7 +137,7 @@ func findPackageManager(s source, p packageJSON) packageManager {
 	return pm
 }
 
-var firstNumber = regexp.MustCompile(`(\d{1,3})`)
+var firstNumber = lazyre.New(`(\d{1,3})`)
 
 // nodeVersion turns "20.11.1", "^20", ">=18 <23" or "v22" into the major version of an image that exists.
 func nodeVersion(want string) int {
@@ -171,19 +171,19 @@ type framework struct {
 }
 
 var (
-	viteOutDir   = regexp.MustCompile(`outDir\s*:\s*["'\x60]([^"'\x60]+)["'\x60]`)
-	nextOutput   = regexp.MustCompile(`output\s*:\s*["'\x60](export|standalone)["'\x60]`)
-	portFlag     = regexp.MustCompile(`(?:^|\s)(?:-p|--port)[\s=]\s*(\d{2,5})\b`)
-	nextStart    = regexp.MustCompile(`^next start(?:\s+(?:-p|--port)[\s=]\s*\d+)?$`)
-	devServer    = regexp.MustCompile(`^(?:[A-Z_]+=\S+\s+)*(?:npx\s+)?(?:vite|react-scripts|vue-cli-service|ng|gatsby|docusaurus|astro|serve|http-server|live-server|parcel|webpack(?:-dev-server)?|eleventy)\b`)
-	nodeListen   = regexp.MustCompile(`\.listen\(\s*\{?\s*(?:port\s*:\s*)?(\d{2,5})\b`)
-	nodePort     = regexp.MustCompile(`process\.env\.PORT\s*(?:\|\||\?\?)\s*["']?(\d{2,5})`)
-	nodeConst    = regexp.MustCompile(`(?i)\bport\s*=\s*(\d{2,5})\b`)
-	nodeLocal    = regexp.MustCompile(`\.listen\([^)]*["'](?:127\.0\.0\.1|localhost)["']`)
-	fastifyHost  = regexp.MustCompile(`(?i)\bhost\b|["'](?:0\.0\.0\.0|::)["']`)
-	scriptFile   = regexp.MustCompile(`\bnode\s+(?:--\S+\s+)*([A-Za-z0-9_./-]+)`)
-	nuxtPages    = regexp.MustCompile(`\bnux[ti] generate\b`)
-	angularPages = regexp.MustCompile(`"outputMode"\s*:\s*"static"`)
+	viteOutDir   = lazyre.New(`outDir\s*:\s*["'\x60]([^"'\x60]+)["'\x60]`)
+	nextOutput   = lazyre.New(`output\s*:\s*["'\x60](export|standalone)["'\x60]`)
+	portFlag     = lazyre.New(`(?:^|\s)(?:-p|--port)[\s=]\s*(\d{2,5})\b`)
+	nextStart    = lazyre.New(`^next start(?:\s+(?:-p|--port)[\s=]\s*\d+)?$`)
+	devServer    = lazyre.New(`^(?:[A-Z_]+=\S+\s+)*(?:npx\s+)?(?:vite|react-scripts|vue-cli-service|ng|gatsby|docusaurus|astro|serve|http-server|live-server|parcel|webpack(?:-dev-server)?|eleventy)\b`)
+	nodeListen   = lazyre.New(`\.listen\(\s*\{?\s*(?:port\s*:\s*)?(\d{2,5})\b`)
+	nodePort     = lazyre.New(`process\.env\.PORT\s*(?:\|\||\?\?)\s*["']?(\d{2,5})`)
+	nodeConst    = lazyre.New(`(?i)\bport\s*=\s*(\d{2,5})\b`)
+	nodeLocal    = lazyre.New(`\.listen\([^)]*["'](?:127\.0\.0\.1|localhost)["']`)
+	fastifyHost  = lazyre.New(`(?i)\bhost\b|["'](?:0\.0\.0\.0|::)["']`)
+	scriptFile   = lazyre.New(`\bnode\s+(?:--\S+\s+)*([A-Za-z0-9_./-]+)`)
+	nuxtPages    = lazyre.New(`\bnux[ti] generate\b`)
+	angularPages = lazyre.New(`"outputMode"\s*:\s*"static"`)
 	configSuffix = []string{".ts", ".js", ".mjs", ".mts", ".cjs"}
 )
 
@@ -438,7 +438,7 @@ func readNodeServer(s source, pkg packageJSON, p *Plan) {
 		if !strings.Contains(code, ".listen(") {
 			continue
 		}
-		for _, re := range []*regexp.Regexp{nodePort, nodeListen, nodeConst} {
+		for _, re := range []*lazyre.Regexp{nodePort, nodeListen, nodeConst} {
 			if n := toPort(match(re, code)); n != 0 {
 				p.Port = n
 				break
@@ -512,9 +512,9 @@ func installsAlone(s source, pkg packageJSON) bool {
 }
 
 var (
-	denoServes = regexp.MustCompile(`export\s+default\s*\{`)
-	denoStart  = regexp.MustCompile(`"start"\s*:`)
-	denoBuild  = regexp.MustCompile(`"build"\s*:`)
+	denoServes = lazyre.New(`export\s+default\s*\{`)
+	denoStart  = lazyre.New(`"start"\s*:`)
+	denoBuild  = lazyre.New(`"build"\s*:`)
 )
 
 func detectDeno(s source) (Plan, bool) {

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 )
 
 // ansi matches the colour and cursor codes build tools write for terminals.
-var ansi = regexp.MustCompile(`\x1b(?:\[[0-9;:?<=>]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])`)
+var ansi = lazyre.New(`\x1b(?:\[[0-9;:?<=>]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])`)
 
 // newMask hides the values of secret variables; nil when there are none.
 func newMask(env []core.EnvVar) *strings.Replacer {

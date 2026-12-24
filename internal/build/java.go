@@ -1,30 +1,30 @@
 package build
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const maxModules = 200 // of one Java project that are looked at
 
 var (
-	javaPom       = regexp.MustCompile(`<(?:java\.version|maven\.compiler\.release|maven\.compiler\.target|release)>\s*(?:1\.)?(\d{1,2})\s*<`)
-	javaGradle    = regexp.MustCompile(`(?:source|target)Compatibility\s*=?\s*(?:JavaVersion\.VERSION_)?['"]?(?:1[._])?(\d{1,2})`)
-	javaToolchain = regexp.MustCompile(`(?:JavaLanguageVersion\.of|jvmToolchain)\(\s*['"]?(\d{1,2})`)
+	javaPom       = lazyre.New(`<(?:java\.version|maven\.compiler\.release|maven\.compiler\.target|release)>\s*(?:1\.)?(\d{1,2})\s*<`)
+	javaGradle    = lazyre.New(`(?:source|target)Compatibility\s*=?\s*(?:JavaVersion\.VERSION_)?['"]?(?:1[._])?(\d{1,2})`)
+	javaToolchain = lazyre.New(`(?:JavaLanguageVersion\.of|jvmToolchain)\(\s*['"]?(\d{1,2})`)
 
-	mavenModule   = regexp.MustCompile(`<module>\s*([^<\s]+)\s*</module>`)
-	gradleInclude = regexp.MustCompile(`\binclude\b\s*\(?((?:\s*['"][^'"\n]+['"]\s*,?)+)`)
-	quoted        = regexp.MustCompile(`['"]([^'"\n]+)['"]`)
+	mavenModule   = lazyre.New(`<module>\s*([^<\s]+)\s*</module>`)
+	gradleInclude = lazyre.New(`\binclude\b\s*\(?((?:\s*['"][^'"\n]+['"]\s*,?)+)`)
+	quoted        = lazyre.New(`['"]([^'"\n]+)['"]`)
 
 	// What the build file of a module says when its jar can be started. A library may name the group
 	// org.springframework.boot too, but not as a plugin.
-	mavenProgram = regexp.MustCompile(`<artifactId>\s*spring-boot-maven-plugin\s*<|<mainClass>`)
-	gradleBoot   = regexp.MustCompile(`['"]org\.springframework\.boot['"]|(?i:\bplugins\.spring\.?boot\b)`)
-	javaQuarkus  = regexp.MustCompile(`<groupId>\s*(?:io\.quarkus|\$\{quarkus\.platform\.group-id\})|['"]io\.quarkus['"]`)
-	gradleFatJar = regexp.MustCompile(`['"](?:com\.gradleup\.shadow|com\.github\.johnrengelman\.shadow)['"]|Main-Class`)
+	mavenProgram = lazyre.New(`<artifactId>\s*spring-boot-maven-plugin\s*<|<mainClass>`)
+	gradleBoot   = lazyre.New(`['"]org\.springframework\.boot['"]|(?i:\bplugins\.spring\.?boot\b)`)
+	javaQuarkus  = lazyre.New(`<groupId>\s*(?:io\.quarkus|\$\{quarkus\.platform\.group-id\})|['"]io\.quarkus['"]`)
+	gradleFatJar = lazyre.New(`['"](?:com\.gradleup\.shadow|com\.github\.johnrengelman\.shadow)['"]|Main-Class`)
 )
 
 // extraJDKs are versions that exist as an image but are not one of those javaVersion returns.

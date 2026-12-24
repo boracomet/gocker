@@ -1,22 +1,22 @@
 package scan
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 var (
 	// curl http://… | sh, and the forms sh -c "$(curl http://…)" and bash <(curl http://…)
-	pipedShell = regexp.MustCompile(`\b(?:curl|wget)\b[^|\n]*?\bhttp://([^\s"'|;)/:]+)[^|\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+)?(?:/\S*/)?(?:sh|bash|dash|ash|zsh|ksh|python[0-9.]*|perl|ruby|node|php)\b`)
-	calledBack = regexp.MustCompile(`\b(?:sh|bash|dash|ash|zsh|ksh|eval|source)\b[^|;\n]*?(?:\$\(|<\(|\x60)\s*(?:curl|wget)\b[^|)\n]*?\bhttp://([^\s"'|;)/:]+)`)
-	openToAll  = regexp.MustCompile(`\bchmod\s+(?:-\S+\s+)*(?:0?777|a\+rwx|ugo\+rwx|a=rwx)\b`)
-	chmodFlag  = regexp.MustCompile(`--chmod=0?777\b`)
-	dropsRoot  = regexp.MustCompile(`\b(?:gosu|su-exec|setpriv)\b`)
-	argRef     = regexp.MustCompile(`\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)`)
-	nextStep   = regexp.MustCompile(`&&|\|\||;|\n`)
-	shellOnly  = regexp.MustCompile(`^(?:/\S*/)?(?:sh|bash|dash|ash|zsh|ksh)?(?:\s+-\S+)*$`)
+	pipedShell = lazyre.New(`\b(?:curl|wget)\b[^|\n]*?\bhttp://([^\s"'|;)/:]+)[^|\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+)?(?:/\S*/)?(?:sh|bash|dash|ash|zsh|ksh|python[0-9.]*|perl|ruby|node|php)\b`)
+	calledBack = lazyre.New(`\b(?:sh|bash|dash|ash|zsh|ksh|eval|source)\b[^|;\n]*?(?:\$\(|<\(|\x60)\s*(?:curl|wget)\b[^|)\n]*?\bhttp://([^\s"'|;)/:]+)`)
+	openToAll  = lazyre.New(`\bchmod\s+(?:-\S+\s+)*(?:0?777|a\+rwx|ugo\+rwx|a=rwx)\b`)
+	chmodFlag  = lazyre.New(`--chmod=0?777\b`)
+	dropsRoot  = lazyre.New(`\b(?:gosu|su-exec|setpriv)\b`)
+	argRef     = lazyre.New(`\$\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|\$([A-Za-z_]\w*)`)
+	nextStep   = lazyre.New(`&&|\|\||;|\n`)
+	shellOnly  = lazyre.New(`^(?:/\S*/)?(?:sh|bash|dash|ash|zsh|ksh)?(?:\s+-\S+)*$`)
 )
 
 type dockerRule struct {
@@ -148,7 +148,7 @@ func (s *scanner) dockerfile(file string, text []byte, taken map[int]bool) {
 // runsPlainHTTP finds commands that are downloaded without protection and run at once.
 func runsPlainHTTP(script string) bool {
 	for _, step := range nextStep.Split(script, -1) {
-		for _, re := range []*regexp.Regexp{pipedShell, calledBack} {
+		for _, re := range []*lazyre.Regexp{pipedShell, calledBack} {
 			if m := re.FindStringSubmatch(step); m != nil && !isLocalHost(m[1]) {
 				return true
 			}

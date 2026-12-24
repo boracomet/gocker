@@ -3,8 +3,9 @@ package scan
 import (
 	"bytes"
 	"iter"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const window = 700 // longest text a rule is tried on
@@ -127,7 +128,7 @@ var databases = map[string]bool{
 	"redis": true, "rediss": true, "amqp": true, "amqps": true, "sqlserver": true, "mssql": true, "cockroachdb": true, "clickhouse": true,
 }
 
-var loginAt = regexp.MustCompile(`^([^\s:@/"'<>\x60]*):([^\s@/"'<>\x60]+)@([^\s/?#"'<>,:\x60\\]+)`)
+var loginAt = lazyre.New(`^([^\s:@/"'<>\x60]*):([^\s@/"'<>\x60]+)@([^\s/?#"'<>,:\x60\\]+)`)
 
 // databaseURL looks at the "://" at i: is it the address of a database with a real password in it?
 func databaseURL(text []byte, i int) (severity string, ok bool) {

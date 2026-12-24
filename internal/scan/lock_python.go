@@ -2,14 +2,15 @@ package scan
 
 import (
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 var (
-	pinned   = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*===?\s*([^\s;,#*]+)\s*(?:$|[;#]|--|\\)`)
-	anyNeed  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*(?:$|[<>=!~;#@,(])`)
-	devNamed = regexp.MustCompile(`(?i)(?:^|[._-])(?:dev|develop|development|test|tests|testing|lint|docs|doc|ci|typing)(?:[._-]|$)`)
+	pinned   = lazyre.New(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*===?\s*([^\s;,#*]+)\s*(?:$|[;#]|--|\\)`)
+	anyNeed  = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]*\s*(?:\[[^\]]*\])?\s*(?:$|[<>=!~;#@,(])`)
+	devNamed = lazyre.New(`(?i)(?:^|[._-])(?:dev|develop|development|test|tests|testing|lint|docs|doc|ci|typing)(?:[._-]|$)`)
 )
 
 // parseRequirements reads pip's requirements files. Only "name==version" says exactly what is installed.
@@ -40,7 +41,7 @@ type tomlPackage struct {
 	needs                   []string
 }
 
-var tomlName = regexp.MustCompile(`\bname = "([^"]+)"`)
+var tomlName = lazyre.New(`\bname = "([^"]+)"`)
 
 // tomlPackages reads the small part of TOML that these tools write. fn gets every finished package.
 func (l *lockFile) tomlPackages(fn func(tomlPackage)) error {

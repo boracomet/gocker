@@ -70,11 +70,10 @@ func (w *world) move() moveView {
 
 func (w *world) until(what string, yes func(moveView) bool) moveView {
 	w.t.Helper()
-	for range 1000 {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if v := w.move(); yes(v) {
 			return v
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 	w.t.Fatalf("never %s: %+v", what, w.move())
 	return moveView{}

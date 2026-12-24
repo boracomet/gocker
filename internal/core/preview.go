@@ -4,6 +4,8 @@ import (
 	"context"
 	"regexp"
 	"slices"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Preview tells for which change request an app is a copy. Of is "" for every other app.
@@ -44,7 +46,7 @@ type LeftOut struct {
 }
 
 // urlPassword finds an address that holds a password, whether or not somebody marked it as a secret.
-var urlPassword = regexp.MustCompile(`://[^/\s:@]*:[^/\s@]+@`)
+var urlPassword = lazyre.New(`://[^/\s:@]*:[^/\s@]+@`)
 
 // LeadsTo tells whether a value names the app with this slug, such as the address of a database.
 func LeadsTo(value, slug string) bool {

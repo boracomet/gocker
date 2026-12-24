@@ -4,11 +4,11 @@ import (
 	"net"
 	"net/url"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -22,9 +22,9 @@ const (
 )
 
 var (
-	hostLabel  = regexp.MustCompile(`^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$`)
-	githubName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$`)
-	shaPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	hostLabel  = lazyre.New(`^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$`)
+	githubName = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$`)
+	shaPattern = lazyre.New(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 func validSHA(s string) bool { return shaPattern.MatchString(s) }

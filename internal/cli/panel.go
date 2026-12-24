@@ -10,12 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -29,7 +29,7 @@ const (
 )
 
 // tokenShape is wider than what the panel makes today and still safe inside a header.
-var tokenShape = regexp.MustCompile(`^gkr_[A-Za-z0-9_-]{16,200}$`)
+var tokenShape = lazyre.New(`^gkr_[A-Za-z0-9_-]{16,200}$`)
 
 // panel is one signed-in connection.
 type panel struct {

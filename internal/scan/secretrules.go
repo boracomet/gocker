@@ -2,17 +2,17 @@ package scan
 
 import (
 	"encoding/base64"
-	"regexp"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // secretRule recognises one kind of key by the format its provider documents.
 type secretRule struct {
 	id       string
 	starts   []string       // the texts a match can begin with; they are searched for first, which is fast
-	re       *regexp.Regexp // tried where one of starts was found
+	re       *lazyre.Regexp // tried where one of starts was found
 	open     bool           // letters may follow directly
 	severity string
 	title    core.Text
@@ -38,56 +38,56 @@ func at(name string) core.Text { return core.Tf("at %s", "%s üzerinden", name) 
 var secretRules = []*secretRule{
 	{
 		id: "private-key", starts: []string{"-----BEGIN "},
-		re: regexp.MustCompile(`^-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----`), open: true,
+		re: lazyre.New(`^-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----`), open: true,
 		severity: Critical, title: titled("Private key", "özel anahtar (private key)"),
 		where: core.T("in the place where this one is used", "bunun kullanıldığı yerde"), check: checkPrivateKey,
 	}, {
 		id: "aws", starts: []string{"AKIA", "ASIA"},
-		re:       regexp.MustCompile(`^A[KS]IA[A-Z2-7]{16}`),
+		re:       lazyre.New(`^A[KS]IA[A-Z2-7]{16}`),
 		severity: Critical, title: titled("AWS access key", "AWS erişim anahtarı"), where: at("AWS"), check: checkAWS,
 	}, {
 		id: "github", starts: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"},
-		re:       regexp.MustCompile(`^(?:gh[pousr]_[A-Za-z0-9_]{36,255}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})`),
+		re:       lazyre.New(`^(?:gh[pousr]_[A-Za-z0-9_]{36,255}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})`),
 		severity: Critical, title: titled("GitHub token", "GitHub erişim anahtarı"), where: at("GitHub"),
 	}, {
 		id: "gitlab", starts: []string{"glpat-", "gldt-", "glrt-", "glptt-", "gloas-"},
-		re:       regexp.MustCompile(`^gl(?:pat|dt|rt|ptt|oas)-[A-Za-z0-9_-]{20,300}`),
+		re:       lazyre.New(`^gl(?:pat|dt|rt|ptt|oas)-[A-Za-z0-9_-]{20,300}`),
 		severity: Critical, title: titled("GitLab token", "GitLab erişim anahtarı"), where: at("GitLab"),
 	}, {
 		id: "slack", starts: []string{"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-"},
-		re:       regexp.MustCompile(`^(?:xox[abprs]-(?:[0-9]+-){1,4}[A-Za-z0-9]{16,}|xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-f0-9]{32,})`),
+		re:       lazyre.New(`^(?:xox[abprs]-(?:[0-9]+-){1,4}[A-Za-z0-9]{16,}|xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-f0-9]{32,})`),
 		severity: High, title: titled("Slack token", "Slack erişim anahtarı"), where: at("Slack"),
 	}, {
 		id: "slack-webhook", starts: []string{"https://hooks.slack.com/services/"},
-		re:       regexp.MustCompile(`^https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}`),
+		re:       lazyre.New(`^https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,}`),
 		severity: Medium, title: titled("Secret Slack webhook address", "gizli Slack webhook adresi"), where: at("Slack"),
 	}, {
 		id: "stripe", starts: []string{"sk_live_", "rk_live_"},
-		re:       regexp.MustCompile(`^[sr]k_live_[A-Za-z0-9]{20,250}`),
+		re:       lazyre.New(`^[sr]k_live_[A-Za-z0-9]{20,250}`),
 		severity: Critical, title: titled("Stripe key for real payments", "gerçek ödemelere açık Stripe anahtarı"), where: at("Stripe"),
 	}, {
 		id: "google", starts: []string{"AIza"},
-		re:       regexp.MustCompile(`^AIza[A-Za-z0-9_-]{35}`),
+		re:       lazyre.New(`^AIza[A-Za-z0-9_-]{35}`),
 		severity: Medium, title: titled("Google API key", "Google API anahtarı"), where: at("Google Cloud"), check: checkGoogle,
 	}, {
 		id: "npm", starts: []string{"npm_"},
-		re:       regexp.MustCompile(`^npm_[A-Za-z0-9]{36}`),
+		re:       lazyre.New(`^npm_[A-Za-z0-9]{36}`),
 		severity: Critical, title: titled("npm token", "npm erişim anahtarı"), where: at("npm"),
 	}, {
 		id: "pypi", starts: []string{"pypi-AgE"}, // every token starts with the site's name in base64
-		re:       regexp.MustCompile(`^pypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[A-Za-z0-9_-]{50,}`),
+		re:       lazyre.New(`^pypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[A-Za-z0-9_-]{50,}`),
 		severity: Critical, title: titled("PyPI token", "PyPI erişim anahtarı"), where: at("PyPI"),
 	}, {
 		id: "sendgrid", starts: []string{"SG."},
-		re:       regexp.MustCompile(`^SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`),
+		re:       lazyre.New(`^SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`),
 		severity: High, title: titled("SendGrid key", "SendGrid anahtarı"), where: at("SendGrid"),
 	}, {
 		id: "openai", starts: []string{"sk-"},
-		re:       regexp.MustCompile(`^sk-(?:[A-Za-z]+-)?[A-Za-z0-9_-]{16,}T3BlbkFJ[A-Za-z0-9_-]{16,}`),
+		re:       lazyre.New(`^sk-(?:[A-Za-z]+-)?[A-Za-z0-9_-]{16,}T3BlbkFJ[A-Za-z0-9_-]{16,}`),
 		severity: High, title: titled("OpenAI key", "OpenAI anahtarı"), where: at("OpenAI"),
 	}, {
 		id: "anthropic", starts: []string{"sk-ant-"},
-		re:       regexp.MustCompile(`^sk-ant-[a-z]+[0-9]{2}-[A-Za-z0-9_-]{80,}`),
+		re:       lazyre.New(`^sk-ant-[a-z]+[0-9]{2}-[A-Za-z0-9_-]{80,}`),
 		severity: High, title: titled("Anthropic key", "Anthropic anahtarı"), where: at("Anthropic"),
 	},
 }
@@ -95,11 +95,11 @@ var secretRules = []*secretRule{
 // These three have no fixed beginning, so they are found by a part in the middle.
 var (
 	telegramRule = &secretRule{
-		id: "telegram", re: regexp.MustCompile(`^[0-9]{8,10}:AA[A-Za-z0-9_-]{33}`), severity: High,
+		id: "telegram", re: lazyre.New(`^[0-9]{8,10}:AA[A-Za-z0-9_-]{33}`), severity: High,
 		title: titled("Telegram bot token", "Telegram bot anahtarı"), where: core.T("with @BotFather in Telegram", "Telegram'da @BotFather üzerinden"),
 	}
 	discordRule = &secretRule{
-		id: "discord", re: regexp.MustCompile(`^[A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}`), severity: High,
+		id: "discord", re: lazyre.New(`^[A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}`), severity: High,
 		title: titled("Discord bot token", "Discord bot anahtarı"), where: at("Discord"), check: checkDiscord,
 	}
 	databaseRule = &secretRule{
@@ -113,11 +113,11 @@ var (
 )
 
 var (
-	base64Run  = regexp.MustCompile(`[A-Za-z0-9+/]{40}`)
-	awsSecret  = regexp.MustCompile(`(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{40})(?:[^A-Za-z0-9+/=]|$)`)
-	onlyHex    = regexp.MustCompile(`^[0-9a-fA-F]+$`)
-	keyLocked  = regexp.MustCompile(`ENCRYPTED`)
-	onlyDigits = regexp.MustCompile(`^[0-9]{17,20}$`)
+	base64Run  = lazyre.New(`[A-Za-z0-9+/]{40}`)
+	awsSecret  = lazyre.New(`(?:^|[^A-Za-z0-9+/])([A-Za-z0-9+/]{40})(?:[^A-Za-z0-9+/=]|$)`)
+	onlyHex    = lazyre.New(`^[0-9a-fA-F]+$`)
+	keyLocked  = lazyre.New(`ENCRYPTED`)
+	onlyDigits = lazyre.New(`^[0-9]{17,20}$`)
 )
 
 // checkPrivateKey wants a real body after the first line, because code that reads keys contains that line too.

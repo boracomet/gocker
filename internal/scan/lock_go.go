@@ -1,8 +1,9 @@
 package scan
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 type goModule struct {
@@ -10,7 +11,7 @@ type goModule struct {
 	line          int
 }
 
-var goRelease = regexp.MustCompile(`^(?:go)?([0-9]+\.[0-9]+)(\.[0-9]+)?(?:(rc|beta)([0-9]+))?(?:-.*)?$`)
+var goRelease = lazyre.New(`^(?:go)?([0-9]+\.[0-9]+)(\.[0-9]+)?(?:(rc|beta)([0-9]+))?(?:-.*)?$`)
 
 // parseGoMod reads https://go.dev/ref/mod#go-mod-file.
 func parseGoMod(l *lockFile) error {

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"math"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Run is what a "docker run" command asks for. Many programs tell people to install them with such a command.
@@ -35,10 +35,10 @@ var (
 	runLists = map[string]string{"--cap-add": "cap_add", "--cap-drop": "cap_drop", "--device": "devices", "--add-host": "extra_hosts", "--dns": "dns", "--security-opt": "security_opt", "--tmpfs": "tmpfs", "-l": "labels", "--label": "labels", "--expose": "expose", "--sysctl": "sysctls", "--group-add": "group_add"}
 	runTakes = strings.Fields("-e --env -v --volume -p --publish --mount -m --memory --cpus --name --network --net --env-file --memory-swap --link --volumes-from --entrypoint --ulimit")
 
-	homeFolder = regexp.MustCompile(`^(?:\.|~|\$|%cd%|[A-Za-z]:[\\/])`)
-	lineGoesOn = regexp.MustCompile("[\\\\`^][ \t]*\r?\n")
-	notInNames = regexp.MustCompile(`[^a-z0-9]+`)
-	plainKey   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	homeFolder = lazyre.New(`^(?:\.|~|\$|%cd%|[A-Za-z]:[\\/])`)
+	lineGoesOn = lazyre.New("[\\\\`^][ \t]*\r?\n")
+	notInNames = lazyre.New(`[^a-z0-9]+`)
+	plainKey   = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 // asIs keeps compose from reading a dollar sign as the start of a variable.

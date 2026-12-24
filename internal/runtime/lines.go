@@ -3,16 +3,17 @@ package runtime
 import (
 	"bytes"
 	"io"
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // maxLine is where a line without an end is cut, so that no output can grow a buffer without limit.
 const maxLine = 16 << 10
 
 // ansi matches terminal colours, cursor movement and window titles.
-var ansi = regexp.MustCompile("\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|[@-Z\\\\-_])")
+var ansi = lazyre.New("\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|[@-Z\\\\-_])")
 
 // cleanLine turns raw program output into plain text for the panel.
 func cleanLine(b []byte) string {

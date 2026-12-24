@@ -5,7 +5,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 ## Rules
 
 1. **Clean room.** Gocker is an independent design. Nobody working on it reads, copies or translates the source code of haloy or any other deployment tool, and that includes API clients written for them. Public standards and official docs (Docker Engine API, GitHub REST API, RFCs, WireGuard) are fine.
-2. **Few resources.** Target: under 40 MB of memory when idle, no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. No new dependency without a strong reason; the standard library comes first.
+2. **Few resources.** Target: under 40 MB of memory when idle, no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. What only some need is made when it is first used: package variables hold regular expressions of `internal/lazyre`, not of `regexp`. No new dependency without a strong reason; the standard library comes first.
 3. **Safe by default.** The panel listens on 127.0.0.1 only. Secrets are sealed in the database, never logged and never returned by the API. Apps publish their ports on 127.0.0.1 only; the proxy is the only thing that faces the internet.
 4. **Plain words.** Every sentence a person can read is a `core.Text` and exists in every language. It says what happened and what to do next, without jargon. English is the main language and the default everywhere.
 5. **Honest.** Show "not checked" when something was not checked. Never show an invented number.

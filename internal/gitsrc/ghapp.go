@@ -14,7 +14,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Connecting GitHub without copying a key. The panel sends the browser to GitHub with the description of a
@@ -71,9 +71,9 @@ var (
 )
 
 var (
-	organisationName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
-	appCode          = regexp.MustCompile(`^[A-Za-z0-9_-]{8,200}$`)
-	appSlug          = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,99}$`)
+	organisationName = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	appCode          = lazyre.New(`^[A-Za-z0-9_-]{8,200}$`)
+	appSlug          = lazyre.New(`^[a-z0-9][a-z0-9-]{0,99}$`)
 )
 
 // startApp answers what the browser has to send to GitHub.

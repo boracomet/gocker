@@ -3,11 +3,11 @@ package build
 import (
 	"encoding/base64"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 type composerJSON struct {
@@ -16,8 +16,8 @@ type composerJSON struct {
 }
 
 var (
-	phpEight = regexp.MustCompile(`\b8(?:\.(\d))?`)
-	phpSeven = regexp.MustCompile(`\b7\.\d`)
+	phpEight = lazyre.New(`\b8(?:\.(\d))?`)
+	phpSeven = lazyre.New(`\b7\.\d`)
 )
 
 func phpVersion(want string) string {

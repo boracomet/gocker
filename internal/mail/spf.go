@@ -3,12 +3,12 @@ package mail
 import (
 	"context"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // maxLookups is how many names receivers look up for one SPF record before they reject it (RFC 7208 4.6.4).
@@ -23,9 +23,9 @@ type spfTerm struct {
 }
 
 var (
-	spfName     = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
-	spfTarget   = regexp.MustCompile(`^[a-z0-9._%{}+/=-]+\.[a-z0-9%{}-]+\.?$`) // a domain, maybe with macros
-	spfNetworks = regexp.MustCompile(`(/\d{1,2})?(//\d{1,3})?$`)
+	spfName     = lazyre.New(`^[a-z][a-z0-9_.-]*$`)
+	spfTarget   = lazyre.New(`^[a-z0-9._%{}+/=-]+\.[a-z0-9%{}-]+\.?$`) // a domain, maybe with macros
+	spfNetworks = lazyre.New(`(/\d{1,2})?(//\d{1,3})?$`)
 )
 
 // parseSPF splits a record into terms. wrong is the first word receivers cannot read.

@@ -8,18 +8,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/runtime"
 )
 
 var (
 	errNoLonger = problem("tunnel_gone", "Cloudflare no longer knows this tunnel. Somebody probably deleted it there; press “Check” at a name that uses it to make a new one.",
 		"Cloudflare bu tüneli artık tanımıyor. Büyük olasılıkla biri onu orada sildi; yenisini oluşturmak için onu kullanan bir adın yanındaki “Kontrol et” düğmesine basın.")
-	tunnelName = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
+	tunnelName = lazyre.New(`^[a-zA-Z0-9-]{1,64}$`)
 )
 
 // Keep runs a permanent tunnel until ctx ends or the program does. The visitors of every name that leads through it

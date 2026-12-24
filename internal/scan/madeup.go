@@ -2,8 +2,9 @@ package scan
 
 import (
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // exampleWords mark a value somebody made up for documentation. They are long enough that a random key hardly ever holds one.
@@ -90,7 +91,7 @@ func placeholder(v string) bool {
 	return len(letters) <= 64 && allWords(letters)
 }
 
-var variable = regexp.MustCompile(`\$\{|\$\(|\$[A-Za-z_]|\{\{|\{[A-Za-z_][\w.]*\}|<[^>]*>|\*\*\*|%[({]?[A-Za-z_]`)
+var variable = lazyre.New(`\$\{|\$\(|\$[A-Za-z_]|\{\{|\{[A-Za-z_][\w.]*\}|<[^>]*>|\*\*\*|%[({]?[A-Za-z_]`)
 
 // allWords splits s into plainWords.
 func allWords(s string) bool {
@@ -113,7 +114,7 @@ var asideDirs = map[string]bool{
 	"example": true, "examples": true, "sample": true, "samples": true, "demo": true, "demos": true,
 }
 
-var asideFile = regexp.MustCompile(`(?i)(?:^test_|[_.-](?:test|tests|spec|testing|ci|e2e)(?:[_.-]|$)|example|sample|\.(?:md|mdx|rst|adoc)$|^readme)`)
+var asideFile = lazyre.New(`(?i)(?:^test_|[_.-](?:test|tests|spec|testing|ci|e2e)(?:[_.-]|$)|example|sample|\.(?:md|mdx|rst|adoc)$|^readme)`)
 
 // isAside: tests, documentation and examples. What is found there rarely matters for the app that runs.
 func isAside(file string) bool {

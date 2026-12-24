@@ -1,17 +1,17 @@
 package build
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 var (
-	rubyGemfile = regexp.MustCompile(`(?m)^\s*ruby\s+["'](?:~>\s*|>=\s*|=\s*)?(\d+\.\d+(?:\.\d+)?)["']`)
-	rubyFile    = regexp.MustCompile(`^(?:ruby-)?(\d+\.\d+(?:\.\d+)?)\s*$`)
-	rubyLoose   = regexp.MustCompile(`(?m)^\s*ruby\s+["'](?:~>|>=)`)
+	rubyGemfile = lazyre.New(`(?m)^\s*ruby\s+["'](?:~>\s*|>=\s*|=\s*)?(\d+\.\d+(?:\.\d+)?)["']`)
+	rubyFile    = lazyre.New(`^(?:ruby-)?(\d+\.\d+(?:\.\d+)?)\s*$`)
+	rubyLoose   = lazyre.New(`(?m)^\s*ruby\s+["'](?:~>|>=)`)
 )
 
 // rubyVersion returns the image version. Bundler insists on the exact version a Gemfile names.

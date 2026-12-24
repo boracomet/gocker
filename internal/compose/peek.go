@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Names are what a compose file is usually called, in the order in which Docker looks for them.
@@ -50,7 +50,7 @@ func badFile(err error) error {
 	return core.Bad("composeText", "bad_compose", why).With(err)
 }
 
-var errorPlace = regexp.MustCompile(`^\[(\d+):\d+\]`)
+var errorPlace = lazyre.New(`^\[(\d+):\d+\]`)
 
 func lineOf(err error) int {
 	if m := errorPlace.FindStringSubmatch(fmt.Sprint(err)); m != nil {
@@ -65,7 +65,7 @@ var errNoServices = core.Bad("composeText", "no_services", core.T(
 	"Bu compose dosyasında hiç servis yok, bu yüzden çalıştırılacak bir şey de yok."))
 
 // ServiceName is what a service may be called.
-var ServiceName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,100}$`)
+var ServiceName = lazyre.New(`^[a-zA-Z0-9._-]{1,100}$`)
 
 // Peek reads a compose file as it was written.
 func Peek(text []byte) (Outline, error) {
@@ -106,7 +106,7 @@ func Peek(text []byte) (Outline, error) {
 	return o, nil
 }
 
-var mention = regexp.MustCompile(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-+])?|\$([A-Za-z_][A-Za-z0-9_]*)`)
+var mention = lazyre.New(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-+])?|\$([A-Za-z_][A-Za-z0-9_]*)`)
 
 // asked lists the variables a file cannot do without, in the order it mentions them.
 func asked(text string) []string {
@@ -125,7 +125,7 @@ func asked(text string) []string {
 	return out
 }
 
-var variable = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-([^{}]*))?[^{}]*\}`)
+var variable = lazyre.New(`\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-([^{}]*))?[^{}]*\}`)
 
 // settled puts the default of every variable in its place, which is all that is known before a project runs.
 func settled(s string) string { return variable.ReplaceAllString(s, "$1") }

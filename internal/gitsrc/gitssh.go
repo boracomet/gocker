@@ -14,13 +14,13 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Repositories can also be read over SSH, with a key that Gocker makes for one repository ("deploy key"). No ssh
@@ -32,8 +32,8 @@ const (
 )
 
 var (
-	sshShort = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9._-]{0,63})@([^:/\[\]@]+|\[[0-9A-Fa-f:.]+\]):([^/].*)$`) // git@host:owner/name.git
-	sshName  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
+	sshShort = lazyre.New(`^([A-Za-z0-9_][A-Za-z0-9._-]{0,63})@([^:/\[\]@]+|\[[0-9A-Fa-f:.]+\]):([^/].*)$`) // git@host:owner/name.git
+	sshName  = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
 )
 
 func isSSH(address string) bool { return !strings.HasPrefix(address, "https://") }

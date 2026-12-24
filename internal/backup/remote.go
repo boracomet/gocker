@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/s3"
 )
 
@@ -345,7 +346,7 @@ func storageError(err error) error {
 	return core.Unavailable("storage_failed", core.Tf("The storage refused this: %s", "Depolama bunu reddetti: %s", e.Code)).With(err)
 }
 
-var folderPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+var folderPattern = lazyre.New(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 
 // checkRemote cleans up what somebody typed.
 func checkRemote(r *remote) error {

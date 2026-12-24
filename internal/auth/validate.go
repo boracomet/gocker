@@ -1,17 +1,17 @@
 package auth
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/lang"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // The rule browsers use for <input type="email"> (HTML standard). ASCII only, so look-alike letters cannot imitate somebody.
-var emailRule = regexp.MustCompile(`^[a-z0-9.!#$%&'*+/=?^_{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
+var emailRule = lazyre.New(`^[a-z0-9.!#$%&'*+/=?^_{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // normalEmail is the form addresses are stored and compared in.
 func normalEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }

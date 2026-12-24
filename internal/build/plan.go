@@ -5,12 +5,12 @@ package build
 import (
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Plan is what Detect found out about a project.
@@ -103,7 +103,7 @@ func withDockerfile(p *Plan, text string) {
 	}
 }
 
-var exposeLine = regexp.MustCompile(`(?im)^[ \t]*EXPOSE[ \t]+(\d{1,5})(?:/tcp)?\b`)
+var exposeLine = lazyre.New(`(?im)^[ \t]*EXPOSE[ \t]+(\d{1,5})(?:/tcp)?\b`)
 
 func exposedPort(dockerfile string) int {
 	port := 0
@@ -227,7 +227,7 @@ func portVar(goos string) string {
 }
 
 // match returns the first group of re in text, or "".
-func match(re *regexp.Regexp, text string) string {
+func match(re *lazyre.Regexp, text string) string {
 	if m := re.FindStringSubmatch(text); m != nil {
 		return m[1]
 	}

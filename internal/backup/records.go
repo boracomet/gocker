@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -229,7 +229,7 @@ func fileName(kind, slug string, at time.Time, mark, id string) string {
 	return "gocker-" + what + "-" + at.Format("20060102-150405") + mark + "-" + id + ".tar.gz"
 }
 
-var filePattern = regexp.MustCompile(`^gocker-(?:panel|app-([a-z0-9-]{1,63}))-\d{8}-\d{6}(-daily|-before-restore|-uploaded|-moment)?-(bak_[a-z0-9]+)\.tar\.gz$`)
+var filePattern = lazyre.New(`^gocker-(?:panel|app-([a-z0-9-]{1,63}))-\d{8}-\d{6}(-daily|-before-restore|-uploaded|-moment)?-(bak_[a-z0-9]+)\.tar\.gz$`)
 
 // nameParts reads a file name again. The slug of a panel backup is empty, and so is everything of a name that
 // we never gave.
@@ -240,7 +240,7 @@ func nameParts(file string) (slug, mark, id string) {
 	return "", "", ""
 }
 
-var timePattern = regexp.MustCompile(`-(\d{8}-\d{6})(?:-|$)`)
+var timePattern = lazyre.New(`-(\d{8}-\d{6})(?:-|$)`)
 
 // fileTime reads from a file name when the backup was made.
 func fileTime(file string) (time.Time, bool) {

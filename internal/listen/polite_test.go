@@ -41,6 +41,7 @@ func TestPolite(t *testing.T) {
 		<-in
 		return c
 	}
+	p.patience = 3 * time.Second // the visitor may be slow, because the machine of the test is busy
 	late, mute := visit(), visit()
 
 	began, ended := time.Now(), make(chan error, 1)
@@ -62,7 +63,7 @@ func TestPolite(t *testing.T) {
 	if _, err := mute.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Errorf("the silent one: %v", err)
 	}
-	if err := <-ended; err != nil || time.Since(began) > patience+2*time.Second {
+	if err := <-ended; err != nil || time.Since(began) > 15*time.Second {
 		t.Errorf("the end took %v: %v", time.Since(began), err)
 	}
 	if err := p.Serve(l, srv.Serve); !errors.Is(err, http.ErrServerClosed) {

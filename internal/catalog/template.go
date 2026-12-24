@@ -3,12 +3,12 @@ package catalog
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Template describes one ready-made app.
@@ -51,7 +51,7 @@ type Connection struct {
 	Secret bool      `json:"secret"`
 }
 
-var placeholder = regexp.MustCompile(`\{\{([a-zA-Z0-9_:]+)\}\}`)
+var placeholder = lazyre.New(`\{\{([a-zA-Z0-9_:]+)\}\}`)
 
 // Render returns the variables for a new app. values are the fields the person filled in, by key.
 func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, error) {

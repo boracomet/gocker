@@ -2,8 +2,9 @@ package security
 
 import (
 	"context"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // chain is one list of firewall rules. Only rules without a condition decide about a packet nobody thought of,
@@ -59,9 +60,9 @@ func (all chains) closed() bool {
 }
 
 var (
-	nftHook   = regexp.MustCompile(`^type filter hook input .*?;(?: policy (\w+);)?`)
-	nftAlways = regexp.MustCompile(`^(?:(?:counter(?: packets \d+ bytes \d+| name \S+)?|log(?: (?:prefix "[^"]*"|level \S+|group \d+|snaplen \d+|queue-threshold \d+|flags (?:tcp |ip )?\S+))*) )*(drop|reject|accept|return|jump \S+|goto \S+)(?: |$)`)
-	iptAlways = regexp.MustCompile(`^-A (\S+) (?:-m comment --comment (?:"[^"]*"|\S+) )?-([jg]) (\S+)`)
+	nftHook   = lazyre.New(`^type filter hook input .*?;(?: policy (\w+);)?`)
+	nftAlways = lazyre.New(`^(?:(?:counter(?: packets \d+ bytes \d+| name \S+)?|log(?: (?:prefix "[^"]*"|level \S+|group \d+|snaplen \d+|queue-threshold \d+|flags (?:tcp |ip )?\S+))*) )*(drop|reject|accept|return|jump \S+|goto \S+)(?: |$)`)
+	iptAlways = lazyre.New(`^-A (\S+) (?:-m comment --comment (?:"[^"]*"|\S+) )?-([jg]) (\S+)`)
 )
 
 // readNFT reads the output of "nft list ruleset".

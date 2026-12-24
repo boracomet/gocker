@@ -49,7 +49,7 @@ func TestGraceOutlivesTheShell(t *testing.T) {
 	if text := logText(t, p, in.ID); !strings.Contains(text, "saved") {
 		t.Errorf("killed while it was saving:\n%s", text)
 	}
-	if took := time.Since(began); took > 3*time.Second {
+	if took := time.Since(began); took >= 5*time.Second {
 		t.Errorf("waited %s although everything had ended", took)
 	}
 

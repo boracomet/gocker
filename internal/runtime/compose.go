@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // ComposeOptions configures NewCompose.
@@ -236,7 +236,7 @@ func known(app core.App, f *compose.File, serve map[string][]int) error {
 	return nil
 }
 
-var notInTag = regexp.MustCompile(`[^a-z0-9]+`)
+var notInTag = lazyre.New(`[^a-z0-9]+`)
 
 // Build stores a version of a project, prepares the images it builds itself and downloads the others.
 func (c *Compose) Build(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error) {
@@ -493,7 +493,7 @@ func (c *Compose) StartLogged(ctx context.Context, s core.InstanceSpec, log io.W
 	return in, nil
 }
 
-var namelessVolume = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var namelessVolume = lazyre.New(`^[a-f0-9]{64}$`)
 
 // dropGone removes containers of services that the file does not have any more.
 func (c *Compose) dropGone(ctx context.Context, e *engine, all []composePart, services []string) []composePart {

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -225,7 +225,7 @@ func hooksPath(src source, r repoRow) string {
 
 func escaped(path string) string { return (&url.URL{Path: path}).EscapedPath() }
 
-var anyToken = regexp.MustCompile(`^[!-~]{1,1000}$`)
+var anyToken = lazyre.New(`^[!-~]{1,1000}$`)
 
 // addServer connects an account on a Git server that is not github.com, or renews its token.
 func (s *Service) addServer(c *gin.Context, in newAccount) {

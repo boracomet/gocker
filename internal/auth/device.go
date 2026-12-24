@@ -1,12 +1,13 @@
 package auth
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // product is the first name in a User-Agent, for programs we do not know.
-var product = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ._-]{0,29}`)
+var product = lazyre.New(`^[A-Za-z][A-Za-z0-9 ._-]{0,29}`)
 
 // deviceName turns a User-Agent into something a person recognises, e.g. "Safari · macOS".
 // A program we do not know keeps the name it gives itself; "?" means that it gave none.

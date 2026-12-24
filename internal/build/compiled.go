@@ -3,21 +3,21 @@ package build
 import (
 	"go/build/constraint"
 	"path"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // safeName is what a name taken from a project file must look like before it goes into a command.
-var safeName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`)
+var safeName = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`)
 
 var (
-	goListen = regexp.MustCompile(`(?:ListenAndServe|Listen|\.Run|\.Start|Addr:?\s*=?)\s*\(?\s*(?:"tcp",\s*)?"[a-zA-Z0-9.]*:(\d{2,5})"`)
-	goLocal  = regexp.MustCompile(`"(?:127\.0\.0\.1|localhost):\d{2,5}"`)
-	goMain   = regexp.MustCompile(`(?m)^package main\b`)
+	goListen = lazyre.New(`(?:ListenAndServe|Listen|\.Run|\.Start|Addr:?\s*=?)\s*\(?\s*(?:"tcp",\s*)?"[a-zA-Z0-9.]*:(\d{2,5})"`)
+	goLocal  = lazyre.New(`"(?:127\.0\.0\.1|localhost):\d{2,5}"`)
+	goMain   = lazyre.New(`(?m)^package main\b`)
 )
 
 func detectGo(s source) (Plan, bool) {
@@ -136,8 +136,8 @@ var localOnlyNote = core.T(
 	"Kod yalnızca 127.0.0.1 ya da localhost üzerinde dinliyor gibi görünüyor. Kapsayıcı içinde oraya kimse ulaşamaz: 0.0.0.0 adresinde ve PORT değişkenindeki portta dinleyin.")
 
 var (
-	tomlSection = regexp.MustCompile(`^\s*\[+\s*([^\]]+?)\s*\]+\s*(?:#.*)?$`)
-	tomlString  = regexp.MustCompile(`^\s*([A-Za-z0-9_-]+)\s*=\s*["']([^"']*)["']`)
+	tomlSection = lazyre.New(`^\s*\[+\s*([^\]]+?)\s*\]+\s*(?:#.*)?$`)
+	tomlString  = lazyre.New(`^\s*([A-Za-z0-9_-]+)\s*=\s*["']([^"']*)["']`)
 )
 
 // tomlValues returns every string value of key in section. It understands the simple form manifests use.
@@ -163,11 +163,11 @@ func tomlValue(text, section, key string) string {
 }
 
 var (
-	rustListen = regexp.MustCompile(`(?:"0\.0\.0\.0:|"\[::\]:|"0\.0\.0\.0"\s*,\s*|\[\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\]\s*,\s*)(\d{2,5})\b`)
-	rustLocal  = regexp.MustCompile(`(?:bind\(\s*\(?\s*"(?:127\.0\.0\.1|localhost)(?::|"\s*,\s*)|\[\s*127\s*,\s*0\s*,\s*0\s*,\s*1\s*\]\s*,\s*)(\d{2,5})\b`)
+	rustListen = lazyre.New(`(?:"0\.0\.0\.0:|"\[::\]:|"0\.0\.0\.0"\s*,\s*|\[\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\]\s*,\s*)(\d{2,5})\b`)
+	rustLocal  = lazyre.New(`(?:bind\(\s*\(?\s*"(?:127\.0\.0\.1|localhost)(?::|"\s*,\s*)|\[\s*127\s*,\s*0\s*,\s*0\s*,\s*1\s*\]\s*,\s*)(\d{2,5})\b`)
 	// rustSpecial finds manifests that name further files of the project, so they cannot be used alone.
-	rustSpecial = regexp.MustCompile(`(?m)^\s*(?:\[\[|\[lib\]|\[workspace|build\s*=|default-run\s*=)|\bpath\s*=`)
-	rustRocket  = regexp.MustCompile(`(?m)^\s*(?:rocket\s*=|\[dependencies\.rocket\])`)
+	rustSpecial = lazyre.New(`(?m)^\s*(?:\[\[|\[lib\]|\[workspace|build\s*=|default-run\s*=)|\bpath\s*=`)
+	rustRocket  = lazyre.New(`(?m)^\s*(?:rocket\s*=|\[dependencies\.rocket\])`)
 )
 
 // readRustServer looks for the port in the program's main file.
@@ -251,11 +251,11 @@ func aptInstall(pkgs ...string) string {
 }
 
 var (
-	netTarget = regexp.MustCompile(`<TargetFrameworks?>\s*net(\d{1,2})\.0`)
-	netOld    = regexp.MustCompile(`<TargetFrameworks?>\s*net(?:coreapp)?([1-7]\.\d)\b`) // no longer supported
-	netSDK    = regexp.MustCompile(`"sdk"\s*:\s*\{[^}]*"version"\s*:\s*"((\d{1,2})\.\d\.\d{3})"`)
-	netRoll   = regexp.MustCompile(`"rollForward"\s*:\s*"(?i:(?:latest)?(?:feature|minor|major))"`)
-	netName   = regexp.MustCompile(`<AssemblyName>\s*([^<\s]+)\s*<`)
+	netTarget = lazyre.New(`<TargetFrameworks?>\s*net(\d{1,2})\.0`)
+	netOld    = lazyre.New(`<TargetFrameworks?>\s*net(?:coreapp)?([1-7]\.\d)\b`) // no longer supported
+	netSDK    = lazyre.New(`"sdk"\s*:\s*\{[^}]*"version"\s*:\s*"((\d{1,2})\.\d\.\d{3})"`)
+	netRoll   = lazyre.New(`"rollForward"\s*:\s*"(?i:(?:latest)?(?:feature|minor|major))"`)
+	netName   = lazyre.New(`<AssemblyName>\s*([^<\s]+)\s*<`)
 )
 
 // netSDKVersion returns the tag of the image that builds for .NET version. The program in it obeys global.json,
@@ -340,6 +340,6 @@ func detectDotnet(s source) (Plan, bool) {
 	return p, true
 }
 
-var safePath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@/-]{0,199}$`)
+var safePath = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9_.@/-]{0,199}$`)
 
 func second[A, B any](_ A, b B) B { return b }

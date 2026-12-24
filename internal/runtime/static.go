@@ -11,11 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"regexp"
 	goruntime "runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Hidden first arguments that turn this program into a helper of the process driver.
@@ -118,7 +119,7 @@ func hiddenOn(name string, windows bool) bool {
 }
 
 // otherName finds the further names Windows has for one file: ".env" is also "ENV~1", ".env::$DATA" or "x\..\.env".
-var otherName = regexp.MustCompile(`~[0-9]|[:\\]|[. ]$`)
+var otherName = lazyre.New(`~[0-9]|[:\\]|[. ]$`)
 
 func (p pages) has(name string) bool {
 	st, err := fs.Stat(p.fsys, name)

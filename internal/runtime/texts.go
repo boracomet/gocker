@@ -4,11 +4,11 @@ package runtime
 import (
 	"errors"
 	"path"
-	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 var (
@@ -85,10 +85,10 @@ var (
 
 // Everything that ends up in a name, a label or a path is checked against these, wherever it came from.
 var (
-	idPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	slugPattern   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-	volumePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	envPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
+	idPattern     = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	slugPattern   = lazyre.New(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	volumePattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	envPattern    = lazyre.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 )
 
 var errInvalidSpec = errors.New("the app, deployment or limits are not valid")

@@ -3,13 +3,13 @@ package deploy
 import (
 	"context"
 	"net/netip"
-	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // ipNames is a public service that answers every name with the IP address written in it: blog.203-0-113-7.sslip.io
@@ -17,7 +17,7 @@ import (
 const ipNames = ".sslip.io"
 
 // likeAddress finds app names in which that service would see an address of their own.
-var likeAddress = regexp.MustCompile(`^[0-9a-f]{8}$|(^|-)([0-9]{1,3}-){3}[0-9]{1,3}(-|$)|(^|-)([0-9a-f]{1,4}-){7}[0-9a-f]{1,4}(-|$)`)
+var likeAddress = lazyre.New(`^[0-9a-f]{8}$|(^|-)([0-9]{1,3}-){3}[0-9]{1,3}(-|$)|(^|-)([0-9a-f]{1,4}-){7}[0-9a-f]{1,4}(-|$)`)
 
 // sharedByProviders is used between providers and their customers. Nobody on the internet can reach it.
 var sharedByProviders = netip.MustParsePrefix("100.64.0.0/10")

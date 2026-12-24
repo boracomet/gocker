@@ -7,9 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // labelStage marks the images that the steps before the last one of a build leave behind. They have no name.
@@ -21,7 +22,7 @@ type stage struct {
 	base string // the image; "" when it is an earlier stage or cannot be told
 }
 
-var heredoc = regexp.MustCompile(`(?:^|\s)\d*<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?(?:\s|$)`)
+var heredoc = lazyre.New(`(?:^|\s)\d*<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?(?:\s|$)`)
 
 // findStages reads the FROM instructions. args are the build variables that are passed on.
 func findStages(dockerfile string, args map[string]string) []stage {

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Names are where it is looked for, in the folder of the app.
@@ -143,9 +143,9 @@ func wants(kind string) core.Text {
 const words = "before, build, dockerfile, env, health, port, start, volumes, web"
 
 var (
-	place   = regexp.MustCompile(`^\[(\d+):\d+\] (.*)$`)
-	misfit  = regexp.MustCompile(`^cannot unmarshal .+ into Go .*of type (\w+)$`)
-	unknown = regexp.MustCompile(`^unknown field "([^"]*)"$`)
+	place   = lazyre.New(`^\[(\d+):\d+\] (.*)$`)
+	misfit  = lazyre.New(`^cannot unmarshal .+ into Go .*of type (\w+)$`)
+	unknown = lazyre.New(`^unknown field "([^"]*)"$`)
 )
 
 func unreadable(why string) *core.Error {

@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/mail"
 )
 
@@ -119,8 +119,8 @@ func (s *Service) remember(ctx context.Context, id string, failure error) {
 }
 
 var (
-	botToken = regexp.MustCompile(`^[0-9]{3,20}:[A-Za-z0-9_-]{10,100}$`)
-	chatID   = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z0-9_]{4,64})$`)
+	botToken = lazyre.New(`^[0-9]{3,20}:[A-Za-z0-9_-]{10,100}$`)
+	chatID   = lazyre.New(`^(-?[0-9]{1,20}|@[A-Za-z0-9_]{4,64})$`)
 )
 
 // merge fills c from the request. Empty fields keep what was saved, because the page never

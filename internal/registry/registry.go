@@ -5,7 +5,6 @@ import (
 	"context"
 	"log/slog"
 	"net"
-	"regexp"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/runtime"
 	"github.com/boracomet/gocker/internal/store"
 )
@@ -95,7 +95,7 @@ func (s *Service) list(c *gin.Context) {
 	httpx.OK(c, gin.H{"items": all})
 }
 
-var hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+var hostPattern = lazyre.New(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 
 // cleanHost turns what people paste into the name that stands at the beginning of an image.
 func cleanHost(in string) (string, bool) {

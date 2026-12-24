@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // File is a project the way Docker Compose itself reads it: every variable, file and short form is worked out, and
@@ -158,7 +160,7 @@ type Store struct{ Key, Name string }
 // FilesStore is the storage in which the files of a project lie. No storage of the project itself gets this name.
 const FilesStore = "compose-files"
 
-var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`)
+var plainName = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`)
 
 // StoreName is the name under which the panel keeps a storage of the project.
 func StoreName(key string) string {

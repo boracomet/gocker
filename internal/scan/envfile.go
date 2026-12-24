@@ -2,8 +2,9 @@ package scan
 
 import (
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // isEnvFile: .env, .env.production, prod.env; not .env.example and not the encrypted .env.vault.
@@ -43,7 +44,7 @@ func secretName(name string) bool {
 	return false
 }
 
-var notSecret = regexp.MustCompile(`^(?:[./~]|[a-z][a-z0-9+.-]*://|(?:[sr]k|pk)_test_|test_|encrypted:|vault:|arn:|sha256:)|\s`)
+var notSecret = lazyre.New(`^(?:[./~]|[a-z][a-z0-9+.-]*://|(?:[sr]k|pk)_test_|test_|encrypted:|vault:|arn:|sha256:)|\s`)
 
 // realSecret: would this value of a variable with a secret name open something?
 func realSecret(v string) bool {

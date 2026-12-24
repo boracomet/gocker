@@ -1,8 +1,8 @@
 package scan
 
-import "regexp"
+import "github.com/boracomet/gocker/internal/lazyre"
 
-var gemLine = regexp.MustCompile(`^    ([A-Za-z0-9][\w.-]*) \(([0-9][0-9A-Za-z.]*)(?:-[\w.-]+)?\)$`) // the end is the platform
+var gemLine = lazyre.New(`^    ([A-Za-z0-9][\w.-]*) \(([0-9][0-9A-Za-z.]*)(?:-[\w.-]+)?\)$`) // the end is the platform
 
 // parseGemfile reads the GEM parts of Gemfile.lock. What a gem needs stands two spaces deeper and is no exact version.
 func parseGemfile(l *lockFile) error {

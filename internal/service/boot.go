@@ -6,8 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // ErrManual says that this system has no way to keep a service that does not start with the machine.
@@ -56,7 +57,7 @@ func (b Boot) domain() string {
 }
 
 // launchd keeps the answer apart from the file of the service: "gocker" => disabled, or true on older systems.
-var switchedOff = regexp.MustCompile(`"` + name + `" => (disabled|true)`)
+var switchedOff = lazyre.New(`"` + name + `" => (disabled|true)`)
 
 // On tells whether the installed service starts with the machine.
 func (b Boot) On() (bool, error) {

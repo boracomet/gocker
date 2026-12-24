@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/lang"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // Text is a short human sentence in every language Gocker speaks.
@@ -135,7 +135,7 @@ func Template(format string) (template string, verbs map[int]string) {
 	}), verbs
 }
 
-var verbPattern = regexp.MustCompile(`%%|%([-+# 0-9.]*)(?:\[(\d+)\])?([a-zA-Z])`)
+var verbPattern = lazyre.New(`%%|%([-+# 0-9.]*)(?:\[(\d+)\])?([a-zA-Z])`)
 
 // In returns the sentence for a language, or in English when Gocker does not have it in that language.
 func (t Text) In(locale string) string {

@@ -16,7 +16,8 @@ const patience = time.Second
 // Polite ends a server without turning anybody away. http.Server.Shutdown alone drops a visitor who was let in right
 // before it and whose first request arrives right after it.
 type Polite struct {
-	srv *http.Server
+	srv      *http.Server
+	patience time.Duration
 
 	mu      sync.Mutex
 	waiting map[net.Conn]struct{} // let in, and not heard yet
@@ -34,7 +35,7 @@ type guest struct {
 
 // NewPolite takes over the hooks of srv, which must not run yet. Everything goes through its Serve and Shutdown then.
 func NewPolite(srv *http.Server) *Polite {
-	p := &Polite{srv: srv, waiting: map[net.Conn]struct{}{}, open: map[net.Listener]struct{}{}}
+	p := &Polite{srv: srv, patience: patience, waiting: map[net.Conn]struct{}{}, open: map[net.Listener]struct{}{}}
 	handler, changed := srv.Handler, srv.ConnState
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if g, _ := r.Context().Value(guestKey{}).(*guest); g != nil && !g.heard.Swap(true) {
@@ -98,7 +99,7 @@ func (p *Polite) Shutdown(ctx context.Context) error {
 	p.mu.Unlock()
 	p.serving.Wait()                  // now everybody who was let in is on the list
 	p.srv.SetKeepAlivesEnabled(false) // one more answer each
-	limit := time.NewTimer(patience)
+	limit := time.NewTimer(p.patience)
 	defer limit.Stop()
 	look := time.NewTicker(5 * time.Millisecond)
 	defer look.Stop()

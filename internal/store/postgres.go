@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 	"github.com/boracomet/gocker/internal/secret"
 )
 
@@ -171,11 +171,11 @@ $$ SELECT CASE WHEN doc = '' THEN NULL ELSE doc::jsonb #>> string_to_array(subst
 var ordered = []string{"roles", "backups"}
 
 var (
-	ddlComment = regexp.MustCompile(`--[^\n]*`)
-	ddlStrict  = regexp.MustCompile(`\)\s*STRICT(, WITHOUT ROWID)?`)
-	ddlNumber  = regexp.MustCompile(`\bINTEGER PRIMARY KEY\b`)
-	ddlText    = regexp.MustCompile(`\bTEXT\b([^,\n;]*)`)
-	ddlTable   = regexp.MustCompile(`CREATE TABLE (\w+) \(`)
+	ddlComment = lazyre.New(`--[^\n]*`)
+	ddlStrict  = lazyre.New(`\)\s*STRICT(, WITHOUT ROWID)?`)
+	ddlNumber  = lazyre.New(`\bINTEGER PRIMARY KEY\b`)
+	ddlText    = lazyre.New(`\bTEXT\b([^,\n;]*)`)
+	ddlTable   = lazyre.New(`CREATE TABLE (\w+) \(`)
 )
 
 // pgSchema turns a migration into what PostgreSQL calls the same things.

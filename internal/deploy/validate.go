@@ -3,7 +3,6 @@ package deploy
 import (
 	"net/url"
 	"path"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -26,12 +26,12 @@ const (
 )
 
 var (
-	envKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	commitSHA  = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`) // whole: a short one cannot be checked out
+	envKey     = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	volumeName = lazyre.New(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	commitSHA  = lazyre.New(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`) // whole: a short one cannot be checked out
 
 	// imageRef follows the grammar of the OCI distribution specification: [host[:port]/]path[:tag][@digest].
-	imageRef = regexp.MustCompile(`^(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*(?::[0-9]{1,5})?)/)?` +
+	imageRef = lazyre.New(`^(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*(?::[0-9]{1,5})?)/)?` +
 		`[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*` +
 		`(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$`)
 )
@@ -274,7 +274,7 @@ const (
 	maxTagLen = 30
 )
 
-var tagRule = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._/:+-]*$`)
+var tagRule = lazyre.New(`^[\p{L}\p{N}][\p{L}\p{N} ._/:+-]*$`)
 
 // checkTags sorts them and leaves out doubles, whatever their case.
 func checkTags(list []string) (core.Tags, error) {

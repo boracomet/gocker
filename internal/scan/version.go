@@ -3,10 +3,11 @@ package scan
 import (
 	"cmp"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // compareVersions orders two versions the way their ecosystem does. ok is false when one of them
@@ -92,7 +93,7 @@ const (
 	afterAll  = math.MaxInt64
 )
 
-var semver = regexp.MustCompile(`^v?([0-9]+(?:\.[0-9]+){0,3})(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
+var semver = lazyre.New(`^v?([0-9]+(?:\.[0-9]+){0,3})(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
 
 // semverPieces follows https://semver.org/#spec-item-11.
 func semverPieces(v string) ([]piece, bool) {
@@ -126,7 +127,7 @@ func semverPieces(v string) ([]piece, bool) {
 // nugetPieces is the same without regard to upper and lower case.
 func nugetPieces(v string) ([]piece, bool) { return semverPieces(strings.ToLower(v)) }
 
-var python = regexp.MustCompile(`^v?(?:([0-9]+)!)?([0-9]+(?:\.[0-9]+)*)(?:[-_.]?(alpha|beta|preview|pre|a|b|c|rc)[-_.]?([0-9]*))?(?:-([0-9]+)|[-_.]?(post|rev|r)[-_.]?([0-9]*))?(?:[-_.]?(dev)[-_.]?([0-9]*))?$`)
+var python = lazyre.New(`^v?(?:([0-9]+)!)?([0-9]+(?:\.[0-9]+)*)(?:[-_.]?(alpha|beta|preview|pre|a|b|c|rc)[-_.]?([0-9]*))?(?:-([0-9]+)|[-_.]?(post|rev|r)[-_.]?([0-9]*))?(?:[-_.]?(dev)[-_.]?([0-9]*))?$`)
 
 // pythonPieces follows PEP 440. Local versions ("1.0+cu118") are left out: nobody compares them for certain.
 func pythonPieces(v string) ([]piece, bool) {
@@ -168,8 +169,8 @@ func pythonPieces(v string) ([]piece, bool) {
 }
 
 var (
-	ruby      = regexp.MustCompile(`^[0-9]+(?:\.[0-9A-Za-z]+)*$`)
-	rubyParts = regexp.MustCompile(`[0-9]+|[A-Za-z]+`)
+	ruby      = lazyre.New(`^[0-9]+(?:\.[0-9A-Za-z]+)*$`)
+	rubyParts = lazyre.New(`[0-9]+|[A-Za-z]+`)
 )
 
 // rubyPieces follows Gem::Version: words come before numbers, so 1.0.rc1 is older than 1.0.
@@ -195,7 +196,7 @@ func rubyPieces(v string) ([]piece, bool) {
 }
 
 var (
-	composer       = regexp.MustCompile(`^v?([0-9]+(?:\.[0-9]+){0,3})(?:[-_.]?(alpha|a|beta|b|rc|patch|pl|p)[-.]?([0-9]*))?$`)
+	composer       = lazyre.New(`^v?([0-9]+(?:\.[0-9]+){0,3})(?:[-_.]?(alpha|a|beta|b|rc|patch|pl|p)[-.]?([0-9]*))?$`)
 	composerStages = [][]string{{"alpha", "a"}, {"beta", "b"}, {"rc"}, {""}, {"patch", "pl", "p"}}
 )
 
