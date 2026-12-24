@@ -43,6 +43,11 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", re.sub(r"<[^>]+>|`", "", text).lower()).strip("-")
 
 
+def code(text):
+    """Cloudflare hides what looks like an e-mail address, also inside a command. A <span> around the @ keeps it readable."""
+    return re.sub(r"(?<=[\w.-])@(?=[\w-]+\.\w)", "<span>@</span>", html.escape(text, quote=False))
+
+
 class Page:
     def __init__(self, name):
         self.name = name
@@ -77,7 +82,7 @@ class Page:
             kept.append(piece)
             return f"\0{len(kept) - 1}\0"
 
-        text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{html.escape(m[1], quote=False)}</code>"), text)
+        text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{code(m[1])}</code>"), text)
         text = html.escape(text, quote=False)
         text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: keep(f'<a href="{html.escape(self.link(html.unescape(m[2])))}">') + m[1] + "</a>", text)
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
@@ -115,7 +120,7 @@ class Page:
                 i += 1
             elif line.startswith("```"):
                 end = next(k for k in range(i + 1, len(lines)) if lines[k].startswith("```"))
-                out.append('<div class="code copyable"><pre tabindex="0"><code>' + html.escape("\n".join(lines[i + 1:end]), quote=False) + "</code></pre></div>")
+                out.append('<div class="code copyable"><pre tabindex="0"><code>' + code("\n".join(lines[i + 1:end])) + "</code></pre></div>")
                 i = end + 1
             elif m := re.match(r"(#{2,4}) (.+)", line):
                 level, name = len(m[1]), slug(m[2])
