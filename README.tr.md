@@ -6,7 +6,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 
 - **Kodunuz kendiliğinden yayında.** GitHub'da onaylayın, bir depo seçin ya da hepsini birden alın, bu kadar; kopyalanacak anahtar yok. GitLab, Gitea, Forgejo, GitHub Enterprise ve diğer Git sunucuları da bir anahtarla bağlanır. Yeni kod kesintisiz yayına çıkar; açılmayan bir sürüm çalışanın yerini asla almaz. Tek tıkla geri dönersiniz.
 - **Ya da GitHub olmadan.** Bir klasörü ya da zip dosyasını tarayıcıya bırakın veya projenizin içinde `gocker create blog .` yazın.
-- **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
+- **Docker bilmeniz gerekmez.** Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Dockerfile da olur; isterseniz ayarlar da kodla birlikte [gocker.yaml](docs/APP-FILE.md) dosyasında durur. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız ve özel imaj depolarındaki imajlar da çalışır.
 - **Birden çok makine, tek panel.** Sunucuyu adresi ve parolasıyla ekleyin; orada yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır, panelin kendisi de başka bir bilgisayara taşınabilir.
 - **Bir uygulamanın birkaç kopyası** ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
@@ -132,7 +132,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
 - Klasör ya da zip olarak gönderdiğiniz kod makinede saklanır ama panelin kendi yedeğine girmez. Klasörü saklayın: paneli başka bir makineye geri yüklerseniz yeniden gönderin.
-- İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Koddaki ayarlar: [docs/APP-FILE.md](docs/APP-FILE.md) (İngilizce).
 
 ## Gocker'ı kaldırmak
 

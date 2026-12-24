@@ -175,6 +175,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		return app, false, err
 	}
 	fields, needsDeploy := changes(old, app)
+	for _, name := range fields {
+		if old.FromFile.Has(name) {
+			return app, false, inAppFile(name)
+		}
+	}
 	if len(fields) > 0 {
 		if err := s.st.UpdateApp(ctx, app); err != nil {
 			return app, false, err
@@ -204,7 +209,12 @@ func (s *Service) getEnv(c *gin.Context) {
 			env[i].Value = ""
 		}
 	}
-	httpx.OK(c, gin.H{"items": env})
+	f, err := s.versionFile(c.Request.Context(), app.CurrentID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": env, "fromFile": f.WithEnv([]core.EnvVar{})})
 }
 
 // errNoList stops a request that forgot its list. Read as an empty one it would delete everything.
@@ -367,6 +377,8 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 	}
 	if app, err := s.st.App(ctx, appID); err != nil {
 		return false, err
+	} else if app.FromFile.Has("volumes") {
+		return false, inAppFile("volumes")
 	} else if len(now) > 0 && app.Copies > 1 {
 		return false, errDataCopies
 	}

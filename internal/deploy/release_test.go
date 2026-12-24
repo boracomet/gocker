@@ -106,6 +106,36 @@ func TestVersionWaitsForAnApproval(t *testing.T) {
 	}
 }
 
+// The code of a version that waits says how it is started. The settings of the live one stay until it goes live.
+func TestWaitingVersionBringsItsSettings(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	first := b.live(app.ID)
+	b.rule(app.ID, core.Release{Approval: core.ApproveOne})
+	b.git.set(inCode)
+
+	second := b.push(app.ID)
+	if a, err := b.st.App(bg, app.ID); err != nil || second.Status != core.DeployWaiting || a.Port == 3000 || a.FromFile != "" {
+		t.Fatalf("%s, and the app has %+v already (%v)", second.Status, a, err)
+	}
+	b.git.set("") // what somebody agreed to counts, not what is in the code by now
+	d, err := b.Approve(bg, second.ID, "user_1", false)
+	b.must(err)
+	got := b.wait(d.ID)
+	s := b.spec(got)
+	if got.Status != core.DeployLive || s.App.Port != 3000 || value(s.Env, "MODE") != "fast" || len(s.Volumes) != 1 {
+		t.Fatalf("%s with %+v %v %v", got.Status, s.App, s.Env, s.Volumes)
+	}
+	if a, err := b.st.App(bg, app.ID); err != nil || a.Port != 3000 || !a.FromFile.Has("volumes") {
+		t.Errorf("the app has %+v (%v)", a, err)
+	}
+	// It stores data, so the one before has to end first.
+	h := b.drv.history()
+	if stop, start := strings.LastIndex(h, "stop "+first.InstanceID), strings.LastIndex(h, "start "); stop < 0 || stop > start {
+		t.Errorf("two versions had the same data: %s", h)
+	}
+}
+
 func TestNewerVersionTakesThePlaceInTheWaitingRoom(t *testing.T) {
 	b := newBench(t)
 	app := b.addGitApp("one")

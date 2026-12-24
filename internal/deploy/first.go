@@ -35,7 +35,7 @@ func (r *rollout) first(ctx context.Context) error {
 	r.say(core.Tf("Running first: %s", "Önce çalıştırılıyor: %s", cmd))
 	limited, cancel := context.WithTimeoutCause(ctx, r.s.tm.before, errTooLong)
 	defer cancel()
-	spec, err := r.s.withFiles(ctx, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols})
+	spec, err := r.s.complete(ctx, core.InstanceSpec{App: r.app, DeploymentID: r.d.ID, Artifact: r.d.Artifact, Env: r.env, Volumes: r.vols})
 	if err != nil {
 		return err
 	}

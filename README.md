@@ -11,7 +11,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 
 - **Your code, online by itself.** Connect GitHub, choose a repository or take all of them at once, done. GitLab, Gitea, Forgejo, GitHub Enterprise and any other Git server work too, with a token or a deploy key. New commits go live without a gap; a version that does not start never replaces the one that works. One click goes back.
 - **Or without GitHub.** Drop a folder or a zip file into the browser, or type `gocker create blog .` in your project.
-- **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too. On systems without Docker, such as FreeBSD, apps can run directly on the machine.
+- **No Dockerfile needed.** Gocker recognises Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. Your own Dockerfile works too, and settings can travel with the code in an optional [gocker.yaml](docs/APP-FILE.md). On systems without Docker, such as FreeBSD, apps can run directly on the machine.
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and images from private registries.
 - **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer.
 - **Several copies of an app** share its visitors and answer for each other. A new version can first go to a few of them.
@@ -226,7 +226,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
 - Code you send as a folder or zip file is kept on the machine, but not in the panel's own backup. Keep the folder: after restoring a panel on another machine, send it again.
-- How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md).
+- How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md). Settings in the code: [docs/APP-FILE.md](docs/APP-FILE.md).
 
 ## Remove Gocker
 
