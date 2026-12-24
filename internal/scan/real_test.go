@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -22,6 +23,12 @@ func TestRealImages(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	d := runtime.NewDocker(runtime.DockerOptions{Dir: t.TempDir()})
+	network := "" // the one this panel makes for its apps
+	t.Cleanup(func() {
+		if out, err := exec.Command("docker", "network", "rm", network).CombinedOutput(); network != "" && err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	})
 	for image, want := range map[string]struct {
 		system, eco string
 		packages    []string
@@ -52,7 +59,12 @@ func TestRealImages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = d.Remove(context.Background(), in.ID) })
+			net, err := exec.Command("docker", "inspect", "-f", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}", in.ID).Output()
+			if err != nil {
+				t.Error(err)
+			}
+			network = strings.TrimSpace(string(net))
+			t.Cleanup(func() { _ = errors.Join(d.Remove(context.Background(), in.ID), d.RemoveData(context.Background(), id)) })
 			list, err := d.Images(ctx, in.ID)
 			if err != nil || len(list) != 1 || list[0].Name != image {
 				t.Fatalf("images %+v, %v", list, err)
