@@ -51,6 +51,11 @@ func (f *fakeOSV) with(fn func()) {
 	fn()
 }
 
+func (f *fakeOSV) tried(id string) (n int) {
+	f.with(func() { n = f.details[id] })
+	return n
+}
+
 func (f *fakeOSV) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -185,6 +190,7 @@ low requirements.txt flask 1.0 GHSA-ffff fixed:2.2.4`
 		}
 	}
 	// Names, versions and ecosystems; nothing about the files or the project.
+	f.mu.Lock()
 	for _, q := range f.asked {
 		if !strings.HasPrefix(q, "[package version] [ecosystem name] ") && !strings.HasPrefix(q, "[package page_token version] [ecosystem name] ") {
 			t.Errorf("sent %s", q)
@@ -196,16 +202,17 @@ low requirements.txt flask 1.0 GHSA-ffff fixed:2.2.4`
 	if f.most > osvParallel {
 		t.Errorf("%d requests at once", f.most)
 	}
+	f.mu.Unlock()
 
 	// The second time the entries come from memory, until one is changed.
-	before := f.details["GHSA-aaaa"]
+	before := f.tried("GHSA-aaaa")
 	scanFiles(t, files, func(o *options) { o.osv = client })
-	if f.details["GHSA-aaaa"] != before {
+	if f.tried("GHSA-aaaa") != before {
 		t.Error("an entry we have was asked for again")
 	}
 	f.with(func() { f.revision = "2" })
 	scanFiles(t, files, func(o *options) { o.osv = client })
-	if f.details["GHSA-aaaa"] != before+1 {
+	if f.tried("GHSA-aaaa") != before+1 {
 		t.Error("a changed entry was not asked for again")
 	}
 }
@@ -228,6 +235,8 @@ func TestManyPackagesGoInParts(t *testing.T) {
 		fmt.Fprintf(&b, "p%d==1.0\n", i)
 	}
 	r := scanFiles(t, map[string]string{"requirements.txt": b.String()}, func(o *options) { o.osv = f.client() })
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if fmt.Sprint(f.batches) != "[1000 500]" || !r.full {
 		t.Errorf("questions per request: %v, complete %v", f.batches, r.full)
 	}
@@ -247,8 +256,8 @@ func TestServiceNotReachable(t *testing.T) {
 	f.hits, f.broken = map[string][]string{"a@1.0": {"X-1"}, "b@1.0": {"Y-1"}}, "Y-1"
 	f.entries["X-1"] = entry("PyPI", "a", "", "0 2.0")
 	r = scanFiles(t, files, func(o *options) { o.osv = f.client() })
-	if r.full || len(r.Notes) != 1 || f.details["Y-1"] != 2 {
-		t.Errorf("complete %v, notes %v, tried %d times", r.full, r.Notes, f.details["Y-1"])
+	if r.full || len(r.Notes) != 1 || f.tried("Y-1") != 2 {
+		t.Errorf("complete %v, notes %v, tried %d times", r.full, r.Notes, f.tried("Y-1"))
 	}
 
 	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"results":[]}`)) }))

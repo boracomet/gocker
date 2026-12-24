@@ -193,8 +193,8 @@ func TestReadRPM(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "new")
 		im := Image{}
 		in := box{"/etc/os-release": "ID=" + id + "\nVERSION_ID=9.6", "/var/lib/rpm/rpmdb.sqlite": string(raw), "/usr/lib/sysimage/rpm/rpmdb.sqlite": string(raw)}
-		if id == "rocky" {
-			in["/var/lib/rpm/rpmdb.sqlite-wal"] = string(last)
+		if id == "rocky" { // and somebody has put a list of another system beside it
+			in["/var/lib/rpm/rpmdb.sqlite-wal"], in["/var/lib/dpkg/status"] = string(last), "Package: a\nVersion: 1\n"
 		} else { // the first one is there, but empty
 			in["/usr/lib/sysimage/rpm/rpmdb.sqlite-wal"] = string(last)
 		}
