@@ -51,7 +51,7 @@ export async function previewsCard(a, signal) {
     const save = async (f) => {
       const values = readers.map((read) => read()).filter(Boolean);
       const r = await put(path, { on: !!f.on, most: Number(f.most) || 0, values, files: v.leftFiles.filter((_, i) => f['file' + i]) });
-      toast(f.on ? t('Saved. New previews appear within a minute.', 'Kaydedildi. Yeni önizlemeler bir dakika içinde görünür.') : t('Saved', 'Kaydedildi'));
+      toast(f.on ? r.item.items.length ? t('Saved. Previews that are open already use this from their next version on.', 'Kaydedildi. Açık önizlemeler bunu bir sonraki sürümlerinde kullanır.') : t('Saved. New previews appear within a minute.', 'Kaydedildi. Yeni önizlemeler bir dakika içinde görünür.') : t('Saved', 'Kaydedildi'));
       draw(r.item);
     };
     fill(box, card(title,

@@ -1950,6 +1950,7 @@
 "Saved to %s. Your passphrase (GOCKER_SECRET) is not in it, and without it the backup cannot be opened: keep both.\n": "%s에 저장했어요. 암호 문구(GOCKER_SECRET)는 들어 있지 않고, 암호 문구 없이는 백업을 열 수 없어요. 둘 다 보관하세요.\n",
 "Saved.": "저장했어요.",
 "Saved. New previews appear within a minute.": "저장했어요. 새 미리보기는 1분 안에 나타나요.",
+"Saved. Previews that are open already use this from their next version on.": "저장했어요. 이미 열려 있는 미리보기에는 다음 버전부터 적용돼요.",
 "Saved. Publish again so the app uses it.": "저장했어요. 앱에 반영하려면 다시 게시하세요.",
 "Saved. The app uses it from the next version on. Press d to publish now.": "저장했어요. 앱은 다음 버전부터 사용해요. 지금 게시하려면 d를 누르세요.",
 "Saved. The apps that use it get the new value when they are published again.": "저장했어요. 이 변수를 쓰는 앱은 다시 게시될 때 새 값을 받아요.",

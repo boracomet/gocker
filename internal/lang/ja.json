@@ -1950,6 +1950,7 @@
 "Saved to %s. Your passphrase (GOCKER_SECRET) is not in it, and without it the backup cannot be opened: keep both.\n": "%s に保存しました。パスフレーズ（GOCKER_SECRET）は含まれていません。パスフレーズがないとバックアップは開けないので、両方を保管してください。\n",
 "Saved.": "保存しました。",
 "Saved. New previews appear within a minute.": "保存しました。新しいプレビューは1分以内に表示されます。",
+"Saved. Previews that are open already use this from their next version on.": "保存しました。すでに開いているプレビューには、次のバージョンから反映されます。",
 "Saved. Publish again so the app uses it.": "保存しました。アプリに反映するには、もう一度公開してください。",
 "Saved. The app uses it from the next version on. Press d to publish now.": "保存しました。次のバージョンからアプリに反映されます。d を押すと今すぐ公開します。",
 "Saved. The apps that use it get the new value when they are published again.": "保存しました。使っているアプリには、次に公開したときに新しい値が渡されます。",

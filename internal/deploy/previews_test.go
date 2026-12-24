@@ -167,10 +167,26 @@ func TestPreviewsFollowTheRequests(t *testing.T) {
 		t.Error(err)
 	}
 
+	// Not even the owner lets the code of a request use the machine.
+	some := w.previews(app.ID)[14]
+	if _, err := w.st.DB.Exec(`UPDATE apps SET driver='compose' WHERE id=?`, some.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.refuse("owner", "PATCH", "/apps/"+some.ID, `{"compose":{"trusted":true}}`, errPreviewMachine.Code)
+	if a, err := w.st.App(bg, some.ID); err != nil || a.OnMachine() {
+		t.Error("it may use the machine", err)
+	}
+	if _, err := w.st.DB.Exec(`UPDATE apps SET driver='docker' WHERE id=?`, some.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	w.ok("owner", "PUT", path, `{"on":false}`)
 	w.lookAtChanges(bg)
 	if got := numbers(w.previews(app.ID)); got != "[]" {
 		t.Error(got)
+	}
+	if v := w.ok("owner", "PUT", path, `{"on":true,"most":2}`); item(v, "item", "checkedAt") != 0.0 {
+		t.Errorf("an old look is shown as a new one: %v", v)
 	}
 }
 

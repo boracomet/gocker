@@ -1950,6 +1950,7 @@
 "Saved to %s. Your passphrase (GOCKER_SECRET) is not in it, and without it the backup cannot be opened: keep both.\n": "In %s gespeichert. Ihre Passphrase (GOCKER_SECRET) ist nicht darin, und ohne sie lässt sich die Sicherung nicht öffnen: Bewahren Sie beides auf.\n",
 "Saved.": "Gespeichert.",
 "Saved. New previews appear within a minute.": "Gespeichert. Neue Vorschauen erscheinen innerhalb einer Minute.",
+"Saved. Previews that are open already use this from their next version on.": "Gespeichert. Bereits offene Vorschauen verwenden das ab ihrer nächsten Version.",
 "Saved. Publish again so the app uses it.": "Gespeichert. Veröffentlichen Sie erneut, damit die App es nutzt.",
 "Saved. The app uses it from the next version on. Press d to publish now.": "Gespeichert. Die App nutzt es ab der nächsten Version. Drücken Sie d, um jetzt zu veröffentlichen.",
 "Saved. The apps that use it get the new value when they are published again.": "Gespeichert. Die Apps, die sie verwenden, bekommen den neuen Wert, wenn sie wieder veröffentlicht werden.",

@@ -1950,6 +1950,7 @@
 "Saved to %s. Your passphrase (GOCKER_SECRET) is not in it, and without it the backup cannot be opened: keep both.\n": "已保存到 %s。备份里不含您的口令（GOCKER_SECRET），没有它就打不开备份：两样都要保存好。\n",
 "Saved.": "已保存。",
 "Saved. New previews appear within a minute.": "已保存。新的预览会在一分钟内出现。",
+"Saved. Previews that are open already use this from their next version on.": "已保存。已打开的预览将从下一个版本开始使用此设置。",
 "Saved. Publish again so the app uses it.": "已保存。请重新发布，让应用用上新内容。",
 "Saved. The app uses it from the next version on. Press d to publish now.": "已保存。应用从下一个版本起使用它。按 d 立即发布。",
 "Saved. The apps that use it get the new value when they are published again.": "已保存。使用它的应用会在再次发布时获得新值。",

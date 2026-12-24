@@ -90,9 +90,10 @@ func (s *Service) watchChanges() {
 
 // lookAtChanges makes the previews fit the open requests. Only one of these runs at a time.
 func (s *Service) lookAtChanges(ctx context.Context) {
-	rules, err := s.st.PreviewRules(ctx, "")
-	apps, aerr := s.st.Apps(ctx)
-	if err = errors.Join(err, aerr); err != nil {
+	// The apps first: a preview that somebody deletes in between is still in this list, or else already among the skipped.
+	apps, err := s.st.Apps(ctx)
+	rules, rerr := s.st.PreviewRules(ctx, "")
+	if err = errors.Join(err, rerr); err != nil {
 		if ctx.Err() == nil {
 			slog.Error("change requests not looked at", "err", err)
 		}
@@ -401,6 +402,11 @@ func (s *Service) putPreviews(c *gin.Context) {
 	if err := s.savePreviews(ctx, p, app.ID, b.On, b.Most, b.Values, b.Files); err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	if !b.On { // what was found then says nothing when they are switched on again
+		s.mu.Lock()
+		delete(s.looks, app.ID)
+		s.mu.Unlock()
 	}
 	s.o.Audit.Record(ctx, p, "app.previews", "app", app.ID, map[string]any{"name": app.Name, "on": b.On, "most": b.Most})
 	s.LookAtChanges()

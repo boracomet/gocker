@@ -169,6 +169,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 			return app, false, err
 		}
 	}
+	if app.Preview.Of != "" && app.OnMachine() { // whoever writes the request would get the machine with it
+		return app, false, errPreviewMachine
+	}
 	if app.MemoryMB != old.MemoryMB || app.CPUMilli != old.CPUMilli {
 		if err := s.checkLimits(app); err != nil {
 			return app, false, err
