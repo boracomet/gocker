@@ -13,6 +13,7 @@ import getpass
 import json
 import pathlib
 import re
+import select
 import sys
 import time
 import urllib.error
@@ -26,6 +27,10 @@ AGENT = "gocker-site-publisher"
 
 
 class Stop(Exception):
+    pass
+
+
+class Refused(Stop):
     pass
 
 
@@ -48,7 +53,7 @@ class Pursae:
                 body, kind = r.read().decode(), r.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                raise Stop("The site does not accept this user name and password.")
+                raise Refused("The site does not accept this user name and password.")
             raise Stop(f"The site answered {e.code}: {e.read().decode(errors='replace')[:400]}")
         except OSError as e:
             raise Stop(f"The site cannot be reached: {e}")
@@ -168,6 +173,36 @@ def look(site, pages):
     return wrong
 
 
+def ask(prompt):
+    """Reads the password without showing it. People paste the whole text for connecting a program, too: then it is taken from
+    the line "Application Password: ...", and the other lines do not end up as commands in the shell."""
+    try:
+        import termios
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+    except Exception:  # Windows, or no terminal
+        return getpass.getpass(prompt).strip()
+    silent = old[:3] + [old[3] & ~termios.ECHO] + old[4:]
+    termios.tcsetattr(fd, termios.TCSAFLUSH, silent)
+    try:
+        print(prompt, end="", flush=True)
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                return ""
+            line = line.strip()
+            named = re.search(r"application password\W*:\s*(.+)$", line, re.I)
+            if named or not line or re.fullmatch(r"[A-Za-z0-9 ]{16,80}", line):
+                return named[1].strip() if named else line
+            if not select.select([sys.stdin], [], [], 1)[0]:
+                print("\nThis does not look like the password. Paste only the application password: ", end="", flush=True)
+    finally:
+        time.sleep(.4)  # the rest of what was pasted
+        termios.tcflush(fd, termios.TCIFLUSH)
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        print()
+
+
 def main():
     a = argparse.ArgumentParser(description="Puts site/ online at gocker.org.")
     a.add_argument("--site", default="https://gocker.org")
@@ -183,11 +218,17 @@ def main():
             log.write(json.dumps({"at": time.strftime("%H:%M:%S"), "step": step, "answer": answer}, ensure_ascii=False) + "\n")
             log.flush()
 
-    password = getpass.getpass(f"Application password of “{a.user}” at {a.site} (nothing shows while you paste it): ").strip()
-    if not password:
-        raise Stop("No password, nothing was done.")
-    p = Pursae(a.site, a.user, password)
-    there = p.tool("site_overview")
+    while True:
+        password = ask(f"Application password of “{a.user}” at {a.site} (nothing shows while you paste it): ")
+        if not password:
+            raise Stop("No password, nothing was done.")
+        try:
+            p = Pursae(a.site, a.user, password)
+            there = p.tool("site_overview")
+            break
+        except Refused as e:
+            print(e, "Try it once more, or press Enter to end.")
+    print("Signed in. Putting the site online.", flush=True)
     note("overview", there)
     if urllib.parse.urlsplit(a.site).netloc not in json.dumps(there):
         raise Stop("This is another site, nothing was done.")
@@ -210,9 +251,10 @@ def main():
             print("Waiting for changes.", flush=True)
 
 
-try:
-    main()
-except Stop as e:
-    sys.exit(str(e))
-except KeyboardInterrupt:
-    print()
+if __name__ == "__main__":
+    try:
+        main()
+    except Stop as e:
+        sys.exit(str(e))
+    except KeyboardInterrupt:
+        print()
