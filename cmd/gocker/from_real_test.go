@@ -101,6 +101,8 @@ func TestRealFromOlder(t *testing.T) {
 	container := func(app string) string { return docker("ps", "-q", "--filter", "label=dev.gocker.app="+app) }
 
 	// The version from before.
+	said, _ := exec.Command(older, "version").Output()
+	hasTasks := !strings.Contains(string(said), "0.2.") // scheduled ones came with 0.3
 	stop := run(older)
 	out, err := in(cfg.DataDir, older, "setup-token").CombinedOutput()
 	_, token, found := strings.Cut(string(out), "token=")
@@ -138,6 +140,9 @@ func TestRealFromOlder(t *testing.T) {
 		owner.call("POST", "/apps/"+page.Item.ID+"/domains", m{"host": name, "https": false}, nil, 200)
 		owner.call("POST", "/apps/"+page.Item.ID+"/deploy", m{}, nil, 200)
 		s.waitLive(2)
+		if hasTasks {
+			owner.call("POST", "/apps/"+page.Item.ID+"/tasks", m{"name": "Every night", "command": "echo " + secret, "schedule": "30 3 * * *", "timeout": 60, "enabled": true}, nil, 200)
+		}
 		grants = append(grants, m{"kind": "app", "targetId": page.Item.ID, "level": "use"})
 		t.Cleanup(func() {
 			for _, a := range []appAnswer{page, base} {
@@ -297,6 +302,21 @@ func TestRealFromOlder(t *testing.T) {
 			}
 		}
 		seen("after the update")
+		if hasTasks {
+			var tasks struct {
+				Items []struct{ ID, Name, Command, Schedule, Service string }
+			}
+			again.call("GET", "/apps/"+page.Item.ID+"/tasks", nil, &tasks, 200)
+			if len(tasks.Items) != 1 || tasks.Items[0].Command != "echo "+secret || tasks.Items[0].Schedule != "30 3 * * *" || tasks.Items[0].Service != "" {
+				t.Fatalf("the scheduled tasks: %+v", tasks)
+			}
+			again.call("POST", "/apps/"+page.Item.ID+"/tasks/"+tasks.Items[0].ID+"/run", m{}, nil, 200)
+			eventually(t, "the task to run", time.Minute, func() bool {
+				var its struct{ Runs []struct{ Status string } }
+				again.call("GET", "/apps/"+page.Item.ID+"/tasks/"+tasks.Items[0].ID+"/runs", nil, &its, 200)
+				return len(its.Runs) == 1 && its.Runs[0].Status == "ok"
+			})
+		}
 		var theirs struct{ Items []struct{ ID string } }
 		helper.call("GET", "/apps", nil, &theirs, 200)
 		if len(theirs.Items) != 1 || theirs.Items[0].ID != page.Item.ID {

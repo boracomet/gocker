@@ -150,10 +150,14 @@ jobs:
           cd internal/shield && sudo GOCKER_WALL_TEST=1 "$RUNNER_TEMP/wall.test" -test.timeout 12m -test.v -test.run TestRealWall || { sudo nft list table inet gocker || true; sudo ufw status || true; exit 1; }
 
   older:
-    name: Updating from version 0.2.0
+    name: Updating from ${{ matrix.from }}
     if: inputs.only == '' || inputs.only == 'older'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [v0.2.0, v0.3.0, v0.3.1] # every version that people may still run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,9 +169,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GOCKER_DOCKER_TEST: "1"
+          FROM: ${{ matrix.from }}
           GOCKER_FROM_TEST: ${{ runner.temp }}/older/gocker-linux-amd64
         run: |
-          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/older" -p gocker-linux-amd64 -p checksums.txt
+          gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/older" -p gocker-linux-amd64 -p checksums.txt
           (cd "$RUNNER_TEMP/older" && sha256sum --ignore-missing -c checksums.txt && chmod +x gocker-linux-amd64)
           go test -count=1 -timeout 12m -v -run TestRealFromOlder ./cmd/gocker
 
