@@ -68,6 +68,10 @@ type Service struct {
 
 	planning sync.Mutex // held while the schedule or the storage is changed
 
+	histories map[string]*history // by app, see moments.go
+	nudge     chan struct{}       // the chosen databases changed
+	copies    chan struct{}       // held while the files of a database are copied
+
 	wake    chan struct{} // something new waits for the storage
 	masters masters
 }
@@ -85,6 +89,9 @@ type timings struct {
 	leave      time.Duration // so long the last answer has to go out before the panel ends
 	look       time.Duration // between two looks at something that is starting
 	wake       time.Duration // how long a database that was started for a trial may take
+	moment     time.Duration // between two looks at the log of a database
+	late       time.Duration // so much later than it happened something may appear in there
+	stretch    time.Duration // between two beginnings of a history
 }
 
 // New prepares the module and changes nothing: the command line uses it beside a running panel.
@@ -99,8 +106,10 @@ func New(o Options) *Service {
 			again: 5 * time.Second, stopLimit: 30 * time.Minute, startLimit: 2 * time.Hour,
 			startTries: 3, bootLimit: 10 * time.Minute, stall: 10 * time.Minute, silence: time.Minute, retry: 2 * time.Second,
 			leave: 500 * time.Millisecond, look: time.Second, wake: 5 * time.Minute,
+			moment: time.Minute, late: 2 * time.Second, stretch: 10 * time.Minute,
 		},
 		slot: make(chan struct{}, 1), upload: make(chan struct{}, 1), wake: make(chan struct{}, 1), inUse: map[string]bool{},
+		histories: map[string]*history{}, nudge: make(chan struct{}, 1), copies: make(chan struct{}, 1),
 	}
 	s.base, s.cancel = context.WithCancel(context.Background())
 	return s
@@ -127,6 +136,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.recoverJobs(s.base)
 	s.launch(s.send)
 	s.launch(s.arrive)
+	s.launch(s.followAll)
 	for ctx.Err() == nil {
 		s.tick(s.base)
 		wait := time.NewTimer(untilNextHour(s.now()))

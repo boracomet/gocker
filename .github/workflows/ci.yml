@@ -93,7 +93,7 @@ jobs:
           go-version-file: go.mod
       - env:
           GOCKER_DUMP_TEST: "1"
-        run: go test -count=1 -timeout 10m -v -run TestRealDumps ./internal/backup/
+        run: go test -count=1 -timeout 15m -v -run 'TestRealDumps|TestRealMoments' ./internal/backup/
 
   postgres:
     name: Tests with PostgreSQL

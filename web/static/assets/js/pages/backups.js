@@ -4,6 +4,7 @@ import { h, fill, btn, card, head, note, form, field, check, dialog, confirm, em
 import { icon } from '../icons.js';
 import { can } from '../main.js';
 import { remoteCard } from './backups-remote.js';
+import { momentsCard } from './backups-moments.js';
 
 export default async function backups({ signal, refresh }) {
   const b = await get('/backups', { signal });
@@ -66,6 +67,7 @@ export default async function backups({ signal, refresh }) {
       all && h('div', { class: 'cols' }, field('hour', t('At', 'Saat'), { value: b.schedule.hour, options: Array.from({ length: 24 }, (_, i) => [i, String(i).padStart(2, '0') + ':00']) }), field('keep', t('Keep the newest', 'Son kaç yedek kalsın'), { type: 'number', min: 1, max: 60, value: b.schedule.keep })),
       all && check('try', t('Try the backups once a week', 'Yedekleri haftada bir dene'), b.schedule.try, t('Gocker opens the newest one away from everything in use, and a database reads it into a copy that is deleted afterwards. You only hear from us when one does not work.', 'Gocker en yenisini kullanımdaki her şeyden uzakta açar; veritabanı yedeği, sonra silinen bir kopyaya yüklenir. Yalnızca biri çalışmazsa haber veririz.')),
       !all && h('p', { class: 'small muted' }, t('Every day at {0}:00. The newest {1} are kept.', 'Her gün saat {0}:00. Son {1} yedek saklanır.', String(b.schedule.hour).padStart(2, '0'), b.schedule.keep)))),
+    await momentsCard({ signal, reload }),
     all ? await remoteCard({ signal, refresh, reload, folder: b.folder }) : !b.remote && note('warn', t('These copies are on the same disk. If it breaks they are lost too, so download one now and then and keep it somewhere else.', 'Bu kopyalar aynı diskte duruyor. Disk bozulursa onlar da kaybolur; arada bir indirip başka bir yerde saklayın.'), h('div', { class: 'small muted break' }, b.folder)),
     all && h('p', { class: 'small muted' }, t('A panel backup you download contains the encryption key, so guard it like a password.', 'İndirdiğiniz panel yedeği şifreleme anahtarını da içerir, onu bir parola gibi koruyun.')),
     list,

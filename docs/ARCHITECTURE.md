@@ -46,7 +46,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
-| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; moving the whole panel to another computer |
+| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |
@@ -110,6 +110,16 @@ A version is made where its app runs, unless a machine was chosen for that under
 ## Moving the panel
 
 `POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
+
+## Back to a moment
+
+PostgreSQL writes every change into its log before it changes its files, so a full copy of the files and the log from there on hold every moment since. `internal/backup/moments.go` asks the running database once a minute how long its log is and copies the new part with `head` and `tail`, through the same way as every other command in a container. It needs no restart, no second program and no open port, and works on other servers too. The full copy comes from `pg_basebackup`; there is a new one after a week, or after a day when a lot was written.
+
+A replication slot (`gocker_moments`) makes the database keep the part that we do not have yet. It moves on only when our copy is on the disk. Should Gocker be away for good, the database throws the log away after 4 GB (`max_slot_wal_keep_size`, unless somebody chose a limit) instead of filling its disk. The last 8 KB are read twice each time: when they are not the same any more, or the slot is gone, somebody replaced the files of the database, and a new stretch of history begins beside the old one.
+
+Going back never happens in the database that is in use. A copy of the app without a network gets the files and the log, works through it up to the moment and writes its data out. That is an ordinary backup from then on, with everything the others have: it can be tried and downloaded, and putting it back saves the present data first. The price is time and room for a second copy, which a database of some hundred GB would feel.
+
+The history lies in `<data>/moments` and goes neither to the S3 storage nor along to another computer; the daily backups do. Tables marked `UNLOGGED` are empty in it, because PostgreSQL does not write them into its log. It ends with the app: when that is deleted, or when this is turned off, everything of it is deleted too.
 
 ## Looking into images
 

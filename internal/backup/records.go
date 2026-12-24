@@ -21,6 +21,7 @@ const (
 	markDaily  = "-daily"
 	markSafety = "-before-restore" // made by itself before a restore replaced the data
 	markUpload = "-uploaded"
+	markMoment = "-moment" // an earlier moment of a database, set up again
 
 	foundBy = "found" // CreatedBy of a file that lay in the folder without an entry
 
@@ -228,7 +229,7 @@ func fileName(kind, slug string, at time.Time, mark, id string) string {
 	return "gocker-" + what + "-" + at.Format("20060102-150405") + mark + "-" + id + ".tar.gz"
 }
 
-var filePattern = regexp.MustCompile(`^gocker-(?:panel|app-([a-z0-9-]{1,63}))-\d{8}-\d{6}(-daily|-before-restore|-uploaded)?-(bak_[a-z0-9]+)\.tar\.gz$`)
+var filePattern = regexp.MustCompile(`^gocker-(?:panel|app-([a-z0-9-]{1,63}))-\d{8}-\d{6}(-daily|-before-restore|-uploaded|-moment)?-(bak_[a-z0-9]+)\.tar\.gz$`)
 
 // nameParts reads a file name again. The slug of a panel backup is empty, and so is everything of a name that
 // we never gave.
