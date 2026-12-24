@@ -240,17 +240,21 @@ func (d *Docker) readFrom(ctx context.Context, e *engine, panel, full string) (i
 	return newTarPipe(cancel, func(w *tar.Writer) error {
 		defer d.dropHelper(ctx, e, id)
 		defer res.Body.Close()
-		return copyTar(w, res.Body, func(n string) (string, error) {
-			n, err := entryName(n)
-			if err != nil {
-				return "", err
-			}
-			if n == helperMount {
-				return ".", nil
-			}
-			return strings.TrimPrefix(n, helperMount+"/"), nil
-		})
+		return copyTar(w, res.Body, inVolume)
 	}), nil
+}
+
+// inVolume turns the name of an entry in the archive of a helper into the one inside the volume. Docker writes
+// "volume/file"; Podman, as long as the container does not run, "/file".
+func inVolume(n string) (string, error) {
+	if rest, ok := strings.CutPrefix(n, "/"); ok {
+		return entryName(rest)
+	}
+	n, err := entryName(n)
+	if err != nil || n == helperMount {
+		return ".", err
+	}
+	return strings.TrimPrefix(n, helperMount+"/"), nil
 }
 
 // tarPipe is an archive that is produced while it is read. Close ends the producer and waits for it.

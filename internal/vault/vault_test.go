@@ -72,6 +72,7 @@ func TestRead(t *testing.T) {
 	say("old/blog", `{"data":{"password":"older","data":"a field of that name"}}`)
 	say("secret/data/gone", `{"data":{"data":null,"metadata":{"deletion_time":"2026-01-01T00:00:00Z"}}}`)
 	mux.HandleFunc("GET /v1/secret/data/closed", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) })
+	mux.HandleFunc("GET /v1/secret/nowhere", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) }) // the token is only for secret/data/…
 	mux.HandleFunc("GET /v1/secret/data/sealed", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
 	mux.HandleFunc("GET /v1/secret/data/away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/v1/secret/data/blog", http.StatusTemporaryRedirect)
@@ -94,7 +95,7 @@ func TestRead(t *testing.T) {
 	if _, there := got["none"]; err != nil || got["port"] != "5432" || got["on"] != "true" || there {
 		t.Errorf("%v %v", got, err)
 	}
-	for path, want := range map[string]error{"secret/nothing": ErrMissing, "secret/gone": ErrMissing, "db/roles": ErrMissing, "secret/closed": ErrDenied} {
+	for path, want := range map[string]error{"secret/nothing": ErrMissing, "secret/nowhere": ErrMissing, "secret/gone": ErrMissing, "db/roles": ErrMissing, "secret/closed": ErrDenied} {
 		if _, err := c.Read(ctx, path); !errors.Is(err, want) {
 			t.Errorf("%s: %v", path, err)
 		}

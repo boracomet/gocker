@@ -107,15 +107,18 @@ func (c Client) Read(ctx context.Context, path string) (map[string]string, error
 	if err == nil && newer.Data.Data != nil {
 		return texts(newer.Data.Data), nil
 	}
-	if err != nil && !errors.Is(err, ErrDenied) && !errors.Is(err, ErrMissing) {
+	if err == nil {
+		err = ErrMissing // an answer without a value
+	}
+	if !errors.Is(err, ErrDenied) && !errors.Is(err, ErrMissing) {
 		return nil, err
 	}
 	var older struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
 	if again := c.call(ctx, http.MethodGet, path, &older); again != nil {
-		if errors.Is(err, ErrDenied) && errors.Is(again, ErrMissing) {
-			return nil, err // the first place was the right one
+		if errors.Is(again, ErrDenied) || errors.Is(again, ErrMissing) {
+			return nil, err // the two differ only when the first place was the right one: a token is rarely for both
 		}
 		return nil, again
 	}

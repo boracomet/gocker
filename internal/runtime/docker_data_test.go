@@ -155,3 +155,19 @@ func TestPullTellsAboutData(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestNamesInTheArchiveOfAVolume(t *testing.T) {
+	for name, want := range map[string]string{
+		"volume/": ".", "volume/a/b": "a/b", "volume/volume/x": "volume/x", // from Docker
+		"/": ".", "/a/b": "a/b", "/volume/x": "volume/x", // from Podman
+	} {
+		if got, err := inVolume(name); err != nil || got != want {
+			t.Errorf("%q: %q %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"../x", "/../x", "//x", "volume/../../x", "/a\x00"} {
+		if got, err := inVolume(name); err == nil {
+			t.Errorf("%q became %q", name, got)
+		}
+	}
+}
