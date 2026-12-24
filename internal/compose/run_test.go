@@ -59,6 +59,29 @@ func TestReadRunAsCompose(t *testing.T) {
 			t.Errorf("no %q in\n%s", line, r.Compose)
 		}
 	}
+	for command, line := range map[string]string{
+		`docker run --ulimit nofile=1:2 --ulimit=core=-1 --health-cmd 'curl -f x' img`: `ulimits: {"core":{"hard":-1,"soft":-1},"nofile":{"hard":2,"soft":1}}`,
+		`docker run --entrypoint "/a b" img`:                                           `entrypoint: ["/a b"]`, `docker run --entrypoint "" img`: `entrypoint: []`,
+	} {
+		if r, err := ReadRun(command); err != nil || !strings.Contains(r.Compose, line) {
+			t.Errorf("%s: no %q in\n%s%v", command, line, r.Compose, err)
+		}
+	}
+	for command, port := range map[string]int{
+		"docker run -p 53:53/tcp -p 53:53/udp -p 80:80 pihole": 80, "docker run -p 443:443 -p 80:80 -p 22:22 gitlab": 80, "docker run -p 443:443 img": 443,
+		"docker run -p 8000:8000 -p 80:80 img": 8000, "docker run -p 51820:51820/udp -p 51821:51821 wg": 51821,
+	} {
+		r, err := ReadRun(command)
+		if err != nil || r.Port != port {
+			t.Errorf("%s: port %d %v", command, r.Port, err)
+		}
+		if o, err := Peek([]byte(r.Compose)); r.Compose != "" && (err != nil || o.Port != port) {
+			t.Errorf("%s: port %d in the compose file, %v", command, o.Port, err)
+		}
+	}
+	if r, err := ReadRun("docker run --sig-proxy=false --memory-swappiness=0 --pids-limit 100 -v $GITLAB_HOME/config:/etc/gitlab img"); err != nil || len(r.Notes) != 1 || r.Volumes[0].Name != "gitlab" || !strings.Contains(r.Compose, `pids_limit: "100"`) {
+		t.Errorf("%+v %v", r, err)
+	}
 	if strings.Contains(r.Compose, "a$b") || r.Env[0].Value != "a$b" {
 		t.Errorf("a value lies in the file: %+v\n%s", r.Env, r.Compose)
 	}
@@ -69,7 +92,7 @@ func TestReadRunAsCompose(t *testing.T) {
 }
 
 func TestReadRunRefuses(t *testing.T) {
-	for _, command := range []string{"", "nginx", "docker", "docker ps", "docker run", "docker run -d", "docker run -p", "docker run --made-up x img", "docker run <image>", "docker run $IMAGE",
+	for _, command := range []string{"", "nginx", "docker", "docker ps", "docker run", "docker run -d", "docker run -p", "docker run --made-up x img", "docker run --ulimit nofile img", "docker run <image>", "docker run $IMAGE",
 		"docker run 'img", "docker run img && rm -rf /", "docker run img; ls", "docker run img | tee x", "echo a b docker run img", strings.Repeat("x", MaxText+1)} {
 		if r, err := ReadRun(command); err == nil {
 			t.Errorf("%.40q was taken: %+v", command, r)

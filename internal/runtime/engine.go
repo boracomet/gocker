@@ -33,6 +33,7 @@ type engine struct {
 	host    string // as in DOCKER_HOST
 	api     string // chosen API version, e.g. "1.47"
 	podman  bool
+	desktop bool   // Docker Desktop
 	version string // of the engine, for people
 	dial    func(ctx context.Context) (net.Conn, error)
 	down    func() // called when the engine cannot be reached any more
@@ -137,6 +138,7 @@ func (e *engine) probe(ctx context.Context) error {
 		ApiVersion    string
 		MinAPIVersion string
 		Os            string
+		Platform      struct{ Name string }
 		Components    []struct{ Name, Version string }
 	}
 	if err := e.call(ctx, http.MethodGet, "/version", nil, nil, &v); err != nil {
@@ -147,6 +149,7 @@ func (e *engine) probe(ctx context.Context) error {
 			e.podman = true
 		}
 	}
+	e.desktop = strings.HasPrefix(v.Platform.Name, "Docker Desktop")
 	e.version = v.Version
 	if v.Os == "windows" {
 		return errWindowsContainers

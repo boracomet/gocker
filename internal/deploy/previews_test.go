@@ -206,7 +206,11 @@ func TestPreviewsStayWhenNobodyKnows(t *testing.T) {
 	if got := numbers(w.previews(app.ID)); got != "[12 13]" {
 		t.Error(got)
 	}
-	if v := w.ok("owner", "GET", "/apps/"+app.ID+"/previews", ""); item(v, "item", "problem", "en") != "away" {
+	if v := w.ok("owner", "GET", "/apps/"+app.ID+"/previews", ""); item(v, "item", "problem", "en") != "away" || item(v, "item", "loose") != false {
+		t.Errorf("%v", v)
+	}
+	w.drv.with(func() { w.drv.loose = true }) // Docker Desktop: people have to know
+	if v := w.ok("owner", "GET", "/apps/"+app.ID+"/previews", ""); item(v, "item", "loose") != true {
 		t.Errorf("%v", v)
 	}
 	f.away, f.unseen = nil, map[int]bool{13: true}

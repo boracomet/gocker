@@ -510,6 +510,15 @@ func (c *Compose) dropGone(ctx context.Context, e *engine, all []composePart, se
 	})
 }
 
+// KeepsApart is like that of Docker. With Podman the networks that a compose file makes for itself stay open.
+func (c *Compose) KeepsApart(ctx context.Context) (bool, error) {
+	e, _, err := c.d.connect(ctx)
+	if err != nil || e.podman {
+		return false, err
+	}
+	return c.d.KeepsApart(ctx)
+}
+
 // join connects the parts that others have to reach with the network all apps share. Compose must not do it: it would
 // give them their short names there too, and "web" of one project would answer for "web" of another.
 func (c *Compose) join(ctx context.Context, e *engine, panel string, s core.InstanceSpec, all []composePart, serve map[string][]int) error {

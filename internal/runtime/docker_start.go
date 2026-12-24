@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -450,11 +451,35 @@ func (d *Docker) ensureNetwork(ctx context.Context, e *engine, panel, networkNam
 	if !hasStatus(err, http.StatusNotFound) {
 		return err
 	}
-	err = e.call(ctx, http.MethodPost, "/networks/create", nil, map[string]any{
-		"Name": networkName, "Driver": "bridge", "CheckDuplicate": true, "Labels": panelLabels(panel, nil),
-	}, nil)
+	want := map[string]any{"Name": networkName, "Driver": "bridge", "CheckDuplicate": true, "Labels": panelLabels(panel, nil)}
+	apart := e.podman && networkName == apartFrom(panel)
+	if apart { // before version 6 it lets every network reach the others by their addresses
+		want["Options"] = map[string]string{"isolate": "strict"}
+	}
+	err = e.call(ctx, http.MethodPost, "/networks/create", nil, want, nil)
 	if hasStatus(err, http.StatusConflict) { // another panel was faster
 		return nil
 	}
+	if known := (*apiError)(nil); apart && errors.As(err, &known) {
+		return errOldPodman.With(err)
+	}
 	return err
 }
+
+var errOldPodman = core.Unavailable("podman_too_old", core.T(
+	"This Podman cannot keep a preview away from the other apps, so the preview was not started. Update Podman, then publish it again.",
+	"Bu Podman sürümü bir önizlemeyi diğer uygulamalardan ayrı tutamıyor, bu yüzden önizleme başlatılmadı. Podman'ı güncelleyip yeniden yayınlayın."))
+
+// KeepsApart tells whether an app that is started with InstanceSpec.Apart is really kept away from the others. That is
+// not so on a Mac or Windows, where a container reaches whatever listens on the computer itself, and with Docker
+// Desktop, which also lets it into other networks.
+func (d *Docker) KeepsApart(ctx context.Context) (bool, error) {
+	e, _, err := d.connect(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !e.desktop && (d.opts.Dial != nil || ownKernel(goruntime.GOOS)), nil
+}
+
+// ownKernel tells whether containers run directly on this system, and not in a small virtual machine.
+func ownKernel(goos string) bool { return goos == "linux" || goos == "freebsd" }

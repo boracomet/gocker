@@ -158,6 +158,17 @@ var behind = []string{"postgres", "postgis", "timescale", "pgvector", "mysql", "
 // inFront are names people give to the part that receives the visitors, the best first.
 var inFront = []string{"proxy", "nginx", "caddy", "traefik", "gateway", "web", "frontend", "front", "www", "app", "site", "ui", "client", "server", "api", "backend"}
 
+// notPages are ports where something other than web pages answers, or only encrypted ones.
+var notPages = []int{22, 25, 53, 443, 465, 587, 853, 993}
+
+// forPeople chooses the port of the web pages: the first one that may be it.
+func forPeople(ports []int) int {
+	if i := slices.IndexFunc(ports, func(n int) bool { return !slices.Contains(notPages, n) }); i >= 0 {
+		return ports[i]
+	}
+	return ports[0]
+}
+
 // Guess picks the service that most likely answers the visitors. Nobody has to accept it.
 func Guess(parts []Part) (service string, port int) {
 	best := -1
@@ -174,7 +185,7 @@ func Guess(parts []Part) (service string, port int) {
 			}
 		}
 		if score > best {
-			best, service, port = score, p.Name, p.Ports[0]
+			best, service, port = score, p.Name, forPeople(p.Ports)
 		}
 	}
 	return service, port

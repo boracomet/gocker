@@ -19,8 +19,11 @@ import (
 
 // fakeEngine answers like the Docker Engine API, from memory.
 type fakeEngine struct {
-	t   *testing.T
-	srv *httptest.Server
+	platform string // like "Docker Desktop 4.87.0"
+	isolate  string // that option of the network that was made last
+	noStrict bool   // an old Podman, which does not know it
+	t        *testing.T
+	srv      *httptest.Server
 
 	mu              sync.Mutex
 	calls           []string // "METHOD /path", without the version
@@ -158,15 +161,22 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	switch {
 	case path == "/version":
-		reply(200, map[string]any{"Version": "29.1", "ApiVersion": f.api, "MinAPIVersion": f.minAPI, "Os": f.os, "Components": []map[string]string{{"Name": f.component}}})
+		reply(200, map[string]any{"Version": "29.1", "ApiVersion": f.api, "MinAPIVersion": f.minAPI, "Os": f.os, "Platform": map[string]string{"Name": f.platform}, "Components": []map[string]string{{"Name": f.component}}})
 	case path == "/_ping":
 		reply(200, nil)
 	case path == "/info":
 		reply(200, map[string]any{"NCPU": 2, "MemoryLimit": true})
 	case path == "/networks/create":
-		var n struct{ Name string }
+		var n struct {
+			Name    string
+			Options map[string]string
+		}
 		_ = json.Unmarshal(body, &n)
-		f.networks[n.Name] = true
+		if f.noStrict && n.Options["isolate"] != "" {
+			reply(500, map[string]string{"message": "failed to parse isolate option"})
+			return
+		}
+		f.networks[n.Name], f.isolate = true, n.Options["isolate"]
 		reply(201, nil)
 	case parts[0] == "networks":
 		if !f.networks[parts[1]] {

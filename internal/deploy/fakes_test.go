@@ -26,6 +26,7 @@ import (
 // fakeDriver keeps instances in memory and writes down what it was asked to do.
 type fakeDriver struct {
 	mu        sync.Mutex
+	loose     bool // it does not keep apps apart, like Docker Desktop
 	inst      map[string]*core.Instance
 	specs     map[string]core.InstanceSpec
 	calls     []string
@@ -574,4 +575,10 @@ func (b *bench) state(appID string) (string, core.Text) {
 	l, err := b.latest(ctx, appID)
 	b.must(err)
 	return b.condition(a, l)
+}
+
+func (d *fakeDriver) KeepsApart(context.Context) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.loose, nil
 }

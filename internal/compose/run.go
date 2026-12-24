@@ -28,14 +28,14 @@ type Run struct {
 
 // Options of docker run that need nothing here: Gocker decides them itself, or they only matter at a terminal.
 var (
-	runSkipped = strings.Fields("-d --detach -i --interactive -t --tty --rm --init -P --publish-all -q --quiet --no-healthcheck")
-	runDropped = strings.Fields("--restart --pull --platform --hostname -h --log-driver --log-opt --stop-timeout --cidfile --network-alias --detach-keys --domainname --ip")
+	runSkipped = strings.Fields("-d --detach -i --interactive -t --tty --rm --init -P --publish-all -q --quiet --no-healthcheck --sig-proxy")
+	runDropped = strings.Fields("--restart --pull --platform --hostname -h --log-driver --log-opt --stop-timeout --cidfile --network-alias --detach-keys --domainname --ip --health-cmd --health-interval --health-retries --health-timeout --health-start-period --health-start-interval --memory-swappiness --oom-score-adj")
 	// Those a compose file has a word for. A list takes every value, the others the last one.
-	runWords = map[string]string{"-u": "user", "--user": "user", "-w": "working_dir", "--workdir": "working_dir", "--entrypoint": "entrypoint", "--shm-size": "shm_size", "--stop-signal": "stop_signal", "--pid": "pid", "--ipc": "ipc", "--gpus": "gpus", "--runtime": "runtime"}
+	runWords = map[string]string{"-u": "user", "--user": "user", "-w": "working_dir", "--workdir": "working_dir", "--shm-size": "shm_size", "--stop-signal": "stop_signal", "--pid": "pid", "--ipc": "ipc", "--gpus": "gpus", "--pids-limit": "pids_limit", "--memory-reservation": "mem_reservation", "--runtime": "runtime"}
 	runLists = map[string]string{"--cap-add": "cap_add", "--cap-drop": "cap_drop", "--device": "devices", "--add-host": "extra_hosts", "--dns": "dns", "--security-opt": "security_opt", "--tmpfs": "tmpfs", "-l": "labels", "--label": "labels", "--expose": "expose", "--sysctl": "sysctls", "--group-add": "group_add"}
-	runTakes = strings.Fields("-e --env -v --volume -p --publish --mount -m --memory --cpus --name --network --net --env-file --memory-swap --link --volumes-from")
+	runTakes = strings.Fields("-e --env -v --volume -p --publish --mount -m --memory --cpus --name --network --net --env-file --memory-swap --link --volumes-from --entrypoint --ulimit")
 
-	homeFolder = regexp.MustCompile(`^(?:\.|~|\$PWD|\$\{PWD\}|\$\(pwd\)|%cd%|\$HOME|\$\{HOME\}|[A-Za-z]:[\\/])`)
+	homeFolder = regexp.MustCompile(`^(?:\.|~|\$|%cd%|[A-Za-z]:[\\/])`)
 	lineGoesOn = regexp.MustCompile("[\\\\`^][ \t]*\r?\n")
 	notInNames = regexp.MustCompile(`[^a-z0-9]+`)
 	plainKey   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -72,6 +72,7 @@ func ReadRun(text string) (Run, error) {
 func (r *Run) read(words []string) error {
 	service, more := object{}, false // more: a plain image app cannot do all of it
 	var ports, volumes []any
+	var answers []int // the ports that are not only for UDP
 	env := object{}
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 		name, value, given := strings.Cut(words[0], "=")
@@ -114,6 +115,29 @@ func (r *Run) read(words []string) error {
 		case runLists[name] != "":
 			list, _ := service[runLists[name]].([]any)
 			service[runLists[name]], more = append(list, asIs(value)), true
+		case name == "--entrypoint": // one program, also when there is a space in its name; "" = not that of the image
+			start := []any{}
+			if value != "" {
+				start = append(start, asIs(value))
+			}
+			service["entrypoint"], more = start, true
+		case name == "--ulimit":
+			of, limits, _ := strings.Cut(value, "=")
+			low, high, two := strings.Cut(limits, ":")
+			if !two {
+				high = low
+			}
+			soft, err := strconv.Atoi(low)
+			hard, err2 := strconv.Atoi(high)
+			if err != nil || err2 != nil {
+				return badRun(core.Tf("The option %s has no value.", "%s seçeneğinin değeri yok.", name))
+			}
+			all, _ := service["ulimits"].(object)
+			if all == nil {
+				all = object{}
+			}
+			all[of] = object{"soft": soft, "hard": hard}
+			service["ulimits"], more = all, true
 		case name == "--name":
 			r.Name = value
 		case name == "-e" || name == "--env":
@@ -136,8 +160,9 @@ func (r *Run) read(words []string) error {
 			if len(ports) > 1 || err != nil || proto != "" && proto != "tcp" {
 				more = true
 			}
-			if err == nil && r.Port == 0 && proto != "udp" {
-				r.Port = n
+			if err == nil && proto != "udp" {
+				answers = append(answers, n)
+				r.Port = forPeople(answers)
 			}
 		case name == "-v" || name == "--volume":
 			from, rest, two := cutVolume(value)

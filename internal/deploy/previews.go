@@ -308,6 +308,7 @@ type previewsView struct {
 	CheckedAt int64          `json:"checkedAt"`
 	Refused   core.Text      `json:"refused"` // why this app can have none
 	Address   bool           `json:"address"` // new apps get an address by themselves
+	Loose     bool           `json:"loose"`   // the machine does not keep them away from the other apps completely
 }
 
 func (s *Service) previewsView(ctx context.Context, p *core.Principal, app core.App) (v previewsView, err error) {
@@ -349,6 +350,12 @@ func (s *Service) previewsView(ctx context.Context, p *core.Principal, app core.
 		if v.Items, err = s.views(ctx, p, apps); err != nil {
 			return v, err
 		}
+	}
+	if drv, ok := s.o.Drivers.Get(app.Place()).(interface {
+		KeepsApart(ctx context.Context) (bool, error)
+	}); ok {
+		apart, err := drv.KeepsApart(ctx)
+		v.Loose = err == nil && !apart
 	}
 	b, err := s.baseName(ctx)
 	v.Address = b.Host != ""

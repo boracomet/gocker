@@ -783,3 +783,52 @@ func TestDockerApart(t *testing.T) {
 		t.Errorf("visitors cannot get there: %v", f.calls)
 	}
 }
+
+func TestDockerKeepsApart(t *testing.T) {
+	start := func(f *fakeEngine) (*Docker, error) {
+		d := f.driver(t.TempDir())
+		f.images[appImage] = ownImage(panelOf(t, d), "app_1")
+		s := dockerSpec()
+		s.Volumes, s.Apart = nil, true
+		_, err := d.Start(bg, s)
+		return d, err
+	}
+	f := newFakeEngine(t)
+	d, err := start(f)
+	if err != nil || f.isolate != "" {
+		t.Errorf("Docker got the option %q, %v", f.isolate, err)
+	}
+	if apart, err := d.KeepsApart(bg); err != nil || apart != ownKernel(goruntime.GOOS) {
+		t.Errorf("%v %v", apart, err)
+	}
+	d.opts.Dial = func(context.Context) (net.Conn, error) { return nil, errors.New("not asked again") }
+	if apart, err := d.KeepsApart(bg); err != nil || !apart {
+		t.Errorf("on a server: %v %v", apart, err)
+	}
+
+	f = newFakeEngine(t)
+	f.platform = "Docker Desktop 4.87.0 (1)"
+	d, err = start(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apart, err := d.KeepsApart(bg); err != nil || apart {
+		t.Errorf("Docker Desktop: %v %v", apart, err)
+	}
+
+	f = newFakeEngine(t)
+	f.component = "Podman Engine"
+	if d, err = start(f); err != nil || f.isolate != "strict" {
+		t.Errorf("Podman got the option %q, %v", f.isolate, err)
+	}
+	if apart, err := NewCompose(ComposeOptions{Docker: d, Dir: t.TempDir()}).KeepsApart(bg); err != nil || apart {
+		t.Errorf("compose with Podman: %v %v", apart, err)
+	}
+	f = newFakeEngine(t)
+	f.component, f.noStrict = "Podman Engine", true
+	_, err = start(f)
+	wantCode(t, err, "podman_too_old")
+	if len(f.containers) != 0 {
+		t.Error("it was started without protection")
+	}
+}
