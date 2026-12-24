@@ -3,30 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gocker: put your apps online the easy way</title>
-<meta name="description" content="A small panel that puts your code online on your own server. No Docker knowledge needed. Runs on Linux, macOS, Windows and FreeBSD.">
+<title>Gocker: put your apps online on your own server</title>
+<meta name="description" content="Gocker is a small, open source panel that puts your code online on your own server, without Docker knowledge. For Linux, macOS, Windows and FreeBSD.">
 <link rel="canonical" href="https://gocker.org/">
-<link rel="alternate" hreflang="en" href="https://gocker.org/">
-<link rel="alternate" hreflang="tr" href="https://gocker.org/tr/">
-<link rel="alternate" hreflang="x-default" href="https://gocker.org/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Gocker">
 <meta property="og:url" content="https://gocker.org/">
 <meta property="og:locale" content="en_US">
-<meta property="og:locale:alternate" content="tr_TR">
-<meta property="og:title" content="Gocker">
-<meta property="og:description" content="Your apps online, no Docker knowledge needed.">
-<meta property="og:image" content="https://gocker.org/img/share-en.png">
+<meta property="og:title" content="Gocker: put your apps online the easy way">
+<meta property="og:description" content="A small panel that puts your code online on your own server. No Docker knowledge needed. Free and open source.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/", "inLanguage": "en"}, {"@type": "SoftwareApplication", "name": "Gocker", "url": "https://gocker.org/", "description": "A small, open source panel that puts your code online on your own server, without Docker knowledge.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux, macOS, Windows, FreeBSD", "license": "https://www.apache.org/licenses/LICENSE-2.0", "downloadUrl": "https://github.com/boracomet/gocker/releases/latest", "image": "https://gocker.org/img/share.png", "screenshot": "https://gocker.org/img/docs/deploy.webp", "sameAs": ["https://github.com/boracomet/gocker"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}]}</script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to the content</a>
@@ -62,13 +60,13 @@
 
 <header class="hero">
   <nav class="nav wrap" aria-label="Main menu">
-    <a class="brand" href="#"><img src="img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
     <div class="nav-links">
       <a href="#how-it-works">How it works</a>
       <a href="#memory">Memory</a>
       <a href="#features">Features</a>
+      <a href="/docs/">Docs</a>
     </div>
-    <a class="nav-lang" href="tr/" lang="tr" hreflang="tr">Türkçe</a>
     <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
   </nav>
 
@@ -190,7 +188,7 @@
           </tbody>
         </table>
       </div>
-      <p class="fine">Measured on empty Linux machines: Dokploy 0.31.13 and Coolify 4.7.13 on 22 December 2026, Gocker as it is now on 24 December; Gocker's machine was larger this time. Processor means percent of one core. These are empty panels; your apps and Docker come on top. <a href="https://github.com/boracomet/gocker/blob/main/docs/BENCHMARK.md">How it was measured</a></p>
+      <p class="fine">Measured on empty Linux machines: Dokploy 0.31.13 and Coolify 4.7.13 on 22 December 2026, Gocker as it is now on 24 December; Gocker's machine was larger this time. Processor means percent of one core. These are empty panels; your apps and Docker come on top. <a href="/docs/benchmark/">How it was measured</a></p>
     </div>
 
     <figure class="depth" role="img" aria-label="Idle memory: Gocker 42 MB, Dokploy 354 MB, Coolify 649 MB">
@@ -227,7 +225,7 @@
     <div class="tunnel" role="img" aria-label="Your phone and your computer reach the panel through the tunnel. Everybody else on the internet cannot.">
       <div class="ends"><span><svg><use href="#i-phone"/></svg></span><span><svg><use href="#i-laptop"/></svg></span><b>Your devices</b></div>
       <div class="pipe"><i></i><i></i><i></i></div>
-      <div class="target"><img src="img/mark.svg" width="72" height="72" alt=""><b>Your panel</b></div>
+      <div class="target"><img src="/img/mark.svg" width="72" height="72" alt=""><b>Your panel</b></div>
       <div class="ends out"><span><svg><use href="#i-globe"/></svg></span><b>Everybody else</b></div>
       <div class="cut"><span><svg><use href="#i-x"/></svg></span></div>
     </div>
@@ -303,7 +301,7 @@
     <h2>Ready when your work grows</h2>
     <p class="lead">You can use Gocker without knowing any of this. It waits in the panel until you need it.</p>
     <ul class="more">
-      <li><svg><use href="#i-flow"/></svg><div><b>Convert a Coolify or Dokploy server</b>One button brings every app and database over, with data, addresses and certificates. The old panel is only switched off, and one click brings it back.</div></li>
+      <li><svg><use href="#i-flow"/></svg><div><b><a href="/docs/coolify-dokploy/">Convert a Coolify or Dokploy server</a></b>One button brings every app and database over, with data, addresses and certificates. The old panel is only switched off, and one click brings it back.</div></li>
       <li><svg><use href="#i-copy"/></svg><div><b>Several copies, several machines</b>An app that keeps no data in its own folders can run several times, on one machine or on several servers. The copies share the visitors, and when one stops, the others answer.</div></li>
       <li><svg><use href="#i-archive"/></svg><div><b>The files of every machine</b>Two folders next to each other: drag files from one to the other. What you delete goes to a trash folder first.</div></li>
       <li><svg><use href="#i-laptop"/></svg><div><b>Standby panel</b>Gocker on a second server stands by. When the panel's machine fails, it takes over with the people, settings and keys.</div></li>
@@ -346,7 +344,7 @@
     <ol class="steps">
       <li><b>Run the command</b>Run it again to update. If a new version does not start, the one from before comes back by itself.</li>
       <li><b>Open the address it prints</b>It has a one-time code in it. You create your account there.</li>
-      <li><b>Hand over your code</b>Choose a repository from GitHub or drop your folder, and your first app goes live.</li>
+      <li><b>Hand over your code</b>Choose a repository from GitHub or drop your folder, and your first app goes live. <a href="/docs/first-app/">See how</a></li>
     </ol>
     <p class="need">You need Docker or Podman for container apps. When it is not there, the panel shows a button for it; nothing is installed before you press it. On systems without Docker, such as FreeBSD, apps can run directly on the machine.</p>
   </div>
@@ -355,12 +353,12 @@
 
 <footer>
   <div class="wrap">
-    <a class="brand" href="#"><img src="img/mark.svg" width="40" height="40" alt="">Gocker</a>
-    <nav aria-label="Documents">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
       <a href="https://github.com/boracomet/gocker">GitHub</a>
-      <a href="https://github.com/boracomet/gocker/blob/main/README.md">How to use it</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
       <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
-      <a href="https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md">How it works inside</a>
       <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
     </nav>
     <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>

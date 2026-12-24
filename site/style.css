@@ -1,12 +1,12 @@
-/* Gocker'ın tanıtım sayfası. Renkler panelden gelir: balina laciverti, gopher kayısısı, denizci mercanı, deniz.
-   Sayfa yukarıdan aşağı tek bir sahnedir: gökyüzü, su, deniz tabanı, gopher'ın çizgili tişörtü. */
+/* The front page of gocker.org. Its colours come from the panel: whale navy, gopher apricot, sailor coral, sea.
+   From top to bottom it is one scene: sky, water, sea bed, the gopher's striped shirt. */
 :root {
   color-scheme: light dark;
   --sky: light-dark(#f9ecdb, #14263d); --ink: light-dark(#16233d, #edf1f7); --ink-2: light-dark(#4b5b72, #b1bed2);
   --sun: light-dark(#f6cf9d, #dbe7f0);
   --far: light-dark(#abd0db, #24506b); --mid: light-dark(#6ba7bd, #1f4a64); --top: light-dark(#2f6f8b, #1a4059);
   --deep: light-dark(#2b4470, #14284a); --floor: light-dark(#16233d, #0a1220);
-  --bed: light-dark(#f4e1c4, #2b2218); --bed-2: light-dark(#e6cba3, #40311f); --bed-ink-2: light-dark(#5a4a3a, #cfbfa9);
+  --bed: light-dark(#f4e1c4, #27506f); --bed-2: light-dark(#e6cba3, #4b7c9e); --bed-ink-2: light-dark(#5a4a3a, #d3e2ee);
   --card: light-dark(#fff, #172236); --line: light-dark(#d5dee4, #2f4061); --card-ink-2: light-dark(#4b5b72, #b1bed2);
   --navy: light-dark(#2b4470, #a9c2ef); --on-navy: light-dark(#fff, #101b30);
   --ok: light-dark(#1e7a52, #6fd3a5); --ok-bg: light-dark(#e0f3ea, #14352a);
@@ -41,8 +41,8 @@ code { font-family: var(--mono); font-size: .9em; }
 .nav { position: relative; z-index: 2; display: flex; align-items: center; gap: 1.500rem; padding-block: 1.2rem; }
 .brand { display: inline-flex; align-items: center; gap: .65rem; font: 800 1.500rem/1 var(--display); text-decoration: none; }
 .nav-links { display: flex; gap: .4rem; margin-left: auto; }
-.nav-links a, .nav-lang, .nav-gh { padding: .6rem .85rem; border-radius: 10px; font-weight: 560; text-decoration: none; }
-.nav-links a:hover, .nav-lang:hover, .nav-gh:hover { background: rgb(127 180 201 / .25); }
+.nav-links a, .nav-gh { padding: .6rem .85rem; border-radius: 10px; font-weight: 560; text-decoration: none; }
+.nav-links a:hover, .nav-gh:hover { background: rgb(127 180 201 / .25); }
 .nav-gh { box-shadow: inset 0 0 0 2px currentColor; }
 .hero-text { position: relative; z-index: 2; padding-top: clamp(1.500rem, 5vh, 4rem); }
 .hero-text h1 { max-width: 11.500em; } .hero-text p { max-width: 33em; margin-top: 1.200rem; font-size: clamp(1.075rem, 1.500vw, 1.250rem); color: var(--ink-2); }
@@ -160,7 +160,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: .4rem 1.600rem; } footer nav a
   .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } .steps { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
-  .nav { gap: .6rem; } .nav-links { display: none; } .nav-lang { margin-left: auto; } .nav-lang, .nav-gh { padding-inline: .7rem; }
+  .nav { gap: .6rem; } .nav-links a:not([href="/docs/"]) { display: none; } .nav-links a, .nav-gh { padding-inline: .7rem; }
   .sun { width: calc(.3 * var(--w)); right: 7vw; }
   .more { grid-template-columns: minmax(0, 1fr); gap: 1.600rem; }
   .depth { --mb: .62px; padding-left: 3.300rem; gap: .5rem; } .crate { padding-inline: .2rem; font-size: .95rem; }

@@ -1,0 +1,89 @@
+---
+title: Install Gocker
+short: Install
+description: One command installs Gocker on Linux, macOS, FreeBSD and Windows. How to open the panel for the first time, update it and remove it.
+---
+One command installs Gocker, and the same command updates it later. It takes a minute, and you need no account anywhere.
+
+## Linux, macOS and FreeBSD
+
+```sh
+curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh
+```
+
+With `sudo sh` Gocker runs as a system service and answers on ports 80 and 443. On your own computer leave out `sudo`, then it runs only for you.
+
+- Already signed in as root? Leave out `sudo`.
+- No `curl`? Use `wget -qO- <address> | sudo sh`, or on FreeBSD `fetch -qo - <address> | sh`.
+- You want a certain version? End the line with `| sudo VERSION=v0.2.0 sh`.
+
+## Windows
+
+Open PowerShell as administrator and paste this:
+
+```powershell
+irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex
+```
+
+## Open the panel for the first time
+
+1. Gocker prints an address with a one-time setup code. Open it in your browser.
+2. Create the owner account: your name, your e-mail and a password. Nothing is sent anywhere.
+3. Choose what you want to put online first. [Your first app](first-app.md) shows the way.
+
+Did the address scroll away? This shows it again:
+
+```sh
+sudo gocker setup-token
+```
+
+### On a rented server
+
+The panel only answers on the server itself, so nobody on the internet can reach it. To open it from your own computer, run this there and keep the window open:
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 you@your-server
+```
+
+Then open the address that Gocker printed. Later, [a private tunnel](private-access.md) lets your phone and your laptop in without this command.
+
+## What it needs
+
+- **Memory:** about 42 MB for Gocker itself. Your apps and Docker come on top. See [the measurements](benchmark.md).
+- **Docker or Podman** for apps in containers. When it is missing, the panel shows a button for it. Nothing is installed before you press it.
+- **Without Docker**, for example on FreeBSD, apps can run directly on the machine.
+- **Ports 80 and 443** open to the internet, if you want to use your own domain with a certificate.
+
+## Update
+
+Run the install command again, or let Gocker install its own new versions. You find the switch in the panel under **Settings → Panel**.
+
+If a new version does not start, the one from before comes back by itself, together with its data.
+
+## Remove Gocker
+
+1. Delete your apps in the panel, or remove their containers:
+
+```sh
+docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)
+```
+
+2. Remove the service:
+
+```sh
+sudo gocker service uninstall
+```
+
+3. Delete the program: `/usr/local/bin/gocker`, on Windows `C:\Program Files\Gocker`.
+
+> The data folder stays. It holds your settings, your backups and the encryption key. Delete it only when you no longer need anything in it. [Configuration](configuration.md) says where it is.
+
+## Build it from source
+
+You need Go 1.27.
+
+```sh
+git clone https://github.com/boracomet/gocker
+cd gocker
+go run ./cmd/gocker
+```

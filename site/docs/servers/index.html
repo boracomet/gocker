@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Several machines | Gocker docs</title>
+<meta name="description" content="Run apps on several servers from one panel, move them with their data, share visitors among copies, and keep a standby panel.">
+<link rel="canonical" href="https://gocker.org/docs/servers/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/servers/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Several machines | Gocker docs">
+<meta property="og:description" content="Run apps on several servers from one panel, move them with their data, share visitors among copies, and keep a standby panel.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Several machines", "description": "Run apps on several servers from one panel, move them with their data, share visitors among copies, and keep a standby panel.", "url": "https://gocker.org/docs/servers/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Several machines", "item": "https://gocker.org/docs/servers/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Several machines</h1>
+    <p>Run apps on several servers from one panel, move them with their data, share visitors among copies, and keep a standby panel.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#2b7a75"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">server</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/" aria-current="page">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>One panel can look after the computer at home and all the servers you rent.</p>
+<h2 id="add-a-server">Add a server</h2>
+<p>Open <b>Servers → Add a server</b> and type its address, the account and the password. The server needs only SSH, and Docker for containers.</p>
+<ul><li>Gocker shows the fingerprint of the server before it sends anything. Compare it with the one your provider shows.</li><li>The password is used once, to leave a key there. It is not stored.</li><li>When Docker is missing, Gocker offers to install it. It puts no program of its own on the server.</li></ul>
+<h2 id="move-an-app">Move an app</h2>
+<p>Open the app and choose <b>Move to another machine</b>. It goes there with its data and stands still while the data is copied. The old data is kept until you delete it.</p>
+<p>Visitors can go straight to that server, or keep coming through the panel's machine.</p>
+<h2 id="several-copies-of-an-app">Several copies of an app</h2>
+<p>Under <b>How many copies run</b> an app gets more copies, and with <b>Run on several machines</b> they spread over your servers. The copies share the visitors, and when one stops, the others answer.</p>
+<p>This is for apps that keep their data elsewhere, such as in a database. All visitors still come in through the panel's machine unless you let them go directly to a server.</p>
+<h2 id="let-a-strong-machine-build">Let a strong machine build</h2>
+<p>Making a version needs much more memory than running it. Under <b>Where new versions are made</b> you can choose a strong machine for that, and a small server only gets the finished version.</p>
+<h2 id="a-standby-panel">A standby panel</h2>
+<p>A second Gocker can wait for the panel's machine to fail and take over with your people, settings and keys.</p>
+<ol><li>Add the second machine under <b>Servers</b>.</li><li>Install Gocker on it, but do not create an account there.</li><li>In the first panel open <b>Settings → Panel</b> and choose <b>Set up a standby panel</b>.</li><li>Choose how long the silence has to last before it takes over, or that only you decide.</li></ol>
+<p>To make it take over now, run this on the standby:</p>
+<div class="code"><pre tabindex="0"><code>sudo gocker takeover</code></pre></div>
+<aside class="note"><p>The standby holds the panel, not the data of your apps. An app that ran only on the failed machine waits for it to come back. Whoever is root on the standby can read the secrets of the panel.</p></aside>
+<h2 id="move-the-panel-to-another-computer">Move the panel to another computer</h2>
+<p>You tried Gocker at home and now you want a real server. Open <b>Settings → Panel → Move the panel to another computer</b>. Gocker packs the panel, your apps and their data into one encrypted file.</p>
+<p>On the new computer install Gocker, choose <b>I am moving from another computer</b> and give it the file. The old panel rests from then on. If you change your mind, this wakes it up:</p>
+<div class="code"><pre tabindex="0"><code>sudo gocker wake</code></pre></div>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/servers.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/backups/"><span>Before</span>Backups</a><a rel="next" href="/docs/private-access/"><span>Next</span>Private access and people</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#add-a-server">Add a server</a></li><li><a href="#move-an-app">Move an app</a></li><li><a href="#several-copies-of-an-app">Several copies of an app</a></li><li><a href="#let-a-strong-machine-build">Let a strong machine build</a></li><li><a href="#a-standby-panel">A standby panel</a></li><li><a href="#move-the-panel-to-another-computer">Move the panel to another computer</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

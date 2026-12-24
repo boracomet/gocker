@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domains and visitors | Gocker docs</title>
+<meta name="description" content="Connect your own domain with a free certificate, get a temporary address without one, and decide who can open an app.">
+<link rel="canonical" href="https://gocker.org/docs/domains/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/domains/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Domains and visitors | Gocker docs">
+<meta property="og:description" content="Connect your own domain with a free certificate, get a temporary address without one, and decide who can open an app.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Domains and visitors", "description": "Connect your own domain with a free certificate, get a temporary address without one, and decide who can open an app.", "url": "https://gocker.org/docs/domains/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Domains and visitors", "item": "https://gocker.org/docs/domains/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Domains and visitors</h1>
+    <p>Connect your own domain with a free certificate, get a temporary address without one, and decide who can open an app.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">https</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/" aria-current="page">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Everything about how visitors reach an app is in the app under <b>Addresses</b>.</p>
+<h2 id="your-own-domain">Your own domain</h2>
+<ol><li>Type your domain under <b>Addresses</b>, such as <code>blog.example.com</code>.</li><li>Gocker shows the DNS record you need: type <code>A</code>, with the public IP address of your machine. Add it where you bought the domain.</li><li>Wait. Gocker looks for the record, gets a free certificate and renews it by itself.</li></ol>
+<p>Ports 80 and 443 of the machine have to be open to the internet. The web server is built in, so there is nothing else to install.</p>
+<h3 id="an-address-for-every-new-app">An address for every new app</h3>
+<p>Say once under which name your apps open, for example <code>apps.example.com</code>. You find this in the panel under <b>Settings</b>. An app called "blog" then opens at <code>blog.apps.example.com</code>.</p>
+<p>An app can also answer under <code>*.example.com</code>, so every customer can have a name of their own.</p>
+<h2 id="a-temporary-address-without-a-domain">A temporary address, without a domain</h2>
+<p>Your app runs on the laptop in front of you, and a friend should see it. Press <b>Get a temporary address</b>, or type:</p>
+<div class="code"><pre tabindex="0"><code>gocker share blog</code></pre></div>
+<p>Cloudflare gives out a random address that ends in <code>trycloudflare.com</code>. You need no account, no open port and no router settings.</p>
+<ul><li>Everybody who knows the address can open this app, but never the panel.</li><li>It ends when you close it or when Gocker restarts, and the next one is different.</li><li>Gocker shows it only after checking that it works. Sometimes Cloudflare needs many minutes for a new address.</li></ul>
+<aside class="note"><p>This is for trying things out, not for a real site. Cloudflare promises no uptime and allows 200 requests at the same time.</p></aside>
+<h2 id="cloudflare">Cloudflare</h2>
+<p>If your domains are at Cloudflare, connect your account under <b>Settings</b>. Gocker can then</p>
+<ul><li>create the DNS record when you give an app a domain, and remove it again,</li><li>open a permanent tunnel, so apps at home are online without an open port,</li><li>get certificates for names nobody can reach from the internet, such as a private panel.</li></ul>
+<h2 id="decide-who-can-open-an-app">Decide who can open an app</h2>
+<p>Under <b>Who can open it</b> you choose between everybody, people who know a password, and certain addresses. Your code does not change.</p>
+<div class="code"><pre tabindex="0"><code>gocker access blog --password
+gocker access blog --from 198.51.100.7
+gocker access blog --limit 300</code></pre></div>
+<p>The last line allows one visitor 300 requests per minute. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
+<h2 id="a-maintenance-page">A maintenance page</h2>
+<p>While you work on an app, visitors can read a page in your own words. The app keeps running behind it, and addresses you name still get in.</p>
+<div class="code"><pre tabindex="0"><code>gocker maintenance blog --on
+gocker maintenance blog --off</code></pre></div>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/domains.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/versions/"><span>Before</span>Versions, previews and going back</a><a rel="next" href="/docs/backups/"><span>Next</span>Backups</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#your-own-domain">Your own domain</a></li><li><a href="#a-temporary-address-without-a-domain">A temporary address, without a domain</a></li><li><a href="#cloudflare">Cloudflare</a></li><li><a href="#decide-who-can-open-an-app">Decide who can open an app</a></li><li><a href="#a-maintenance-page">A maintenance page</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

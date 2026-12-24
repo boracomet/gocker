@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings in the code: gocker.yaml | Gocker docs</title>
+<meta name="description" content="Keep the build and start command, port, variables and storage of an app in gocker.yaml, next to its code.">
+<link rel="canonical" href="https://gocker.org/docs/gocker-yaml/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/gocker-yaml/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Settings in the code: gocker.yaml | Gocker docs">
+<meta property="og:description" content="Keep the build and start command, port, variables and storage of an app in gocker.yaml, next to its code.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Settings in the code: gocker.yaml", "description": "Keep the build and start command, port, variables and storage of an app in gocker.yaml, next to its code.", "url": "https://gocker.org/docs/gocker-yaml/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Settings in the code: gocker.yaml", "item": "https://gocker.org/docs/gocker-yaml/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Settings in the code: gocker.yaml</h1>
+    <p>Keep the build and start command, port, variables and storage of an app in gocker.yaml, next to its code.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">yaml</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/" aria-current="page">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>An app that is built from your code can bring some of its settings along. Put a file named <code>gocker.yaml</code> (or <code>gocker.yml</code>) into the folder of the app: the top of the repository, or the folder you chose for the app in the panel. The file is optional, and so is every line in it.</p>
+<div class="code"><pre tabindex="0"><code>build: npm ci &amp;&amp; npm run build   # how it is built
+before: npm run migrate          # once in every new version, before visitors get it
+start: node server.js            # how it is started
+port: 3000                       # where it listens
+web: true                        # false = nothing people can open, such as a worker
+health: /healthz                 # a page that shows that a new version works
+dockerfile: ops/Dockerfile       # build with this Dockerfile
+env:                             # variables that are no secret
+  LOG_LEVEL: info
+  VERSION: 1.10                  # stays 1.10, quotes are not needed
+volumes:                         # storage that stays: name: folder
+  data: /app/data</code></pre></div>
+<p>The panel can write this file for you from what the app is set to now: <em>Settings → Settings in the code → Show the file</em>.</p>
+<h2 id="what-counts">What counts</h2>
+<ul><li>What stands in the file counts more than the panel, and the panel shows it but does not let you change it. Take a line out of the file, and with the next version the value of the panel is back.</li><li>Variables are the exception: one in the panel wins over one with the same name in the file, also when it comes from the app's project or environment. So the file can hold a value for everybody, and one machine another one.</li><li>Every version keeps the file it was built with. When you go back to an older version, its settings come back too.</li><li>A mistake in the file, also a word Gocker does not know, stops the new version with the number of the line. What is online stays online.</li></ul>
+<h2 id="what-does-not-belong-there">What does not belong there</h2>
+<p>Secrets, because everybody who can read the code can read them: write them in the panel, under <em>Variables</em>. Limits for memory and processor, the number of copies, addresses and who may do what are also only in the panel: somebody who can change the code should not be able to change them.</p>
+<p>Without containers <code>dockerfile</code> has no effect. An app of several containers has a compose file, which says all of this already; there <code>gocker.yaml</code> is not read.</p>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/APP-FILE.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/command-line/"><span>Before</span>The command line</a><a rel="next" href="/docs/assistants/"><span>Next</span>Let Claude run it for you</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-counts">What counts</a></li><li><a href="#what-does-not-belong-there">What does not belong there</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

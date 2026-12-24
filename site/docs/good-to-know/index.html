@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Good to know | Gocker docs</title>
+<meta name="description" content="What Gocker does not do, where its limits are, and the license.">
+<link rel="canonical" href="https://gocker.org/docs/good-to-know/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/good-to-know/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Good to know | Gocker docs">
+<meta property="og:description" content="What Gocker does not do, where its limits are, and the license.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Good to know", "description": "What Gocker does not do, where its limits are, and the license.", "url": "https://gocker.org/docs/good-to-know/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Good to know", "item": "https://gocker.org/docs/good-to-know/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Good to know</h1>
+    <p>What Gocker does not do, where its limits are, and the license.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#c4431f"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">notes</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/" aria-current="page">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Every tool has limits. These are the ones of Gocker, so that you find them here and not on a bad day.</p>
+<h2 id="not-supported">Not supported</h2>
+<ul><li><b>Mailboxes.</b> Gocker sends mail through your SMTP account, it does not receive any.</li><li><b>Several copies of a Compose project.</b> Compose projects run once.</li><li><b>Apps of strangers on one panel.</b> Apps share a private network, so they can reach each other.</li></ul>
+<h2 id="limits">Limits</h2>
+<ul><li>All visitors come in through the panel's machine unless you let them go directly to a server. That machine has to stay on, unless <a href="/docs/servers/">a standby panel</a> takes over.</li><li>An app with stored data stands still while it moves to another machine. All apps of a computer stand still while its panel moves.</li><li>The protection against attacks does not cover apps on other servers yet.</li><li>Backups of an app hold its storage folders, and nothing it keeps elsewhere.</li><li>Going back to any moment works with PostgreSQL 13 or newer from the ready-made apps.</li><li>On FreeBSD, apps run directly on the machine, without containers. For temporary addresses install <code>cloudflared</code> yourself with <code>pkg install cloudflared</code>.</li></ul>
+<h2 id="languages">Languages</h2>
+<p>The panel, its mails and the terminal speak English, German, Spanish, French, Portuguese, Turkish, Chinese, Japanese and Korean. Everybody chooses their own. This documentation is in English for now.</p>
+<h2 id="license">License</h2>
+<p>Gocker is open source under the <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">Apache License 2.0</a>. Use it, change it and pass it on, for free, in a company too. The name Gocker is not part of that; call something of your own by its own name.</p>
+<h2 id="help-and-contribute">Help and contribute</h2>
+<ul><li>Found a mistake or missing something? <a href="https://github.com/boracomet/gocker/issues">Open an issue</a>.</li><li>Want to help, with code or with words? <a href="https://github.com/boracomet/gocker/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> says how.</li><li>Curious how it works inside? Read <a href="https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md">the architecture</a>.</li></ul>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/good-to-know.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/benchmark/"><span>Before</span>What the panel itself costs</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#not-supported">Not supported</a></li><li><a href="#limits">Limits</a></li><li><a href="#languages">Languages</a></li><li><a href="#license">License</a></li><li><a href="#help-and-contribute">Help and contribute</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

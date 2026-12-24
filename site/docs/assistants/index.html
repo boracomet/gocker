@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Let Claude run it for you | Gocker docs</title>
+<meta name="description" content="Connect Claude or another assistant that speaks MCP to your panel, with a key that may only look, work, or have full control.">
+<link rel="canonical" href="https://gocker.org/docs/assistants/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/assistants/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Let Claude run it for you | Gocker docs">
+<meta property="og:description" content="Connect Claude or another assistant that speaks MCP to your panel, with a key that may only look, work, or have full control.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Let Claude run it for you", "description": "Connect Claude or another assistant that speaks MCP to your panel, with a key that may only look, work, or have full control.", "url": "https://gocker.org/docs/assistants/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Let Claude run it for you", "item": "https://gocker.org/docs/assistants/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Let Claude run it for you</h1>
+    <p>Connect Claude or another assistant that speaks MCP to your panel, with a key that may only look, work, or have full control.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">claude</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/" aria-current="page">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Give Claude, or another assistant that speaks the Model Context Protocol (MCP), a key of its own. Then say what you want, for example: "Which apps run on my Gocker?"</p>
+<h2 id="connect-claude-code">Connect Claude Code</h2>
+<ol><li>Open <b>Settings → Connect Claude</b> in the panel.</li><li>Choose what the assistant may do, and for which apps.</li><li>Press <b>Create key</b>. The panel shows a finished command. Paste it into a terminal and start <code>claude</code>.</li></ol>
+<p>The key is shown only once. Make one key per computer, so you can take back a single one.</p>
+<h2 id="what-it-may-do">What it may do</h2>
+<div class="table" tabindex="0"><table><tbody><tr><th scope="row"><b>Only look</b></th><td>Lists, logs and numbers. It changes nothing.</td></tr><tr><th scope="row"><b>Work</b></th><td>Publishes, restarts, sets variables and domains. What asks for your password stays closed.</td></tr><tr><th scope="row"><b>Full control</b></th><td>Everything you may do yourself</td></tr></tbody></table></div>
+<p>Start with <b>Only look</b>. A key can also end by itself after 30 days, 90 days or a year.</p>
+<h2 id="other-assistants">Other assistants</h2>
+<p>For Cursor, VS Code and others, the same page shows the lines for their MCP settings.</p>
+<p>Is your panel only reachable from your own computer? Then the command line can pass the questions on. <a href="/docs/command-line/">Sign in</a> first, then add it:</p>
+<div class="code"><pre tabindex="0"><code>claude mcp add gocker -- gocker mcp</code></pre></div>
+<aside class="note"><p>An assistant can make mistakes. Give it only the apps it needs, and look at <b>People and roles → Activity</b> to see what was done.</p></aside>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/assistants.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/gocker-yaml/"><span>Before</span>Settings in the code: gocker.yaml</a><a rel="next" href="/docs/configuration/"><span>Next</span>Configuration</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#connect-claude-code">Connect Claude Code</a></li><li><a href="#what-it-may-do">What it may do</a></li><li><a href="#other-assistants">Other assistants</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

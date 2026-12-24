@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backups | Gocker docs</title>
+<meta name="description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.">
+<link rel="canonical" href="https://gocker.org/docs/backups/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/backups/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Backups | Gocker docs">
+<meta property="og:description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Backups", "description": "Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.", "url": "https://gocker.org/docs/backups/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Backups", "item": "https://gocker.org/docs/backups/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Backups</h1>
+    <p>Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">backup</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/" aria-current="page">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Open <b>Backups</b> in the panel. <b>Back up now</b> makes one at once, and <b>Every day, by itself</b> does it from then on.</p>
+<h2 id="what-is-in-a-backup">What is in a backup</h2>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Backup of</th><th scope="col">Holds</th></tr></thead><tbody><tr><th scope="row">The panel</th><td>Settings, people, the list of apps with their variables, and the encryption key</td></tr><tr><th scope="row">An app</th><td>Its storage folders</td></tr><tr><th scope="row">A database</th><td>Its data, saved while the database keeps running</td></tr></tbody></table></div>
+<aside class="note"><p>A panel backup you download contains the encryption key. Guard it like a password.</p></aside>
+<p>Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under <b>Settings → Storage folders</b>.</p>
+<h2 id="a-copy-somewhere-else">A copy somewhere else</h2>
+<p>Backups on the same disk are lost when the disk breaks. Press <b>Connect a storage</b> and enter any storage that speaks S3. Copies are encrypted with a passphrase before they leave your machine.</p>
+<p>Write the passphrase down. Without it nobody can open the copies, and neither can we.</p>
+<h2 id="test-them">Test them</h2>
+<p>Turn on <b>Try the backups once a week</b>. Gocker then opens the newest backup without touching anything in use, and tells you when it does not work.</p>
+<h2 id="bring-data-back">Bring data back</h2>
+<p>Choose a backup in the list and press <b>Restore</b>. Gocker saves the present data first, so you can change your mind.</p>
+<p>To bring back a whole panel on a new machine, install Gocker there, stop it and restore the file:</p>
+<div class="code"><pre tabindex="0"><code>sudo gocker service stop
+sudo gocker restore panel-backup.tar.gz
+sudo gocker service start</code></pre></div>
+<p>For an encrypted backup, set its passphrase in <code>GOCKER_BACKUP_PASSPHRASE</code>. Code that you sent as a folder is not part of the panel's backup, so keep that folder.</p>
+<h2 id="back-to-any-moment">Back to any moment</h2>
+<p>Somebody deleted the wrong rows at 14:33? Take a PostgreSQL database back to 14:32 instead of last night. Turn it on under <b>Back to any moment</b> and choose how many days to keep, up to 30.</p>
+<ul><li>It works with PostgreSQL 13 or newer from the ready-made apps.</li><li>The moment is set up in a copy first, away from the database in use.</li><li>These moments stay on the panel's machine, and the last minute may be missing. Keep the daily backups as well.</li></ul>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/backups.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/domains/"><span>Before</span>Domains and visitors</a><a rel="next" href="/docs/servers/"><span>Next</span>Several machines</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-is-in-a-backup">What is in a backup</a></li><li><a href="#a-copy-somewhere-else">A copy somewhere else</a></li><li><a href="#test-them">Test them</a></li><li><a href="#bring-data-back">Bring data back</a></li><li><a href="#back-to-any-moment">Back to any moment</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

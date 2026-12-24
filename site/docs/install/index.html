@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Gocker | Gocker docs</title>
+<meta name="description" content="One command installs Gocker on Linux, macOS, FreeBSD and Windows. How to open the panel for the first time, update it and remove it.">
+<link rel="canonical" href="https://gocker.org/docs/install/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/install/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Install Gocker | Gocker docs">
+<meta property="og:description" content="One command installs Gocker on Linux, macOS, FreeBSD and Windows. How to open the panel for the first time, update it and remove it.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Install Gocker", "description": "One command installs Gocker on Linux, macOS, FreeBSD and Windows. How to open the panel for the first time, update it and remove it.", "url": "https://gocker.org/docs/install/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Install Gocker", "item": "https://gocker.org/docs/install/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Install Gocker</h1>
+    <p>One command installs Gocker on Linux, macOS, FreeBSD and Windows. How to open the panel for the first time, update it and remove it.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#c4431f"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">install</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/" aria-current="page">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>One command installs Gocker, and the same command updates it later. It takes a minute, and you need no account anywhere.</p>
+<h2 id="linux-macos-and-freebsd">Linux, macOS and FreeBSD</h2>
+<div class="code"><pre tabindex="0"><code>curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh</code></pre></div>
+<p>With <code>sudo sh</code> Gocker runs as a system service and answers on ports 80 and 443. On your own computer leave out <code>sudo</code>, then it runs only for you.</p>
+<ul><li>Already signed in as root? Leave out <code>sudo</code>.</li><li>No <code>curl</code>? Use <code>wget -qO- &lt;address&gt; | sudo sh</code>, or on FreeBSD <code>fetch -qo - &lt;address&gt; | sh</code>.</li><li>You want a certain version? End the line with <code>| sudo VERSION=v0.2.0 sh</code>.</li></ul>
+<h2 id="windows">Windows</h2>
+<p>Open PowerShell as administrator and paste this:</p>
+<div class="code"><pre tabindex="0"><code>irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex</code></pre></div>
+<h2 id="open-the-panel-for-the-first-time">Open the panel for the first time</h2>
+<ol><li>Gocker prints an address with a one-time setup code. Open it in your browser.</li><li>Create the owner account: your name, your e-mail and a password. Nothing is sent anywhere.</li><li>Choose what you want to put online first. <a href="/docs/first-app/">Your first app</a> shows the way.</li></ol>
+<p>Did the address scroll away? This shows it again:</p>
+<div class="code"><pre tabindex="0"><code>sudo gocker setup-token</code></pre></div>
+<h3 id="on-a-rented-server">On a rented server</h3>
+<p>The panel only answers on the server itself, so nobody on the internet can reach it. To open it from your own computer, run this there and keep the window open:</p>
+<div class="code"><pre tabindex="0"><code>ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 you@your-server</code></pre></div>
+<p>Then open the address that Gocker printed. Later, <a href="/docs/private-access/">a private tunnel</a> lets your phone and your laptop in without this command.</p>
+<h2 id="what-it-needs">What it needs</h2>
+<ul><li><b>Memory:</b> about 42 MB for Gocker itself. Your apps and Docker come on top. See <a href="/docs/benchmark/">the measurements</a>.</li><li><b>Docker or Podman</b> for apps in containers. When it is missing, the panel shows a button for it. Nothing is installed before you press it.</li><li><b>Without Docker</b>, for example on FreeBSD, apps can run directly on the machine.</li><li><b>Ports 80 and 443</b> open to the internet, if you want to use your own domain with a certificate.</li></ul>
+<h2 id="update">Update</h2>
+<p>Run the install command again, or let Gocker install its own new versions. You find the switch in the panel under <b>Settings → Panel</b>.</p>
+<p>If a new version does not start, the one from before comes back by itself, together with its data.</p>
+<h2 id="remove-gocker">Remove Gocker</h2>
+<ol><li>Delete your apps in the panel, or remove their containers:</li></ol>
+<div class="code"><pre tabindex="0"><code>docker rm -f $(docker ps -aq --filter label=dev.gocker.managed=true)</code></pre></div>
+<ol start="2"><li>Remove the service:</li></ol>
+<div class="code"><pre tabindex="0"><code>sudo gocker service uninstall</code></pre></div>
+<ol start="3"><li>Delete the program: <code>/usr/local/bin/gocker</code>, on Windows <code>C:\Program Files\Gocker</code>.</li></ol>
+<aside class="note"><p>The data folder stays. It holds your settings, your backups and the encryption key. Delete it only when you no longer need anything in it. <a href="/docs/configuration/">Configuration</a> says where it is.</p></aside>
+<h2 id="build-it-from-source">Build it from source</h2>
+<p>You need Go 1.27.</p>
+<div class="code"><pre tabindex="0"><code>git clone https://github.com/boracomet/gocker
+cd gocker
+go run ./cmd/gocker</code></pre></div>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/install.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="next" href="/docs/first-app/"><span>Next</span>Put your first app online</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#linux-macos-and-freebsd">Linux, macOS and FreeBSD</a></li><li><a href="#windows">Windows</a></li><li><a href="#open-the-panel-for-the-first-time">Open the panel for the first time</a></li><li><a href="#what-it-needs">What it needs</a></li><li><a href="#update">Update</a></li><li><a href="#remove-gocker">Remove Gocker</a></li><li><a href="#build-it-from-source">Build it from source</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+---
+title: Domains and visitors
+short: Domains
+description: Connect your own domain with a free certificate, get a temporary address without one, and decide who can open an app.
+---
+Everything about how visitors reach an app is in the app under **Addresses**.
+
+## Your own domain
+
+1. Type your domain under **Addresses**, such as `blog.example.com`.
+2. Gocker shows the DNS record you need: type `A`, with the public IP address of your machine. Add it where you bought the domain.
+3. Wait. Gocker looks for the record, gets a free certificate and renews it by itself.
+
+Ports 80 and 443 of the machine have to be open to the internet. The web server is built in, so there is nothing else to install.
+
+### An address for every new app
+
+Say once under which name your apps open, for example `apps.example.com`. You find this in the panel under **Settings**. An app called "blog" then opens at `blog.apps.example.com`.
+
+An app can also answer under `*.example.com`, so every customer can have a name of their own.
+
+## A temporary address, without a domain
+
+Your app runs on the laptop in front of you, and a friend should see it. Press **Get a temporary address**, or type:
+
+```sh
+gocker share blog
+```
+
+Cloudflare gives out a random address that ends in `trycloudflare.com`. You need no account, no open port and no router settings.
+
+- Everybody who knows the address can open this app, but never the panel.
+- It ends when you close it or when Gocker restarts, and the next one is different.
+- Gocker shows it only after checking that it works. Sometimes Cloudflare needs many minutes for a new address.
+
+> This is for trying things out, not for a real site. Cloudflare promises no uptime and allows 200 requests at the same time.
+
+## Cloudflare
+
+If your domains are at Cloudflare, connect your account under **Settings**. Gocker can then
+
+- create the DNS record when you give an app a domain, and remove it again,
+- open a permanent tunnel, so apps at home are online without an open port,
+- get certificates for names nobody can reach from the internet, such as a private panel.
+
+## Decide who can open an app
+
+Under **Who can open it** you choose between everybody, people who know a password, and certain addresses. Your code does not change.
+
+```sh
+gocker access blog --password
+gocker access blog --from 198.51.100.7
+gocker access blog --limit 300
+```
+
+The last line allows one visitor 300 requests per minute. Pages that other services have to call, such as `/hooks/pay`, can stay open to everybody.
+
+## A maintenance page
+
+While you work on an app, visitors can read a page in your own words. The app keeps running behind it, and addresses you name still get in.
+
+```sh
+gocker maintenance blog --on
+gocker maintenance blog --off
+```

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The command line | Gocker docs</title>
+<meta name="description" content="Publish, read logs and go back from your terminal, use the whole panel with gocker tui, and deploy from GitHub Actions.">
+<link rel="canonical" href="https://gocker.org/docs/command-line/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/command-line/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="The command line | Gocker docs">
+<meta property="og:description" content="Publish, read logs and go back from your terminal, use the whole panel with gocker tui, and deploy from GitHub Actions.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "The command line", "description": "Publish, read logs and go back from your terminal, use the whole panel with gocker tui, and deploy from GitHub Actions.", "url": "https://gocker.org/docs/command-line/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "The command line", "item": "https://gocker.org/docs/command-line/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>The command line</h1>
+    <p>Publish, read logs and go back from your terminal, use the whole panel with gocker tui, and deploy from GitHub Actions.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">gocker</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/" aria-current="page">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Everything you do every day is also a command. The program is the same one that runs the panel, so install Gocker on your own computer as well.</p>
+<h2 id="sign-in">Sign in</h2>
+<ol><li>In the panel open <b>Settings → Devices and keys</b> and press <b>New key</b>. Choose there what the key may do; to publish it needs more than looking.</li><li>Sign in and paste the key when you are asked:</li></ol>
+<div class="code"><pre tabindex="0"><code>gocker login https://panel.example.com</code></pre></div>
+<p>Without an address you sign in to the panel on this machine.</p>
+<h2 id="every-day">Every day</h2>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><code>gocker status</code></th><td>The machine, your apps, open warnings and the security score</td></tr><tr><th scope="row"><code>gocker apps</code></th><td>Lists your apps</td></tr><tr><th scope="row"><code>gocker create shop .</code></th><td>Makes an app from the folder you are in</td></tr><tr><th scope="row"><code>gocker deploy blog</code></th><td>Puts the newest code online and follows the log</td></tr><tr><th scope="row"><code>gocker logs blog</code></th><td>Shows what an app writes, live</td></tr><tr><th scope="row"><code>gocker versions blog</code></th><td>Lists the versions</td></tr><tr><th scope="row"><code>gocker rollback blog</code></th><td>Goes back to the version before</td></tr><tr><th scope="row"><code>gocker approve blog</code></th><td>Lets a version go live that waits for approval</td></tr><tr><th scope="row"><code>gocker env blog set API_KEY --secret</code></th><td>Asks for a value and stores it as a secret</td></tr><tr><th scope="row"><code>gocker share blog</code></th><td>Gives the app a temporary address</td></tr><tr><th scope="row"><code>gocker access blog --password</code></th><td>Only people who know the password get in</td></tr><tr><th scope="row"><code>gocker maintenance blog --on</code></th><td>Shows your own page instead of the app</td></tr><tr><th scope="row"><code>gocker restart blog</code></th><td>Stops an app and starts it again</td></tr></tbody></table></div>
+<p><code>gocker help &lt;command&gt;</code> explains each one with an example. Add <code>--json</code> to get the raw answer for scripts.</p>
+<h2 id="the-whole-panel-in-a-terminal">The whole panel in a terminal</h2>
+<div class="code"><pre tabindex="0"><code>gocker tui</code></pre></div>
+<p>It works with keys or the mouse, on the server itself and from your own computer.</p>
+<figure><img src="/img/docs/terminal.webp" width="2112" height="1224" alt="gocker tui: the same apps in a terminal" loading="lazy" decoding="async"></figure>
+<h2 id="reach-a-database-from-your-computer">Reach a database from your computer</h2>
+<div class="code"><pre tabindex="0"><code>gocker connect shop-db</code></pre></div>
+<p>This opens an address on your computer, such as <code>127.0.0.1:5432</code>, for DBeaver, TablePlus or psql. No port is opened to the internet, and it ends when you press Ctrl+C.</p>
+<h2 id="publish-from-github-actions">Publish from GitHub Actions</h2>
+<p>Turn off <b>Publish new code by itself</b> in the app, and let your pipeline decide after the tests. The step fails when the new version does not go live.</p>
+<div class="code"><pre tabindex="0"><code>- name: Publish
+  env:
+    GOCKER_URL: https://panel.example.com
+    GOCKER_TOKEN: ${{ secrets.GOCKER_TOKEN }}
+  run: gocker deploy blog --commit ${{ github.sha }}</code></pre></div>
+<p>The runner needs the <code>gocker</code> program, and your pipeline has to reach the panel. If your panel is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.</p>
+<h2 id="the-api">The API</h2>
+<p>The panel and the command line use the same HTTP API as your own programs can. <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">The API reference</a> lists every address.</p>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/command-line.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/security/"><span>Before</span>Security check, firewall and scan</a><a rel="next" href="/docs/gocker-yaml/"><span>Next</span>Settings in the code: gocker.yaml</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#sign-in">Sign in</a></li><li><a href="#every-day">Every day</a></li><li><a href="#the-whole-panel-in-a-terminal">The whole panel in a terminal</a></li><li><a href="#reach-a-database-from-your-computer">Reach a database from your computer</a></li><li><a href="#publish-from-github-actions">Publish from GitHub Actions</a></li><li><a href="#the-api">The API</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/docs.js" defer></script>
+</body>
+</html>
