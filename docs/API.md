@@ -369,7 +369,7 @@ All *(`*`)*. A panel that a service of the system runs can start with the machin
 
 ## Files of an app — `internal/files`
 
-Both need *manage* on the app and *confirm*, and a running container (409 `no_container`, `not_running`).
+Both need *manage* on the app and *confirm*, and a running container (409 `no_container`, `not_running`). In an app of several containers `&service=` chooses one, left out it is the one that answers the visitors; one that may use the machine itself also needs *host.run*.
 
 | Route | Body → answer |
 |---|---|

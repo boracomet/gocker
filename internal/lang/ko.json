@@ -2811,7 +2811,6 @@
 "The file {0} is too large or no text, so it stays behind.": "{0} 파일은 너무 크거나 텍스트가 아니어서 그대로 남아요.",
 "The files cannot be listed: this image leaves out the programs for it, as very small images do. A file whose path you know can still be downloaded.": "파일 목록을 볼 수 없어요. 아주 작은 이미지가 그렇듯 이 이미지에는 필요한 프로그램이 없어요. 경로를 아는 파일은 다운로드할 수 있어요.",
 "The files in the data folder could not be replaced. Check that no program uses them and that you may write there.": "데이터 폴더의 파일을 바꿀 수 없었어요. 그 파일을 쓰는 프로그램이 없는지, 그곳에 쓰기 권한이 있는지 확인하세요.",
-"The files of a project with several containers cannot be shown here yet. The terminal reaches each of them.": "컨테이너가 여러 개인 프로젝트의 파일은 아직 여기에 표시할 수 없어요. 터미널로는 각 컨테이너에 들어갈 수 있어요.",
 "The files of this app are described in its compose file, under configs. Change them there.": "이 앱의 파일은 compose 파일의 configs에 적혀 있어요. 거기서 바꾸세요.",
 "The files of this database were replaced, so its history begins anew in a few minutes.": "이 데이터베이스의 파일이 바뀌어서 기록이 몇 분 뒤에 새로 시작돼요.",
 "The files of this machine are closed": "이 컴퓨터의 파일은 닫혀 있어요",

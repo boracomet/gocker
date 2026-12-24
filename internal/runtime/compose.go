@@ -60,6 +60,9 @@ var (
 	_ core.Driver = (*Compose)(nil)
 	_ core.Execer = (*Compose)(nil)
 	_ core.Imager = (*Compose)(nil)
+
+	_ core.Grouper = (*Compose)(nil)
+	_ core.Filer   = (*Compose)(nil)
 )
 
 // NewCompose returns the driver for compose projects on the engine of o.Docker.
@@ -813,6 +816,26 @@ func (c *Compose) Exec(ctx context.Context, id string, s core.ExecSpec) (int, er
 		return 0, err
 	}
 	return c.d.Exec(ctx, x.ID, s)
+}
+
+// Part implements core.Grouper.
+func (c *Compose) Part(ctx context.Context, id, service string) (core.Part, error) {
+	if service != "" {
+		id += "/" + service
+	}
+	x, err := c.one(ctx, id)
+	p := core.Part{ID: x.ID, Kept: []string{}}
+	for _, m := range x.Mounts {
+		if m.Type == "volume" && !namelessVolume.MatchString(m.Name) { // files that come with the code are mounted too
+			p.Kept = append(p.Kept, m.Destination)
+		}
+	}
+	return p, err
+}
+
+// Files implements core.Filer, with the container that Part found.
+func (c *Compose) Files(ctx context.Context, container, dir string) ([]core.File, bool, error) {
+	return c.d.Files(ctx, container, dir)
 }
 
 func (c *Compose) one(ctx context.Context, id string) (composePart, error) {

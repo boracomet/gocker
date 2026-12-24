@@ -44,6 +44,16 @@ func (b *box) ReadFile(_ context.Context, id, name string) (core.File, io.ReadCl
 	return core.File{Name: "ş \"x\".html", Kind: core.FileFile, Size: 5}, io.NopCloser(strings.NewReader("<b>hi")), nil
 }
 
+// project is a box for apps of several containers.
+type project struct{ box }
+
+func (p *project) Part(_ context.Context, id, service string) (core.Part, error) {
+	if id != "c" && id != "t" || service != "" && service != "db" {
+		return core.Part{}, core.ErrNotFound
+	}
+	return core.Part{ID: id + "-" + service, Kept: []string{"/var/lib/db"}}, nil
+}
+
 type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, errors.New("the engine is gone") }
@@ -58,7 +68,7 @@ func TestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}, {ID: "c", Driver: core.DriverCompose}, {ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}} {
+	for _, a := range []core.App{{ID: "a", Driver: core.DriverDocker}, {ID: "p", Driver: core.DriverProcess}, {ID: "c", Driver: core.DriverCompose}, {ID: "t", Driver: core.DriverCompose, Compose: core.Compose{Trusted: true}}, {ID: "gone", Driver: core.DriverCompose}, {ID: "f", Driver: core.DriverDocker, ServerID: "srv_far"}} {
 		a.Slug, a.Name, a.Source = a.ID+"-app", a.ID, core.SourceImage
 		if err := st.CreateApp(t.Context(), a, nil, []core.Volume{{Name: "data", Path: "/data/"}}); err != nil {
 			t.Fatal(err)
@@ -66,8 +76,8 @@ func TestFiles(t *testing.T) {
 	}
 	b := &box{list: []core.Instance{{ID: "other", AppID: "x", Running: true}, {ID: "off", AppID: "a"}, {ID: "on", AppID: "a", Running: true}}}
 	far := &box{list: []core.Instance{{ID: "there", AppID: "f", Running: true}}}
-	confirmed := 0
-	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}, core.DriverCompose: struct{ core.Driver }{}})})
+	several, confirmed := &project{}, 0
+	s := New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) { confirmed++ }, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: b, core.DriverProcess: struct{ core.Driver }{}, core.DriverCompose: several})})
 	s.o.Drivers.Set(core.Place(core.DriverDocker, "srv_far"), far)
 	who := &core.Principal{UserID: "u", Caps: []core.Cap{core.CapAll}}
 	gin.SetMode(gin.TestMode)
@@ -101,13 +111,19 @@ func TestFiles(t *testing.T) {
 	if confirmed < 4 { // Go asks again when an answer broke off
 		t.Errorf("confirmed %d times", confirmed)
 	}
-	for p, want := range map[string]int{"/apps/a/files?path=etc": 400, "/apps/a/files?path=%2Fa%00": 400, "/apps/p/files": 409, "/apps/none/files": 404, "/apps/c/files": 409} {
+	for p, want := range map[string]int{"/apps/a/files?path=etc": 400, "/apps/a/files?path=%2Fa%00": 400, "/apps/p/files": 409, "/apps/none/files": 404, "/apps/gone/files": 409, "/apps/c/files?service=none": 404, "/apps/c/files?service=a%2Fb": 404, "/apps/a/files?service=db": 404} {
 		if res, _, _ := ask(p); res.StatusCode != want {
 			t.Errorf("%s: %d, want %d", p, res.StatusCode, want)
 		}
 	}
-	if _, body, _ := ask("/apps/c/files"); !strings.Contains(body, "several_containers") {
-		t.Errorf("a project: %s", body)
+	if res, body, _ := ask("/apps/c/files?service=db&path=/x"); res.StatusCode != 200 || several.asked != "c-db:/x" || !strings.Contains(body, `"kept":["/var/lib/db"]`) {
+		t.Errorf("one service of a project: %d %s %s", res.StatusCode, several.asked, body)
+	}
+	if res, body, _ := ask("/apps/c/files/content?path=/x"); res.StatusCode != 200 || several.asked != "c-:/x" || body != "<b>hi" {
+		t.Errorf("the service for the visitors: %d %s %s", res.StatusCode, several.asked, body)
+	}
+	if res, _, _ := ask("/apps/t/files"); res.StatusCode != 200 {
+		t.Errorf("a project that may use the machine: %d", res.StatusCode)
 	}
 	if res, body, _ := ask("/apps/f/files?path=/far"); res.StatusCode != 200 || far.asked != "there:/far" {
 		t.Errorf("on another server: %d %s %s", res.StatusCode, far.asked, body)
@@ -115,6 +131,13 @@ func TestFiles(t *testing.T) {
 	b.list = b.list[:2]
 	if res, _, _ := ask("/apps/a/files"); res.StatusCode != 409 {
 		t.Errorf("not running: %d", res.StatusCode)
+	}
+	who = &core.Principal{UserID: "m", Grants: []core.Grant{{Kind: core.GrantApp, TargetID: "*", Level: core.LevelManage}}}
+	if res, _, _ := ask("/apps/c/files"); res.StatusCode != 200 {
+		t.Errorf("somebody who may change it: %d", res.StatusCode)
+	}
+	if res, _, _ := ask("/apps/t/files"); res.StatusCode != 403 {
+		t.Errorf("the files of the machine for somebody who may not start programs there: %d", res.StatusCode)
 	}
 	who = &core.Principal{UserID: "v"}
 	if res, _, _ := ask("/apps/a/files"); res.StatusCode != 404 {

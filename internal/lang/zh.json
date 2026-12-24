@@ -2811,7 +2811,6 @@
 "The file {0} is too large or no text, so it stays behind.": "文件 {0} 太大或不是文本，因此留在原处。",
 "The files cannot be listed: this image leaves out the programs for it, as very small images do. A file whose path you know can still be downloaded.": "无法列出文件：此镜像缺少所需的程序，非常小的镜像常常如此。如果您知道文件的路径，仍然可以下载它。",
 "The files in the data folder could not be replaced. Check that no program uses them and that you may write there.": "无法替换数据文件夹中的文件。请检查是否有程序正在使用它们，以及您是否有写入权限。",
-"The files of a project with several containers cannot be shown here yet. The terminal reaches each of them.": "包含多个容器的项目，其文件暂时无法在这里显示。可以通过终端进入每个容器。",
 "The files of this app are described in its compose file, under configs. Change them there.": "此应用的文件写在其 compose 文件的 configs 下。请在那里更改。",
 "The files of this database were replaced, so its history begins anew in a few minutes.": "这个数据库的文件被替换了，所以它的历史会在几分钟后重新开始。",
 "The files of this machine are closed": "这台机器的文件已关闭",

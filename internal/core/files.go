@@ -32,6 +32,18 @@ type Filer interface {
 	ReadFile(ctx context.Context, id, path string) (File, io.ReadCloser, error)
 }
 
+// Part is one of the containers of an instance.
+type Part struct {
+	ID   string   // for a Filer
+	Kept []string // the folders in it that outlive a version
+}
+
+// Grouper is a Driver whose instances consist of several containers.
+type Grouper interface {
+	// Part finds the container of a service, "" stands for the one that answers the visitors.
+	Part(ctx context.Context, id, service string) (Part, error)
+}
+
 // LiveInstance finds the running instance of an app, "" when there is none; during a deployment the one visitors see.
 func LiveInstance(ctx context.Context, d Driver, a App) (id string, err error) {
 	list, err := d.List(ctx)

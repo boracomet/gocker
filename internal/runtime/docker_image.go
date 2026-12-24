@@ -358,7 +358,7 @@ func imagesOf(all []composePart) []core.Image {
 	return out
 }
 
-// ReadFile implements core.Imager.
+// ReadFile implements core.Imager and core.Filer.
 func (c *Compose) ReadFile(ctx context.Context, id, name string) (core.File, io.ReadCloser, error) {
 	return c.d.ReadFile(ctx, id, name)
 }

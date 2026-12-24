@@ -2,6 +2,7 @@
 package files
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"mime"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
@@ -42,9 +44,6 @@ var (
 	errNoContainer = core.Conflict("no_container", core.T(
 		"This app runs directly on the machine, so there is no container to look into.",
 		"Bu uygulama doğrudan makinede çalışıyor; içine bakılacak bir konteyner yok."))
-	errSeveral = core.Conflict("several_containers", core.T(
-		"The files of a project with several containers cannot be shown here yet. The terminal reaches each of them.",
-		"Birden çok konteyneri olan projelerin dosyaları burada henüz gösterilemiyor. Terminal her birine ulaşır."))
 	errNotRunning = core.Conflict("not_running", core.T("The app is not running. Start it and try again.", "Uygulama çalışmıyor. Başlatıp yeniden deneyin."))
 	errPath       = core.Bad("path", "bad_path", core.T("Type a whole path that begins with /.", "/ ile başlayan tam bir yol yazın."))
 )
@@ -54,6 +53,7 @@ type target struct {
 	drv  core.Filer
 	id   string // of the container
 	path string
+	kept []string // folders in it that outlive a version
 }
 
 func (s *Service) target(c *gin.Context) (t target, ok bool) {
@@ -73,11 +73,33 @@ func (s *Service) target(c *gin.Context) (t target, ok bool) {
 			return errPath
 		}
 		t.path = path.Clean(p)
-		drv := s.o.Drivers.Get(t.app.Place())
-		if t.drv, ok = drv.(core.Filer); !ok && t.app.Driver == core.DriverCompose {
-			return errSeveral
-		} else if !ok {
+		drv, service := s.o.Drivers.Get(t.app.Place()), c.Query("service")
+		if t.drv, ok = drv.(core.Filer); !ok {
 			return errNoContainer
+		}
+		if t.app.Driver == core.DriverCompose {
+			if t.app.OnMachine() && !httpx.User(c).Can(core.CapHostRun) { // the files of the machine may be in there
+				return core.ErrForbidden
+			}
+			if service != "" && !compose.ServiceName.MatchString(service) {
+				return core.ErrNotFound
+			}
+			part, err := drv.(core.Grouper).Part(ctx, t.app.ID, service)
+			if t.id, t.kept = part.ID, part.Kept; service == "" && errors.Is(err, core.ErrNotFound) {
+				err = errNotRunning
+			}
+			return err
+		}
+		if service != "" {
+			return core.ErrNotFound
+		}
+		vols, err := s.o.Store.Volumes(ctx, t.app.ID)
+		if err != nil {
+			return err
+		}
+		t.kept = []string{}
+		for _, v := range vols {
+			t.kept = append(t.kept, path.Clean(v.Path))
 		}
 		if t.id, err = core.LiveInstance(ctx, drv, t.app); err == nil && t.id == "" {
 			err = errNotRunning
@@ -102,16 +124,7 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	vols, err := s.o.Store.Volumes(ctx, t.app.ID)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	kept := []string{}
-	for _, v := range vols {
-		kept = append(kept, path.Clean(v.Path))
-	}
-	httpx.OK(c, gin.H{"path": t.path, "items": items, "more": more, "kept": kept})
+	httpx.OK(c, gin.H{"path": t.path, "items": items, "more": more, "kept": t.kept})
 }
 
 func (s *Service) content(c *gin.Context) {
@@ -126,7 +139,11 @@ func (s *Service) content(c *gin.Context) {
 		return
 	}
 	defer body.Close()
-	s.o.Audit.Record(ctx, httpx.User(c), "files.download", "app", t.app.ID, map[string]any{"name": t.app.Name, "path": t.path})
+	what := map[string]any{"name": t.app.Name, "path": t.path}
+	if service := c.Query("service"); service != "" {
+		what["service"] = service
+	}
+	s.o.Audit.Record(ctx, httpx.User(c), "files.download", "app", t.app.ID, what)
 	name, kind := f.Name, "application/octet-stream"
 	if f.Kind == core.FileFolder {
 		if name == "/" {

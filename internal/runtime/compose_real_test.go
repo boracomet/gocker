@@ -203,6 +203,28 @@ func TestRealCompose(t *testing.T) {
 		t.Errorf("the secret arrived as %q", got)
 	}
 	inside("web", "sh", "-c", "echo mine > /data/kept; echo mine > /store/kept")
+	for service, want := range map[string]string{"": "/usr/share/nginx/html/index.html=flavour-vanilla\n", "db": "/www/index.html=from-db\n"} {
+		part, err := c.Part(bg, id, service)
+		must(err)
+		if !slices.Equal(part.Kept, []string{"/store"}) {
+			t.Errorf("%q keeps %q", service, part.Kept)
+		}
+		list, _, err := c.Files(bg, part.ID, "/store")
+		must(err)
+		if !slices.ContainsFunc(list, func(f core.File) bool { return f.Name == "kept" && f.Kind == core.FileFile && f.Size == 5 }) {
+			t.Errorf("%q shows %+v", service, list)
+		}
+		name, content, _ := strings.Cut(want, "=")
+		_, r, err := c.ReadFile(bg, part.ID, name)
+		must(err)
+		if got, err := io.ReadAll(r); err != nil || string(got) != content {
+			t.Errorf("%s of %q: %q, %v", name, service, got, err)
+		}
+		r.Close()
+	}
+	if _, err := c.Part(bg, id, "nobody"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a service that is not there: %v", err)
+	}
 	if got := inside("web", "wget", "-qO-", "http://db:8000/"); !strings.Contains(got, "from-db") {
 		t.Errorf("one service reads %q from the other", got)
 	}

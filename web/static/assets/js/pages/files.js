@@ -4,19 +4,19 @@ import { t, bytes, dateTime } from '../i18n.js';
 import { h, fill, btn, note, skeleton } from '../ui.js';
 import { icon } from '../icons.js';
 
-export function files(a, signal) {
+export function files(a, signal, service = '') {
   const box = h('div', { class: 'stack' }), input = h('input', { class: 'input mono', 'aria-label': t('Folder', 'Klasör'), spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' });
   let turn = 0; // only the newest question may draw
-  const at = (path) => `/apps/${a.id}/files/content?path=${encodeURIComponent(path)}`;
+  const at = (path, what = '') => `/apps/${a.id}/files${what}?path=${encodeURIComponent(path)}&service=${encodeURIComponent(service)}`;
   const join = (dir, name) => (dir === '/' ? '' : dir) + '/' + name;
-  const download = async (path) => { if (await ensureConfirmed()) h('a', { href: '/api/v1' + at(path), download: true }).click(); };
+  const download = async (path) => { if (await ensureConfirmed()) h('a', { href: '/api/v1' + at(path, '/content'), download: true }).click(); };
 
   async function open(path, link) {
     const my = ++turn;
     input.value = path;
     fill(box, skeleton());
     try {
-      const r = await get(`/apps/${a.id}/files?path=${encodeURIComponent(path)}`, { signal });
+      const r = await get(at(path), { signal });
       if (my === turn) show(r);
     } catch (e) {
       if (my !== turn || e.name === 'AbortError') return;

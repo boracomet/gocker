@@ -2811,7 +2811,6 @@
 "The file {0} is too large or no text, so it stays behind.": "O arquivo {0} é grande demais ou não é texto, então fica para trás.",
 "The files cannot be listed: this image leaves out the programs for it, as very small images do. A file whose path you know can still be downloaded.": "Não é possível listar os arquivos: faltam nesta imagem os programas para isso, como nas imagens muito pequenas. Um arquivo cujo caminho você conhece ainda pode ser baixado.",
 "The files in the data folder could not be replaced. Check that no program uses them and that you may write there.": "Não foi possível substituir os arquivos da pasta de dados. Confira se nenhum programa os está usando e se você pode gravar ali.",
-"The files of a project with several containers cannot be shown here yet. The terminal reaches each of them.": "Os arquivos de um projeto com vários contêineres ainda não podem ser mostrados aqui. O terminal chega a cada um deles.",
 "The files of this app are described in its compose file, under configs. Change them there.": "Os arquivos deste app estão descritos no arquivo compose dele, em configs. Mude-os lá.",
 "The files of this database were replaced, so its history begins anew in a few minutes.": "Os arquivos deste banco de dados foram trocados, então o histórico dele recomeça em alguns minutos.",
 "The files of this machine are closed": "Os arquivos desta máquina estão fechados",
