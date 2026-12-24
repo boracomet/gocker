@@ -10,6 +10,7 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 - **Hazır uygulamalar ve veritabanları**: PostgreSQL, MySQL, Redis, WordPress, n8n ve diğerleri. Kendi Docker Compose dosyalarınız ve özel imaj depolarındaki imajlar da çalışır.
 - **Birden çok makine, tek panel.** Sunucuyu adresi ve parolasıyla ekleyin; orada yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır, panelin kendisi de başka bir bilgisayara taşınabilir.
 - **Bir uygulamanın birkaç kopyası** ziyaretçileri paylaşır ve birbirinin yerine yanıt verir. Yeni bir sürümü önce ziyaretçilerin bir kısmına açabilirsiniz.
+- **İsterseniz önce biri baksın.** Bir sürüm onay bekleyebilir, isterseniz ikinci bir kişiden; seçtiğiniz akşamlarda ve tatillerde hiçbir şey yayına girmez. Geri dönmek her zaman mümkündür.
 - **Alan adları ve ücretsiz sertifikalar**, kendiliğinden yenilenir. Alan adınız Cloudflare'deyse DNS kayıtlarını ve kalıcı tüneli Gocker sizin için kurabilir.
 - **Alan adı olmadan geçici adres.** Tek tıkla Cloudflare uygulamaya rastgele bir `trycloudflare.com` adresi verir; ev yönlendiricisinin arkasında da çalışır. Adresi bilen herkes yalnızca o uygulamayı açabilir, paneli değil. Siz kapatınca ya da Gocker yeniden başlayınca biter. Denemek içindir: Cloudflare kesintisiz çalışma sözü vermez ve yoğun zamanlarda yeni adresi açması 20 dakikadan uzun sürebilir; Gocker bir saate kadar bekler.
 - **Herkese açık olmasın mı?** Uygulamaya parola koyun, yalnızca belirli adresleri içeri alın, bazılarını engelleyin ya da bir ziyaretçinin istek sayısını sınırlayın. Uygulamada hiçbir şey değişmez.
@@ -86,6 +87,7 @@ gocker deploy blog      # günlüğü izler; yayına çıkamazsa çıkış kodu 
 gocker logs blog
 gocker connect shop-db   # veritabanı DBeaver, psql ve benzerleri için 127.0.0.1'de; internete port açılmaz
 gocker rollback blog
+gocker approve blog     # onay bekleyen sürümü yayına alır
 gocker share blog       # internette geçici bir adres; --stop kapatır
 gocker env blog set API_KEY --secret
 gocker access blog --password  # yalnızca parolayı bilenler açar; --from, --block, --limit de var

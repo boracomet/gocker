@@ -150,6 +150,7 @@ const (
 	DeployQueued     = "queued"
 	DeployBuilding   = "building"
 	DeployStarting   = "starting"
+	DeployWaiting    = "waiting" // ready, but somebody has to agree first or no version goes live right now
 	DeployLive       = "live"
 	DeployTrial      = "trial"    // runs beside the live version for a part of the visitors
 	DeployReplaced   = "replaced" // was live, a newer one took over; can be rolled back to
@@ -175,7 +176,10 @@ type Deployment struct {
 	Number        int    `json:"number"`
 	Status        string `json:"status"`
 	Trigger       string `json:"trigger"`
-	Trial         bool   `json:"trial"` // it was to run beside the live version, not to take its place
+	Trial         bool   `json:"trial"`      // it was to run beside the live version, not to take its place
+	WaitsFor      string `json:"waitsFor"`   // of a waiting one: WaitsForApproval or WaitsForFreeze
+	ApprovedBy    string `json:"approvedBy"` // user ID of who agreed to it, "" = nobody
+	InFreeze      bool   `json:"inFreeze"`   // it may go live although no version does right now
 	Branch        string `json:"branch"`
 	CommitSHA     string `json:"commitSha"`
 	CommitMessage string `json:"commitMessage"`

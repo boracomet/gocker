@@ -39,7 +39,8 @@ type AppView struct {
 	Paused   bool             `json:"paused"`  // visitors see the maintenance page instead
 	Current  *core.Deployment `json:"current"`
 	Latest   *core.Deployment `json:"latest"`
-	Trial    *TrialView       `json:"trial"` // the version that runs beside the live one, usually nil
+	Trial    *TrialView       `json:"trial"`   // the version that runs beside the live one, usually nil
+	Waiting  *WaitingView     `json:"waiting"` // a version that is ready but may not go live yet, usually nil
 
 	CopiesUp   int    `json:"copiesUp"`   // how many of its copies get visitors right now
 	ServerName string `json:"serverName"` // "" = this machine
@@ -80,6 +81,18 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	if err != nil {
 		return nil, err
 	}
+	releases, err := s.st.Releases(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	ready, err := s.st.Waiting(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	waiting := map[string]core.Deployment{} // the newest one of each app
+	for _, d := range ready {
+		waiting[d.AppID] = d
+	}
 	targets := s.snapshotTargets()
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
@@ -107,6 +120,9 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			if v.Trial, err = s.trialView(ctx, t, v.Level); err != nil {
 				return nil, err
 			}
+		}
+		if d, ok := waiting[a.ID]; ok {
+			v.Waiting = s.waitingView(p, a, d, releases[a.ID])
 		}
 		v.State, v.Health = s.condition(a, v.Latest)
 		v.CopiesUp = len(targets[a.ID].everywhere())

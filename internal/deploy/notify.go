@@ -25,6 +25,16 @@ func (s *Service) notifyDeployment(ctx context.Context, app core.App, d core.Dep
 			Body: core.Tf("Version #%d runs beside the live one. In the panel you decide who gets it.",
 				"#%d numaralı sürüm yayındakinin yanında çalışıyor. Kimlerin göreceğine panelde siz karar verirsiniz.", d.Number),
 		})
+	case core.DeployWaiting:
+		if d.WaitsFor != core.WaitsForApproval {
+			return // it goes live by itself
+		}
+		s.o.Notify.Notify(ctx, core.Event{
+			Kind: core.EventDeployWaiting, Severity: core.SeverityInfo, AppID: app.ID, Link: link,
+			Title: core.Tf("%s: version #%d waits for an approval", "%s: #%d numaralı sürüm onay bekliyor", app.Name, d.Number),
+			Body: core.T("It is ready. Somebody who manages the app decides in the panel whether it goes live.",
+				"Hazır. Yayına girip girmeyeceğine uygulamayı yöneten biri panelde karar verir."),
+		})
 	case core.DeployFailed:
 		s.o.Notify.Notify(ctx, core.Event{
 			Kind: core.EventDeployFailed, Severity: core.SeverityWarning, AppID: app.ID, Link: link,

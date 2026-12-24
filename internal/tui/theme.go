@@ -30,7 +30,7 @@ func (t theme) state(s string) color.Color {
 	switch s {
 	case "running", "live", "trial", "ok":
 		return t.good
-	case "deploying", "queued", "building", "starting", "warn":
+	case "deploying", "queued", "building", "starting", "waiting", "warn":
 		return t.warn
 	case "crashed", "failed", "bad":
 		return t.bad

@@ -74,6 +74,7 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 6. The newest 5 artifacts of an app are kept for rollbacks.
 7. The other copies of an app start one after the other before the switch, and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
+9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
 
 ## Several machines
 

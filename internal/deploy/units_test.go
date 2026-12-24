@@ -156,7 +156,7 @@ func TestLinesAreCleanAndMasked(t *testing.T) {
 
 func TestLogFileIsBounded(t *testing.T) {
 	b := newBench(t)
-	l, err := b.openLog("dep_x", "tr", nil)
+	l, err := b.openLog("dep_x", "tr", nil, false)
 	b.must(err)
 	line := []byte(strings.Repeat("x", 9999) + "\n")
 	for range maxLogFile/len(line) + 20 {

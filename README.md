@@ -15,6 +15,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Ready-made apps and databases** such as PostgreSQL, MySQL, Redis, WordPress and n8n. Your own Docker Compose files run as well, and images from private registries.
 - **Several machines, one panel.** Add a server with its address and a password; Gocker needs only SSH and Docker there. Apps move between machines with their data, and the panel itself can move to another computer.
 - **Several copies of an app** share its visitors and answer for each other. A new version can first go to a few of them.
+- **Somebody looks first, if you want.** A version can wait for an approval, also from a second person, and nothing goes live on evenings or holidays you choose. Going back is always possible.
 - **Domains with free certificates**, renewed by themselves. The web server is built in. If your domain is at Cloudflare, Gocker can make the DNS records and a permanent tunnel for you.
 - **A temporary address without a domain.** One click, and Cloudflare gives the app a random `trycloudflare.com` address, also behind a home router.
 - **Not for everybody?** Give an app a password, let only certain addresses in, block others, or limit how often one visitor may ask. No change to the app itself.
@@ -183,6 +184,7 @@ gocker deploy blog      # follows the log; exit code 1 when it did not go live
 gocker logs blog
 gocker connect shop-db   # a database on 127.0.0.1 for DBeaver, psql and others; no port is opened to the internet
 gocker rollback blog
+gocker approve blog     # lets a version go live that waits for approval
 gocker share blog       # a temporary address on the internet; --stop closes it
 gocker env blog set API_KEY --secret
 gocker access blog --password  # only for people who know it; also --from, --block, --limit

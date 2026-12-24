@@ -143,7 +143,7 @@ func (s *session) canRun(ctx context.Context, bare bool) error {
 }
 
 // deployCode sends newer code for an app and puts it online.
-func (s *session) deployCode(ctx context.Context, app appView, from string, noWait bool) error {
+func (s *session) deployCode(ctx context.Context, app appView, from string, noWait, anyway bool) error {
 	if app.Source != core.SourceUpload {
 		return core.ErrNotSent
 	}
@@ -151,7 +151,7 @@ func (s *session) deployCode(ctx context.Context, app appView, from string, noWa
 	if err != nil {
 		return err
 	}
-	return s.publish(ctx, app, "/deploy", map[string]string{"uploadId": got.Item.ID}, noWait)
+	return s.publish(ctx, app, "/deploy", hurried(map[string]any{"uploadId": got.Item.ID}, anyway), noWait)
 }
 
 // sendCode sends a folder, or a packed file just as it is.

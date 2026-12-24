@@ -21,6 +21,13 @@ type appView struct {
 	Health  core.Text        `json:"health"`
 	Current *core.Deployment `json:"current"`
 	Share   *shareState      `json:"share"`
+	Waiting *waitingState    `json:"waiting"`
+}
+
+// waitingState is a version that is ready but not live yet.
+type waitingState struct {
+	Deployment core.Deployment `json:"deployment"`
+	Until      int64           `json:"until"` // when versions go live again, 0 = they do now
 }
 
 // shareState is the temporary address of an app.

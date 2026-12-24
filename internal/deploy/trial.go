@@ -455,8 +455,9 @@ func (s *Service) patchTrial(c *gin.Context) {
 		return
 	}
 	var b struct {
-		Percent *int      `json:"percent"`
-		From    *[]string `json:"from"`
+		Percent  *int      `json:"percent"`
+		From     *[]string `json:"from"`
+		InFreeze bool      `json:"inFreeze"`
 	}
 	if !httpx.Bind(c, &b) {
 		return
@@ -472,6 +473,12 @@ func (s *Service) patchTrial(c *gin.Context) {
 	}
 	if b.Percent != nil {
 		t.Percent = *b.Percent
+	}
+	if err == nil && b.Percent != nil && t.Percent > all[app.ID].Percent { // taking it back is always possible
+		var d core.Deployment
+		if d, err = s.st.Deployment(ctx, t.DeploymentID); err == nil {
+			err = s.mayShow(ctx, p, app, d, b.InFreeze)
+		}
 	}
 	if err == nil {
 		err = s.ShareTrial(ctx, app.ID, t.Percent, t.From)
@@ -513,6 +520,30 @@ func prefixes(texts []string) ([]netip.Prefix, error) {
 		return nil, core.Bad("from", "too_many", core.Tf("At most %d addresses.", "En fazla %d adres.", maxSources))
 	}
 	return out, nil
+}
+
+// openTrial serves giving the version on trial to everybody.
+func (s *Service) openTrial(c *gin.Context) {
+	var b struct {
+		InFreeze bool `json:"inFreeze"`
+	}
+	if c.Request.ContentLength != 0 && !httpx.Bind(c, &b) { // the body may be left out
+		return
+	}
+	s.decideTrial("app.trial.open", func(ctx context.Context, appID string) (core.Deployment, error) {
+		t, d, err := s.onTrial(ctx, appID)
+		if err != nil || t == nil {
+			return s.OpenTrial(ctx, appID) // it knows what to say
+		}
+		app, err := s.st.App(ctx, appID)
+		if err == nil {
+			err = s.mayShow(ctx, httpx.User(c), app, d, b.InFreeze)
+		}
+		if err != nil {
+			return d, err
+		}
+		return s.OpenTrial(ctx, appID)
+	})(c)
 }
 
 // decideTrial serves opening a trial for everybody and taking it back.

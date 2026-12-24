@@ -15,6 +15,7 @@ import { trialCard, tryFirst } from './trial.js';
 import { configCard } from './configs.js';
 import { lead } from './cloudflare.js';
 import { guardCard, noticeCard } from './visitors.js';
+import { hurried, releaseCard, waitingNote } from './release.js';
 import { sender, codeNotes } from '../send.js';
 
 const HERE = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -27,14 +28,14 @@ export default async function app({ params, signal, refresh }) {
   const data = await get('/apps/' + id, { signal }), a = data.item;
   const use = a.level !== 'view', manage = a.level === 'manage', base = '#/apps/' + id;
   const act = (what, ok) => async () => { await post(`/apps/${id}/${what}`); toast(ok); refresh(); };
-  const publish = async () => { const r = await post(`/apps/${id}/deploy`); go(`/apps/${id}/versions/${r.deployment.id}`); };
+  const publish = async () => { const r = await hurried((more) => post(`/apps/${id}/deploy`, more), manage); if (r) go(`/apps/${id}/versions/${r.deployment.id}`); };
   // Newer code for an app without a repository: send it, look at what was left out, publish.
   const newCode = () => dialog(t('Send new code', 'Yeni kod gönder'), (close) => {
     const box = h('div', { class: 'stack' }), gone = new AbortController();
     signal.addEventListener('abort', () => close(), { signal: gone.signal });
     queueMicrotask(() => box.closest('dialog').addEventListener('close', () => gone.abort()));
     const ready = async (sent) => {
-      const online = async () => { const r = await post(`/apps/${id}/deploy`, { uploadId: sent.item.id }); close(); go(`/apps/${id}/versions/${r.deployment.id}`); };
+      const online = async () => { const r = await hurried((more) => post(`/apps/${id}/deploy`, { uploadId: sent.item.id, ...more }), manage); if (!r) return; close(); go(`/apps/${id}/versions/${r.deployment.id}`); };
       fill(box, h('p', null, h('strong', { class: 'break' }, sent.item.name), h('span', { class: 'small muted' }, ' ', t('{0} files, {1}', '{0} dosya, {1}', sent.item.files, bytes(sent.item.size)))), codeNotes(sent, t('The variables of this app stay as they are.', 'Bu uygulamanın değişkenleri olduğu gibi kalır.')),
         h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), btn(t('Publish', 'Yayınla'), online, { kind: 'primary', icon: 'rocket' })));
     };
@@ -128,6 +129,7 @@ export default async function app({ params, signal, refresh }) {
       bad && note('bad', h('strong', null, tx(a.health) || publishError(a.latest) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad())),
       a.paused && note('warn', t('Visitors see the maintenance page at the moment, not the app.', 'Ziyaretçiler şu anda uygulamayı değil, bakım sayfasını görüyor.'), manage && h('div', { class: 'row', style: 'margin-top:.6rem' }, btn(t('Let visitors in again', 'Ziyaretçileri yeniden içeri al'), async () => { await patch(`/apps/${id}/notice`, { on: false }); toast(t('The app is open again', 'Uygulama yeniden açık')); refresh(); }, { kind: 's' }))),
       !bad && a.latest?.status === 'failed' && note('warn', a.state === 'running' ? t('The newest version could not start, so the one before it keeps running. ', 'En yeni sürüm başlatılamadı, bu yüzden bir önceki çalışmaya devam ediyor. ') : t('The newest version could not start. ', 'En yeni sürüm başlatılamadı. '), h('a', { href: `${base}/versions/${a.latest.id}` }, t('See why', 'Nedenine bak'))),
+      a.waiting && waitingNote(a, refresh, `${base}/versions/${a.waiting.deployment.id}`),
       a.trial && trialCard(a, data.you, signal, refresh),
       card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, appState(a), use && published && h('div', { class: 'row' }, running ? [btn(t('Restart', 'Yeniden başlat'), act('restart', t('Restarted', 'Yeniden başlatıldı')), { icon: 'restart', kind: 's' }), btn(t('Stop', 'Durdur'), async () => { if (await confirm(t('Stop {0}?', '{0} durdurulsun mu?', a.name), t('Nobody can reach it until you start it again. Its data stays.', 'Yeniden başlatana kadar kimse ulaşamaz. Verileri kalır.'), t('Stop', 'Durdur'))) await act('stop', t('Stopped', 'Durduruldu'))(); }, { icon: 'stop', kind: 's' })] : btn(t('Start', 'Başlat'), act('start', t('Started', 'Başlatıldı')), { icon: 'play', kind: 's primary' }))),
         h('dl', { class: 'kv' },
@@ -171,6 +173,7 @@ export default async function app({ params, signal, refresh }) {
       d.status === 'live' && d.id === (a.currentDeploymentId || d.id) && (a.state === 'crashed' ? note('bad', h('strong', null, tx(a.health) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad()))
         : a.url && a.state !== 'stopped' && note('ok', h('strong', null, t('It is online.', 'Yayında.')), ' ', address())),
       d.status === 'trial' && note('ok', h('strong', null, t('It runs beside the live version.', 'Yayındaki sürümün yanında çalışıyor.')), ' ', h('a', { href: base }, t('Look at it and decide who gets it', 'Bakın ve kimlerin göreceğine karar verin'))),
+      d.status === 'waiting' && a.waiting?.deployment.id === d.id && waitingNote(a, refresh),
       d.status === 'canceled' && publishError(d) && note('info', publishError(d)),
       d.status === 'failed' && note('bad', h('strong', null, publishError(d) || t('This version could not go live.', 'Bu sürüm yayına alınamadı.')), a.state === 'running' && d.id === a.latest?.id && a.current?.number < d.number && h('p', null, t('The version before it keeps running.', 'Bir önceki sürüm çalışmaya devam ediyor.'))));
     draw();
@@ -345,6 +348,7 @@ export default async function app({ params, signal, refresh }) {
     const tell = () => { if (proc) fill(where, folders().map((v) => h('div', { class: 'break' }, v.name, ' → ', h('code', null, 'GOCKER_VOLUME_' + v.name.toUpperCase().replaceAll('-', '_'))))); };
     tell();
     const configs = manage && !multi && await configCard(id, { proc, locked, lockedNote, saved: (need) => need && needsPublish(msg) }, signal);
+    const rules = manage && await releaseCard(id, signal);
     const [moving, old, file, parts] = manage && !proc ? await Promise.all([movingCard(), leftCard(), fileCard(msg), multi ? get(`/apps/${id}/services`, { signal }).then((r) => r.items).catch(() => []) : null]) : [];
     return h('div', { class: 'stack-l' }, msg,
       h('section', { class: 'card' }, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, { ...(multi ? several(v) : v), tags: v.tags.split(',') }); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
@@ -364,7 +368,7 @@ export default async function app({ params, signal, refresh }) {
         a.web && !multi && (data.volumes.length === 0 || a.copies > 1) && field('copies', t('How many copies run', 'Kaç kopya çalışsın'), { type: 'number', min: 1, max: 10, value: a.copies, help: t('Several copies share the visitors and answer for each other when one fails. Only for apps that keep their data elsewhere, such as in a database. Limits count for each copy.', 'Birkaç kopya ziyaretçileri paylaşır, biri kapanırsa diğerleri yanıt verir. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için. Sınırlar her kopya için ayrı geçerlidir.') }))),
       file,
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), locked ? h('div', { class: 'stack' }, h('div', null, vols, where), lockedNote()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),
-      configs, moving, old,
+      configs, rules, moving, old,
       card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: !kin && (multi || data.volumes.length > 0) && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
   }
 

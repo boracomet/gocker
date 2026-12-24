@@ -126,6 +126,8 @@ type DeployRequest struct {
 	CommitSHA string // "" = newest on the app's branch
 	UserID    string // "" = automatic
 	Trial     bool   // run it beside the live version; while there is such a version, every new one takes its place
+	Agreed    bool   // the person may let versions of this app go live, so nobody else has to unless two are asked for
+	InFreeze  bool   // go live although no version does right now
 }
 
 // SourceFetcher gets code from a connected repository.
@@ -225,6 +227,7 @@ const (
 const (
 	EventDeployLive     = "deploy.live"
 	EventDeployFailed   = "deploy.failed"
+	EventDeployWaiting  = "deploy.waiting" // somebody has to agree
 	EventAppCrashed     = "app.crashed"
 	EventAlertFiring    = "alert.firing"
 	EventAlertResolved  = "alert.resolved"

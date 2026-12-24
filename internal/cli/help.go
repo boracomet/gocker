@@ -9,6 +9,7 @@ import (
 func commands() []command {
 	asJSON := option{"json", "", core.T("print the panel's answer as JSON, for scripts", "panelin yanıtını betikler için JSON olarak yazar")}
 	noWait := option{"no-wait", "", core.T("do not wait for the end", "bitmesini beklemez")}
+	anyway := option{"anyway", "", core.T("also in a time when no version goes live; for people who manage the app", "hiçbir sürümün yayına girmediği zamanlarda da; uygulamayı yönetenler için")}
 	return []command{
 		{
 			name: "login", usage: core.T("login [address]", "login [adres]"), max: 1, run: (*session).login,
@@ -55,16 +56,21 @@ func commands() []command {
 			example: "gocker create blog .",
 		},
 		{
-			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
+			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--anyway] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--anyway] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
 			about: core.T("put the newest code of an app online", "bir uygulamanın en yeni kodunu yayına alır"),
 			more: core.T(
 				"Shows the log until the end. The exit code is 1 when the version did not go live.\nThe folder, or a .zip or .tar.gz file, is for apps you made from one: it is sent and takes the place of the older code. --commit is only for apps from a Git repository.",
 				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\nKlasör ya da .zip, .tar.gz dosyası, bir klasörden oluşturduğunuz uygulamalar içindir: gönderilir ve eski kodun yerini alır. --commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
 			options: []option{
 				{"commit", "SHA", core.T("this commit instead of the newest one: its full number, 40 characters", "en yenisi yerine bu commit: 40 karakterlik tam numarası")},
-				noWait,
+				noWait, anyway,
 			},
 			example: "gocker deploy blog",
+		},
+		{
+			name: "approve", usage: core.T("approve <app> [--anyway] [--no-wait]", "approve <uygulama> [--anyway] [--no-wait]"), min: 1, max: 1, options: []option{anyway, noWait}, run: (*session).approve,
+			about:   core.T("let a version go live that waits for approval", "onay bekleyen bir sürümü yayına alır"),
+			example: "gocker approve blog",
 		},
 		{
 			name: "logs", usage: core.T("logs <app> [-n 300] [--json]", "logs <uygulama> [-n 300] [--json]"), min: 1, max: 1, run: (*session).logs,

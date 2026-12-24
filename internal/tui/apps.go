@@ -145,6 +145,8 @@ func (m *model) statusName(status string) string {
 		return m.t("Building", "Hazırlanıyor")
 	case core.DeployStarting:
 		return m.t("Starting", "Başlatılıyor")
+	case core.DeployWaiting:
+		return m.t("Waits to go live", "Yayına girmeyi bekliyor")
 	case core.DeployLive:
 		return m.t("Live", "Yayında")
 	case core.DeployTrial:

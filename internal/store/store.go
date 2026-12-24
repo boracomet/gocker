@@ -161,7 +161,14 @@ CREATE TABLE app_guards ( -- who may open an app; no row = everybody
 CREATE TABLE app_notices ( -- maintenance pages in the owner's own words
   app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, active INTEGER NOT NULL DEFAULT 0,
   title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT ''
-) STRICT;`
+) STRICT;
+CREATE TABLE app_releases ( -- who lets new versions go live, and when none does; no row = at once
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, rules TEXT NOT NULL -- core.Release as JSON
+) STRICT;
+ALTER TABLE deployments ADD COLUMN waits_for TEXT NOT NULL DEFAULT ''; -- of a version that is ready but not live yet
+ALTER TABLE deployments ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE deployments ADD COLUMN in_freeze INTEGER NOT NULL DEFAULT 0; -- it may go live although no version does right now
+CREATE INDEX deployments_waiting ON deployments(app_id) WHERE status='waiting';`
 
 // TwoFactorOn is true in SQL for a row of "users u" whose person needs a second step to sign in.
 const TwoFactorOn = `(u.totp_on = 1 OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`

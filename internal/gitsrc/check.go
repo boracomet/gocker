@@ -478,7 +478,7 @@ func (s *Service) compare(ctx context.Context, a core.App, branch, sha string, m
 		if err := rows.Scan(&status, &from, &commit); err != nil {
 			return appCurrent, err
 		}
-		busy := status == core.DeployQueued || status == core.DeployBuilding || status == core.DeployStarting
+		busy := status == core.DeployQueued || status == core.DeployBuilding || status == core.DeployStarting || status == core.DeployWaiting
 		switch {
 		case commit == "" && busy:
 			return appUndecided, nil

@@ -3,6 +3,7 @@ import { get, post, patch, del } from '../api.js';
 import { t, num, percent } from '../i18n.js';
 import { h, fill, btn, card, note, form, field, confirm, toast, status, command } from '../ui.js';
 import { deployTitle } from '../parts.js';
+import { hurried } from './release.js';
 
 const SHARES = [0, 5, 25, 50];
 const share = (n) => n ? percent(n) : t('Only with the link', 'Yalnızca bağlantıyla');
@@ -13,18 +14,18 @@ export async function tryFirst(a) {
   if (!await confirm(t('Try the newest version first?', 'En yeni sürüm önce denensin mi?'), [
     t('It starts beside the live version, and at first nobody notices. You get a secret link to look at it yourself. Then you decide how many visitors get it, and whether it stays.', 'Yayındaki sürümün yanında başlar, ilk başta kimse fark etmez. Kendiniz bakmanız için gizli bir bağlantı alırsınız. Sonra kaç ziyaretçinin göreceğine ve kalıp kalmayacağına siz karar verirsiniz.'),
     h('span', { style: 'display:block;margin-top:.7rem' }, sameData())], t('Try it', 'Dene'))) return null;
-  return (await post(`/apps/${a.id}/deploy`, { trial: true })).deployment;
+  return (await hurried((more) => post(`/apps/${a.id}/deploy`, { trial: true, ...more }), a.level === 'manage'))?.deployment;
 }
 
 // trialCard is drawn on the overview while two versions run. you is the person's own address, "" when it says nothing.
 export function trialCard(a, you, signal, refresh) {
   const use = a.level !== 'view', box = h('div', { class: 'stack' }), figures = h('div'), path = `/apps/${a.id}/trial`;
-  const save = async (change) => { a.trial = (await patch(path, change)).trial; draw(); };
+  const save = async (change) => { const r = await hurried((more) => patch(path, { ...change, ...more }), a.level === 'manage'); if (r) a.trial = r.trial; draw(); };
   const link = (key) => a.url.replace(/\/$/, '') + '/?gocker-try=' + key;
 
   const open = async () => {
     if (!await confirm(t('Open it for everybody?', 'Herkese açılsın mı?'), t('Version #{0} takes the place of the live one at once. You can still go back to the old one under Versions.', '#{0} numaralı sürüm hemen yayındakinin yerine geçer. Eskisine Sürümler bölümünden yine dönebilirsiniz.', a.trial.version.number), t('Open for everybody', 'Herkese aç'))) return;
-    await post(path + '/open');
+    if (!await hurried((more) => post(path + '/open', more), a.level === 'manage')) return;
     toast(t('Everybody gets the new version now', 'Artık herkes yeni sürümü görüyor'));
     refresh();
   };
