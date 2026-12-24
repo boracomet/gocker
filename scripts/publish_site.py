@@ -10,6 +10,7 @@ The pages stay editable in Pursae Web Builder; what somebody changed there is re
 import argparse
 import base64
 import getpass
+import importlib.util
 import json
 import pathlib
 import re
@@ -24,6 +25,7 @@ SITE = pathlib.Path(__file__).resolve().parent.parent / "site"
 KIT, TITLE, TAGLINE = "gocker", "Gocker", "Put your apps online on your own server"
 TEXT = {".css", ".js", ".svg", ".json", ".txt"}
 AGENT = "gocker-site-publisher"
+PART = 700_000
 
 
 class Stop(Exception):
@@ -99,33 +101,45 @@ def files():
 
 def publish(p, site, note):
     kit, pages = files()
-    print(f"Sending {len(kit)} files")
-    note("kit", p.tool("web_builder_kit_upload", kit=KIT, name=TITLE, files=kit, fresh=True))
+    parts, size = [[]], 0
+    for f in kit:  # in parts, because a server may refuse a large request
+        n = len(json.dumps(f))
+        if parts[-1] and size + n > PART:
+            parts, size = parts + [[]], 0
+        parts[-1].append(f)
+        size += n
+    print(f"Sending {len(kit)} files", flush=True)
+    for i, part in enumerate(parts):
+        note("kit", p.tool("web_builder_kit_upload", kit=KIT, name=TITLE, files=part, fresh=i == 0, commit=i == len(parts) - 1))
     print(f"Publishing {len(pages)} pages")
     note("pages", p.tool("web_builder_import_site", kit=KIT, pages=pages, status="publish", front_page=True, templates=False, menus=False, site_name=TITLE, old_domains=[]))
     note("cache", p.tool("cache_purge", all=True))
     return look(site, pages)
 
 
-def ready(p, note):
+def ready(p, there, note, confirm):
     """The import needs Pursae Web Builder and the theme that leaves the page to the design."""
-    try:
-        p.tool("web_builder_catalog", kind="hero")
-    except Stop as e:
-        note("builder", str(e))
-        if input("Pursae Web Builder is off. Turn it on? [y/N] ").strip().lower() != "y":
-            raise Stop("The site needs it, nothing was done.")
-        note("builder on", p.tool("activate_plugin", slug="golementor"))
+    if not there.get("web_builder", {}).get("active"):
+        if not confirm("Pursae Web Builder is off on the site, and the pages need it. Turn it on?"):
+            raise Stop("The pages need Pursae Web Builder, nothing was done.")
+        note("builder on", p.tool("activate_plugin", slug=there.get("web_builder", {}).get("plugin_slug") or "golementor"))
+        print("Pursae Web Builder is on now", flush=True)
+    listed = lambda x: x if isinstance(x, list) else next((v for v in x.values() if isinstance(v, list)), []) if isinstance(x, dict) else []
+    slug = lambda t: t.get("slug") or t.get("stylesheet") or ""
+    find = lambda x: next((t for t in listed(x) if slug(t) == "hello-pursae"), None)
     themes = p.tool("list_themes")
     note("themes", themes)
-    all_themes = themes if isinstance(themes, list) else next((v for v in themes.values() if isinstance(v, list)), []) if isinstance(themes, dict) else []
-    name = lambda t: t.get("slug") or t.get("stylesheet") or ""
-    hello = next((t for t in all_themes if "hello" in name(t) and "pursae" in name(t)), None)
+    hello = find(themes)
     if not hello:
-        raise Stop("The theme Hello Pursae is not installed on the site.")
+        library = p.tool("list_theme_library", search="hello")
+        note("library", library)
+        if not find(library):
+            raise Stop("The theme Hello Pursae is neither installed nor in the library of the site.")
+        note("theme installed", p.tool("install_theme", slug="hello-pursae"))
+        hello = {}
     if not (hello.get("active") or hello.get("status") == "active"):
-        note("theme", p.tool("activate_theme", slug=name(hello)))
-        print("The theme is Hello Pursae now")
+        note("theme", p.tool("activate_theme", slug="hello-pursae"))
+        print("The theme is Hello Pursae now", flush=True)
 
 
 def once(p, note):
@@ -203,6 +217,30 @@ def ask(prompt):
         print()
 
 
+def confirm(question):
+    return input(question + " [y/N] ").strip().lower() == "y"
+
+
+def online(site, user, password, note, confirm):
+    """Everything between the password and the finished site."""
+    p = Pursae(site, user, password)
+    there = p.tool("site_overview")
+    note("overview", there)
+    if urllib.parse.urlsplit(site).netloc not in json.dumps(there):
+        raise Stop("This is another site, nothing was done.")
+    ready(p, there, note, confirm)
+    once(p, note)
+    return publish(p, site, note)
+
+
+def newest():
+    """This program as the file says it now: with --watch a repair counts at once, without typing the password again."""
+    spec = importlib.util.spec_from_file_location("publish_site_now", __file__)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
 def main():
     a = argparse.ArgumentParser(description="Puts site/ online at gocker.org.")
     a.add_argument("--site", default="https://gocker.org")
@@ -223,32 +261,28 @@ def main():
         if not password:
             raise Stop("No password, nothing was done.")
         try:
-            p = Pursae(a.site, a.user, password)
-            there = p.tool("site_overview")
+            Pursae(a.site, a.user, password).tool("get_me")
             break
         except Refused as e:
             print(e, "Try it once more, or press Enter to end.")
     print("Signed in. Putting the site online.", flush=True)
-    note("overview", there)
-    if urllib.parse.urlsplit(a.site).netloc not in json.dumps(there):
-        raise Stop("This is another site, nothing was done.")
-    ready(p, note)
-    once(p, note)
-    publish(p, a.site, note)
-    state = lambda: {f: f.stat().st_mtime_ns for f in SITE.rglob("*") if f.is_file()}
-    was = state()
-    if a.watch:
-        print("Online. Waiting for changes in site/, Ctrl+C ends it.", flush=True)
-    while a.watch:
-        time.sleep(2)
-        if (now := state()) != was:
-            time.sleep(1)
-            was = state()
-            try:
-                publish(p, a.site, note)
-            except Stop as e:
-                print(e)
-            print("Waiting for changes.", flush=True)
+    note("signed in", "")
+    if not a.watch:
+        online(a.site, a.user, password, note, confirm)
+        return
+    state = lambda: {f: f.stat().st_mtime_ns for f in [pathlib.Path(__file__), *SITE.rglob("*")] if f.is_file() and not f.name.startswith(".")}
+    while True:
+        was = state()
+        try:
+            newest().online(a.site, a.user, password, note, confirm)
+            note("done", "")
+            print("Online. Waiting for changes in site/, Ctrl+C ends it.", flush=True)
+        except Exception as e:  # also one of the newer program: the password stays, the next change starts it again
+            note("stopped", f"{type(e).__name__}: {e}")
+            print(f"{e}\nWaiting for a repair, leave this open.", flush=True)
+        while state() == was:
+            time.sleep(2)
+        time.sleep(1)
 
 
 if __name__ == "__main__":
