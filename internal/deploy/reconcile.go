@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -26,8 +27,26 @@ func (p place) find(found []core.Instance) int {
 	if i := slices.IndexFunc(found, func(i core.Instance) bool { return i.ID == p.instanceID }); i >= 0 {
 		return i
 	}
-	// The ID changed, e.g. after the driver made it anew.
-	return slices.IndexFunc(found, func(i core.Instance) bool { return i.DeploymentID == p.id })
+	// The ID changed, e.g. after the driver made it anew, or one of several copies steps in: one that runs, and of
+	// those the oldest, so that every look comes to the same one.
+	best := -1
+	for i, in := range found {
+		if in.DeploymentID == p.id && (best < 0 || stepsIn(in, found[best]) < 0) {
+			best = i
+		}
+	}
+	return best
+}
+
+// stepsIn sorts the instance that is to take the place of a lost one to the front.
+func stepsIn(a, b core.Instance) int {
+	if a.Running != b.Running {
+		if a.Running {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
 }
 
 // repair is what one app needs so that it is in the state people asked for.

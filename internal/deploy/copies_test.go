@@ -140,6 +140,29 @@ func TestCopiesAnswerForEachOther(t *testing.T) {
 	}
 }
 
+func TestWhoStepsIn(t *testing.T) {
+	at := place{id: "dep", instanceID: "lost"}
+	in := func(id, version string, running bool, started int64) core.Instance {
+		return core.Instance{ID: id, DeploymentID: version, Running: running, StartedAt: started}
+	}
+	all := []core.Instance{in("other", "old", true, 1), in("dead", "dep", false, 1), in("young", "dep", true, 9), in("first", "dep", true, 5), in("next", "dep", true, 5)}
+	for range all { // whatever the engine lists first
+		all = append(all[1:], all[0])
+		if i := at.find(all); i < 0 || all[i].ID != "first" {
+			t.Fatalf("%d of %v", i, all)
+		}
+	}
+	if i := at.find(all[:0]); i != -1 {
+		t.Error(i)
+	}
+	if i := at.find([]core.Instance{in("dead", "dep", false, 1)}); i != 0 { // it is started again
+		t.Error(i)
+	}
+	if i := at.find(append(all, in("lost", "dep", false, 9))); i != len(all) {
+		t.Error(i)
+	}
+}
+
 func TestCopiesStopAndStartWithTheirApp(t *testing.T) {
 	b := newBench(t)
 	b.everyOneElsewhere()
