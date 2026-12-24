@@ -86,6 +86,35 @@ jobs:
           for i in $(seq 60); do docker exec far gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
           GOCKER_MOVE_TEST=far go test -count=1 -timeout 9m -v -run TestRealMove ./cmd/gocker || { docker exec far cat /gocker.log; exit 1; }
 
+  standby:
+    name: A standby takes over
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: The machine of the panel freezes, another one takes its place, and the first comes back
+        env:
+          GOCKER_SERVER_PASSWORD: only-for-this-test
+        run: |
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/gocker" ./cmd/gocker
+          for n in one two; do
+            docker run -d --privileged --name $n -e DOCKER_TLS_CERTDIR= docker:29-dind
+            docker exec $n sh -c 'apk add -q --no-cache openssh-server socat && ssh-keygen -A && echo "root:$0" | chpasswd && printf "PermitRootLogin yes\nPasswordAuthentication yes\nAllowTcpForwarding yes\nAllowStreamLocalForwarding yes\n" > /etc/ssh/sshd_config && /usr/sbin/sshd' "$GOCKER_SERVER_PASSWORD"
+            for i in $(seq 60); do docker exec $n docker info > /dev/null 2>&1 && break; sleep 1; done
+            docker cp "$RUNNER_TEMP/gocker" $n:/usr/local/bin/gocker
+            # The panel answers only on its own machine. These two carry the test over there.
+            docker exec -d $n socat TCP-LISTEN:17878,fork,reuseaddr TCP:127.0.0.1:7878
+            docker exec -d $n socat TCP-LISTEN:18080,fork,reuseaddr TCP:127.0.0.1:8080
+            docker exec -d $n sh -c 'GOCKER_DATA=/data GOCKER_HTTP=127.0.0.1:8080 GOCKER_HTTPS=off exec gocker > /gocker.log 2>&1'
+            for i in $(seq 60); do docker exec $n gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
+          done
+          GOCKER_STANDBY_TEST=one,two go test -count=1 -timeout 25m -v -run TestRealStandby ./cmd/gocker || { docker unpause one || true; for n in one two; do echo "== $n"; docker exec $n cat /gocker.log; done; exit 1; }
+
   databases:
     name: Backups of real databases
     runs-on: ubuntu-latest
