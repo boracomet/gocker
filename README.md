@@ -229,6 +229,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 - Apps on one panel share a private network, so an app can reach a database by its name. Do not run apps of people who must not reach each other on the same panel.
 - Whoever may run apps directly on the machine (without a container) has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
+- Going back to a moment works with PostgreSQL 13 or newer from the catalogue. That history stays on the panel's machine and does not go to the S3 storage; the last minute or so may be missing from it.
 - Code you send as a folder or zip file is kept on the machine, but not in the panel's own backup. Keep the folder: after restoring a panel on another machine, send it again.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md). Settings in the code: [docs/APP-FILE.md](docs/APP-FILE.md).
 

@@ -135,6 +135,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 - Aynı paneldeki uygulamalar ortak bir özel ağı paylaşır; bir uygulama veritabanına adıyla ulaşabilir. Birbirine ulaşmaması gereken kişilerin uygulamalarını aynı panelde çalıştırmayın.
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
+- İstenen ana dönüş, katalogdaki PostgreSQL 13 ve üstüyle çalışır. Bu geçmiş panelin makinesinde durur, S3 depolamasına gitmez; en son bir dakika kadarı eksik kalabilir.
 - Klasör ya da zip olarak gönderdiğiniz kod makinede saklanır ama panelin kendi yedeğine girmez. Klasörü saklayın: paneli başka bir makineye geri yüklerseniz yeniden gönderin.
 - İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Koddaki ayarlar: [docs/APP-FILE.md](docs/APP-FILE.md) (İngilizce).
 

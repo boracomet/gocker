@@ -22,7 +22,8 @@ func TestRealMoments(t *testing.T) {
 	}
 	for _, c := range []struct{ image, folder string }{
 		{"postgres:18-alpine", "/var/lib/postgresql"},
-		{"postgres:14", "/var/lib/postgresql/data"}, // with the tools of Debian
+		{"postgres:14", "/var/lib/postgresql/data"},        // with the tools of Debian
+		{"postgres:13-alpine", "/var/lib/postgresql/data"}, // the oldest one that we promise
 	} {
 		t.Run(strings.ReplaceAll(c.image, ":", "-"), func(t *testing.T) {
 			t.Parallel()

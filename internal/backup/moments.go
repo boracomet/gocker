@@ -393,7 +393,9 @@ fi`
 	advanceLog = pgSetup + `q -v pos="$GOCKER_POS" <<'S' >/dev/null
 SELECT pg_replication_slot_advance('` + logSlot + `', :'pos');
 S`
-	copyAll = pgSetup + `exec pg_basebackup -D - -Ft -X none -c fast -l gocker`
+	// Before version 15 the list of files (manifest) came at the end without the zeros that belong after it, and we do
+	// not need it.
+	copyAll = pgSetup + `exec pg_basebackup -D - -Ft -X none -c fast -l gocker --no-manifest`
 )
 
 func (s *Service) logState(ctx context.Context, d *server) (p logState, err error) {
