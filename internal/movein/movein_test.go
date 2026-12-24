@@ -84,6 +84,9 @@ func brief(i Item) string {
 	for _, d := range i.Domains {
 		fmt.Fprintf(&b, "\n%s %v %s:%d", d.Host, d.HTTPS, d.Service, d.Port)
 	}
+	for _, x := range i.Tasks {
+		fmt.Fprintf(&b, "\ntask %s [%s] at [%s] in [%s] for %d %v", x.Name, x.Command, x.Schedule, x.Service, x.Timeout, x.Enabled)
+	}
 	if !i.Blocked.IsZero() {
 		b.WriteString("\nblocked: " + i.Blocked.EN)
 	}
@@ -141,10 +144,13 @@ func coolifyPages() map[string]string {
 			{"key":"bad-name","value":"1"},{"key":"NIXPACKS_NODE_VERSION","value":"22"},{"key":"EMPTY","value":null}]`,
 		"/api/v1/applications/app1/storages": `{"persistent_storages":[{"name":"app1-uploads","mount_path":"/srv/uploads","host_path":null},{"name":"x","mount_path":"/srv/logs/","host_path":"/var/logs"}],
 			"file_storages":[{"fs_path":"/data/coolify/a.conf","mount_path":"/etc/a.conf","content":"a=1","is_directory":false},{"fs_path":"/data/pics","mount_path":"/pics","is_directory":true},{"mount_path":"/var/run/docker.sock","is_directory":true}]}`,
-		"/api/v1/applications/app2/envs": `[]`,
-		"/api/v1/services":               `[{"uuid":"srv1","name":"flows","environment_id":7,"docker_compose_raw":` + quote(compose) + `}]`,
-		"/api/v1/services/srv1":          `{"uuid":"srv1","applications":[{"name":"n8n","fqdn":"https://n8n.example.com:5678"}]}`,
-		"/api/v1/services/srv1/envs":     `[{"key":"SERVICE_PASSWORD_N8N","value":"s3"}]`,
+		"/api/v1/applications/app1/scheduled-tasks": `[{"uuid":"t1","name":"clean","command":"npm run clean","frequency":"daily","container":null,"timeout":300,"enabled":true},
+			{"uuid":"t2","name":"report","command":"npm run report","frequency":"0 9 ? * MON-FRI","container":"","timeout":null,"enabled":false},{"uuid":"t3","name":"nothing","command":""}]`,
+		"/api/v1/services/srv1/scheduled-tasks": `[{"uuid":"t4","name":"export","command":"n8n export:workflow --all","frequency":"every_minute","container":"n8n-srv1","timeout":60,"enabled":true}]`,
+		"/api/v1/applications/app2/envs":        `[]`,
+		"/api/v1/services":                      `[{"uuid":"srv1","name":"flows","environment_id":7,"docker_compose_raw":` + quote(compose) + `}]`,
+		"/api/v1/services/srv1":                 `{"uuid":"srv1","applications":[{"name":"n8n","fqdn":"https://n8n.example.com:5678"}]}`,
+		"/api/v1/services/srv1/envs":            `[{"key":"SERVICE_PASSWORD_N8N","value":"s3"}]`,
 	}
 }
 
@@ -175,12 +181,14 @@ logs on /srv/logs
 pics on /pics
 file /etc/a.conf: a=1
 shop.example.com true :0
-www.example.com false :0`, "npm ci --force", "names that do not work here and stay behind: bad-name", "NIXPACKS_NODE_VERSION", "/srv/logs was the folder /var/logs", "/pics was the folder", "steer Docker itself", "stored files stay")
+www.example.com false :0
+task clean [npm run clean] at [@daily] in [] for 300 true
+task report [npm run report] at [0 9 * * MON-FRI] in [] for 86400 false`, "npm ci --force", "names that do not work here and stay behind: bad-name", "NIXPACKS_NODE_VERSION", "/srv/logs was the folder /var/logs", "/pics was the folder", "steer Docker itself", "stored files stay")
 	check(t, all["api"], "app Shop/staging git git@git.example.com:acme/api.git dev dockerfile docker/Dockerfile\nport 0 web false  memory 0 cpu 0", "./seed", "Who can open it", "stay closed")
 	check(t, all["image"], "app Shop/production image ghcr.io/acme/x@sha256:"+strings.Repeat("a", 64)+"\nport 0 web false  memory 0 cpu 0")
 	check(t, all["typed"], "app Shop/production git\nport 0 web false  memory 0 cpu 0\nblocked: "+blockedTyped.EN)
 	check(t, all["stack"], "compose Shop/production git https://gitlab.com/acme/stack main docker-compose.yaml\nport 8080 web true  memory 0 cpu 0 [web]\nstack.example.com true web:8080")
-	check(t, all["flows"], "compose Shop/production compose\nport 5678 web true  memory 0 cpu 0 [n8n]\nSERVICE_PASSWORD_N8N=s3 secret\nn8n.example.com true n8n:5678", "made some of its files")
+	check(t, all["flows"], "compose Shop/production compose\nport 5678 web true  memory 0 cpu 0 [n8n]\nSERVICE_PASSWORD_N8N=s3 secret\nn8n.example.com true n8n:5678\ntask export [n8n export:workflow --all] at [* * * * *] in [n8n] for 60 true", "made some of its files")
 	if got := all["flows"].Compose.Text; strings.Contains(got, "coolify") || strings.Contains(got, "exclude") || strings.Contains(got, "hello") || !strings.Contains(got, "source: ./a") {
 		t.Errorf("compose file:\n%s", got)
 	}
@@ -218,14 +226,16 @@ func TestDokploy(t *testing.T) {
 			"env":"# comment\nREGION=${{project.REGION}}\nSTAGE=${{environment.STAGE}}\nURL=\"https://x/${{REGION2}}\"\nREGION2=us\nDATABASE_URL=postgresql://u:pw@blog-pg-z9:5432/db\nLOST=${{project.NONE}}\nexport KEY='two\nlines'","buildSecrets":"NPM=1",
 			"domains":[{"host":"blog.example.com","https":true,"port":3000,"path":"/"},{"host":"a-b.traefik.me","https":false,"port":3000},{"host":"pr.example.com","port":1,"domainType":"preview"}],
 			"mounts":[{"type":"volume","volumeName":"blog-data","mountPath":"/data"},{"type":"bind","hostPath":"/srv/pics","mountPath":"/pics"},{"type":"file","content":"x","filePath":"a","mountPath":"/etc/a"}],"ports":[],"security":[{"username":"u"}]}`,
-		"/api/application.one?applicationId=a2": `{"name":"sent","sourceType":"drop"}`,
-		"/api/application.one?applicationId=a3": `{"name":"ready","sourceType":"docker","dockerImage":"registry.example.com/a:1","username":"u","replicas":1,"domains":[],"mounts":[],"ports":[{}]}`,
-		"/api/application.one?applicationId=a5": `{"name":"lab","sourceType":"gitlab","gitlabOwner":"acme","gitlabRepository":"lab","gitlabPathNamespace":"acme/team/lab","gitlabBranch":"dev","gitlabBuildPath":"/web","gitlab":{"gitlabUrl":"https://git.example.com/"},"buildType":"static","publishDirectory":"dist"}`,
-		"/api/compose.one?composeId=c1":         `{"name":"typed","appName":"blog-typed-q","sourceType":"raw","composeType":"docker-compose","composeFile":` + quote(raw) + `,"env":"A=1","domains":[{"host":"t.example.com","https":true,"port":80,"serviceName":"web"}],"mounts":[]}`,
-		"/api/compose.one?composeId=c2":         `{"name":"repo","sourceType":"git","customGitUrl":"https://git.example.com/a/b.git","customGitBranch":"main","composePath":"./docker-compose.yml","composeFile":` + quote(raw) + `,"composeType":"stack"}`,
-		"/api/postgres.one?postgresId=d1":       `{"name":"pg","appName":"blog-pg-z9","databaseName":"db","databaseUser":"u","databasePassword":"pw","dockerImage":"postgres:15"}`,
-		"/api/mongo.one?mongoId=d2":             `{"name":"docs","appName":"docs-1","databaseUser":"m","databasePassword":"pw","dockerImage":"mongo:7"}`,
-		"/api/redis.one?redisId=d4":             `{"name":"queue","appName":"queue-1","databasePassword":"pw","dockerImage":"redis:7","memoryLimit":"1g"}`,
+		"/api/application.one?applicationId=a2":             `{"name":"sent","sourceType":"drop"}`,
+		"/api/application.one?applicationId=a3":             `{"name":"ready","sourceType":"docker","dockerImage":"registry.example.com/a:1","username":"u","replicas":1,"domains":[],"mounts":[],"ports":[{}]}`,
+		"/api/application.one?applicationId=a5":             `{"name":"lab","sourceType":"gitlab","gitlabOwner":"acme","gitlabRepository":"lab","gitlabPathNamespace":"acme/team/lab","gitlabBranch":"dev","gitlabBuildPath":"/web","gitlab":{"gitlabUrl":"https://git.example.com/"},"buildType":"static","publishDirectory":"dist"}`,
+		"/api/compose.one?composeId=c1":                     `{"name":"typed","appName":"blog-typed-q","sourceType":"raw","composeType":"docker-compose","composeFile":` + quote(raw) + `,"env":"A=1","domains":[{"host":"t.example.com","https":true,"port":80,"serviceName":"web"}],"mounts":[]}`,
+		"/api/compose.one?composeId=c2":                     `{"name":"repo","sourceType":"git","customGitUrl":"https://git.example.com/a/b.git","customGitBranch":"main","composePath":"./docker-compose.yml","composeFile":` + quote(raw) + `,"composeType":"stack"}`,
+		"/api/schedule.list?id=a1&scheduleType=application": `[{"scheduleId":"s1","name":"clean","cronExpression":"0 3 * * *","command":"npm run clean","shellType":"bash","scheduleType":"application","serviceName":null,"timezone":"Europe/Istanbul","enabled":true}]`,
+		"/api/schedule.list?id=c1&scheduleType=compose":     `[{"scheduleId":"s2","name":"look","cronExpression":"*/5 * * * *","command":"ls","serviceName":"web","enabled":false}]`,
+		"/api/postgres.one?postgresId=d1":                   `{"name":"pg","appName":"blog-pg-z9","databaseName":"db","databaseUser":"u","databasePassword":"pw","dockerImage":"postgres:15"}`,
+		"/api/mongo.one?mongoId=d2":                         `{"name":"docs","appName":"docs-1","databaseUser":"m","databasePassword":"pw","dockerImage":"mongo:7"}`,
+		"/api/redis.one?redisId=d4":                         `{"name":"queue","appName":"queue-1","databasePassword":"pw","dockerImage":"redis:7","memoryLimit":"1g"}`,
 	})
 	r, err := Read(context.Background(), Dokploy, strings.TrimPrefix(p.URL, "http://")+"/x", goodKey, nil)
 	if err == nil {
@@ -252,12 +262,13 @@ NPM=1 secret build
 data on /data
 pics on /pics
 file /etc/a: x
-blog.example.com true :0`, "Fill them in: LOST", "3 times", "/pics was the folder /srv/pics", "stored files stay", "Who can open it")
+blog.example.com true :0
+task clean [npm run clean] at [0 3 * * *] in [] for 86400 true`, "Fill them in: LOST", "3 times", "/pics was the folder /srv/pics", "stored files stay", "Who can open it")
 	check(t, all["sent"], "app Blog/production git\nport 0 web false  memory 0 cpu 0\nblocked: "+blockedSent.EN)
 	check(t, all["ready"], "app Blog/production image registry.example.com/a:1\nport 0 web false  memory 0 cpu 0", "needs a sign-in", "stay closed")
 	check(t, all["gone"], "app Blog/production \nport 0 web false  memory 0 cpu 0\nblocked: "+blockedNoSource.EN)
 	check(t, all["lab"], "app Blog/production git https://git.example.com/acme/team/lab dev web\nport 0 web false  memory 0 cpu 0", "plain pages")
-	check(t, all["typed"], "compose Blog/production compose\nport 80 web true  memory 0 cpu 0 [web]\nA=1\nt.example.com true web:80", "made some of its files")
+	check(t, all["typed"], "compose Blog/production compose\nport 80 web true  memory 0 cpu 0 [web]\nA=1\nt.example.com true web:80\ntask look [ls] at [*/5 * * * *] in [web] for 86400 false", "made some of its files")
 	if got := all["typed"].Compose.Text; strings.Contains(got, "dokploy") || !strings.Contains(got, "- default") {
 		t.Errorf("compose file:\n%s", got)
 	}

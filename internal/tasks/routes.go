@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -116,47 +117,50 @@ func (s *Service) read(c *gin.Context, a core.App) (t task, ok bool) {
 	if !httpx.Bind(c, &in) {
 		return t, false
 	}
-	t = task{Name: strings.TrimSpace(in.Name), Command: strings.TrimSpace(strings.ReplaceAll(in.Command, "\r\n", "\n")), Service: in.Service, Schedule: strings.Join(strings.Fields(in.Schedule), " "), Timeout: in.Timeout, Enabled: in.Enabled}
-	err := func() error {
-		if t.Command == "" || len(t.Command) > 4000 || strings.ContainsRune(t.Command, 0) {
-			return core.Bad("command", "bad_command", core.Tf("Type a command of at most %d characters.", "En fazla %d karakterlik bir komut yazın.", 4000))
-		}
-		if t.Name == "" {
-			t.Name, _, _ = strings.Cut(t.Command, "\n")
-			if r := []rune(t.Name); len(r) > 60 {
-				t.Name = string(r[:59]) + "…"
-			}
-		}
-		if len([]rune(t.Name)) > 60 || strings.ContainsFunc(t.Name, func(r rune) bool { return r < ' ' }) {
-			return core.Bad("name", "bad_name", core.Tf("Use at most %d characters.", "En fazla %d karakter kullanın.", 60))
-		}
-		if t.Timeout < 1 || t.Timeout > 86400 {
-			return core.Bad("timeout", "bad_timeout", core.T("Choose between 1 second and 24 hours.", "1 saniye ile 24 saat arasında seçin."))
-		}
-		switch {
-		case t.Service != "" && (a.Driver != core.DriverCompose || !compose.ServiceName.MatchString(t.Service)):
-			return core.Bad("service", "no_such_service", core.T("Choose one of the app's services.", "Uygulamanın servislerinden birini seçin."))
-		case t.Service == "" && a.Driver == core.DriverCompose && a.Compose.Service == "":
-			return errNoPart
-		case t.Service == a.Compose.Service:
-			t.Service = "" // so that it follows when this changes
-		}
-		line, err := parse(t.Schedule)
-		if err != nil || len(t.Schedule) > 200 {
-			return core.Bad("schedule", "bad_schedule", core.T(
-				"Type five fields: minute, hour, day, month, day of the week. For example 30 3 * * * is every day at 3:30.",
-				"Beş alan yazın: dakika, saat, gün, ay, haftanın günü. Örneğin 30 3 * * * her gün saat 3:30 demektir."))
-		}
-		if line.next(s.now()).IsZero() {
-			return core.Bad("schedule", "never", core.T("This time never comes.", "Böyle bir zaman hiç gelmez."))
-		}
-		return nil
-	}()
-	if err != nil {
+	t = task{Name: in.Name, Command: in.Command, Service: in.Service, Schedule: in.Schedule, Timeout: in.Timeout, Enabled: in.Enabled}
+	if err := s.check(a, &t); err != nil {
 		httpx.Fail(c, err)
 		return t, false
 	}
 	return t, true
+}
+
+// check makes a task fit to be kept, or says what is wrong with it.
+func (s *Service) check(a core.App, t *task) error {
+	t.Name, t.Command, t.Schedule = strings.TrimSpace(t.Name), strings.TrimSpace(strings.ReplaceAll(t.Command, "\r\n", "\n")), strings.Join(strings.Fields(t.Schedule), " ")
+	if t.Command == "" || len(t.Command) > 4000 || strings.ContainsRune(t.Command, 0) {
+		return core.Bad("command", "bad_command", core.Tf("Type a command of at most %d characters.", "En fazla %d karakterlik bir komut yazın.", 4000))
+	}
+	if t.Name == "" {
+		t.Name, _, _ = strings.Cut(t.Command, "\n")
+		if r := []rune(t.Name); len(r) > 60 {
+			t.Name = string(r[:59]) + "…"
+		}
+	}
+	if len([]rune(t.Name)) > 60 || strings.ContainsFunc(t.Name, func(r rune) bool { return r < ' ' }) {
+		return core.Bad("name", "bad_name", core.Tf("Use at most %d characters.", "En fazla %d karakter kullanın.", 60))
+	}
+	if t.Timeout < 1 || t.Timeout > 86400 {
+		return core.Bad("timeout", "bad_timeout", core.T("Choose between 1 second and 24 hours.", "1 saniye ile 24 saat arasında seçin."))
+	}
+	switch {
+	case t.Service != "" && (a.Driver != core.DriverCompose || !compose.ServiceName.MatchString(t.Service)):
+		return core.Bad("service", "no_such_service", core.T("Choose one of the app's services.", "Uygulamanın servislerinden birini seçin."))
+	case t.Service == "" && a.Driver == core.DriverCompose && a.Compose.Service == "":
+		return errNoPart
+	case t.Service == a.Compose.Service:
+		t.Service = "" // so that it follows when this changes
+	}
+	line, err := parse(t.Schedule)
+	if err != nil || len(t.Schedule) > 200 {
+		return core.Bad("schedule", "bad_schedule", core.T(
+			"Type five fields: minute, hour, day, month, day of the week. For example 30 3 * * * is every day at 3:30.",
+			"Beş alan yazın: dakika, saat, gün, ay, haftanın günü. Örneğin 30 3 * * * her gün saat 3:30 demektir."))
+	}
+	if line.next(s.now()).IsZero() {
+		return core.Bad("schedule", "never", core.T("This time never comes.", "Böyle bir zaman hiç gelmez."))
+	}
+	return nil
 }
 
 func (s *Service) create(c *gin.Context) {
@@ -172,9 +176,18 @@ func (s *Service) create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
+	if err := s.insert(c.Request.Context(), a, &t); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.audit(c, "task.create", a, t)
+	s.poke()
+	httpx.OK(c, gin.H{"item": s.view(t)})
+}
+
+func (s *Service) insert(ctx context.Context, a core.App, t *task) error {
 	t.ID, t.AppID, t.CreatedAt = core.NewID("tsk"), a.ID, core.Now()
-	err := s.st.Tx(ctx, func(tx *sql.Tx) error {
+	return s.st.Tx(ctx, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM app_tasks WHERE app_id=?`, a.ID).Scan(&n); err != nil {
 			return err
@@ -186,13 +199,24 @@ func (s *Service) create(c *gin.Context) {
 			t.ID, t.AppID, t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.CreatedAt, t.Service)
 		return err
 	})
-	if err != nil {
-		httpx.Fail(c, err)
-		return
+}
+
+// Adopt gives an app a task it had in another panel.
+func (s *Service) Adopt(ctx context.Context, p *core.Principal, a core.App, from core.Task) error {
+	if _, err := s.execer(a); err != nil {
+		return err
 	}
-	s.audit(c, "task.create", a, t)
+	name := []rune(strings.Join(strings.Fields(from.Name), " "))
+	t := task{Name: string(name[:min(len(name), 60)]), Command: from.Command, Service: from.Service, Schedule: from.Schedule, Timeout: from.Timeout, Enabled: from.Enabled}
+	if err := s.check(a, &t); err != nil {
+		return err
+	}
+	if err := s.insert(ctx, a, &t); err != nil {
+		return err
+	}
+	s.o.Audit.Record(ctx, p, "task.create", "app", a.ID, map[string]any{"name": a.Name, "task": t.Name})
 	s.poke()
-	httpx.OK(c, gin.H{"item": s.view(t)})
+	return nil
 }
 
 func (s *Service) audit(c *gin.Context, what string, a core.App, t task) {

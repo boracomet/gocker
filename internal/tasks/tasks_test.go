@@ -338,6 +338,35 @@ func TestInputAndRights(t *testing.T) {
 	}
 }
 
+func TestAdopt(t *testing.T) {
+	w := setup(t)
+	a, err := w.s.st.App(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.s.Adopt(t.Context(), w.who, a, core.Task{Name: strings.Repeat("ü", 70), Command: " clean\r\nall ", Schedule: "@daily", Timeout: 86400}); err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Items []task }
+	if w.do("GET", "/apps/a/tasks", "", &list); len(list.Items) != 1 || list.Items[0].Command != "clean\nall" || list.Items[0].Enabled || len([]rune(list.Items[0].Name)) != 60 {
+		t.Errorf("%+v", list)
+	}
+	for code, x := range map[string]core.Task{"bad_schedule": {Command: "a", Schedule: "0 3 L * *", Timeout: 5}, "no_such_service": {Command: "a", Schedule: "@daily", Service: "db", Timeout: 5}} {
+		var known *core.Error
+		if err := w.s.Adopt(t.Context(), w.who, a, x); !errors.As(err, &known) || known.Code != code {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+	for range perApp - 1 {
+		if err := w.s.Adopt(t.Context(), w.who, a, core.Task{Command: "a", Schedule: "@daily", Timeout: 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.s.Adopt(t.Context(), w.who, a, core.Task{Command: "a", Schedule: "@daily", Timeout: 5}); err == nil {
+		t.Error("more than an app can have")
+	}
+}
+
 // An app on another server has its container there.
 func TestTaskOnServer(t *testing.T) {
 	w := setup(t)

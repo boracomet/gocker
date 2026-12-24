@@ -38,11 +38,12 @@ type Options struct {
 	Names     Namer                          // makes names lead here; nil when there is none
 	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
 
-	Template   func(id string) (catalog.Template, bool) // catalog.Get
-	PanelNames func() []string                          // every name the panel is opened under; no app may take one
-	Repos      Adopter                                  // connects the repositories of apps from another panel
-	WebClosed  func(context.Context) core.Text          // how to open the ports for visitors when a firewall closes them; may be nil
-	Confirm    gin.HandlerFunc                          // the *confirm* rule; without it nothing can be deleted
+	Template   func(id string) (catalog.Template, bool)                          // catalog.Get
+	PanelNames func() []string                                                   // every name the panel is opened under; no app may take one
+	Tasks      func(context.Context, *core.Principal, core.App, core.Task) error // gives an app a command that ran at fixed times in another panel
+	Repos      Adopter                                                           // connects the repositories of apps from another panel
+	WebClosed  func(context.Context) core.Text                                   // how to open the ports for visitors when a firewall closes them; may be nil
+	Confirm    gin.HandlerFunc                                                   // the *confirm* rule; without it nothing can be deleted
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
 	LookupHost    func(ctx context.Context, host string) ([]string, error) // nil = the system's resolver

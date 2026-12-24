@@ -48,6 +48,7 @@ type moveView struct {
 	Variables   int         `json:"variables"`
 	Volumes     int         `json:"volumes"`
 	Files       int         `json:"files"`
+	Tasks       int         `json:"tasks"`
 	Domains     []string    `json:"domains"`
 	Notes       []core.Text `json:"notes"`
 	Blocked     *core.Text  `json:"blocked"` // why it cannot come along
@@ -90,7 +91,7 @@ func (s *Service) lookMove(c *gin.Context) {
 	out := []moveView{}
 	for _, i := range r.Items {
 		v := moveView{ID: i.ID, Kind: i.Kind, Name: i.Name, Project: i.Project, Environment: i.Environment, Source: i.Source,
-			From: cmp.Or(i.Image, i.Repo, i.Template), Variables: len(i.Env), Volumes: len(i.Volumes), Files: len(i.Files), Domains: []string{}, Notes: notNil(i.Notes), Here: known[folded(i.Project)+"/"+folded(i.Name)].ID != ""}
+			From: cmp.Or(i.Image, i.Repo, i.Template), Variables: len(i.Env), Volumes: len(i.Volumes), Files: len(i.Files), Tasks: len(i.Tasks), Domains: []string{}, Notes: notNil(i.Notes), Here: known[folded(i.Project)+"/"+folded(i.Name)].ID != ""}
 		if i.Source == core.SourceGit {
 			v.RepoID = repos[repoAddress(i.Repo)]
 			v.From = shownAddress(i.Repo)
@@ -232,6 +233,7 @@ func (s *Service) makeAll(ctx context.Context, p *core.Principal, panel string, 
 		}
 		s.welcome(ctx, p, a.app)
 		s.bringNames(ctx, p, a)
+		s.bringTasks(ctx, p, a, names)
 		if a.Kind == movein.KindDatabase && !a.take {
 			if _, err := s.Deploy(ctx, core.DeployRequest{AppID: a.app.ID, Trigger: core.TriggerCreate, UserID: p.UserID}); err != nil {
 				a.fail(err)
@@ -414,6 +416,48 @@ func (s *Service) rewire(ctx context.Context, a *arrival, names, left map[string
 		return nil
 	}
 	return s.st.SetComposeText(ctx, a.app.ID, text)
+}
+
+// bringTasks gives the app the commands that ran at fixed times. They wait until the app runs here.
+func (s *Service) bringTasks(ctx context.Context, p *core.Principal, a *arrival, names map[string]string) {
+	came, on := 0, false
+	for _, t := range a.Tasks {
+		if s.o.Tasks == nil {
+			break
+		}
+		for from, to := range names {
+			t.Command = swapName(swapHost(t.Command, from, to), from, to)
+		}
+		if err := s.o.Tasks(ctx, p, a.app, t); err != nil {
+			why := core.Tf("The scheduled task “%s” could not be added.", "“%s” zamanlanmış görevi eklenemedi.", cmp.Or(t.Name, t.Command))
+			if e := (*core.Error)(nil); errors.As(err, &e) {
+				why = core.Join(" ", why, e.Message)
+			} else {
+				slog.Error("a scheduled task could not be moved in", "app", a.app.ID, "err", err)
+			}
+			a.note(why)
+			continue
+		}
+		came, on = came+1, on || t.Enabled
+	}
+	if came > 0 {
+		a.note(core.Tf("Scheduled tasks that came along: %d. They follow the clock of this machine.", "Gelen zamanlanmış görev: %d. Bu makinenin saatine göre çalışırlar.", came))
+	}
+	if on && !a.take {
+		a.note(core.T("They run here as soon as the app does. Switch them off in the old panel then, or they run twice.",
+			"Uygulama burada çalışmaya başlayınca onlar da çalışır. O zaman eski paneldekileri kapatın, yoksa iki kez çalışırlar."))
+	}
+}
+
+// swapName puts another name for a host into a command, where it may stand alone as in "pg_dump -h db". The names of the other
+// panels are long; a short one may mean something else.
+func swapName(command, from, to string) string {
+	if len(from) < 8 || !strings.Contains(command, from) {
+		return command
+	}
+	in := regexp.MustCompile(`(^|[^\w.-])` + regexp.QuoteMeta(from) + `($|[^\w-])`)
+	put := "${1}" + strings.ReplaceAll(to, "$", "$$") + "${2}"
+	return in.ReplaceAllString(in.ReplaceAllString(command, put), put) // twice: two of them may share what is between
 }
 
 // swapHost puts another name wherever a value names a host: in an address, before a port, or alone. A short name alone may

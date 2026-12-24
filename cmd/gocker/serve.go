@@ -245,6 +245,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 
 	var handler http.Handler // set below; the proxy only calls it once it runs
 	var apps *deploy.Service
+	var jobs *tasks.Service
 	hookHost := func() string {
 		if tun.Mode() == "public" {
 			return tun.PanelHost()
@@ -278,7 +279,11 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git,
+		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
+			return jobs.Adopt(ctx, p, a, t)
+		},
+		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
 	machines.Changed, machines.Where = apps.Reroute, apps.Where
@@ -290,7 +295,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	usage.Export(apps.Export, visits.Export, sites.Export)
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally})
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
-	jobs := tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
+	jobs = tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Session: auth.SessionOnly, Still: people.Still, DataDir: cfg.DataDir})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})

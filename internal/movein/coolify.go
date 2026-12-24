@@ -166,9 +166,12 @@ func readCoolify(ctx context.Context, c *client, want func(string) bool) (Result
 				return err
 			}
 		}
+		at := kind + url.PathEscape(i.ID)
 		var err error
-		silent[first+n], err = i.coolifyDetails(ctx, c, kind+url.PathEscape(i.ID))
-		return err
+		if silent[first+n], err = i.coolifyDetails(ctx, c, at); err != nil {
+			return err
+		}
+		return i.coolifyTasks(ctx, c, at)
 	})
 	if err != nil {
 		return out, err

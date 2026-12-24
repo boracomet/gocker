@@ -54,6 +54,7 @@ type Item struct {
 	Volumes  []core.Volume
 	Files    []core.ConfigFile
 	Domains  []core.Domain // Host, HTTPS, Service and Port count
+	Tasks    []core.Task
 
 	Notes   []core.Text // what is different here or still to do
 	Blocked core.Text   // why it cannot come along

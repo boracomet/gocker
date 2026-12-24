@@ -1,10 +1,12 @@
 package deploy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,13 +19,15 @@ func oldPanel(t *testing.T) string {
 	pages := map[string]string{
 		"/api/project.all": `[{"name":"Shop","environments":[{"name":"live","applications":[{"applicationId":"a1","name":"web"},{"applicationId":"a2","name":"worker"},{"applicationId":"a3","name":"sent"},{"applicationId":"a4","name":"code"}],
 			"compose":[{"composeId":"c1","name":"tools"}],"postgres":[{"postgresId":"d1","name":"main db"},{"postgresId":"d2","name":"other","appName":"shop-other-q1"}]}]}]`,
-		"/api/application.one?applicationId=a1": `{"name":"web","appName":"shop-web-x1","sourceType":"docker","dockerImage":"nginx:1.29","env":"DATABASE_URL=postgres://u:pw-secret-1@shop-main-z9:5432/db\nSTATS=postgres://u:p@shop-other-q1/x\nNAME=db","domains":[{"host":"shop.example.com","https":true,"port":80},{"host":"taken.example.com","https":true,"port":80}],"mounts":[{"type":"volume","volumeName":"v","mountPath":"/data"},{"type":"file","mountPath":"/etc/a.conf","content":"a=1"}]}`,
-		"/api/application.one?applicationId=a2": `{"name":"worker","appName":"shop-worker-x2","sourceType":"docker","dockerImage":"worker:1","env":"WEB=http://shop-web-x1:80/","memoryLimit":"999999g"}`,
-		"/api/application.one?applicationId=a3": `{"name":"sent","sourceType":"drop"}`,
-		"/api/application.one?applicationId=a4": `{"name":"code","appName":"shop-code-1","sourceType":"git","customGitUrl":"git@example.com:Acme/Code.git","customGitBranch":"main"}`,
-		"/api/compose.one?composeId=c1":         `{"name":"tools","appName":"shop-tools-1","sourceType":"raw","composeFile":"services:\n  ui:\n    image: ui:1\n    expose: [\"8080\"]\n    environment:\n      DB: postgres://u:p@shop-main-z9:5432/db\n","domains":[{"host":"tools.example.com","https":true,"serviceName":"ui"}],"mounts":[]}`,
-		"/api/postgres.one?postgresId=d1":       `{"name":"main db","appName":"shop-main-z9","databaseName":"db","databaseUser":"u","databasePassword":"p@ss w\"rd","dockerImage":"postgres:15"}`,
-		"/api/postgres.one?postgresId=d2":       `{"name":"other","appName":"shop-other-q1","databaseName":"x","databaseUser":"u","databasePassword":"pw","dockerImage":"postgres:15"}`,
+		"/api/application.one?applicationId=a1":             `{"name":"web","appName":"shop-web-x1","sourceType":"docker","dockerImage":"nginx:1.29","env":"DATABASE_URL=postgres://u:pw-secret-1@shop-main-z9:5432/db\nSTATS=postgres://u:p@shop-other-q1/x\nNAME=db","domains":[{"host":"shop.example.com","https":true,"port":80},{"host":"taken.example.com","https":true,"port":80}],"mounts":[{"type":"volume","volumeName":"v","mountPath":"/data"},{"type":"file","mountPath":"/etc/a.conf","content":"a=1"}]}`,
+		"/api/application.one?applicationId=a2":             `{"name":"worker","appName":"shop-worker-x2","sourceType":"docker","dockerImage":"worker:1","env":"WEB=http://shop-web-x1:80/","memoryLimit":"999999g"}`,
+		"/api/application.one?applicationId=a3":             `{"name":"sent","sourceType":"drop"}`,
+		"/api/application.one?applicationId=a4":             `{"name":"code","appName":"shop-code-1","sourceType":"git","customGitUrl":"git@example.com:Acme/Code.git","customGitBranch":"main"}`,
+		"/api/compose.one?composeId=c1":                     `{"name":"tools","appName":"shop-tools-1","sourceType":"raw","composeFile":"services:\n  ui:\n    image: ui:1\n    expose: [\"8080\"]\n    environment:\n      DB: postgres://u:p@shop-main-z9:5432/db\n","domains":[{"host":"tools.example.com","https":true,"serviceName":"ui"}],"mounts":[]}`,
+		"/api/schedule.list?id=a1&scheduleType=application": `[{"name":"keep","command":"pg_dump -h shop-main-z9 db","cronExpression":"0 3 * * *","enabled":true},{"name":"odd","command":"x","cronExpression":"0 3 L * *","enabled":true}]`,
+		"/api/schedule.list?id=c1&scheduleType=compose":     `[{"name":"tidy","command":"tidy","cronExpression":"0 4 * * *","serviceName":"ui","enabled":false}]`,
+		"/api/postgres.one?postgresId=d1":                   `{"name":"main db","appName":"shop-main-z9","databaseName":"db","databaseUser":"u","databasePassword":"p@ss w\"rd","dockerImage":"postgres:15"}`,
+		"/api/postgres.one?postgresId=d2":                   `{"name":"other","appName":"shop-other-q1","databaseName":"x","databaseUser":"u","databasePassword":"pw","dockerImage":"postgres:15"}`,
 	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := pages[r.URL.RequestURI()]
@@ -42,6 +46,14 @@ func oldPanel(t *testing.T) string {
 func TestMoveIn(t *testing.T) {
 	w := newWeb(t)
 	w.o.Template = catalog.Get
+	var tasks []string
+	w.o.Tasks = func(_ context.Context, p *core.Principal, a core.App, x core.Task) error {
+		if strings.Contains(x.Schedule, "L") {
+			return core.Bad("schedule", "bad_schedule", core.T("Not a time.", "Zaman değil."))
+		}
+		tasks = append(tasks, fmt.Sprintf("%s: %s [%s] %s %v", a.Name, x.Command, x.Service, x.Schedule, x.Enabled))
+		return nil
+	}
 	other := w.addApp(nil, nil, nil)
 	w.must(w.st.AddDomain(bg, core.Domain{ID: "dom_1", AppID: other.ID, Host: "taken.example.com", Status: domainPending}))
 	url := oldPanel(t)
@@ -59,7 +71,7 @@ func TestMoveIn(t *testing.T) {
 		m := i.(map[string]any)
 		seen[m["name"].(string)] = m
 	}
-	if x := seen["web"]; x["variables"] != 3.0 || x["volumes"] != 1.0 || x["files"] != 1.0 || len(x["domains"].([]any)) != 2 || x["blocked"] != nil || x["project"] != "Shop" || x["environment"] != "live" {
+	if x := seen["web"]; x["variables"] != 3.0 || x["volumes"] != 1.0 || x["files"] != 1.0 || x["tasks"] != 2.0 || len(x["domains"].([]any)) != 2 || x["blocked"] != nil || x["project"] != "Shop" || x["environment"] != "live" {
 		t.Errorf("%v", x)
 	}
 	if seen["code"]["repoId"] != "rep_code" || seen["sent"]["blocked"] == nil {
@@ -116,6 +128,16 @@ func TestMoveIn(t *testing.T) {
 	}
 	if notes, _ := json.Marshal(got["web"]); !strings.Contains(string(notes), "STATS still leads to “other”") || !strings.Contains(string(notes), "taken.example.com could not be added") || !strings.Contains(string(notes), `"domains":["shop.example.com"]`) {
 		t.Errorf("%s", notes)
+	}
+	slices.Sort(tasks)
+	if got, want := strings.Join(tasks, "\n"), "tools: tidy [ui] 0 4 * * * false\nweb: pg_dump -h "+db.Slug+" db [] 0 3 * * * true"; got != want {
+		t.Errorf("tasks\n%s\nwant\n%s", got, want)
+	}
+	if web, _ := json.Marshal(got["web"]); !strings.Contains(string(web), "“odd” could not be added. Not a time.") || !strings.Contains(string(web), "came along: 1.") || !strings.Contains(string(web), "or they run twice") {
+		t.Errorf("%s", web)
+	}
+	if tools, _ := json.Marshal(got["tools"]); !strings.Contains(string(tools), "came along: 1.") || strings.Contains(string(tools), "run twice") {
+		t.Errorf("%s", tools)
 	}
 	if files, err := w.st.ConfigFiles(bg, web.ID); err != nil || len(files) != 1 || files[0].Content != "a=1" {
 		t.Errorf("%v %v", files, err)
@@ -181,6 +203,11 @@ func TestSwapHost(t *testing.T) {
 	} {
 		if got := swapHost(c[0], c[1], c[2]); got != c[3] {
 			t.Errorf("%s: %s, want %s", c[0], got, c[3])
+		}
+	}
+	for in, want := range map[string]string{"pg_dump -h shop-db-a1b2 x": "pg_dump -h main x", "ping shop-db-a1b2": "ping main", "a shop-db-a1b2 shop-db-a1b2": "a main main", "cat my-shop-db-a1b2 shop-db-a1b2-old": "cat my-shop-db-a1b2 shop-db-a1b2-old"} {
+		if got := swapName(in, "shop-db-a1b2", "main"); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
 		}
 	}
 	for raw, want := range map[string]string{"https://GitHub.com/Acme/Shop.git": "github.com/acme/shop", "git@github.com:acme/shop.git": "github.com/acme/shop", "ssh://git@git.example.com:2222/a/b": "git.example.com/a/b", "": "", "acme": ""} {

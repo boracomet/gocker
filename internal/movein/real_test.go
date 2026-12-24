@@ -99,6 +99,10 @@ func (m maker) coolify() (host string) {
 	m.send("POST", "/applications/public", with(map[string]any{"name": "Site", "git_repository": "https://github.com/octocat/Hello-World",
 		"git_branch": "master", "build_pack": "nixpacks", "ports_exposes": "3000"}))
 	m.send("POST", "/services", with(map[string]any{"name": "Tools", "docker_compose_raw": base64.StdEncoding.EncodeToString([]byte(realCompose))}))
+	m.send("POST", "/applications/"+blog+"/scheduled-tasks", map[string]any{"name": "Look", "command": "/whoami --help", "frequency": "daily", "timeout": 120, "enabled": true})
+	for _, s := range m.send("GET", "/services", nil).([]any) {
+		m.send("POST", "/services/"+pick(s, "uuid")+"/scheduled-tasks", map[string]any{"name": "Look in", "command": "/whoami --help", "frequency": "*/5 * * * *", "container": "web", "enabled": false})
+	}
 	return db
 }
 
@@ -133,7 +137,10 @@ func (m maker) dokploy() (host string) {
 	m.send("POST", "/application.saveGitProvider", map[string]any{"applicationId": find("applications", "applicationId", "Site"),
 		"customGitUrl": "https://github.com/octocat/Hello-World", "customGitBranch": "master", "customGitBuildPath": "/", "watchPaths": nil, "enableSubmodules": false})
 	m.send("POST", "/compose.create", map[string]any{"name": "Tools", "environmentId": place, "composeType": "docker-compose", "sourceType": "raw", "composeFile": realCompose})
-	m.send("POST", "/compose.update", map[string]any{"composeId": find("compose", "composeId", "Tools"), "sourceType": "raw", "composeFile": realCompose})
+	tools := find("compose", "composeId", "Tools")
+	m.send("POST", "/compose.update", map[string]any{"composeId": tools, "sourceType": "raw", "composeFile": realCompose})
+	m.send("POST", "/schedule.create", map[string]any{"name": "Look", "command": "/whoami --help", "cronExpression": "0 0 * * *", "shellType": "sh", "scheduleType": "application", "applicationId": blog, "enabled": true})
+	m.send("POST", "/schedule.create", map[string]any{"name": "Look in", "command": "/whoami --help", "cronExpression": "*/5 * * * *", "shellType": "sh", "scheduleType": "compose", "composeId": tools, "serviceName": "web", "enabled": false})
 	return host
 }
 
@@ -184,6 +191,13 @@ func TestRealPanel(t *testing.T) {
 				t.Errorf("%s has no %q:\n%s", name, line, got)
 			}
 		}
+	}
+	daily := map[string]string{Coolify: "@daily] in [] for 120", Dokploy: "0 0 * * *] in [] for 86400"}[which]
+	if got := brief(items["Blog"]); !strings.Contains(got, "task Look [/whoami --help] at ["+daily+" true") {
+		t.Errorf("the scheduled task of the app:\n%s", got)
+	}
+	if got := brief(items["Tools"]); !strings.Contains(got, "task Look in [/whoami --help] at [*/5 * * * *] in [web] for ") || !strings.HasSuffix(got, " false") {
+		t.Errorf("the scheduled task of the project:\n%s", got)
 	}
 	if text := items["Tools"].Compose.Text; !strings.Contains(text, "traefik/whoami:v1.11") || !strings.Contains(text, "/kept") {
 		t.Errorf("compose text:\n%s", text)

@@ -43,7 +43,7 @@ export default async function movein({ signal }) {
     const row = (i) => {
       const box = h('input', { type: 'checkbox', checked: !i.blocked && !i.here, disabled: !!i.blocked, onchange: count });
       boxes.set(i, box);
-      const holds = [i.variables && t(i.variables === 1 ? '1 variable' : '{0} variables', '{0} değişken', i.variables), i.volumes && t(i.volumes === 1 ? '1 folder with data' : '{0} folders with data', '{0} veri klasörü', i.volumes), i.files && t(i.files === 1 ? '1 file' : '{0} files', '{0} dosya', i.files)].filter(Boolean);
+      const holds = [i.variables && t(i.variables === 1 ? '1 variable' : '{0} variables', '{0} değişken', i.variables), i.volumes && t(i.volumes === 1 ? '1 folder with data' : '{0} folders with data', '{0} veri klasörü', i.volumes), i.files && t(i.files === 1 ? '1 file' : '{0} files', '{0} dosya', i.files), i.tasks && t(i.tasks === 1 ? '1 scheduled task' : '{0} scheduled tasks', '{0} zamanlanmış görev', i.tasks)].filter(Boolean);
       return h('label', { style: 'align-items:flex-start;cursor:' + (i.blocked ? 'default' : 'pointer') }, h('span', { class: 'check' }, box), h('div', { class: 'grow', style: 'min-width:0' },
         h('div', { class: 'row', style: 'gap:.5rem' }, icon(kinds[i.kind]?.[0] || 'rocket'), h('strong', { class: 'break' }, i.name), h('span', { class: 'small muted' }, kind(i))),
         h('div', { class: 'small muted break' }, [i.from, ...holds].filter(Boolean).join(' · ')),

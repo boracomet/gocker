@@ -153,6 +153,11 @@ func readDokploy(ctx context.Context, c *client, want func(string) bool) (Result
 		if x.ServerID != "" {
 			i.Server = cmp.Or(x.Server.Name, x.ServerID).s()
 		}
+		if i.Kind != KindDatabase && i.Blocked.IsZero() {
+			if err := i.dokployTasks(ctx, c); err != nil {
+				return err
+			}
+		}
 		if x.SourceType != "git" || i.Repo == "" || x.CustomGitSSHKeyID == "" {
 			return nil
 		}
