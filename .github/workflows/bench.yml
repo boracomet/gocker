@@ -59,7 +59,9 @@ jobs:
         if: matrix.product == 'gocker'
         env:
           GOCKER_BASE_URL: http://127.0.0.1:48731
-        run: curl -fsS "$GOCKER_BASE_URL/install.sh" | sudo --preserve-env=GOCKER_BASE_URL sh
+        run: |
+          set -o pipefail
+          curl -fsS "$GOCKER_BASE_URL/install.sh" | sudo --preserve-env=GOCKER_BASE_URL sh | sed 's/token=[^ ]*/token=***/'
       - name: Install Dokploy # https://docs.dokploy.com/docs/core/installation
         if: matrix.product == 'dokploy'
         run: curl -fsSL https://dokploy.com/install.sh | sudo ADVERTISE_ADDR="$(hostname -I | cut -d' ' -f1)" sh
