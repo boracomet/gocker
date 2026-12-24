@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -83,15 +84,31 @@ func TestStopReachesOtherSessions(t *testing.T) {
 		}
 		eventually(t, "the other session is gone after "+name, func() bool { return gone(child) })
 	}
-	// One whose first program ends at once, as "gunicorn --daemon" does.
-	p := newTestProcess(t, t.TempDir())
-	p.minDelay, p.maxDelay = time.Minute, time.Minute
-	in := buildAndStart(t, p, testApp(self("daemon")))
-	child := childPID(t, p, in.ID)
-	if err := p.Remove(context.Background(), in.ID); err != nil {
-		t.Fatal(err)
+}
+
+// The first program of "gunicorn --daemon" ends at once. When it does so while the app is being stopped, the clean-up
+// after it is over before the daemon has been found.
+func TestStopReachesDaemons(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the job object holds everything there")
 	}
-	eventually(t, "the daemon is gone", func() bool { return gone(child) })
+	for _, grace := range []time.Duration{0, 5 * time.Second} {
+		dir := t.TempDir()
+		cmd := shellCommand(self("daemon"))
+		cmd.Dir = dir
+		var out bytes.Buffer
+		c, err := startChild(cmd, &out, func() string { return dir })
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-c.exited
+		daemon := pidIn(out.String())
+		if daemon == 0 || gone(daemon) {
+			t.Fatalf("no daemon: %q", out.String())
+		}
+		c.end(grace)
+		eventually(t, "the daemon is gone", func() bool { return gone(daemon) })
+	}
 }
 
 func TestNoTerminalForPrograms(t *testing.T) {
