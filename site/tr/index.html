@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gocker: uygulamalarınızı kolayca yayına alın</title>
+<meta name="description" content="Kodunuzu kendi sunucunuzda yayına alan küçük bir panel. Docker bilmeniz gerekmez. Linux, macOS, Windows ve FreeBSD'de çalışır.">
+<link rel="canonical" href="https://gocker.org/tr/">
+<link rel="alternate" hreflang="en" href="https://gocker.org/">
+<link rel="alternate" hreflang="tr" href="https://gocker.org/tr/">
+<link rel="alternate" hreflang="x-default" href="https://gocker.org/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gocker.org/tr/">
+<meta property="og:locale" content="tr_TR">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Gocker">
+<meta property="og:description" content="Uygulamalarınız yayında, Docker bilmeseniz de.">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#icerik">İçeriğe geç</a>
+
+<!-- Panelin kendi ikonları: 24 px, tek çizgi kalınlığı -->
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.200"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M3 18.500h18"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5.500 5 11.500 0 17-5-5.500-5-11.500 0-17z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="9.500" rx="2"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M10 6H6.500A1.500 1.500 0 0 0 5 7.500v10A1.500 1.500 0 0 0 6.500 19h10a1.500 1.500 0 0 0 1.500-1.500V14"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="4.500" rx="1.200"/><path d="M5 9.500V18a1.500 1.500 0 0 0 1.500 1.500h11A1.500 1.500 0 0 0 19 18V9.500M10 13h4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.500 5 6v5.500c0 4.200 2.800 7.300 7 9 4.200-1.700 7-4.800 7-9V6z"/><path d="m9 12 2.200 2.200L15.200 10"/></symbol>
+  <symbol id="i-finger" viewBox="0 0 24 24"><path d="M6 10.500a6 6 0 0 1 12 0c0 2.500 0 4.500-.7 6.700M9 20c1-2.500 1.200-5.500 1.200-9.300a1.800 1.800 0 0 1 3.600 0c0 3.800-.2 6.800-1.200 9.800M6 14.500c0 1.200-.2 2.300-.6 3.300M7.500 5.200A8 8 0 0 1 12 3.500a8 8 0 0 1 4.500 1.700"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2.200"/><path d="m7.500 10 2.500 2.200-2.500 2.300M12.500 15h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.500 7-5 5 5 5M15.500 7l5 5-5 5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="13" rx="2.200"/><path d="m4.500 7.500 7.500 5.700 7.500-5.700"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5.500h16v10.500H11l-4 3.500V16H4zM8 9.300h8M8 12.300h5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.500" cy="14.500" r="4"/><path d="m11.500 11.500 8-8M16 7l2.500 2.500"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3.300"/><path d="M3 19.500c.5-3.500 2.800-5.200 6-5.200s5.500 1.700 6 5.200M15.500 5.500a3.200 3.200 0 0 1 0 6M17.500 14.700c2 .6 3.200 2.200 3.500 4.800"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6.500" rx="7.500" ry="3"/><path d="M4.500 6.500v11c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-11M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.500a4 4 0 0 1-.5-8 5.500 5.500 0 0 1 10.700.5A3.800 3.800 0 0 1 17 18.500z"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3.500" y="4" width="6" height="6" rx="1.500"/><rect x="14.500" y="14" width="6" height="6" rx="1.500"/><path d="M9.500 7H15a2.500 2.500 0 0 1 2.500 2.500V14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 8.500V6a1.500 1.500 0 0 0-1.500-1.500H6A1.500 1.500 0 0 0 4.500 6v8A1.500 1.500 0 0 0 6 15.500h2.500"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.500-6 4.500 12 2.500-6H21"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.500 4H7.500A1.500 1.500 0 0 0 6 5.500v13A1.500 1.500 0 0 0 7.500 20h9a1.500 1.500 0 0 0 1.500-1.500V8.500zM13.500 4v4.500H18"/></symbol>
+  <symbol id="i-lines" viewBox="0 0 24 24"><path d="M6 4h9l3.500 3.500V20H6zM9 10h6M9 13.500h6M9 17h3.500"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.200l3.300 2"/></symbol>
+</svg>
+
+<header class="hero">
+  <nav class="nav wrap" aria-label="Ana menü">
+    <a class="brand" href="#"><img src="../img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="#yayin">Nasıl çalışır</a>
+      <a href="#bellek">Bellek</a>
+      <a href="#ozellikler">Özellikler</a>
+    </div>
+    <a class="nav-lang" href="../" lang="en" hreflang="en">English</a>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+
+  <div class="hero-text wrap">
+    <h1>Uygulamalarınız yayında, Docker bilmeseniz de.</h1>
+    <p>Gocker kodunuzu alır ve kendi sunucunuzda yayınlar. Herkesin anlayabileceği bir web paneli, tek ve küçük bir program.</p>
+    <div class="actions">
+      <a class="btn main" href="#kurulum">Gocker'ı kurun</a>
+      <a class="btn" href="#yayin">Nasıl çalıştığını görün</a>
+    </div>
+  </div>
+
+  <div class="scene" aria-hidden="true">
+    <i class="sun"></i>
+    <i class="wave far"></i>
+    <svg class="convoy" viewBox="0 0 1000 330">
+      <defs>
+        <clipPath id="w-body"><path d="M22 168c0-46 44-72 104-72 52 0 84 20 108 44 14 14 30 18 42 8 8-7 10-18 9-30l24 6c2 44-22 92-74 104-24 5-60 8-101 8-68 0-112-22-112-68Z"/></clipPath>
+        <clipPath id="w-shirt"><path d="M104 52c0-22 13-36 32-36s32 14 32 36v30c0 18-10 28-32 28s-32-10-32-28Z"/></clipPath>
+        <g id="hull">
+          <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+          <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/>
+          <path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+        </g>
+        <g id="ribs" stroke="#000" stroke-opacity=".14" stroke-width="3"><path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4"/></g>
+      </defs>
+
+      <g class="rope"><path d="M182 246q14 16 34 0M368 246q14 16 34 0M554 244C600 262 648 240 680 194"/></g>
+
+      <g transform="translate(28 244)"><g class="bob b3">
+        <use href="#hull"/><rect x="36" y="-54" width="104" height="54" rx="3" fill="#2b7a75"/><use href="#ribs"/><text x="88" y="-20">postgres</text>
+      </g></g>
+      <g transform="translate(214 244)"><g class="bob b2">
+        <use href="#hull"/><rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/><use href="#ribs"/><text x="88" y="-20">api</text>
+      </g></g>
+      <g transform="translate(400 244)"><g class="bob b1">
+        <use href="#hull"/><rect x="36" y="-54" width="104" height="54" rx="3" fill="#c4431f"/><use href="#ribs"/><text x="88" y="-20">blog</text>
+      </g></g>
+
+      <g transform="translate(1000 40) scale(-1.1 1.1)"><g class="bob whale">
+        <g class="spout" fill="none" stroke="#7FB4C9" stroke-width="6" stroke-linecap="round">
+          <path d="M72 104c0-20-4-30-17-36"/><path d="M72 104c0-20 4-30 17-37"/><path d="M72 102V62"/>
+        </g>
+        <path d="M285 122c0-20-12-30-28-32-5-1-7 4-4 8 7 9 12 16 14 26Zm0-2c4-14 14-22 28-22 6 0 7 5 4 9-7 9-6 14-8 24Z" fill="#2B4470"/>
+        <path d="M22 168c0-46 44-72 104-72 52 0 84 20 108 44 14 14 30 18 42 8 8-7 10-18 9-30l24 6c2 44-22 92-74 104-24 5-60 8-101 8-68 0-112-22-112-68Z" fill="#35558C"/>
+        <path d="m277 143 29 6" stroke="#d9b48c" stroke-width="8" stroke-linecap="round"/>
+        <g clip-path="url(#w-body)">
+          <path d="M10 188c40 14 104 16 152 6 26-5 48 4 60 28v44H10Z" fill="#F4E9D8"/>
+          <path d="M60 100c20-6 60-8 92-2" fill="none" stroke="#5478B4" stroke-width="7" stroke-linecap="round"/>
+        </g>
+        <path d="M150 192c4 22 20 36 40 38 5 0 7-4 5-8-6-12-8-22-8-36Z" fill="#2B4470"/>
+        <circle cx="58" cy="164" r="7.500" fill="#16233D"/><circle cx="60.500" cy="161.500" r="2.500" fill="#fff"/>
+        <path d="M30 186c10 8 22 10 34 5" fill="none" stroke="#16233D" stroke-width="4.500" stroke-linecap="round"/>
+        <ellipse cx="80" cy="178" rx="8" ry="4.500" fill="#E98A6B" opacity=".55"/>
+        <g>
+          <path class="wave-arm" d="M164 82c10 2 18-4 22-16" fill="none" stroke="#D98B48" stroke-width="11" stroke-linecap="round"/>
+          <path d="M108 86c-10 4-14 10-14 20" fill="none" stroke="#D98B48" stroke-width="11" stroke-linecap="round"/>
+          <path d="M118 112v-6h12v6a6 6 0 0 1-12 0Zm24 0v-6h12v6a6 6 0 0 1-12 0Z" fill="#C67836"/>
+          <circle cx="112" cy="26" r="9" fill="#D98B48"/><circle cx="160" cy="26" r="9" fill="#D98B48"/>
+          <circle cx="112" cy="27" r="4" fill="#8F5122"/><circle cx="160" cy="27" r="4" fill="#8F5122"/>
+          <path d="M104 52c0-22 13-36 32-36s32 14 32 36v30c0 18-10 28-32 28s-32-10-32-28Z" fill="#EBA25F"/>
+          <g clip-path="url(#w-shirt)"><rect x="100" y="74" width="72" height="44" fill="#fff"/><path d="M100 80h72M100 91h72M100 102h72" stroke="#E4572E" stroke-width="5"/></g>
+          <circle cx="122" cy="44" r="12" fill="#fff"/><circle cx="150" cy="44" r="12" fill="#fff"/>
+          <circle cx="125" cy="45" r="5" fill="#16233D"/><circle cx="153" cy="45" r="5" fill="#16233D"/>
+          <circle cx="126.500" cy="43" r="1.700" fill="#fff"/><circle cx="154.500" cy="43" r="1.700" fill="#fff"/>
+          <ellipse cx="136" cy="59" rx="11" ry="7" fill="#F8D9B4"/><ellipse cx="136" cy="55" rx="5.500" ry="3.800" fill="#5B3216"/>
+          <path d="M131.500 64h9v7a1.500 1.500 0 0 1-1.500 1.500h-6a1.500 1.500 0 0 1-1.500-1.500Z" fill="#fff" stroke="#D9B48C"/><path d="M136 64.500v7.500" stroke="#D9B48C"/>
+        </g>
+      </g></g>
+    </svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+
+<main id="icerik">
+<div class="water">
+
+  <section class="wrap split" id="yayin">
+    <div>
+      <h2>Kodu gönderin, gerisi kendiliğinden olsun</h2>
+      <p class="lead">GitHub'ı bağlayın ve bir depo seçin. Bundan sonra her <code>git push</code> yeni bir sürüm demek.</p>
+      <dl class="facts">
+        <div><dt>Dockerfile yazmanız gerekmez</dt><dd>Gocker; Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno ve düz HTML projelerini tanır. Kendi Dockerfile'ınız varsa onu kullanır.</dd></div>
+        <div><dt>GitHub şart değil</dt><dd>GitLab, Gitea ya da başka bir Git sunucusu da olur. Git kullanmıyorsanız klasörünüzü tarayıcıya bırakın.</dd></div>
+        <div><dt>Bozuk sürüm yayına çıkmaz</dt><dd>Yeni sürüm yanıt vermeden ziyaretçiler ona geçmez. Açılmazsa çalışan sürüm yerinde kalır.</dd></div>
+        <div><dt>Tek tıkla geri dönersiniz</dt><dd>Eski sürüm hazır beklediği için dönüş saniyeler sürer.</dd></div>
+      </dl>
+    </div>
+
+    <div class="panel" role="img" aria-label="Panelden örnek: blog uygulamasının 12 numaralı sürümü hazırlanıyor, başlatılıyor ve yayına giriyor. Önceki iki sürüme dönülebiliyor.">
+      <div class="panel-head"><b>Ana sayfaya arama eklendi</b><span>Sürüm 12, az önce</span></div>
+      <div class="stages"><span class="s1">Sırada</span><span class="s2">Hazırlanıyor</span><span class="s3">Başlatılıyor</span><span class="s4">Yayında</span></div>
+      <div class="log">
+        <p>» ornek/blog indiriliyor, dal main</p>
+        <p>» Hazırlanıyor<br>Detected Node.js.</p>
+        <p>» Yeni sürüm başlatılıyor</p>
+        <p>» Yanıt vermesi bekleniyor</p>
+        <p>» Çalışıyor. Ziyaretçiler şimdi yeni sürüme yönlendiriliyor.</p>
+      </div>
+      <div class="vers">
+        <div><span><b>İletişim formu düzeltildi</b>Sürüm 11, dün</span><i>Geri dön</i></div>
+        <div><span><b>Yeni yazı sayfası</b>Sürüm 10, 3 gün önce</span><i>Geri dön</i></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap split" id="bellek">
+    <div>
+      <h2>Sunucunuzun belleği uygulamalarınıza kalsın</h2>
+      <p class="lead">Gocker boşta 43 MB bellek kullanır. Web sunucusu ve veritabanı bunun içindedir.</p>
+      <div class="table">
+        <table>
+          <thead><tr><td></td><th scope="col">Gocker</th><th scope="col">Dokploy</th><th scope="col">Coolify</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">İşlemci</th><td>%0,03</td><td>%0,2</td><td>%6</td></tr>
+            <tr><th scope="row">Disk</th><td>42 MB</td><td>2,1 GB</td><td>1,8 GB</td></tr>
+            <tr><th scope="row">Kendi konteyneri</th><td>0</td><td>3</td><td>6</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="fine">Dokploy 0.31.13 ve Coolify 4.7.13 22 Aralık 2026'da, Gocker'ın yeni hâli 24 Aralık'ta boş Linux makinelerde ölçüldü; Gocker'ın makinesi bu kez daha büyüktü. İşlemci, bir çekirdeğin yüzdesidir. Bunlar boş panellerdir; uygulamalarınız ve Docker üstüne eklenir. <a href="https://github.com/boracomet/gocker/blob/main/docs/BENCHMARK.md">Ölçümün tamamı</a></p>
+    </div>
+
+    <figure class="depth" role="img" aria-label="Boştaki bellek: Gocker 43 MB, Dokploy 354 MB, Coolify 649 MB">
+      <span class="mark" style="--v:0">0</span>
+      <span class="mark" style="--v:200">200</span>
+      <span class="mark" style="--v:400">400</span>
+      <span class="mark" style="--v:600">600 MB</span>
+      <div class="drop me" style="--v:43"><i></i><div class="crate"><b>43 MB</b>Gocker</div></div>
+      <div class="drop" style="--v:354"><i></i><div class="crate"><b>354 MB</b>Dokploy</div></div>
+      <div class="drop" style="--v:649"><i></i><div class="crate"><b>649 MB</b>Coolify</div></div>
+    </figure>
+  </section>
+
+  <section class="cargo" id="hazir">
+    <div class="wrap">
+      <h2>Kod yazmadan da başlayabilirsiniz</h2>
+      <p class="lead">Hazır bir uygulama seçin ve ad verin. Parolalar sizin için oluşturulur, veriler güncellemelerde yerinde kalır. Kendi Docker Compose dosyanız ya da bir <code>docker run</code> komutunuz varsa onu da çalıştırır.</p>
+    </div>
+    <ul class="stack wrap">
+      <li>PostgreSQL</li><li>WordPress</li><li>n8n</li><li>MySQL</li><li>Nextcloud</li><li>Valkey (Redis)</li>
+      <li>Gitea</li><li>Uptime Kuma</li><li>MongoDB</li><li>Umami</li><li>Vaultwarden</li>
+      <li>MariaDB</li><li>Metabase</li><li>Memos</li><li>FreshRSS</li><li>Adminer</li>
+    </ul>
+    <i class="seabed" aria-hidden="true"></i>
+  </section>
+</div>
+
+<div class="bed" id="ozellikler">
+  <section class="wrap private">
+    <div>
+      <h2>Panel internete kapalı başlar</h2>
+      <p class="lead">Panel ilk kurulumda yalnızca makinenin kendisinde açılır. Adım adım kurulan bir WireGuard tüneli, telefonunuzu ve bilgisayarınızı içeri alır. Cihazlarınızın geri kalan trafiği her zamanki yolundan gider.</p>
+    </div>
+    <div class="tunnel" role="img" aria-label="Telefonunuz ve bilgisayarınız tünelden panele ulaşır, internetteki diğer herkes ulaşamaz.">
+      <div class="ends"><span><svg><use href="#i-phone"/></svg></span><span><svg><use href="#i-laptop"/></svg></span><b>Cihazlarınız</b></div>
+      <div class="pipe"><i></i><i></i><i></i></div>
+      <div class="target"><img src="../img/mark.svg" width="72" height="72" alt=""><b>Paneliniz</b></div>
+      <div class="ends out"><span><svg><use href="#i-globe"/></svg></span><b>Diğer herkes</b></div>
+      <div class="cut"><span><svg><use href="#i-x"/></svg></span></div>
+    </div>
+  </section>
+
+  <section class="wrap pair">
+    <div>
+      <h2>Herkes yalnızca kendi işini görür</h2>
+      <p>Ajansa şirket sitesini açın, gerisi görünmesin. Bir rol hangi depoyu ve uygulamayı görebilir, kullanabilir ya da değiştirebilir, siz seçersiniz.</p>
+      <div class="panel" role="img" aria-label="Örnek rol, web ajansı: şirket sitesini değiştirebilir, müşteri portalını ve ana veritabanını göremez.">
+        <div class="panel-head"><b>Web ajansı</b><span>Rol</span></div>
+        <div class="row"><b>Şirket sitesi</b><em class="ok">Değiştirebilir</em></div>
+        <div class="row off"><b>Müşteri portalı</b><em>Göremez</em></div>
+        <div class="row off"><b>Ana veritabanı</b><em>Göremez</em></div>
+      </div>
+    </div>
+    <div>
+      <h2>Sorunu komutuyla birlikte söyler</h2>
+      <p>Güvenlik kontrolü makinenizdeki açıkları sade bir dille anlatır ve düzelten komutu verir. Gocker makinenizi kendi başına değiştirmez.</p>
+      <div class="panel">
+        <details open>
+          <summary><b>Güncellemeler otomatik kurulmuyor</b><em class="warn">Düzeltmek iyi olur</em></summary>
+          <code class="cmd">sudo apt install unattended-upgrades</code>
+          <code class="cmd">sudo dpkg-reconfigure -plow unattended-upgrades</code>
+        </details>
+        <div class="row"><b>SSH yalnızca anahtar kabul ediyor</b><em class="ok">İyi</em></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap pair" id="buyume">
+    <div>
+      <h2>Tek panel, birkaç makine</h2>
+      <p>Evdeki bilgisayar ya da kiraladığınız sunucular aynı listede durur. Eklediğiniz makinede yalnızca SSH ve Docker gerekir. Uygulamalar verileriyle birlikte makineler arasında taşınır. İsterseniz yeni sürümleri güçlü makine hazırlar, küçük sunucu yalnızca çalıştırır.</p>
+      <div class="panel" role="img" aria-label="Örnek sunucu listesi: bu makine ve Frankfurt hazır, İzmir sunucusuna blog uygulaması verileriyle taşınıyor.">
+        <div class="panel-head"><b>Sunucular</b><span>3 makine</span></div>
+        <div class="row"><b>Bu makine</b><em class="ok">Hazır</em></div>
+        <div class="row"><b>Frankfurt</b><em class="ok">Hazır</em></div>
+        <div class="row"><b>İzmir</b><em class="warn">Blog taşınıyor</em></div>
+      </div>
+    </div>
+    <div>
+      <h2>Yeni sürümü önce az kişi görsün</h2>
+      <p>Veri saklamayan bir web uygulamasının yeni sürümü eskisinin yanında çalışabilir. Kaç ziyaretçinin göreceğini siz seçersiniz; sonra herkese açar ya da geri alırsınız.</p>
+      <div class="panel" role="img" aria-label="Örnek: 13 numaralı sürüm ziyaretçilerin yüzde beşine açık, 12 numaralı sürüm yayında kalıyor.">
+        <div class="panel-head"><b>İki sürüm yan yana</b><span>Ziyaretçi payı</span></div>
+        <div class="row"><b>Sürüm 13, deneniyor</b><em class="warn">%5</em></div>
+        <div class="row"><b>Sürüm 12, yayında</b><em class="ok">%95</em></div>
+        <div class="vers"><div><span>Yeni sürümde hata yok</span><i>Herkese aç</i></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2>Panelde ayrıca bunlar var</h2>
+    <ul class="more">
+      <li><svg><use href="#i-globe"/></svg><div><b>Alan adı ve sertifika</b>Hangi DNS kaydını ekleyeceğinizi söyler, ücretsiz sertifikayı alır ve yeniler.</div></li>
+      <li><svg><use href="#i-link"/></svg><div><b>Geçici adres</b>Alan adınız yokken Cloudflare'den rastgele bir adres alır. Denemek ve göstermek için.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>Yedekler</b>Panel, uygulama verileri ve çalışan veritabanları her gün yedeklenebilir. Gocker en yenisini haftada bir açıp deneyebilir. PostgreSQL, son günlerin istediğiniz saniyesine dönebilir.</div></li>
+      <li><svg><use href="#i-bell"/></svg><div><b>Uyarılar</b>Makine dolmadan e-posta, Telegram, Slack, Discord ya da webhook ile haber verir.</div></li>
+      <li><svg><use href="#i-lock"/></svg><div><b>Sitenize parola</b>Siteyi yalnızca parolayı bilenler ya da seçtiğiniz adresler açar. Kodunuz değişmez.</div></li>
+      <li><svg><use href="#i-file"/></svg><div><b>Bakım sayfası</b>Siz çalışırken ziyaretçiler sizin yazdığınız sayfayı görür, siz siteye girmeye devam edersiniz.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Güvenlik taraması</b>Her sürümde kodda unutulmuş parolaları arar; isterseniz kodunuzdaki ve imajlarınızdaki paketleri bilinen açıklarla karşılaştırır.</div></li>
+      <li><svg><use href="#i-finger"/></svg><div><b>İki adımlı giriş</b>Parmak izi, yüz tanıma, güvenlik anahtarı ya da doğrulama uygulaması.</div></li>
+      <li><svg><use href="#i-chart"/></svg><div><b>Ziyaretler ve site kontrolü</b>Kaç istek geldi, ne kadar sürede yanıtlandı, site açılıyor mu.</div></li>
+      <li><svg><use href="#i-term"/></svg><div><b>Tarayıcıda terminal</b>Uygulamanın konteynerine, bu makineye ya da sunucularınıza panelden bağlanırsınız. Dört makineye kadar yan yana durur.</div></li>
+      <li><svg><use href="#i-mail"/></svg><div><b>E-posta</b>Kendi SMTP hesabınız, tekrar deneyen bir kuyruk ve DNS kayıtlarının kontrolü.</div></li>
+      <li><svg><use href="#i-note"/></svg><div><b>Dokuz dil</b>Türkçe, İngilizce, Almanca, İspanyolca, Fransızca, Portekizce, Çince, Japonca, Korece.</div></li>
+    </ul>
+  </section>
+
+  <section class="wrap">
+    <h2>İşiniz büyüdüğünde hazır</h2>
+    <p class="lead">Bunların hiçbirini bilmeden de Gocker kullanabilirsiniz. Gerektiğinde panelde sizi bekler.</p>
+    <ul class="more">
+      <li><svg><use href="#i-flow"/></svg><div><b>Başka panelden taşınma</b>Coolify'daki ya da Dokploy'daki uygulamalarınızı, değişkenlerini ve adreslerini okuyup getirir. Eski panelde hiçbir şey değişmez.</div></li>
+      <li><svg><use href="#i-copy"/></svg><div><b>Birkaç kopya, birkaç makine</b>Kendi klasöründe veri saklamayan bir uygulama tek makinede ya da birkaç sunucuda birden çalışır. Kopyalar ziyaretçileri paylaşır, biri durursa diğerleri yanıt verir.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>Bütün makinelerin dosyaları</b>İki klasör yan yana durur, dosyaları birinden diğerine sürüklersiniz. Sildiğiniz önce çöpe gider.</div></li>
+      <li><svg><use href="#i-laptop"/></svg><div><b>Yedek panel</b>İkinci bir sunucudaki Gocker yedekte bekler. Panelin makinesi çökerse kişiler, ayarlar ve anahtarlarla onun yerini alır.</div></li>
+      <li><svg><use href="#i-lines"/></svg><div><b>Projeler ve ortamlar</b>Birbirine ait uygulamalar değişkenleri paylaşır. Canlı ve Test ayrı durur, her birine ayrı yetki verirsiniz.</div></li>
+      <li><svg><use href="#i-laptop"/></svg><div><b>Kopya ve önizleme</b>Bir uygulamanın aynı ayarlarla ikincisini çıkarırsınız ya da her pull request kendi önizlemesini alır. Yayındaki uygulama olduğu gibi kalır.</div></li>
+      <li><svg><use href="#i-globe"/></svg><div><b>Her uygulamaya adres</b>Yeni uygulamalar tek bir ad altında kendi adresini alır. <code>*.example.com</code> ile müşteri başına bir ad da olur.</div></li>
+      <li><svg><use href="#i-db"/></svg><div><b>Veritabanına bağlanma</b><code>gocker connect</code> ile kendi bilgisayarınızdaki DBeaver ya da psql bağlanır. İnternete port açılmaz.</div></li>
+      <li><svg><use href="#i-clock"/></svg><div><b>Zamanlanmış komutlar</b>Belirli saatlerde uygulamanın içinde bir komut çalıştırır, sonucunu saklar.</div></li>
+      <li><svg><use href="#i-lock"/></svg><div><b>Ortak değerler ve kasa</b>Bir değeri bir kez yazar, birkaç uygulamada kullanırsınız. Şirketler onu HashiCorp Vault'ta ya da OpenBao'da bırakabilir.</div></li>
+      <li><svg><use href="#i-people"/></svg><div><b>Şirket hesabıyla giriş</b>Ekip, OpenID Connect ile şirketinizin kendi hesabından girer.</div></li>
+      <li><svg><use href="#i-key"/></svg><div><b>Dar yetkili anahtarlar</b>Bir API anahtarı yalnızca seçtiğiniz uygulamalara açılır: bakma, yayınlama ya da değiştirme.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Onay ve sakin saatler</b>Yeni sürüm birinin onayını bekleyebilir. Seçtiğiniz akşamlarda ve tatillerde hiçbir şey yayına girmez.</div></li>
+      <li><svg><use href="#i-pulse"/></svg><div><b>Günlükler ve ölçümler</b>Uygulama günlüklerini ve hareket kaydını Loki'ye ya da syslog'a gönderir. Ölçümleri Prometheus ve Grafana okur.</div></li>
+      <li><svg><use href="#i-cloud"/></svg><div><b>Cloudflare</b>DNS kayıtlarını, kalıcı tüneli ve özel adların sertifikalarını hesabınız üzerinden kurar.</div></li>
+      <li><svg><use href="#i-archive"/></svg><div><b>SQLite ya da PostgreSQL</b>Panelin kendi verisi tek bir dosyada durur; tek bir ayarla PostgreSQL'e geçer.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Güvenlik duvarı</b>Saldıranlar ve parola deneyenler kendiliğinden dışarıda kalır, siteler istediğiniz ülkelere kapanır. Linux'ta gereksiz portlar da kapanır; yeni kurallar önce bir dakika denenir.</div></li>
+      <li><svg><use href="#i-flow"/></svg><div><b>Claude ile yönetme</b>Claude'a ya da MCP konuşan başka bir asistana kendi anahtarını verirsiniz: yalnızca baksın, çalışsın ya da tam yetkili olsun. Sonra ne istediğinizi yazarsınız.</div></li>
+      <li><svg><use href="#i-link"/></svg><div><b>Kendini günceller</b>Yeni Gocker sürümünü panelden kurarsınız. Yeni sürüm açılmazsa önceki kendiliğinden geri gelir.</div></li>
+      <li><svg><use href="#i-code"/></svg><div><b>Komut satırı</b><code>gocker deploy</code>, <code>logs</code>, <code>rollback</code> ve bütün panel için <code>gocker tui</code>.</div></li>
+      <li><svg><use href="#i-file"/></svg><div><b>Ayarlar kodun içinde</b>İsterseniz komutlar, port ve depolama <code>gocker.yaml</code> dosyasında durur ve kodla birlikte gelir.</div></li>
+    </ul>
+  </section>
+</div>
+
+<section class="install" id="kurulum">
+  <div class="wrap">
+    <h2>Tek komutla kurun</h2>
+    <div class="os">
+      <input type="radio" name="os" id="os-unix" checked><label for="os-unix">Linux, macOS, FreeBSD</label>
+      <input type="radio" name="os" id="os-win"><label for="os-win">Windows</label>
+      <div class="os-body unix">
+        <code class="cmd">curl -fsSL https://github.com/boracomet/gocker/releases/latest/download/install.sh | sudo sh</code>
+        <p>Sistem servisi olarak kurulur. Kendi bilgisayarınızda <code>sudo</code> yazmayın, o zaman yalnızca sizin için çalışır.</p>
+      </div>
+      <div class="os-body win">
+        <code class="cmd">irm https://github.com/boracomet/gocker/releases/latest/download/install.sh | iex</code>
+        <p>PowerShell'i yönetici olarak açıp yapıştırın.</p>
+      </div>
+    </div>
+    <ol class="steps">
+      <li><b>Komutu çalıştırın</b>Güncellemek için de aynı komut. Yeni sürüm açılmazsa önceki kendiliğinden geri gelir.</li>
+      <li><b>Yazdığı adresi açın</b>Adresin içinde tek kullanımlık bir kod vardır. Hesabınızı orada oluşturursunuz.</li>
+      <li><b>Kodunuzu verin</b>GitHub'dan bir depo seçin ya da klasörünüzü bırakın, ilk uygulamanız yayına çıksın.</li>
+    </ol>
+    <p class="need">Konteyner uygulamaları için Docker ya da Podman gerekir. Yoksa panelde bunun için bir düğme çıkar; siz basmadan hiçbir şey kurulmaz. FreeBSD gibi Docker olmayan sistemlerde uygulamalar doğrudan makinede çalışabilir.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="../img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="Belgeler">
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/README.tr.md">Kullanım</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/ARCHITECTURE.md">İç yapısı</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">Lisans</a>
+    </nav>
+    <p>Maskot, Renée French'in tasarladığı Go gopher'ından esinlenen özgün bir çizimdir (<a href="https://creativecommons.org/licenses/by/4.0/deed.tr">CC BY 4.0</a>). Gocker kâr amacı gütmeden geliştirilen, açık kaynaklı (Apache 2.0) ve bağımsız bir projedir; Docker, Inc. ya da Go projesiyle bir bağı yoktur.</p>
+  </div>
+</footer>
+</body>
+</html>
