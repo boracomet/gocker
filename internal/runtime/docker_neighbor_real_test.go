@@ -95,7 +95,8 @@ func TestRealNeighbor(t *testing.T) {
 		must(d.CopyFromNeighbor(bg, data, id, "data", ""))
 	}
 	looks := func(volume string) string {
-		return run("run", "--rm", "-v", volume+":/v:ro", "-w", "/v", "busybox:1.37", "sh", "-c", "find . -exec stat -c '%n %F %u:%g %a %Y %h' {} + | sort; cat a deep/b state")
+		return run("run", "--rm", "-v", volume+":/v:ro", "-w", "/v", "busybox:1.37", "sh", "-c", // BusyBox gives a link the time at which it was made anew. Nobody reads that one.
+			"find . ! -type l -exec stat -c '%n %F %u:%g %a %Y %h' {} + | sort; stat -c '%N %u:%g' link; cat a deep/b state")
 	}
 	if a, b := looks(name), looks(volumeName(id, "data")); a != b {
 		t.Errorf("the copy differs:\n%s\n\n%s", a, b)
