@@ -298,6 +298,7 @@ func TestOnTime(t *testing.T) {
 	}
 	set(time.Date(2026, 5, 4, 10, 5, 0, 0, time.UTC))
 	w.until("the first run", func() bool { return ran() == 1 })
+	w.until("the end of it", func() bool { return !w.s.Busy() }) // the next one is left out as long as it goes on
 	set(time.Date(2026, 5, 4, 10, 5, 40, 0, time.UTC))
 	time.Sleep(30 * time.Millisecond)
 	set(time.Date(2026, 5, 4, 10, 10, 1, 0, time.UTC))
