@@ -57,11 +57,16 @@ func TestReadyMadeApps(t *testing.T) {
 	shop := create(t, "mariadb", "Shop database", []m{{"key": "password", "value": password, "secret": true}})
 	defer remove(shop)
 	shop.waitLiveWithin(1, 5*time.Minute)
+	news := create(t, "mysql", "News database", []m{{"key": "password", "value": password, "secret": true}})
+	defer remove(news)
+	news.waitLiveWithin(1, 5*time.Minute)
 	// What a person has to fill in, because Gocker cannot know it.
 	fields := map[string][]m{
 		"umami":     {{"key": "databaseUrl", "value": address, "secret": true}},
 		"wordpress": {{"key": "host", "value": shop.slug}, {"key": "password", "value": password, "secret": true}},
 		"adminer":   {{"key": "server", "value": shop.slug}},
+		"ghost":     {{"key": "address", "value": "http://news.example.com"}, {"key": "host", "value": news.slug}, {"key": "password", "value": password, "secret": true}},
+		"directus":  {{"key": "email", "value": "owner@example.com"}},
 		"static":    {{"key": "title", "value": "Opening soon"}, {"key": "text", "value": "Come back on Monday."}},
 	}
 

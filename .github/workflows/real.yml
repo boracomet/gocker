@@ -182,6 +182,6 @@ jobs:
         if: startsWith(matrix.image, 'gitlab/')
         run: |
           docker run -d --name forge -p 127.0.0.1:8929:8929 --shm-size 256m -e GITLAB_OMNIBUS_CONFIG="external_url 'http://127.0.0.1:8929'; puma['worker_processes'] = 0; prometheus_monitoring['enable'] = false" "${{ matrix.image }}"
-          for i in $(seq 180); do [ "$(docker inspect -f '{{.State.Health.Status}}' forge)" = healthy ] && break; sleep 5; done
+          for i in $(seq 240); do [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/api/v4/version)" = 401 ] && break; sleep 5; done
           token=$(docker exec forge gitlab-rails runner "puts User.find_by_username('root').personal_access_tokens.create!(scopes: ['api', 'sudo'], name: 'test', expires_at: 2.days.from_now).token" | tail -1)
           GOCKER_FORGE_TEST=gitlab GOCKER_FORGE_URL=http://127.0.0.1:8929 GOCKER_FORGE_TOKEN=$token go test -count=1 -v -run TestRealForge ./internal/gitsrc || { docker logs --tail 80 forge; exit 1; }
