@@ -31,7 +31,7 @@ ELSEWHERE = {
     "gocker-yaml": ("docs/APP-FILE.md", "Settings in the code: gocker.yaml", "gocker.yaml",
                     "Keep the build and start command, port, variables and storage of an app in gocker.yaml, next to its code."),
     "benchmark": ("docs/BENCHMARK.md", "What the panel itself costs", "Benchmark",
-                  "Memory, processor and disk of Gocker, Dokploy and Coolify when idle: every number, and how it was measured."),
+                  "Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured."),
 }
 SHIP = {"install": "install", "first-app": "blog", "coolify-dokploy": "moving", "versions": "v13", "domains": "https", "backups": "backup", "servers": "server",
         "private-access": "tunnel", "security": "firewall", "command-line": "gocker", "gocker-yaml": "yaml", "assistants": "claude",
