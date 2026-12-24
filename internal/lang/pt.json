@@ -1519,6 +1519,7 @@
 "Leave out": "Pular",
 "Leave out hidden files": "Não mostrar arquivos ocultos",
 "Leave that window open and go to the address below. Closing the window or typing exit ends the connection.": "Deixe essa janela aberta e vá ao endereço abaixo. Fechar a janela ou digitar exit encerra a conexão.",
+"Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.": "Deixe a pasta {0} onde está. Algo aqui ainda usa esta parte dela, ou ela não foi copiada: {1}.",
 "Leave this version out?": "Pular esta versão?",
 "Left out": "Pulada",
 "Let Gocker read the code": "Deixe o Gocker ler o código",

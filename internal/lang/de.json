@@ -1519,6 +1519,7 @@
 "Leave out": "Auslassen",
 "Leave out hidden files": "Versteckte Dateien weglassen",
 "Leave that window open and go to the address below. Closing the window or typing exit ends the connection.": "Lassen Sie das Fenster offen und gehen Sie zur Adresse unten. Fenster schließen oder exit eingeben beendet die Verbindung.",
+"Leave the folder {0} where it is. Something here still uses this part of it, or it was not copied: {1}.": "Lassen Sie den Ordner {0} an seinem Platz. Etwas hier benutzt diesen Teil davon noch, oder er wurde nicht kopiert: {1}.",
 "Leave this version out?": "Diese Version auslassen?",
 "Left out": "Ausgelassen",
 "Let Gocker read the code": "Lassen Sie Gocker den Code lesen",

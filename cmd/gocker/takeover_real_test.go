@@ -541,6 +541,7 @@ type said struct{ EN string }
 
 type takingOver struct {
 	Panel, Phase     string
+	Keep             []string // what of the old folder must not be deleted
 	DownFrom, DownTo int64
 	Error            *said
 	Items            []struct {
@@ -903,7 +904,11 @@ func TestRealTakeover(t *testing.T) {
 	var done takingOver
 	g.b.call("POST", "/takeover/done", m{}, &done, 200)
 	if done.Phase != "done" || len(done.Commands) == 0 {
-		t.Errorf("done: %+v", done)
+		t.Fatalf("done: %+v", done)
+	}
+	folder := map[string]string{"coolify": "/data/coolify", "dokploy": "/etc/dokploy"}[o.which]
+	if last := done.Commands[len(done.Commands)-1].Command; len(done.Keep) > 0 || last != "sudo rm -rf "+folder {
+		t.Errorf("everything was copied, so the old folder can go: %q, still needed: %q", last, done.Keep)
 	}
 	for _, c := range done.Commands {
 		t.Logf("%s\n%s", c.Title.EN, c.Command)

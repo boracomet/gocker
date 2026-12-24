@@ -58,7 +58,7 @@ func (s *Service) prepareTakeover(p *core.Principal, found movein.Found, all []m
 					h, repo = withoutRepo(h), ""
 					_ = s.note(func(st *takeState) { // its files lie elsewhere now
 						if i := st.item(h.ID); i != nil {
-							i.Copies, i.Adopt, i.Built = h.Copies, h.Adopt, h.Built
+							i.Copies, i.Adopt, i.Built, i.Held = h.Copies, h.Adopt, h.Built, h.Held(st.Panel)
 						}
 					})
 				}

@@ -314,10 +314,11 @@ func (s *Service) startTakeover(c *gin.Context) {
 	st := &takeState{Panel: b.Panel, Phase: takePreparing, StartedAt: core.Now(), By: p.UserID, Items: []*takeItem{}}
 	st.Panels = append(partsOf(r.old, r.found.Own), servicesOf(r.svc, r.found.OwnServices)...)
 	st.Fronts = append(partsOf(r.old, r.found.Proxy), servicesOf(r.svc, r.found.ProxyServices)...)
+	st.Held = r.found.Held(r.old, r.all)
 	needed := int64(0)
 	for _, h := range r.all {
 		i := &takeItem{ID: h.ID, Kind: h.Kind, Name: h.Name, Project: h.Project, Status: itemWaiting, Notes: []core.Text{}, Domains: []takeDomain{},
-			Main: h.Main, Adopt: h.Adopt, Built: h.Built, Copies: h.Copies, Old: []oldPart{}}
+			Main: h.Main, Adopt: h.Adopt, Built: h.Built, Copies: h.Copies, Old: []oldPart{}, Held: h.Held(b.Panel)}
 		ch, chosen := choice[h.ID]
 		switch {
 		case !chosen || !h.Blocked.IsZero():
@@ -508,7 +509,17 @@ func (st *takeState) view() gin.H {
 			"error": i.Error, "domains": domains, "notes": slices.Clone(notNil(i.Notes))})
 	}
 	return gin.H{"panel": st.Panel, "phase": st.Phase, "startedAt": st.StartedAt, "finishedAt": st.FinishedAt, "downFrom": st.DownFrom, "downTo": st.DownTo,
-		"error": st.Error, "partly": st.Partly, "items": items, "commands": st.commands()}
+		"error": st.Error, "partly": st.Partly, "items": items, "commands": st.commands(), "keep": st.keep()}
+}
+
+// keep lists what lies in the folder of the old panel and is still needed.
+func (st *takeState) keep() []string {
+	out := append([]string{}, st.Held.Paths...)
+	for _, i := range st.moving() {
+		out = append(out, i.Held.Paths...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // commands remove the old panel. Only people run them, when they are sure.
@@ -518,6 +529,15 @@ func (st *takeState) commands() []gin.H {
 		return out
 	}
 	var services, containers, volumes []string
+	used := map[string]bool{} // storage that an app here goes on with, or one that stayed in the old panel
+	for _, i := range st.Items {
+		for _, name := range i.Held.Volumes {
+			used[name] = true
+		}
+		for _, c := range i.Copies {
+			used[c.From.Name] = used[c.From.Name] || i.Status != itemLive
+		}
+	}
 	add := func(parts []oldPart) {
 		for _, o := range parts {
 			if o.Service {
@@ -535,7 +555,7 @@ func (st *takeState) commands() []gin.H {
 		}
 		add(i.Old)
 		for _, c := range i.Copies {
-			if c.From.Kind == core.MountVolume {
+			if c.From.Kind == core.MountVolume && !used[c.From.Name] {
 				volumes = append(volumes, c.From.Name)
 			}
 		}
@@ -549,10 +569,9 @@ func (st *takeState) commands() []gin.H {
 	say(core.T("Remove the services of the old panel", "Eski panelin servislerini kaldırın"), "sudo docker service rm", services)
 	say(core.T("Remove its containers", "Konteynerlerini kaldırın"), "sudo docker rm -f", containers)
 	say(core.T("Delete the old copy of the data. After this there is no way back.", "Verilerin eski kopyasını silin. Bundan sonra geri dönüş yoktur."), "sudo docker volume rm", volumes)
-	if slices.ContainsFunc(st.Items, func(i *takeItem) bool { return i.Status != itemLive }) {
+	if len(st.keep()) > 0 || slices.ContainsFunc(st.Items, func(i *takeItem) bool { return i.Status != itemLive }) {
 		return out // what stayed in the old panel can have its data in that folder
 	}
-	folder := map[string]string{movein.Coolify: "/data/coolify", movein.Dokploy: "/etc/dokploy"}[st.Panel]
-	say(core.T("Delete its settings and backups", "Ayarlarını ve yedeklerini silin"), "sudo rm -rf", []string{folder})
+	say(core.T("Delete its settings and backups", "Ayarlarını ve yedeklerini silin"), "sudo rm -rf", []string{movein.Folder(st.Panel)})
 	return out
 }
