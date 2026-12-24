@@ -198,7 +198,7 @@ func TestConversionGoesOnAfterARestart(t *testing.T) {
 	if st.Items[0].Status != itemReady || st.Items[1].Status != itemReady {
 		t.Fatalf("not ready: %q", c.why())
 	}
-	_ = c.note(func(st *takeState) { st.Phase, st.DownFrom = takeSwitching, 1 })
+	_ = c.note(func(st *takeState) { st.Phase, st.Touched, st.DownFrom = takeSwitching, true, 1 })
 
 	again := c.open(c.st, dir)
 	c.town.noCopy = false

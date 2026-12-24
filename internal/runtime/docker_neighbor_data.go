@@ -34,14 +34,17 @@ func errNeighborData(m core.NeighborMount) *core.Error {
 }
 
 // Adopt returns an image with which our versions of an app run what a neighbour runs now. One from a registry keeps its
-// name there, pinned to its exact content. One that was built here, which app.HasCode tells, gets a name of ours.
+// name there, pinned to its exact content. One that was built here, which app.HasCode tells, gets a name of ours, and so
+// does one that was started in another way than its image says and whose app has no command that tells how.
 func (d *Docker) Adopt(ctx context.Context, app core.App, neighborID, deploymentID string) (artifact string, err error) {
-	return d.adopt(ctx, app, neighborID, deploymentID, app.Slug, !app.HasCode())
+	return d.adopt(ctx, app, neighborID, deploymentID, app.Slug, func(n neighbor, i theirImage) bool {
+		return !app.HasCode() && (app.RunCmd != "" || n.startsLike(i))
+	})
 }
 
-// adopt does it for an app or for one service of it. ready tells that the image was downloaded. The digest alone does
+// adopt does it for an app or for one service of it. ready tells that the downloaded image is all it takes. The digest alone does
 // not say so: with its newer image store the engine gives one to every image, also when no registry has it.
-func (d *Docker) adopt(ctx context.Context, app core.App, neighborID, deploymentID, name string, ready bool) (string, error) {
+func (d *Docker) adopt(ctx context.Context, app core.App, neighborID, deploymentID, name string, ready func(neighbor, theirImage) bool) (string, error) {
 	if !idPattern.MatchString(app.ID) || !idPattern.MatchString(deploymentID) || !slugPattern.MatchString(app.Slug) {
 		return "", errAdopt.With(errInvalidSpec)
 	}
@@ -57,7 +60,7 @@ func (d *Docker) adopt(ctx context.Context, app core.App, neighborID, deployment
 	if err := e.call(ctx, http.MethodGet, "/images/"+n.Image+"/json", nil, nil, &img); err != nil {
 		return "", d.orElse(err, errAdopt)
 	}
-	if ready {
+	if ready(n, img) {
 		if pinned := pinnedName(img.RepoDigests, n.Config.Image); pinned != "" {
 			return pinned, nil
 		}

@@ -313,7 +313,7 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 		own := r.App.Slug + strings.TrimSuffix("-"+tag, "-")
 		if id := r.Adopt[name]; id != "" {
 			fmt.Fprintf(log, "%s: using the image that runs on this machine already\n", name)
-			if v.Images[name], err = c.d.adopt(ctx, r.App, id, r.DeploymentID, own, !f.Built(name)); err != nil {
+			if v.Images[name], err = c.d.adopt(ctx, r.App, id, r.DeploymentID, own, func(neighbor, theirImage) bool { return !f.Built(name) }); err != nil {
 				return v, err
 			}
 			if strings.HasPrefix(v.Images[name], imagePrefix) { // no registry has it

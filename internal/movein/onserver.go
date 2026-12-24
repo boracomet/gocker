@@ -90,9 +90,11 @@ func findCoolify(all []core.Neighbor) (Found, bool) {
 		}
 	}
 	for _, n := range all { // the web server can have a helper beside it
-		if n.Name == "coolify-proxy" || strings.HasPrefix(n.Name, "coolify-proxy-") {
+		if n.Name == "coolify-proxy" {
 			f.Proxy = append(f.Proxy, n.Name)
 			f.Certs.of(n)
+		} else if strings.HasPrefix(n.Name, "coolify-proxy-") { // nobody has to wait for its end while the sites are away
+			f.Own = append(f.Own, n.Name)
 		}
 	}
 	f.asks, f.Version, f.Address = main.ID, tagVersion(main.Image), address(*main, 8080, 8000)
@@ -249,10 +251,17 @@ type Holding struct {
 	Adopt    map[string]string      // the same for a compose project, by service
 	Copies   []Copy
 	Reaches  []core.Text // what it reaches on the machine itself: a person has to agree
+	Built    bool        // its image was made on this machine and may be nowhere else
 
 	told Item // as the old panel described it
 	near []core.Neighbor
 	apps []core.NeighborService
+}
+
+// Idle tells whether nothing of it runs in the old panel. Somebody may have stopped it for a reason.
+func (h Holding) Idle() bool {
+	return !slices.ContainsFunc(h.Old, func(n core.Neighbor) bool { return n.Running }) &&
+		!slices.ContainsFunc(h.Services, func(s core.NeighborService) bool { return s.Replicas > 0 })
 }
 
 // OnServer compares what the old panel told with what really runs, and makes every item like the latter.
@@ -324,6 +333,7 @@ func hold(i Item, neighbors []core.Neighbor, services []core.NeighborService) Ho
 		return h
 	}
 	h.names(live)
+	h.ports(live)
 	h.shared(neighbors)
 	if (h.Kind != KindCompose || len(h.Reaches) == 0) && slices.ContainsFunc(h.Old, open) { // a file that is trusted opens them again
 		h.note(notePorts)
@@ -407,7 +417,7 @@ func (h *Holding) image(c core.Neighbor) {
 		if name == "" {
 			return
 		}
-		h.Blocked, h.Source, h.Template, h.Image, h.Repo = core.Text{}, core.SourceImage, "", name, ""
+		h.Blocked, h.Source, h.Template, h.Image, h.Repo, h.Built = core.Text{}, core.SourceImage, "", name, "", true
 		h.App.BuildMethod, h.App.Dockerfile, h.App.BuildCmd = "", "", ""
 		h.note(core.T(
 			"Its code is not known here, so it goes on with the version that runs now. For a new version make an app from its code.",
@@ -607,6 +617,44 @@ func (h *Holding) names(live []core.Neighbor) {
 		}
 		for _, r := range routes(c.Labels) {
 			h.addDomain(r.host, "", service, r.port, r.secure)
+		}
+	}
+}
+
+// ports finds out which port answers the visitors when nobody wrote it down. The web server of the old panel then takes
+// the lowest one that the image names.
+func (h *Holding) ports(live []core.Neighbor) {
+	of := func(service string) int {
+		for _, c := range live {
+			if h.Kind == KindCompose && serviceOf(c, h.Host) != service {
+				continue
+			}
+			for _, r := range routes(c.Labels) {
+				if r.port > 0 {
+					return r.port
+				}
+			}
+			low := 0
+			for _, p := range c.Ports {
+				if p.Protocol != "udp" && p.Port > 0 && (low == 0 || p.Port < low) {
+					low = p.Port
+				}
+			}
+			if low > 0 {
+				return low
+			}
+		}
+		return 0
+	}
+	if h.App.Web && h.App.Port == 0 && (h.Kind != KindCompose || h.App.Compose.Service != "") {
+		h.App.Port = of(h.App.Compose.Service)
+	}
+	if h.Kind != KindCompose {
+		return
+	}
+	for n := range h.Domains {
+		if d := &h.Domains[n]; d.Port == 0 && d.Service != "" {
+			d.Port = of(d.Service)
 		}
 	}
 }

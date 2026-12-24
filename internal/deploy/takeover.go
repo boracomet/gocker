@@ -116,7 +116,8 @@ type takeState struct {
 	DownTo     int64      `json:"downTo"`
 	Error      *core.Text `json:"error"`
 	By         string     `json:"by"`
-	Partly     bool       `json:"partly"` // not everything of the old panel came back
+	Touched    bool       `json:"touched"` // something of the old panel was stopped
+	Partly     bool       `json:"partly"`  // not everything of the old panel came back
 
 	Panels []oldPart   `json:"panels"` // the old panel itself
 	Fronts []oldPart   `json:"fronts"` // its web server
@@ -147,6 +148,7 @@ type takeItem struct {
 	Old        []oldPart         `json:"old"`
 	Main       string            `json:"main"`
 	Adopt      map[string]string `json:"adopt"`
+	Built      bool              `json:"built"`
 	Copies     []movein.Copy     `json:"copies"`
 	Copied     bool              `json:"copied"`
 }
@@ -258,8 +260,14 @@ func (r *rollout) adopt(ctx context.Context) error {
 		return errNoImageThere
 	}
 	r.say(core.T("Taking over the version that runs in the old panel.", "Eski panelde çalışan sürüm devralınıyor."))
-	var err error
-	r.d.Artifact, err = n.Adopt(ctx, r.app, from.Main, r.d.ID)
+	app, err := r.app, error(nil)
+	if from.Built {
+		app.Source = core.SourceGit // no registry has its image
+	}
+	if from.Kind != movein.KindDatabase {
+		app.RunCmd = "" // the old container knows better how it starts; a database has its whole command there
+	}
+	r.d.Artifact, err = n.Adopt(ctx, app, from.Main, r.d.ID)
 	return plain(err, "adopt_failed", errNoImageThere.Message)
 }
 

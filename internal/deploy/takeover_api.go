@@ -40,6 +40,9 @@ var (
 	textNoRepo    = core.T(
 		"Its repository could not be connected, so it goes on as the image it is now. For new versions, make it again from its repository.",
 		"Deposu bağlanamadı, bu yüzden şimdiki imajıyla devam eder. Yeni sürümler için onu deposundan yeniden oluşturun.")
+	textNoFile = core.T(
+		"Its repository could not be connected and its compose file could not be read, so it cannot come along.",
+		"Deposu bağlanamadı ve compose dosyası okunamadı, bu yüzden gelemez.")
 	textTakeInterrupted = core.T(
 		"Gocker was restarted before anything was stopped. The old panel goes on as before; you can start again.",
 		"Hiçbir şey durdurulmadan önce Gocker yeniden başladı. Eski panel eskisi gibi çalışıyor; yeniden başlayabilirsiniz.")
@@ -166,7 +169,7 @@ func (s *Service) readOld(ctx context.Context, b takeBody) (reading, error) {
 		return r, err
 	}
 	r.notes, r.all = res.Notes, movein.OnServer(res.Items, r.old, r.svc)
-	return r, nil
+	return r, movein.Settle(ctx, n, r.all)
 }
 
 func (s *Service) lookTakeover(c *gin.Context) {
@@ -197,7 +200,7 @@ func (s *Service) lookTakeover(c *gin.Context) {
 		v := gin.H{
 			"id": h.ID, "kind": h.Kind, "name": h.Name, "project": h.Project, "environment": h.Environment, "from": cmpFrom(h.Item),
 			"variables": len(h.Env), "volumes": len(h.Copies), "size": size, "domains": domains,
-			"notes": notNil(h.Notes), "reaches": notNil(h.Reaches), "blocked": nil,
+			"notes": notNil(h.Notes), "reaches": notNil(h.Reaches), "blocked": nil, "idle": h.Idle(),
 		}
 		if !h.Blocked.IsZero() {
 			v["blocked"] = h.Blocked
@@ -314,7 +317,7 @@ func (s *Service) startTakeover(c *gin.Context) {
 	needed := int64(0)
 	for _, h := range r.all {
 		i := &takeItem{ID: h.ID, Kind: h.Kind, Name: h.Name, Project: h.Project, Status: itemWaiting, Notes: []core.Text{}, Domains: []takeDomain{},
-			Main: h.Main, Adopt: h.Adopt, Copies: h.Copies, Old: []oldPart{}}
+			Main: h.Main, Adopt: h.Adopt, Built: h.Built, Copies: h.Copies, Old: []oldPart{}}
 		ch, chosen := choice[h.ID]
 		switch {
 		case !chosen || !h.Blocked.IsZero():

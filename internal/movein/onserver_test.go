@@ -394,6 +394,31 @@ func TestStackAndPreviews(t *testing.T) {
 	}
 }
 
+func TestPortThatNobodyWroteDown(t *testing.T) {
+	ports := func(of ...int) func(*core.Neighbor) {
+		return func(n *core.Neighbor) {
+			n.Ports = append(n.Ports, core.NeighborPort{Port: 53, Protocol: "udp"})
+			for _, p := range of {
+				n.Ports = append(n.Ports, core.NeighborPort{Port: p, Protocol: "tcp"})
+			}
+		}
+	}
+	part := func(name string) func(*core.Neighbor) {
+		return labels("com.docker.compose.project", uuid, "com.docker.compose.service", name)
+	}
+	s := &oldServer{all: []core.Neighbor{box("web-"+uuid, "nginx", part("web"), ports(443, 80)), box("api-"+uuid, "x", part("api"), ports(3000))}}
+	i := composeItem(Coolify, uuid, core.SourceCompose, "services: {web: {image: nginx}, api: {image: x}}\n")
+	i.App.Web, i.App.Port, i.App.Compose.Service = true, 0, "web"
+	i.Domains = []core.Domain{{Host: "a.example.com", Service: "web"}, {Host: "b.example.com", Service: "api"}, {Host: "c.example.com", Service: "api", Port: 9000}}
+	h := one(t, i, s)
+	if h.App.Port != 80 || h.Domains[0].Port != 80 || h.Domains[1].Port != 3000 || h.Domains[2].Port != 9000 {
+		t.Errorf("port %d, domains %+v", h.App.Port, h.Domains)
+	}
+	if h.Idle() {
+		t.Error("it runs")
+	}
+}
+
 func TestAddressesFromLabels(t *testing.T) {
 	s := &oldServer{all: []core.Neighbor{box(uuid, "nginx", labels("traefik.enable", "true", "traefik.http.routers.a.rule", "Host(`a.example.com`) || Host(`b.example.com`)", "traefik.http.routers.a.entrypoints", "web",
 		"traefik.http.routers.s.rule", "Host(`a.example.com`)", "traefik.http.routers.s.tls", "true", "traefik.http.services.x.loadbalancer.server.port", "8080"))}}

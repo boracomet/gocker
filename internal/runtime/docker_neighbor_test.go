@@ -426,9 +426,15 @@ func TestAdoptPinnedImage(t *testing.T) {
 	sum := "@sha256:" + strings.Repeat("ab", 32)
 	id := s.moveIn("db", true, `{"Image":"sha256:pg","Config":{"Image":"docker.io/library/postgres:17","Cmd":["postgres","-c","x"]}}`)
 	s.pictures["sha256:pg"] = picture([]string{"gocker/x" + sum, "mirror.example.com/pg" + sum, "postgres" + sum}, nil, []string{"postgres"}, nil, nil)
-	ref, err := d.Adopt(bg, core.App{ID: "app_1", Slug: "db", Source: core.SourceTemplate}, id, "dep_1")
+	app := core.App{ID: "app_1", Slug: "db", Source: core.SourceTemplate, RunCmd: "postgres -c x"}
+	ref, err := d.Adopt(bg, app, id, "dep_1")
 	if err != nil || ref != "postgres"+sum {
 		t.Fatalf("%q %v", ref, err)
+	}
+	plain := s.moveIn("plain", true, `{"Image":"sha256:pg","Config":{"Image":"postgres:17","Cmd":["postgres"]}}`)
+	app.RunCmd = ""
+	if ref, err := d.Adopt(bg, app, plain, "dep_1"); err != nil || ref != "postgres"+sum {
+		t.Errorf("it starts as its image says: %q %v", ref, err)
 	}
 	if got := s.order("POST ", "DELETE "); len(got) != 0 {
 		t.Errorf("did %q", got)
@@ -440,6 +446,11 @@ func TestAdoptPinnedImage(t *testing.T) {
 	}
 	if got := pinnedName([]string{"mirror.example.com/pg" + sum}, "sha256:abc"); got != "mirror.example.com/pg"+sum {
 		t.Errorf("%q", got)
+	}
+	// Nobody else would know that it was started with a command of its own.
+	s.images["sha256:pg"] = &image{}
+	if ref, err := d.Adopt(bg, app, id, "dep_1"); err != nil || !strings.HasPrefix(ref, "gocker/db:adopted-") || !strings.Contains(s.bodies["POST /commit"], `"Cmd":["postgres","-c","x"]`) {
+		t.Errorf("%q %v with %s", ref, err, s.bodies["POST /commit"])
 	}
 }
 

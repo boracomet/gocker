@@ -44,7 +44,7 @@ func (h *Holding) lookAtFiles(ctx context.Context, e Engine) {
 		}
 		h.Volumes = slices.DeleteFunc(h.Volumes, func(v core.Volume) bool { return v.Path == c.From.Path })
 		note := noteFolder(c.From.Path, c.From.Source)
-		h.forget(core.Text{EN: note.EN})
+		h.forget(note)
 		if len(raw) > maxFile || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 			h.note(core.Tf("The file %s is too large or no text, so it stays behind.", "%s dosyası çok büyük ya da metin değil, bu yüzden geride kalır.", c.From.Path))
 			return true

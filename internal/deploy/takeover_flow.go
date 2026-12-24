@@ -55,7 +55,12 @@ func (s *Service) prepareTakeover(p *core.Principal, found movein.Found, all []m
 					slog.Warn("a repository of the old panel was not connected", "app", h.Name, "err", err)
 				}
 				if err != nil || (!note.IsZero() && h.Kind == movein.KindCompose) {
-					h.Item, repo = withoutRepo(h), ""
+					h, repo = withoutRepo(h), ""
+					_ = s.note(func(st *takeState) { // its files lie elsewhere now
+						if i := st.item(h.ID); i != nil {
+							i.Copies, i.Adopt, i.Built = h.Copies, h.Adopt, h.Built
+						}
+					})
 				}
 				if !note.IsZero() {
 					extra[h.ID] = note
@@ -142,19 +147,21 @@ func (s *Service) adoptRepo(ctx context.Context, p *core.Principal, i movein.Ite
 
 // withoutRepo keeps an app whose repository cannot be connected: its compose file is kept here instead, and one of a single
 // container goes on with the image it has.
-func withoutRepo(h movein.Holding) movein.Item {
-	i := h.Item
-	if i.Kind == movein.KindCompose {
-		i.Source, i.Compose.File = core.SourceCompose, ""
-		return i
+func withoutRepo(h movein.Holding) movein.Holding {
+	if h.Kind == movein.KindCompose {
+		if typed, ok := h.Typed(); ok {
+			return typed
+		}
+		h.Blocked = textNoFile
+		return h
 	}
 	for _, o := range h.Old {
 		if o.ID == h.Main {
-			i.Source, i.Image, i.App.BeforeCmd = core.SourceImage, o.Image, ""
-			i.Notes = append(slices.Clone(i.Notes), textNoRepo)
+			h.Source, h.Image, h.App.BeforeCmd, h.Built = core.SourceImage, o.Image, "", true
+			h.Notes = append(slices.Clone(h.Notes), textNoRepo)
 		}
 	}
-	return i
+	return h
 }
 
 func (st *takeState) item(id string) *takeItem {
@@ -188,7 +195,7 @@ func (s *Service) switchOver() {
 	var items []*takeItem
 	var panels, fronts []oldPart
 	if err := s.note(func(st *takeState) {
-		st.Phase, st.DownFrom = takeSwitching, cmp.Or(st.DownFrom, core.Now())
+		st.Phase, st.Touched = takeSwitching, true
 		for _, i := range st.Items {
 			if i.Status == itemFailed && i.Copied && i.AppID != "" { // it ran out of luck in an earlier run
 				i.Status = itemStarting
@@ -246,6 +253,7 @@ func (s *Service) bringData(ctx context.Context, n neighborhood, items []*takeIt
 	if err := rest(ctx, n, panels); err != nil { // first, so that it does not start its apps again
 		return err
 	}
+	_ = s.note(func(st *takeState) { st.DownFrom = cmp.Or(st.DownFrom, core.Now()) })
 	// Apps before their databases.
 	for _, databases := range []bool{false, true} {
 		if err := each(items, func(i *takeItem) error {
@@ -456,17 +464,19 @@ func (s *Service) giveBack(why *core.Text) {
 	stopped := false
 	if err := s.note(func(st *takeState) {
 		st.Phase, st.Error = takeReturning, cmp.Or(why, st.Error)
-		stopped = st.DownFrom > 0
+		stopped = st.Touched
 		items, panels, fronts = st.Items, st.Panels, st.Fronts
 	}); err != nil {
 		return
 	}
-	for _, i := range items {
-		if i.AppID == "" {
-			continue
-		}
-		s.taken.let(i.AppID, false)
-		s.stopTaken(ctx, i)
+	for _, databases := range []bool{false, true} {
+		_ = each(items, func(i *takeItem) error {
+			if i.AppID != "" && (i.Kind == movein.KindDatabase) == databases {
+				s.taken.let(i.AppID, false)
+				s.stopTaken(ctx, i)
+			}
+			return nil
+		})
 	}
 	s.o.Proxy.Yield(true)
 	var errs error
@@ -498,7 +508,7 @@ func (s *Service) giveBack(why *core.Text) {
 	}
 	_ = s.note(func(st *takeState) {
 		st.Phase, st.FinishedAt = takeReturned, core.Now()
-		if stopped && st.DownTo == 0 {
+		if st.DownFrom > 0 && st.DownTo == 0 {
 			st.DownTo = core.Now()
 		}
 		if st.Partly = errs != nil; st.Partly {
@@ -534,5 +544,23 @@ func (s *Service) stopTaken(ctx context.Context, i *takeItem) {
 	var known *core.Error
 	if err := s.Stop(ctx, i.AppID); err != nil && !(errors.As(err, &known) && known.Code == errNotDeployed.Code) {
 		slog.Warn("an app was not stopped for the way back", "app", i.AppID, "err", err)
+	}
+	// An earlier version may still be finishing its last requests.
+	app, err := s.st.App(ctx, i.AppID)
+	if err != nil {
+		return // it never got that far
+	}
+	drv, err := s.driver(ctx, app.Place())
+	var all []core.Instance
+	if err == nil {
+		all, err = s.list(ctx, drv)
+	}
+	for _, in := range all {
+		if in.AppID == i.AppID {
+			err = errors.Join(err, s.halt(ctx, drv, in.ID, s.tm.dataGrace))
+		}
+	}
+	if err != nil {
+		slog.Warn("something of an app may still run after the way back", "app", i.AppID, "err", err)
 	}
 }

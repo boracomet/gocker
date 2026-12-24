@@ -68,7 +68,7 @@ export default async function takeover({ signal, refresh }) {
     const places = new Map(), rows = new Map();
     for (const i of items) { const p = [i.project, i.environment].filter(Boolean).join(' / '); places.set(p, [...(places.get(p) || []), i]); }
     const row = (i, n) => {
-      const id = `take${rows.size}-${n}`, r = { box: h('input', { type: 'checkbox', id, checked: !i.blocked, disabled: !!i.blocked, 'aria-describedby': id + 'd', onchange: count }) };
+      const id = `take${rows.size}-${n}`, r = { box: h('input', { type: 'checkbox', id, checked: !i.blocked && !i.idle, disabled: !!i.blocked, 'aria-describedby': id + 'd', onchange: count }) };
       rows.set(i, r);
       if (i.reaches.length && !i.blocked) {
         r.trust = h('input', { type: 'checkbox', onchange: count });

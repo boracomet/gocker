@@ -106,9 +106,16 @@ func (n neighbor) name() string { return strings.TrimPrefix(n.Name, "/") }
 type theirImage struct {
 	RepoDigests []string
 	Config      struct {
+		User, WorkingDir     string
 		Entrypoint, Cmd, Env []string
 		Labels               labels
 	}
+}
+
+// startsLike tells whether a container was started as its image says, without a command, user or folder of its own.
+func (n neighbor) startsLike(i theirImage) bool {
+	return slices.Equal(n.Config.Entrypoint, i.Config.Entrypoint) && slices.Equal(n.Config.Cmd, i.Config.Cmd) &&
+		n.Config.User == i.Config.User && n.Config.WorkingDir == i.Config.WorkingDir
 }
 
 // Neighbors lists the containers on this engine that this panel did not make, running or not.
