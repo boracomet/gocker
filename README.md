@@ -206,6 +206,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 |---|---|
 | `gocker` | run in this terminal |
 | `gocker service install` / `status` / `restart` / `uninstall` | run in the background and start with the machine |
+| `gocker service enable` / `disable` | start with the machine, or not; also in the panel under Settings, Panel |
 | `gocker setup-token` | show the first sign-in address again |
 | `gocker reset-password <email>`, `gocker disable-2fa <email>` | when somebody is locked out |
 | `gocker backup <file>`, `gocker restore <file>` | the panel's own data and encryption key |

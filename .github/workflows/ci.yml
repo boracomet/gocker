@@ -280,6 +280,7 @@ jobs:
           Wait-Panel
           $gocker = "$env:ProgramFiles\Gocker\gocker.exe"
           if ((& $gocker service status) -ne 'running') { throw 'the service is not running' }
+          if ((Get-Service gocker).StartType -ne 'Automatic') { throw 'a server starts Gocker with the machine' }
       - name: An update that does not start is undone, then uninstall
         shell: bash
         run: |
@@ -295,6 +296,17 @@ jobs:
           curl -fsS http://127.0.0.1:7878/healthz
           cp good/* dist/
           $sudo "$gocker" service uninstall
+      - name: A panel in a terminal becomes a service, then its automatic start is switched off
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then rm -rf "$PROGRAMFILES/Gocker" "$PROGRAMDATA/Gocker"; fi # of the steps before
+          GOCKER_SERVICE_TEST=1 go test -count=1 -timeout 8m -v -run TestRealStartup ./cmd/gocker
+      - name: The same for the whole machine
+        if: runner.os != 'Windows'
+        run: |
+          sudo rm -rf /var/lib/gocker /usr/local/bin/gocker # of the steps before
+          go test -c -o "$RUNNER_TEMP/startup.test" ./cmd/gocker
+          cd cmd/gocker && sudo env "PATH=$PATH" "GOFLAGS=-buildvcs=false" GOCKER_SERVICE_TEST=1 "$RUNNER_TEMP/startup.test" -test.timeout 8m -test.v -test.run TestRealStartup
       - name: Other Linux distributions
         if: runner.os == 'Linux'
         run: |
@@ -323,7 +335,13 @@ jobs:
             sh /dist/install.sh # new
             sh /dist/install.sh # update
             test "$(gocker service status)" = running
-            gocker healthcheck'
+            gocker healthcheck
+            rc-update show default | grep gocker
+            gocker service disable
+            if rc-update show default | grep gocker; then exit 1; fi
+            gocker service status 2>&1 | grep "service enable"
+            gocker service enable
+            rc-update show default | grep gocker'
 
   freebsd:
     name: Tests on FreeBSD
@@ -370,4 +388,13 @@ jobs:
             GOCKER_BASE_URL=http://127.0.0.1:48731 sh "$root/scripts/install.sh"
             i=0; until fetch -qo /dev/null http://127.0.0.1:7878/healthz; do i=$((i+1)); [ $i -lt 40 ] || exit 1; sleep 1; done
             /usr/local/bin/gocker service status
+            /usr/local/bin/gocker service disable
+            grep gocker_enable /etc/rc.conf
+            /usr/local/bin/gocker service stop
+            /usr/local/bin/gocker service start # also when it does not start with the machine
+            i=0; until fetch -qo /dev/null http://127.0.0.1:7878/healthz; do i=$((i+1)); [ $i -lt 40 ] || exit 1; sleep 1; done
+            /usr/local/bin/gocker service status 2>&1 | grep 'service enable'
+            /usr/local/bin/gocker service enable
+            /usr/local/bin/gocker service status 2>&1 | grep 'service disable'
             /usr/local/bin/gocker service uninstall
+            if grep gocker_enable /etc/rc.conf; then exit 1; fi

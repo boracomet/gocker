@@ -13,6 +13,7 @@ import logTargets from './logtargets.js';
 import assistants, { keyList, levels, lives, rights } from './assistants.js';
 import { moveCard } from './move.js';
 import { standbyCard } from './standby.js';
+import { startupCard } from './startup.js';
 import { possible, elsewhere, create, use } from '../passkey.js';
 
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
@@ -261,11 +262,12 @@ export default async function settings({ params, signal, refresh }) {
   }
 
   async function panelTab() {
-    const [address, sec, proxy, drivers, oidc, fresh, move, beside] = await Promise.all([newAddress(signal), get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal }), can('*') && get('/backups/move', { signal }), can('*') && get('/backups/standby', { signal })]);
+    const [address, sec, proxy, drivers, oidc, fresh, move, beside, begin] = await Promise.all([newAddress(signal), get('/settings/security', { signal }), get('/proxy', { signal }), get('/drivers', { signal }), get('/settings/oidc', { signal }), can('*') && get('/update', { signal }), can('*') && get('/backups/move', { signal }), can('*') && get('/backups/standby', { signal }), can('*') && get('/startup', { signal })]);
     const [came, leave] = move?.possible ? moveCard(move, signal) : [];
     return h('div', { class: 'stack-l' },
       came,
       fresh && versionCard(fresh),
+      begin && startupCard(begin, signal),
       card(t('Sign-in rules', 'Giriş kuralları'), form({ class: 'narrow', onsubmit: async (v) => { await put('/settings/security', { requireTwoFactor: v.requireTwoFactor, checkBreaches: v.checkBreaches, sessionDays: v.sessionDays }); toast(t('Saved', 'Kaydedildi')); await reloadMe(); refresh(); } }, field('requireTwoFactor', t('Who must use two-step sign-in', 'Kimler iki adımlı giriş kullanmak zorunda'), { value: sec.requireTwoFactor, options: [['off', t('nobody', 'kimse')], ['admins', t('owners and administrators', 'sahipler ve yöneticiler')], ['everyone', t('everybody', 'herkes')]] }), check('checkBreaches', t('Refuse passwords that leaked elsewhere', 'Başka yerlerde sızmış parolaları reddet'), sec.checkBreaches, t('Asks haveibeenpwned.com with only the first 5 characters of a scrambled form. The password itself never leaves this machine.', 'haveibeenpwned.com’a parolanın karıştırılmış halinin yalnızca ilk 5 karakteriyle sorulur. Parolanın kendisi bu makineden çıkmaz.')), field('sessionDays', t('Stay signed in for (days)', 'Oturum kaç gün açık kalsın'), { type: 'number', min: 1, max: 90, value: sec.sessionDays }))),
       card(t('Sign in with another account', 'Başka bir hesapla giriş'), provider(oidc)),
       addressCard(address, refresh),

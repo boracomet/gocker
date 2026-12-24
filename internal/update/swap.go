@@ -153,6 +153,14 @@ func writeSynced(name string, raw []byte) error {
 // Fresh reports whether this program is a new version that nobody has seen answering yet.
 func (g *Guard) Fresh() bool { return g.st != nil && g.st.Phase == pending }
 
+// Seen makes the update final before the panel hands over to another program that goes on with this version.
+func (g *Guard) Seen() error {
+	if !g.Fresh() {
+		return nil
+	}
+	return g.confirm()
+}
+
 // confirm makes the update final.
 func (g *Guard) confirm() error {
 	g.st.Phase = done

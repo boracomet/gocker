@@ -31,6 +31,7 @@ const (
   gocker                          start the panel (same as: gocker serve)
   gocker setup-token              show the address and code for the first sign-in
   gocker service install          run in the background and start with the machine
+  gocker service enable|disable   start with the machine, or not
   gocker service uninstall|start|stop|restart|status
   gocker reset-password <email>   give somebody a new password
   gocker disable-2fa <email>      turn off two-step sign-in for somebody who lost their phone
@@ -55,6 +56,7 @@ With a panel, here or on a server (gocker help <command> tells more):
   gocker                          paneli başlatır (gocker serve ile aynı)
   gocker setup-token              ilk giriş için adresi ve kodu gösterir
   gocker service install          arka planda çalıştırır, makineyle birlikte başlatır
+  gocker service enable|disable   makineyle birlikte açılsın ya da açılmasın
   gocker service uninstall|start|stop|restart|status
   gocker reset-password <e-posta> birine yeni parola verir
   gocker disable-2fa <e-posta>    telefonunu kaybeden birinin iki adımlı girişini kapatır
@@ -159,7 +161,7 @@ func run(args []string) error {
 	case "serve":
 		return serveOrService(ctx, cfg)
 	case "service":
-		a, err := arg("install|uninstall|start|stop|restart|status")
+		a, err := arg("install|uninstall|enable|disable|start|stop|restart|status")
 		if err != nil {
 			return err
 		}

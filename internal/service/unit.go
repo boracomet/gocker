@@ -95,6 +95,9 @@ func (u Unit) FreeBSD() string {
 . /etc/rc.subr
 
 name="gocker"
+rcvar="gocker_enable"
+load_rc_config $name
+: ${gocker_enable:="YES"}
 gocker_env="IS_DAEMON=1"
 pidfile="/var/run/gocker.pid"
 command="/usr/sbin/daemon"
