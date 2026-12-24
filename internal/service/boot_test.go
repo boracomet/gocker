@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // system is a service manager that remembers what it was told.
@@ -120,6 +121,34 @@ func TestBootOnFreeBSD(t *testing.T) {
 	s.ran = nil
 	if done, err := b.ByHand("start"); !done || err != nil || !slices.Equal(s.ran, []string{"service gocker onestart"}) {
 		t.Fatalf("%v %v after %q", done, err, s.ran)
+	}
+}
+
+// daemon(8) stays behind with the output of the command that started it.
+func TestByHandDoesNotWaitForTheService(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$2\" = onestart ] || { echo \"no $2\" >&2; exit 3; }\nsleep 20 &\necho $! > \"$0.pid\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "service"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	defer func() {
+		if pid, err := os.ReadFile(filepath.Join(bin, "service.pid")); err == nil {
+			_ = exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+		}
+	}()
+	begin := time.Now()
+	if done, err := (Boot{Platform: "freebsd"}).ByHand("start"); !done || err != nil {
+		t.Fatal(done, err)
+	}
+	if d := time.Since(begin); d > 10*time.Second {
+		t.Fatalf("it waited %v for the service to end", d)
+	}
+	if _, err := (Boot{Platform: "freebsd"}).ByHand("stop"); err == nil || !strings.Contains(err.Error(), "no onestop") {
+		t.Fatalf("the reason is missing: %v", err)
 	}
 }
 

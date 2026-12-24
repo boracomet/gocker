@@ -208,6 +208,21 @@ func (b Boot) ByHand(action string) (bool, error) {
 	if b.Platform != "freebsd" {
 		return false, nil
 	}
-	_, err := b.do("service", name, "one"+action)
-	return true, err
+	if b.run != nil {
+		_, err := b.run("service", name, "one"+action)
+		return true, err
+	}
+	// What this starts keeps the output open. With a pipe we would wait until Gocker ends, so it gets a file.
+	said, err := os.CreateTemp("", "gocker-*")
+	if err != nil {
+		return true, err
+	}
+	defer func() { _, _ = said.Close(), os.Remove(said.Name()) }()
+	c := exec.Command("service", name, "one"+action)
+	c.Stderr = said
+	if err := c.Run(); err != nil {
+		text, _ := os.ReadFile(said.Name())
+		return true, fmt.Errorf("service %s one%s: %w: %s", name, action, err, strings.TrimSpace(string(text)))
+	}
+	return true, nil
 }
