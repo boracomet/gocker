@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/engine"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/store"
 )
@@ -545,7 +546,7 @@ func (s *Service) prepare(c *gin.Context) {
 		s.wg.Go(func() {
 			ctx, cancel := context.WithTimeout(run, 20*time.Minute)
 			defer cancel()
-			err := v.link.run(ctx, prepareScript, j)
+			err := v.link.run(ctx, engine.Prepare, j)
 			if err != nil {
 				slog.Warn("server not prepared", "server", r.Name, "err", err)
 			}

@@ -190,24 +190,3 @@ func (f facts) noEngine(name string) *core.Error {
 	}
 	return offline("server_no_docker", core.Tf("Docker is not installed on the server %s yet.", "%s sunucusunda Docker henüz kurulu değil.", name))
 }
-
-// prepareScript installs Docker with its own installer where it is missing, starts it and lets the account use it.
-const prepareScript = `set -e
-export LC_ALL=C
-exec 2>&1
-if [ "$(id -u)" = 0 ]; then as=; else as="sudo -n"; fi
-if [ "$(uname -s)" != Linux ]; then echo "Install Docker Desktop on this system by hand."; exit 1; fi
-if ! command -v docker >/dev/null 2>&1; then
-  echo "Downloading Docker's installer from https://get.docker.com"
-  file=$(mktemp)
-  if command -v curl >/dev/null 2>&1; then curl -fsSL https://get.docker.com -o "$file"; else wget -qO "$file" https://get.docker.com; fi
-  $as sh "$file"
-  rm -f "$file"
-fi
-if command -v systemctl >/dev/null 2>&1; then $as systemctl enable --now docker; else $as service docker start || true; fi
-if [ -n "$as" ] && ! id -nG | tr ' ' '\n' | grep -qx docker; then
-  $as usermod -aG docker "$(id -un)"
-  echo "The account $(id -un) may use Docker now."
-fi
-echo "Done."
-`

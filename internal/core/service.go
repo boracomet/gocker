@@ -42,7 +42,14 @@ type DriverStatus struct {
 	Problem   Text   `json:"problem"` // plain words, only when not available
 	Fix       Text   `json:"fix"`     // what the person can do
 	HelpURL   string `json:"helpUrl"`
+	State     string `json:"state"` // why it is not available: EngineMissing, EngineStopped or "" for anything else
 }
+
+// What keeps a container engine from answering when nothing is wrong with it.
+const (
+	EngineMissing = "missing"
+	EngineStopped = "stopped"
+)
 
 // BuildRequest is the input of Driver.Build.
 type BuildRequest struct {

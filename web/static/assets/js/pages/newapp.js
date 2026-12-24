@@ -4,9 +4,10 @@ import { t, tx, bytes } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, choices, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
+import { engineBox } from '../engine.js';
 import { envEditor, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
 
-export default async function newapp({ query, signal }) {
+export default async function newapp({ query, signal, refresh }) {
   const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
   const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
@@ -15,7 +16,7 @@ export default async function newapp({ query, signal }) {
 
   function start() {
     fill(body,
-      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), h('p', null, tx(docker?.fix)), docker?.helpUrl && h('a', { href: docker.helpUrl, target: '_blank', rel: 'noopener' }, t('How to install it', 'Nasıl kurulur')), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
+      !docker?.available && h('div', null, note('warn', h('strong', null, tx(docker?.problem) || t('Docker was not found.', 'Docker bulunamadı.')), engineBox(docker, signal, refresh), from.process && h('p', null, t('You can still run your own code directly on this machine.', 'Kendi kodunuzu yine de doğrudan bu makinede çalıştırabilirsiniz.')))),
       choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
         { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub, GitLab or another Git server. New code goes online by itself.', "GitHub, GitLab ya da başka bir Git sunucusundan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
         { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
