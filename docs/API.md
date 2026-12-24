@@ -131,8 +131,8 @@ One panel can run apps on several machines. It reaches them by SSH with a key of
 | `POST /repos/many` *(repos.manage)* | `{accountId, fullNames: [string]}` or `{accountId, all: true}` → `{added: n, failed: [{fullName, error}]}` |
 | `POST /repos/:id/key` *(manage)* | a new deploy key; the old one stops working here at once → `{item}` |
 | `POST /repos/:id/key/check` *(manage)* | `{trust?: bool}` tries the key → `{item}`. The first check remembers the server's identity (`item.hostKey` is its fingerprint); `trust` accepts a new one after the server was set up again |
-| `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, auto: bool, help: Text}}`; `auto`: Gocker can create it by itself |
-| `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900 |
+| `GET /repos/:id` *(view)* | → `{item, webhook: {url, reachable: bool, auto: bool, help: Text}}`; `auto`: Gocker can create it by itself. With *manage*, `item.mayRead` names the private repositories that it may read as its submodules |
+| `PATCH /repos/:id` *(manage)* | `{pollSeconds}`: 0, 30, 60, 300, 900; `{mayRead: [repoId]}`: private repositories that this one may read as its Git submodules, which takes *manage* on each one that is added (400 `repo_not_yours`) → `{item}` |
 | `DELETE /repos/:id` *(manage)* | 409 `repo_in_use` |
 | `GET /repos/:id/branches` *(view)* | → `{items: [{name, sha}], defaultBranch}`, the main branch first |
 | `GET /repos/:id/inspect?branch=&dir=` *(use)* | → `{detected: "go"\|"node"\|…\|"", label, dockerfile: bool, port, buildCmd, runCmd, notes: [Text], compose: Outline\|null}`; `Outline`: `{file, services: [{name, image, ports}], service, port, variables: [string]}`, `service` and `port` are a guess at the part that answers visitors |

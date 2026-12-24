@@ -107,7 +107,7 @@ func (s *Service) checkoutAndScan(ctx context.Context, app core.App, sha *string
 	if app.Source == core.SourceUpload {
 		c, err = s.o.Code.Unpack(ctx, app.ID, dir, io.Discard)
 	} else {
-		c, err = s.o.Source.Checkout(ctx, app.RepoID, app.Branch, *sha, dir, io.Discard)
+		c, err = s.o.Source.Checkout(core.CodeOnly(ctx), app.RepoID, app.Branch, *sha, dir, io.Discard)
 	}
 	if err != nil {
 		return result{}, err

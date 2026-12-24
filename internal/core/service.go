@@ -148,6 +148,15 @@ type SourceFetcher interface {
 	Checkout(ctx context.Context, repoID, branch, sha, dir string, log io.Writer) (Commit, error)
 }
 
+type codeOnly struct{}
+
+// CodeOnly marks a download for somebody who reads the code but does not need the large files of the project, which
+// Git LFS keeps in another place.
+func CodeOnly(ctx context.Context) context.Context { return context.WithValue(ctx, codeOnly{}, true) }
+
+// IsCodeOnly tells whether a download was marked that way.
+func IsCodeOnly(ctx context.Context) bool { return ctx.Value(codeOnly{}) != nil }
+
 // CodeKeeper keeps the code that people send themselves, for apps without a repository.
 type CodeKeeper interface {
 	// Waiting tells whether this person sent it and no app uses it yet.

@@ -48,6 +48,9 @@ type bench struct {
 }
 
 func (b *bench) Checkout(ctx context.Context, repo, branch, sha, dir string, _ io.Writer) (core.Commit, error) {
+	if !core.IsCodeOnly(ctx) {
+		b.Error("a scan downloads the large files of the project")
+	}
 	b.mu.Lock()
 	if sha == "" {
 		sha = b.head

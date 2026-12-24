@@ -35,7 +35,7 @@ func (s *Service) Checkout(ctx context.Context, repoID, branch, sha, dir string,
 	}
 	say(log, core.Tf("Downloading %s, branch %s", "%s indiriliyor, dal %s", r.FullName, branch))
 	// Remember what the app starts from, before the download: a push that comes while it runs is then seen as a change.
-	c, note, err := s.download(ctx, r, branch, sha, dir, fullTree, func(head string) {
+	c, got, err := s.download(ctx, r, branch, sha, dir, fullTree, func(head string) {
 		if err := s.firstHead(context.WithoutCancel(ctx), r.ID, branch, head); err != nil {
 			logWarn("branch not recorded", r.ID, err)
 		}
@@ -53,18 +53,11 @@ func (s *Service) Checkout(ctx context.Context, repoID, branch, sha, dir string,
 	if log != nil {
 		_, _ = fmt.Fprintf(log, "  %s (%s)\n", c.Message, c.Author)
 	}
-	if note.submodules {
-		say(log, core.T(
-			"Note: this repository uses Git submodules. Gocker does not download them, so their folders are empty.",
-			"Not: bu depo Git alt modülleri (submodule) kullanıyor. Gocker onları indirmez, bu yüzden klasörleri boş kalır."))
-	}
-	if note.lfs {
-		say(log, core.T(
-			"Note: this repository keeps large files in Git LFS. Gocker does not download them; small placeholder files are in their place.",
-			"Not: bu depo büyük dosyaları Git LFS'te tutuyor. Gocker onları indirmez; yerlerinde küçük yer tutucu dosyalar bulunur."))
-	}
-	if note.hidden {
+	if got.note.hidden {
 		say(log, noteHidden)
+	}
+	if err := s.complete(ctx, r, got, dir, log); err != nil {
+		return core.Commit{}, err
 	}
 	return c, nil
 }
@@ -85,51 +78,69 @@ func say(log io.Writer, t core.Text) {
 	}
 }
 
+// piece is code from one repository, as it lies in the folder of a download.
+type piece struct {
+	dir  string // below that folder, "" for the project itself
+	url  string // its address; the ones of its submodules may be relative to it
+	sha  string
+	note treeNotes
+
+	// How it was read: through GitHub's API, or from a Git server.
+	github, token string
+	git           *gitHost
+}
+
 // download puts one commit into dir. Before the code is fetched, seen is told the newest commit of the
 // branch, or the wanted one when the newest did not have to be looked up.
-func (s *Service) download(ctx context.Context, r core.Repo, branch, sha, dir string, o treeOptions, seen func(head string)) (c core.Commit, note treeNotes, err error) {
+func (s *Service) download(ctx context.Context, r core.Repo, branch, sha, dir string, o treeOptions, seen func(head string)) (c core.Commit, p piece, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return c, note, errDiskWrite.With(err)
+		return c, p, errDiskWrite.With(err)
 	}
 	if list, err := os.ReadDir(dir); err != nil || len(list) > 0 {
-		return c, note, errors.Join(fmt.Errorf("checkout folder %s is not empty", dir), err)
+		return c, p, errors.Join(fmt.Errorf("checkout folder %s is not empty", dir), err)
 	}
 	token, git, err := s.reach(ctx, r)
 	if err != nil {
-		return c, note, err
+		return c, p, err
 	}
 	if r.Provider != providerGitHub {
-		c, note, err = git.clone(ctx, r.CloneURL, branch, sha, dir, seen)
+		c, note, err := git.clone(ctx, r.CloneURL, branch, sha, dir, seen)
 		s.noteAccount(ctx, r.AccountID, err)
-		return c, note, err
+		return c, piece{url: note.from, sha: c.SHA, note: note, git: git}, err
 	}
 	if token != "" {
 		if r, _, err = s.sameRepo(ctx, r, token); err != nil {
 			s.noteAccount(ctx, r.AccountID, err)
-			return c, note, err
+			return c, p, err
 		}
 	}
 	c, head, err := s.resolve(ctx, r, token, branch, sha)
 	if err != nil {
 		s.noteAccount(ctx, r.AccountID, err)
-		return c, note, err
+		return c, p, err
 	}
 	s.noteAccount(ctx, r.AccountID, nil)
 	seen(head)
+	note, err := s.unpackGitHub(ctx, token, r.FullName, c.SHA, dir, o)
+	return c, piece{url: githubURL(r.FullName), sha: c.SHA, note: note, github: r.FullName, token: token, git: s.git}, err
+}
+
+// unpackGitHub writes the files of one commit into dir, which must be empty.
+func (s *Service) unpackGitHub(ctx context.Context, token, full, sha, dir string, o treeOptions) (treeNotes, error) {
 	ctx, cancel := context.WithTimeout(ctx, downloadTime)
 	defer cancel()
-	body, err := s.gh.archive(ctx, token, r.FullName, c.SHA)
+	body, err := s.gh.archive(ctx, token, full, sha)
 	if err != nil {
-		return c, note, err
+		return treeNotes{}, err
 	}
 	defer body.Close()
 	quiet := time.AfterFunc(stallTime, cancel)
 	defer quiet.Stop()
-	note, err = extract(&alive{r: body, t: quiet}, dir, o)
+	note, err := extract(&alive{r: body, t: quiet}, dir, o)
 	if err != nil && errors.Is(context.Cause(ctx), context.Canceled) && errors.Is(err, errTreeDamaged) {
 		err = errTreeDamaged.With(errors.New("canceled, or no data for a minute"))
 	}
-	return c, note, err
+	return note, err
 }
 
 // alive postpones the stall timer whenever data arrives.

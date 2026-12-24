@@ -196,7 +196,7 @@ export default async function repos({ params, query, signal, refresh }) {
 }
 
 async function one(id, signal, refresh) {
-  const [{ item: r, webhook }, apps] = await Promise.all([get('/repos/' + id, { signal }), get('/apps', { signal })]);
+  const [{ item: r, webhook }, apps, all] = await Promise.all([get('/repos/' + id, { signal }), get('/apps', { signal }), get('/repos', { signal })]);
   const mine = apps.items.filter((a) => a.repoId === id), manage = r.level === 'manage';
   const look = async () => {
     const x = await post(`/repos/${id}/check`), names = x.moved.map((m) => m.branch).join(', ');
@@ -231,8 +231,19 @@ async function one(id, signal, refresh) {
       manage ? form({ class: 'narrow', onsubmit: async (v) => { await patch('/repos/' + id, { pollSeconds: Number(v.pollSeconds) }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, field('pollSeconds', t('Look every', 'Bakma aralığı'), { value: r.pollSeconds, options: [[30, t('30 seconds', '30 saniye')], [60, t('minute', '1 dakika')], [300, t('5 minutes', '5 dakika')], [900, t('15 minutes', '15 dakika')], [0, t('never', 'hiç bakma')]] })) : null,
       h('div', { class: 'stack-s' }, h('h3', null, t('Instant (webhook)', 'Anında (webhook)')), h('p', { class: 'muted' }, tx(webhook.help)), manage && (r.webhookOn ? h('div', { class: 'row' }, status('ok', t('On', 'Açık')), btn(t('Turn off', 'Kapat'), hookOff, { kind: 's' })) : webhook.reachable && h('div', { class: 'row' }, webhook.auto && btn(t('Turn on', 'Aç'), async () => { await post(`/repos/${id}/webhook`); refresh(); }, { kind: 's' }), btn(t('Set up by hand', 'Elle kur'), hookByHand, { kind: webhook.auto ? 's quiet' : 's' })))))),
     r.ready && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Apps from this code', 'Bu koddan çıkan uygulamalar'))), mine.length ? h('div', { class: 'list' }, mine.map((a) => h('a', { href: '#/apps/' + a.id }, h('strong', { class: 'grow' }, a.name), h('span', { class: 'muted small' }, a.branch), icon('next')))) : h('p', { class: 'muted', style: 'padding:.6rem 1.25rem 1.25rem' }, t('None yet.', 'Henüz yok.'))),
+    r.ready && manage && partsCard(r, all.items.filter((x) => x.id !== id && x.ready && (x.level === 'manage' || (r.mayRead || []).includes(x.id))), refresh),
     manage && card(t('Remove this repository', 'Bu depoyu kaldır'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Nothing changes on the Git server.', 'Git sunucusunda hiçbir şey değişmez.')), btn(t('Remove', 'Kaldır'), async () => { if (!await confirm(t('Remove this repository?', 'Bu depo kaldırılsın mı?'), t('You can add it again at any time.', 'İstediğiniz zaman yeniden ekleyebilirsiniz.'), t('Remove', 'Kaldır'), { danger: true })) return; await del('/repos/' + id); location.hash = '#/repos'; }, { kind: 'danger', icon: 'trash' }))),
   ];
+}
+
+// partsCard lets this repository read other private ones that are part of it.
+function partsCard(r, others, refresh) {
+  const may = r.mayRead || [], shown = others.filter((x) => x.private || x.publicKey || may.includes(x.id));
+  return card(t('Private submodules', 'Özel alt modüller'), h('div', { class: 'stack' },
+    h('p', { class: 'muted' }, t('If this code includes other repositories (Git submodules), public ones are downloaded by themselves. Choose the private ones it may read. Everybody who can change this code can then use what is in them.', 'Bu kod başka depoları içeriyorsa (Git alt modülü), herkese açık olanlar kendiliğinden indirilir. Okuyabileceği özel depoları seçin. Bu kodu değiştirebilen herkes o depolardaki kodu da kullanabilir.')),
+    shown.length ? h('details', { open: may.length > 0 }, h('summary', null, may.length ? t(may.length === 1 ? '1 chosen' : '{0} chosen', '{0} depo seçildi', may.length) : t('Choose repositories', 'Depo seç')),
+      form({ onsubmit: async (v) => { await patch('/repos/' + r.id, { mayRead: shown.filter((x) => v[x.id]).map((x) => x.id) }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, shown.map((x) => check(x.id, x.fullName, may.includes(x.id)))))
+      : h('p', { class: 'small muted' }, t('There is no other private repository yet. Connect it on the page “Code” first.', 'Henüz başka özel depo yok. Önce onu “Kodlar” sayfasında bağlayın.'))));
 }
 
 // keyCard helps to add the key of a repository with an SSH address on its server.

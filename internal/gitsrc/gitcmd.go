@@ -81,55 +81,22 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	meta := filepath.Join(dir, ".git")
-	run := gitRun{bin: bin, dir: dir, env: g.gitEnv(meta)}
-	place, overSSH := splitSSH(refs.URL)
-	if overSSH {
-		more, err := g.sshEnv(place)
-		if err != nil {
-			return fail(err)
-		}
-		run.conf, run.env = gitConfig(nil, nil), append(run.env, more...)
-	} else {
-		u, err := url.Parse(refs.URL)
-		if err != nil {
-			return fail(err)
-		}
-		ips, err := g.resolvePublic(ctx, u.Hostname())
-		if err != nil {
-			return fail(hostError(u.Hostname(), err))
-		}
-		run.conf = gitConfig(u, ips)
-	}
 	defer func() {
-		if rerr := os.RemoveAll(meta); err == nil && rerr != nil {
+		if rerr := os.RemoveAll(filepath.Join(dir, ".git")); err == nil && rerr != nil {
 			c, note, err = fail(errDiskWrite.With(rerr))
 		}
 	}()
-	if !overSSH && (!g.allowPrivate || g.secret != "") { // over SSH, our own stand-in checks where it goes
-		// Older versions ignore http.curloptResolve and would look the name up again, past our check.
-		if v, err := run.output(ctx, "version"); err != nil || !gitKnowsResolve(v) {
-			return fail(errOldGit.With(errors.Join(errors.New(oneLine(v, 80)), err)))
-		}
+	run, err := g.prepare(ctx, bin, refs.URL, dir, len(head) == 64)
+	if err != nil {
+		return fail(err)
 	}
-	setup := []string{"init", "--quiet", "--template="}
-	if len(head) == 64 { // the repository uses SHA-256; both sides must agree
-		setup = append(setup, "--object-format=sha256")
-	}
-	if _, err := run.output(ctx, setup...); err != nil {
-		return fail(failed(ctx, err))
-	}
-	if err := keepSizes(meta); err != nil {
-		return fail(errDiskWrite.With(err))
-	}
-	const ref = "refs/gocker/head"
 	fetch := func(depth int) error {
-		return run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--depth="+strconv.Itoa(depth), "--", refs.URL, "+"+headsPrefix+branch+":"+ref)
+		return run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--depth="+strconv.Itoa(depth), "--", refs.URL, "+"+headsPrefix+branch+":"+headRef)
 	}
 	if err := fetch(1); err != nil {
 		return fail(failed(ctx, err))
 	}
-	got, err := run.output(ctx, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	got, err := run.output(ctx, "rev-parse", "--verify", "--end-of-options", headRef+"^{commit}")
 	if err != nil {
 		return fail(failed(ctx, err))
 	}
@@ -141,29 +108,21 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 		if err := fetch(olderCommit); err != nil {
 			return fail(failed(ctx, err))
 		}
-		_, err := run.output(ctx, "merge-base", "--is-ancestor", sha, ref)
-		if _, serr := os.Stat(filepath.Join(meta, "shallow")); err != nil && serr == nil {
+		_, err := run.output(ctx, "merge-base", "--is-ancestor", sha, headRef)
+		if _, serr := os.Stat(filepath.Join(dir, ".git", "shallow")); err != nil && serr == nil {
 			// It may only be older than what we have: fetch the whole history before saying it is gone.
-			if err := run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--unshallow", "--", refs.URL, "+"+headsPrefix+branch+":"+ref); err != nil {
+			if err := run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--unshallow", "--", refs.URL, "+"+headsPrefix+branch+":"+headRef); err != nil {
 				return fail(failed(ctx, err))
 			}
-			_, err = run.output(ctx, "merge-base", "--is-ancestor", sha, ref)
+			_, err = run.output(ctx, "merge-base", "--is-ancestor", sha, headRef)
 		}
 		if err != nil {
 			return fail(errCommitGone(sha, branch).With(err))
 		}
 	}
-	links, small, note, err := run.inspectTree(ctx, sha)
-	if err != nil {
-		return fail(failed(ctx, err))
-	}
-	if _, err := run.output(ctx, "checkout", "--quiet", "--detach", "--force", sha); err != nil {
-		return fail(failed(ctx, err))
-	}
-	if err := checkLinks(dir, links); err != nil {
+	if note, err = run.put(ctx, sha, fullTree); err != nil {
 		return fail(err)
 	}
-	note.lfs = hasPointer(dir, small)
 	info, err := run.output(ctx, "log", "-1", "--no-show-signature", "--format=%an%x00%at%x00%s", sha)
 	if err != nil {
 		return fail(failed(ctx, err))
@@ -173,7 +132,107 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 		at, _ := strconv.ParseInt(f[1], 10, 64)
 		c.Author, c.At, c.Message = oneLine(f[0], 100), millis(time.Unix(at, 0)), oneLine(f[2], 200)
 	}
+	note.from = refs.URL
 	return c, note, nil
+}
+
+const headRef = "refs/gocker/head" // where a fetched commit is kept while its files are written
+
+// cloneAt downloads a commit that is known by its number alone, which is how a project names its submodules.
+func (g *gitHost) cloneAt(ctx context.Context, repoURL, sha, dir string, o treeOptions) (note treeNotes, err error) {
+	bin, err := g.findGit()
+	if err != nil {
+		return note, err
+	}
+	refs, err := g.refs(ctx, repoURL, "main") // for the final address; it does not matter whether there is such a branch
+	if err != nil {
+		return note, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	defer func() {
+		if rerr := os.RemoveAll(filepath.Join(dir, ".git")); err == nil && rerr != nil {
+			err = errDiskWrite.With(rerr)
+		}
+	}()
+	run, err := g.prepare(ctx, bin, refs.URL, dir, len(sha) == 64)
+	if err != nil {
+		return note, err
+	}
+	get := func(args ...string) error {
+		return run.fetch(ctx, append([]string{"fetch", "--quiet", "--no-tags", "--no-recurse-submodules"}, args...)...)
+	}
+	if err := get("--depth=1", "--", refs.URL, "+"+sha+":"+headRef); errors.Is(err, errTreeTooBig) {
+		return note, err
+	} else if err != nil {
+		// Older servers only give out what a branch or a tag points to, together with everything before it.
+		if err := get("--", refs.URL, "+"+headsPrefix+"*:refs/gocker/b/*", "+refs/tags/*:refs/gocker/t/*"); err != nil {
+			return note, failed(ctx, err)
+		}
+		if _, err := run.output(ctx, "cat-file", "-e", sha+"^{commit}"); err != nil {
+			return note, errPartGone(sha).With(err)
+		}
+	}
+	note, err = run.put(ctx, sha, o)
+	note.from = refs.URL
+	return note, err
+}
+
+// prepare makes the folder dir ready for downloads from one address, which must be the final one.
+func (g *gitHost) prepare(ctx context.Context, bin, repoURL, dir string, longIDs bool) (run gitRun, err error) {
+	meta := filepath.Join(dir, ".git")
+	run = gitRun{bin: bin, dir: dir, env: g.gitEnv(meta)}
+	place, overSSH := splitSSH(repoURL)
+	if overSSH {
+		more, err := g.sshEnv(place)
+		if err != nil {
+			return run, err
+		}
+		run.conf, run.env = gitConfig(nil, nil), append(run.env, more...)
+	} else {
+		u, err := url.Parse(repoURL)
+		if err != nil {
+			return run, err
+		}
+		ips, err := g.resolvePublic(ctx, u.Hostname())
+		if err != nil {
+			return run, hostError(u.Hostname(), err)
+		}
+		run.conf = gitConfig(u, ips)
+	}
+	if !overSSH && (!g.allowPrivate || g.secret != "") { // over SSH, our own stand-in checks where it goes
+		// Older versions ignore http.curloptResolve and would look the name up again, past our check.
+		if v, err := run.output(ctx, "version"); err != nil || !gitKnowsResolve(v) {
+			return run, errOldGit.With(errors.Join(errors.New(oneLine(v, 80)), err))
+		}
+	}
+	setup := []string{"init", "--quiet", "--template="}
+	if longIDs { // the repository uses SHA-256; both sides must agree
+		setup = append(setup, "--object-format=sha256")
+	}
+	if _, err := run.output(ctx, setup...); err != nil {
+		return run, failed(ctx, err)
+	}
+	if err := keepSizes(meta); err != nil {
+		return run, errDiskWrite.With(err)
+	}
+	return run, nil
+}
+
+// put writes the files of a commit that was fetched, after a look at how many and how big they are.
+func (r gitRun) put(ctx context.Context, sha string, o treeOptions) (treeNotes, error) {
+	links, small, note, err := r.inspectTree(ctx, sha, o)
+	if err != nil {
+		return treeNotes{}, failed(ctx, err)
+	}
+	if _, err := r.output(ctx, "checkout", "--quiet", "--detach", "--force", sha); err != nil {
+		return treeNotes{}, failed(ctx, err)
+	}
+	if err := checkLinks(r.dir, links); err != nil {
+		return treeNotes{}, err
+	}
+	note.pointers = pointersIn(r.dir, small)
+	return note, nil
 }
 
 // gitKnowsResolve reads the answer of "git version", e.g. "git version 2.39.5 (Apple Git-154)".
@@ -328,7 +387,7 @@ func packSize(dir string) (n int64) {
 
 // inspectTree reads the file list of a commit before anything is written, so a small download
 // that unpacks to something huge is refused in time. It returns the links, and files that may be LFS pointers.
-func (r gitRun) inspectTree(ctx context.Context, sha string) (links, small []string, note treeNotes, err error) {
+func (r gitRun) inspectTree(ctx context.Context, sha string, o treeOptions) (links, small []string, note treeNotes, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var errs capped
@@ -341,7 +400,7 @@ func (r gitRun) inspectTree(ctx context.Context, sha string) (links, small []str
 	if err := cmd.Start(); err != nil {
 		return nil, nil, note, err
 	}
-	links, small, note, err = readTree(out)
+	links, small, note, err = readTree(out, o)
 	if err != nil {
 		cancel() // it may still be writing
 		_ = cmd.Wait()
@@ -355,9 +414,8 @@ func (r gitRun) inspectTree(ctx context.Context, sha string) (links, small []str
 
 // readTree parses "<mode> <type> <id> <size>\t<path>\0" records. Git stores a folder once however often it
 // is used, so a tiny repository can hold very many and very long paths: both are limited.
-func readTree(r io.Reader) (links, small []string, note treeNotes, err error) {
+func readTree(r io.Reader, o treeOptions) (links, small []string, note treeNotes, err error) {
 	b := bufio.NewReaderSize(r, 64<<10)
-	var total int64
 	files, names := 0, 0
 	for n := 0; ; n++ {
 		rec, err := b.ReadSlice(0)
@@ -378,23 +436,27 @@ func readTree(r io.Reader) (links, small []string, note treeNotes, err error) {
 		if len(name) > maxPath {
 			return nil, nil, note, errBadName(string(name))
 		}
-		if names += len(name); n >= maxTreeEntries || names > maxTreeNames {
+		if names += len(name); n >= o.entries || names > maxTreeNames {
 			return nil, nil, note, errTreeTooBig
 		}
+		note.entries++
 		if f[1] == "tree" {
 			continue
 		}
 		files++
 		size, _ := strconv.ParseInt(f[3], 10, 64) // "-" for submodules
-		if total += size; total > maxTreeBytes {
+		if note.bytes += size; note.bytes > o.bytes {
 			return nil, nil, note, errTreeTooBig
 		}
 		switch {
 		case f[0] == "120000":
 			links = append(links, string(name))
-		case f[0] == "160000" || string(name) == ".gitmodules":
-			note.submodules = true
-		case size > 100 && size < 200 && len(small) < 2000: // the size of every LFS pointer
+		case f[0] == "160000":
+			if note.modules == nil {
+				note.modules = map[string]string{}
+			}
+			note.modules[string(name)] = f[2]
+		case size > 100 && size < 200 && len(small) < maxPointers: // the size of every LFS pointer
 			small = append(small, string(name))
 		}
 	}
@@ -415,22 +477,6 @@ func checkLinks(dir string, links []string) error {
 		}
 	}
 	return nil
-}
-
-func hasPointer(dir string, names []string) bool {
-	buf := make([]byte, len(lfsPrefix))
-	for _, name := range names {
-		f, err := os.Open(filepath.Join(dir, filepath.FromSlash(name)))
-		if err != nil {
-			continue
-		}
-		_, err = io.ReadFull(f, buf)
-		_ = f.Close()
-		if err == nil && bytes.Equal(buf, lfsPrefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // capped keeps the first 8 KB of a command's output.

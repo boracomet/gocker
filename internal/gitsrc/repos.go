@@ -64,6 +64,8 @@ type repoView struct {
 	PublicKey string `json:"publicKey,omitempty"` // to add on the Git server
 	HostKey   string `json:"hostKey,omitempty"`   // fingerprint of the server that was met
 	Ready     bool   `json:"ready"`               // false while the key was not checked
+
+	MayRead []string `json:"mayRead,omitempty"` // other repositories it may read as its submodules; only for whoever manages it
 }
 
 func (r repoRow) view(p *core.Principal) repoView {
@@ -112,13 +114,17 @@ func (s *Service) insertRepo(ctx context.Context, p *core.Principal, r core.Repo
 
 // removeRepo deletes a repository and the grants on it. A repository with apps is refused by the database.
 func (s *Service) removeRepo(ctx context.Context, id string) error {
-	return s.store.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id=?`, id); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM role_grants WHERE kind='repo' AND target_id=?`, id)
 		return err
 	})
+	if err == nil {
+		s.forgetLarge(id)
+	}
+	return err
 }
 
 func (s *Service) setHook(ctx context.Context, id string, on bool, remoteID, sealed, address string) error {

@@ -28,7 +28,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly |
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
-| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
+| `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
@@ -78,6 +78,14 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 7. The other copies of an app start one after the other before the switch, and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
+
+## Submodules and large files
+
+A checkout is completed before the app sees it. **Submodules** are read from `.gitmodules`: the commit comes from the tree, or from GitHub's API because its archives leave it out. Public ones are downloaded without any access. Whoever can write to a repository also writes its `.gitmodules`, so a private one is only read when somebody who manages both repositories chose it on the page of the project (`git.may_read` in the settings); the log says so instead of using another access silently. The deploy key of a project is tried on its own server, because only the owner of that server can have added it there. All submodules together count towards the limits of one project (1 GB, 200,000 files), and there are at most 100, five levels deep.
+
+**Git LFS** needs no program: Gocker asks the server for the files that the small placeholders name, compares each one with its SHA-256 and puts it in place. Access is only shown to the server of the repository, below its own address. One project gets up to 2 GB. Downloaded files stay in the folder `lfs/<repository>` (2 GB for all, the oldest go first), since many servers count what is downloaded; one repository never gets a file from the folder of another. `fetchinclude` and `fetchexclude` in `.lfsconfig` work, and so does `update = none` in `.gitmodules`.
+
+What cannot be had for a lasting reason stays empty, with a line in the log, so a project that worked without it still works. What failed for a passing reason stops the new version, and so do large files that were there for the version before: an app must not lose its pictures quietly.
 
 ## Previews of pull requests
 

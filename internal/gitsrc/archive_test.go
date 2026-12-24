@@ -19,10 +19,10 @@ func TestExtract(t *testing.T) {
 		file{name: "acme-blog-1/deep/er/main.go", body: "package main"},
 		file{name: "acme-blog-1/deep/link", kind: tar.TypeSymlink, link: "../run.sh"},
 		file{name: "acme-blog-1/hard", kind: tar.TypeLink, link: "acme-blog-1/run.sh"},
-		file{name: "acme-blog-1/.gitmodules", body: "x"},
-		file{name: "acme-blog-1/big.bin", body: string(lfsPrefix) + "\noid sha256:0"},
+		file{name: "acme-blog-1/deep/big.bin", body: pointerText(strings.Repeat("ab", 32), 5)},
+		file{name: "acme-blog-1/no.bin", body: string(lfsPrefix) + "oid sha256:0\nsize 5\n"},
 	)), dir, fullTree)
-	if err != nil || !note.submodules || !note.lfs {
+	if err != nil || len(note.pointers) != 1 || note.pointers[0] != (pointer{"deep/big.bin", strings.Repeat("ab", 32), 5}) || note.entries < 6 || note.bytes < 100 {
 		t.Fatalf("%+v, %v", note, err)
 	}
 	for name, want := range map[string]string{"run.sh": "echo hi", "deep/er/main.go": "package main", "hard": "echo hi"} {

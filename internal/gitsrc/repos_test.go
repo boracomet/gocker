@@ -158,7 +158,7 @@ func TestCheckoutFromGitHub(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
 		t.Error(err)
 	}
-	if !strings.Contains(log.String(), "submodules") || strings.Contains(log.String(), "shortlived") {
+	if !strings.Contains(log.String(), "Got version") || strings.Contains(log.String(), "Note") || strings.Contains(log.String(), "shortlived") {
 		t.Errorf("log: %s", &log)
 	}
 	// The branch is known now, so a push before the first check counts as a change.
