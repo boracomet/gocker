@@ -316,7 +316,7 @@ func (s *Service) resumeTakeover(ctx context.Context) {
 	}
 }
 
-// await waits until a version has got as far as it can by itself.
+// await waits until a version has got as far as it can by itself, and until its app takes the next request.
 func (s *Service) await(ctx context.Context, id string) (core.Deployment, error) {
 	tick := time.NewTicker(s.tm.healthTick)
 	defer tick.Stop()
@@ -328,7 +328,9 @@ func (s *Service) await(ctx context.Context, id string) (core.Deployment, error)
 		switch d.Status {
 		case core.DeployQueued, core.DeployBuilding, core.DeployStarting:
 		default:
-			return d, nil
+			if !s.working(d) {
+				return d, nil
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -336,4 +338,12 @@ func (s *Service) await(ctx context.Context, id string) (core.Deployment, error)
 		case <-tick.C:
 		}
 	}
+}
+
+// working tells whether the job of a version still holds its app: that ends a moment after its result is written down.
+func (s *Service) working(d core.Deployment) bool {
+	l := s.lane(d.AppID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return l.running != nil && l.running.id == d.ID
 }
