@@ -17,6 +17,7 @@ type createBody struct {
 	Source      string        `json:"source"`
 	Driver      string        `json:"driver"`
 	ServerID    string        `json:"serverId"` // "" = this machine
+	Environment string        `json:"environmentId"`
 	RepoID      string        `json:"repoId"`
 	UploadID    string        `json:"uploadId"` // with the source "upload"
 	Branch      string        `json:"branch"`
@@ -117,6 +118,9 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return d, core.ErrForbidden
 	}
 	if err := s.checkPlace(a.Driver, a.ServerID); err != nil {
+		return d, err
+	}
+	if err := s.place(ctx, p, a, b.Environment); err != nil {
 		return d, err
 	}
 	if a.Driver == core.DriverProcess && !a.HasCode() {

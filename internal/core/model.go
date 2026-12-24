@@ -29,39 +29,57 @@ const (
 
 // App is one thing Gocker keeps running.
 type App struct {
-	ID          string  `json:"id"`
-	Slug        string  `json:"slug"` // unique, DNS-safe; also its host name inside the Docker network
-	Name        string  `json:"name"`
-	Source      string  `json:"source"`
-	Driver      string  `json:"driver"`
-	ServerID    string  `json:"serverId"` // "" = this machine
-	RepoID      string  `json:"repoId"`
-	Branch      string  `json:"branch"`
-	RootDir     string  `json:"rootDir"` // folder inside the repository, "" for the top
-	BuildMethod string  `json:"buildMethod"`
-	Dockerfile  string  `json:"dockerfile"` // path inside RootDir
-	BuildCmd    string  `json:"buildCmd"`
-	RunCmd      string  `json:"runCmd"`
-	BeforeCmd   string  `json:"beforeCmd"` // runs once in a new version before it starts, "" = nothing
-	Image       string  `json:"image"`
-	TemplateID  string  `json:"templateId"`
-	Port        int     `json:"port"`       // port the app listens on; 0 = no port
-	Web         bool    `json:"web"`        // speaks HTTP: gets an address through the proxy
-	HealthPath  string  `json:"healthPath"` // "" = only check that the port opens
-	AutoDeploy  bool    `json:"autoDeploy"` // deploy when the branch moves
-	MemoryMB    int     `json:"memoryMb"`   // 0 = no limit
-	CPUMilli    int     `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
-	Tags        Tags    `json:"tags"`
-	FromFile    Covered `json:"fromFile"` // the settings that the live version takes from gocker.yaml in its code
-	NoIndex     bool    `json:"noIndex"`  // ask search engines to leave its pages out
-	Copies      int     `json:"copies"`   // how many times it runs, at least 1
-	Desired     string  `json:"desired"`  // running or stopped
-	CurrentID   string  `json:"currentDeploymentId"`
-	CreatedBy   string  `json:"createdBy"`
-	CreatedAt   int64   `json:"createdAt"`
-	UpdatedAt   int64   `json:"updatedAt"`
+	ID          string `json:"id"`
+	Slug        string `json:"slug"` // unique, DNS-safe; also its host name inside the Docker network
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Driver      string `json:"driver"`
+	ServerID    string `json:"serverId"` // "" = this machine
+	RepoID      string `json:"repoId"`
+	Branch      string `json:"branch"`
+	RootDir     string `json:"rootDir"` // folder inside the repository, "" for the top
+	BuildMethod string `json:"buildMethod"`
+	Dockerfile  string `json:"dockerfile"` // path inside RootDir
+	BuildCmd    string `json:"buildCmd"`
+	RunCmd      string `json:"runCmd"`
+	BeforeCmd   string `json:"beforeCmd"` // runs once in a new version before it starts, "" = nothing
+	Image       string `json:"image"`
+	TemplateID  string `json:"templateId"`
+	Port        int    `json:"port"`       // port the app listens on; 0 = no port
+	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
+	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
+	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
+	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
+	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
+	Tags        Tags   `json:"tags"`
+
+	EnvironmentID string  `json:"environmentId"` // "" = in no project
+	ProjectID     string  `json:"projectId"`     // the project of that environment
+	FromFile      Covered `json:"fromFile"`      // the settings that the live version takes from gocker.yaml in its code
+	NoIndex       bool    `json:"noIndex"`       // ask search engines to leave its pages out
+	Copies        int     `json:"copies"`        // how many times it runs, at least 1
+	Desired       string  `json:"desired"`       // running or stopped
+	CurrentID     string  `json:"currentDeploymentId"`
+	CreatedBy     string  `json:"createdBy"`
+	CreatedAt     int64   `json:"createdAt"`
+	UpdatedAt     int64   `json:"updatedAt"`
 
 	Compose Compose `json:"compose"` // only with DriverCompose
+}
+
+// Project keeps apps together that belong together. Each environment is one place where they run, such as the live one
+// and one for tests.
+type Project struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	CreatedAt    int64         `json:"createdAt"`
+	Environments []Environment `json:"environments"`
+}
+
+type Environment struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
 }
 
 // Compose is what an app of several containers has on top. Its Port is one of Service.

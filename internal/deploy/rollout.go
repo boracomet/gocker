@@ -142,7 +142,7 @@ func (r *rollout) prepare(ctx context.Context) (err error) {
 	if r.app, err = s.st.App(ctx, r.d.AppID); err != nil {
 		return err
 	}
-	if r.env, err = s.st.Env(ctx, r.app.ID); err != nil {
+	if r.env, err = s.st.StartEnv(ctx, r.app); err != nil {
 		return err
 	}
 	if r.vols, err = s.st.Volumes(ctx, r.app.ID); err != nil {
@@ -330,7 +330,7 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 	env, secrets := r.buildEnv()
 	mark := ""
 	if len(secrets) > 0 {
-		if mark, err = r.s.st.BuildSecretsMark(ctx, r.app.ID); err != nil {
+		if mark, err = r.s.st.BuildSecretsMark(ctx, r.app); err != nil {
 			return err
 		}
 	}

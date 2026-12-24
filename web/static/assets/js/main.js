@@ -13,6 +13,7 @@ export const go = (path) => { if (location.hash === '#' + path) route(); else lo
 const routes = [
   ['', 'home', null, 'home'],
   ['apps', 'apps', null, 'apps'], ['apps/new', 'newapp', 'apps.create', 'apps'], ['apps/:id', 'app', null, 'apps'], ['apps/:id/:tab', 'app', null, 'apps'], ['apps/:id/:tab/:sub', 'app', null, 'apps'],
+  ['projects', 'projects', null, 'apps'],
   ['repos', 'repos', null, 'repos'], ['repos/:id', 'repos', null, 'repos'],
   ['monitoring', 'monitoring', 'monitoring.view', 'monitoring'],
   ['sites', 'sites', null, 'sites'], ['sites/:tab', 'sites', null, 'sites'], ['sites/:tab/:id', 'sites', null, 'sites'],

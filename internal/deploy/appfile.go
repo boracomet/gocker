@@ -181,5 +181,16 @@ func (s *Service) writeFile(ctx context.Context, app core.App) (text string, hid
 	if err != nil {
 		return "", nil, err
 	}
-	return appfile.Write(app, f.WithEnv(env), vols)
+	given, err := s.st.GivenEnv(ctx, app.EnvironmentID)
+	if err != nil {
+		return "", nil, err
+	}
+	env = f.WithEnv(env)
+	text, hidden, err = appfile.Write(app, env, vols)
+	for _, v := range given { // another project would not have them
+		if !slices.ContainsFunc(env, func(o core.EnvVar) bool { return o.Key == v.Key }) {
+			hidden = append(hidden, v.Key)
+		}
+	}
+	return text, hidden, err
 }

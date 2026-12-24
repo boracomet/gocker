@@ -352,6 +352,30 @@ func TestSentCodeBecomesAnApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	read("two")
+
+	// A copy of the app has code of its own.
+	if err := b.s.Copy(ctx, "app_9", "app_2", "user_1"); code(err) != "code_missing" {
+		t.Error(err)
+	}
+	if err := b.s.Copy(ctx, "app_1", "app_2", "user_1"); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(t.TempDir(), "w")
+	if _, err := b.s.Unpack(ctx, "app_2", to, nil); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(filepath.Join(to, "index.html")); err != nil || string(text) != "two" {
+		t.Errorf("%q %v", text, err)
+	}
+	b.s.TidyUploads(ctx)
+	if list, err := os.ReadDir(dir); err != nil || len(list) != 2 {
+		t.Errorf("%v %v", list, err)
+	}
+	if err := b.db.DeleteApp(ctx, "app_2"); err != nil {
+		t.Fatal(err)
+	}
+	b.s.TidyUploads(ctx)
+	read("two")
 	if list, err := os.ReadDir(dir); err != nil || len(list) != 1 || !strings.HasPrefix(list[0].Name(), next.Item.ID) {
 		t.Errorf("%v %v", list, err)
 	}

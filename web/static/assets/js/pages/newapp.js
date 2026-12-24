@@ -7,9 +7,10 @@ import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
 import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
 import { sender, codeNotes } from '../send.js';
+import { allProjects, environmentField } from './projects.js';
 
 export default async function newapp({ query, signal, refresh }) {
-  const [drivers, repos, catalog, places] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items)]);
+  const [drivers, repos, catalog, places, projects] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items), allProjects(signal)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
   const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
   const body = h('div', { class: 'stack-l' });
@@ -31,6 +32,9 @@ export default async function newapp({ query, signal, refresh }) {
   // Where it runs is only a question when there is more than one machine.
   const machine = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
+  let into = query.get('in') || '';
+  const projectField = () => environmentField(projects, into, { onchange: (e) => { into = e.target.value; } });
+  const publish = (app) => post('/apps', { ...app, environmentId: into });
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
 
   function shelf(category) {
@@ -42,14 +46,14 @@ export default async function newapp({ query, signal, refresh }) {
     const draw = (f) => field('v_' + f.key, tx(f.label), { type: f.secret ? 'password' : 'text', autocomplete: 'off', value: f.default || '', help: tx(f.help) || (f.generated ? t('Leave it empty: Gocker makes a strong one.', 'Boş bırakın: Gocker güçlü bir değer üretir.') : ''), placeholder: f.generated ? t('made for you', 'sizin için üretilir') : '' });
     fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('h2', null, x.name), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
       const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
-      created(await post('/apps', { name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
-    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
+      created(await publish({ name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
+    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
   }
 
   function image() {
     const env = envEditor(), [port, web] = portAndWeb(80);
-    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await post('/apps', { name: v.name, source: 'image', image: v.image.trim(), serverId: at(v), port: v.port, web: v.web, env: env.get() })) },
-      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { maxlength: 60 }), machine(), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
+    fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card' }, h('h2', null, t('A container image', 'Bir konteyner imajı')), form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => created(await publish({ name: v.name, source: 'image', image: v.image.trim(), serverId: at(v), port: v.port, web: v.web, env: env.get() })) },
+      field('image', t('Image', 'İmaj'), { mono: true, placeholder: 'nginx:1.29', help: t('From Docker Hub, or a full address like ghcr.io/you/app:1.0. ', "Docker Hub'dan ya da ghcr.io/siz/uygulama:1.0 gibi tam adres. ") + publicOnly() }), field('name', t('Name', 'Ad'), { maxlength: 60 }), machine(), projectField(), port, web, h('details', null, h('summary', null, t('Variables', 'Değişkenler')), env.el))));
   }
 
   // A project of several containers: from a pasted file, or one that runs already.
@@ -75,11 +79,11 @@ export default async function newapp({ query, signal, refresh }) {
     const env = envEditor((outline.variables || []).map((key) => ({ key, value: '', secret: /PASS|SECRET|TOKEN|KEY/i.test(key) })));
     fill(body, back(t('Back', 'Geri'), () => compose(kept)), h('section', { class: 'card' }, h('h2', null, project ? t('Take over {0}', '{0} devralınsın', project.project) : t('A few details', 'Birkaç ayrıntı')), form({ class: 'narrow', label: project ? t('Take over', 'Devral') : t('Publish', 'Yayınla'), onsubmit: async (v) => {
       const service = v.composeService;
-      created(await post('/apps', { name: v.name, source: 'compose', serverId: kept.serverId || '', port: service ? v.port : 0, web: !!service, env: env.get(), compose: project ? { project: project.project, service } : { text, service, trusted: !!v.trusted } }));
+      created(await publish({ name: v.name, source: 'compose', serverId: kept.serverId || '', port: service ? v.port : 0, web: !!service, env: env.get(), compose: project ? { project: project.project, service } : { text, service, trusted: !!v.trusted } }));
     } },
       project ? note('info', h('strong', null, t('Its containers are started anew once, which takes some seconds.', 'Konteynerleri bir kez yeniden başlatılır, bu birkaç saniye sürer.')), h('p', null, t('Gocker keeps its own copy of the compose file; change it here from now on. Deleting the app later only makes Gocker forget it: the containers go on.', 'Gocker compose dosyasının kendi kopyasını saklar; bundan sonra onu burada değiştirin. Uygulamayı ileride silerseniz Gocker onu yalnızca unutur, konteynerler çalışmaya devam eder.')))
         : h('p', { class: 'muted' }, t('Found: {0}', 'Bulunanlar: {0}', outline.services.map((s) => s.name).join(', '))),
-      field('name', t('Name', 'Ad'), { value: project?.project, maxlength: 60 }), serviceFields(outline.services, outline.service, outline.port),
+      field('name', t('Name', 'Ad'), { value: project?.project, maxlength: 60 }), serviceFields(outline.services, outline.service, outline.port), projectField(),
       h('details', { open: outline.variables?.length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), h('p', { class: 'small muted' }, t('The compose file reads them as ${NAME}.', 'Compose dosyası bunları ${AD} biçiminde okur.')), env.el),
       !project && from.process && h('details', null, h('summary', null, t('Advanced', 'Gelişmiş')), trustBox(false)))));
   }
@@ -183,10 +187,10 @@ export default async function newapp({ query, signal, refresh }) {
     fill(o.into, o.above, told,
       form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
         const method = v.driver === 'process' ? 'command' : v.buildMethod;
-        if (v.driver === 'compose') return created(await post('/apps', { ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
-        created(await post('/apps', { ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
+        if (v.driver === 'compose') return created(await publish({ ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
+        created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
       } },
-      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, o.place, single, many, o.auto,
+      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, projectField(), o.place, single, many, o.auto,
       h('details', { open: env.get().length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     return now;
   }

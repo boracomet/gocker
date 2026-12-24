@@ -61,9 +61,11 @@ func (l *Level) UnmarshalText(b []byte) error {
 }
 
 const (
-	GrantApp  = "app"
-	GrantRepo = "repo"
-	GrantAny  = "*" // Grant.TargetID for "all of them"
+	GrantApp         = "app"
+	GrantRepo        = "repo"
+	GrantProject     = "project"
+	GrantEnvironment = "environment"
+	GrantAny         = "*" // Grant.TargetID for "all of them"
 )
 
 // Built-in role IDs. They cannot be edited or deleted.
@@ -74,10 +76,10 @@ const (
 	RoleViewer    = "viewer"    // sees every app and the monitoring page, changes nothing
 )
 
-// Grant gives a role a level on one app or repository.
-// A repository grant also covers every app that is deployed from it.
+// Grant gives a role a level on one app, repository, project or environment.
+// All but the first also cover every app that is deployed from it or lies in it.
 type Grant struct {
-	Kind     string `json:"kind"`     // "app" or "repo"
+	Kind     string `json:"kind"`     // "app", "repo", "project" or "environment"
 	TargetID string `json:"targetId"` // an ID or "*"
 	Level    Level  `json:"level"`
 }
@@ -130,11 +132,24 @@ func (p *Principal) AppLevel(appID, repoID string) Level {
 	return max(p.level(GrantApp, appID), p.level(GrantRepo, repoID))
 }
 
+// EnvironmentLevel is the access to one environment: the better of the grant on it and the one on its project.
+func (p *Principal) EnvironmentLevel(e Environment) Level {
+	return max(p.level(GrantEnvironment, e.ID), p.level(GrantProject, e.ProjectID))
+}
+
+// ProjectLevel is the access to a whole project.
+func (p *Principal) ProjectLevel(id string) Level { return p.level(GrantProject, id) }
+
+// GrantedOn is what the role gives on app a, whoever created it.
+func (p *Principal) GrantedOn(a App) Level {
+	return max(p.AppLevel(a.ID, a.RepoID), p.EnvironmentLevel(Environment{ID: a.EnvironmentID, ProjectID: a.ProjectID}))
+}
+
 // LevelOn is what this person may do with app a. Whoever created an app manages it, but only as long as their
 // role still lets them create such apps: otherwise a smaller role would take nothing away.
 func (p *Principal) LevelOn(a App) Level {
 	if p != nil && p.UserID != "" && a.CreatedBy == p.UserID && p.Can(CapAppsCreate) && (!a.OnMachine() || p.Can(CapHostRun)) {
 		return LevelManage
 	}
-	return p.AppLevel(a.ID, a.RepoID)
+	return p.GrantedOn(a)
 }

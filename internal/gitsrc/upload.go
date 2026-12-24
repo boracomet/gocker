@@ -313,27 +313,55 @@ func (s *Service) Give(ctx context.Context, uploadID, userID, appID string) erro
 	return err
 }
 
-// Unpack implements core.CodeKeeper.
-func (s *Service) Unpack(ctx context.Context, appID, dir string, log io.Writer) (core.Commit, error) {
-	var up Upload
-	var f *os.File
+// codeOf opens the code of an app.
+func (s *Service) codeOf(ctx context.Context, appID string) (up Upload, f *os.File, err error) {
 	for try := 0; ; try++ {
 		err := s.store.DB.QueryRowContext(ctx, `SELECT id, name, size, files FROM uploads WHERE app_id = ?`, appID).Scan(&up.ID, &up.Name, &up.Size, &up.Files)
 		if errors.Is(err, sql.ErrNoRows) {
-			return core.Commit{}, errCodeMissing
+			return up, nil, errCodeMissing
 		}
 		if err != nil {
-			return core.Commit{}, err
+			return up, nil, err
 		}
 		if f, _, err = openFile(s.uploadPath(up.ID)); err == nil {
-			break
+			return up, f, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return core.Commit{}, err
+			return up, nil, err
 		}
 		if try == 1 { // the first time newer code may just have taken its place
-			return core.Commit{}, errCodeMissing.With(err)
+			return up, nil, errCodeMissing.With(err)
 		}
+	}
+}
+
+// Copy implements core.CodeKeeper.
+func (s *Service) Copy(ctx context.Context, fromApp, toApp, userID string) error {
+	up, f, err := s.codeOf(ctx, fromApp)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	up.ID, up.CreatedAt = core.NewID("code"), s.now().UnixMilli()
+	s.arriving(up.ID, true)
+	defer s.arriving(up.ID, false)
+	if err = saveBody(s.uploadPath(up.ID), f); err == nil {
+		_, err = s.store.DB.ExecContext(ctx, `INSERT INTO uploads (id, app_id, name, size, files, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			up.ID, toApp, up.Name, up.Size, up.Files, userID, up.CreatedAt)
+	}
+	if err != nil {
+		if gone := os.Remove(s.uploadPath(up.ID)); !errors.Is(gone, fs.ErrNotExist) {
+			err = errors.Join(err, gone)
+		}
+	}
+	return err
+}
+
+// Unpack implements core.CodeKeeper.
+func (s *Service) Unpack(ctx context.Context, appID, dir string, log io.Writer) (core.Commit, error) {
+	up, f, err := s.codeOf(ctx, appID)
+	if err != nil {
+		return core.Commit{}, err
 	}
 	defer f.Close()
 	say(log, core.Tf("Unpacking %s, files: %d", "%s açılıyor, dosya sayısı: %d", up.Name, up.Files))

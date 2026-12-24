@@ -90,7 +90,7 @@ func (s *Service) openPart(ctx context.Context, appID string, d core.Domain) {
 			return err
 		}
 		if inst == nil || inst.Ports[net.JoinHostPort(d.Service, strconv.Itoa(d.Port))] == "" || s.direct(app) {
-			env, err := s.st.Env(ctx, app.ID)
+			env, err := s.st.StartEnv(ctx, app)
 			if err == nil {
 				err = s.addLiveSecrets(ctx, app.ID, env)
 			}

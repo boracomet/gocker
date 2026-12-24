@@ -142,6 +142,8 @@ type CodeKeeper interface {
 	Waiting(ctx context.Context, uploadID, userID string) error
 	// Give makes it the code of an app, in place of what the app had.
 	Give(ctx context.Context, uploadID, userID, appID string) error
+	// Copy gives another app the same code.
+	Copy(ctx context.Context, fromApp, toApp, userID string) error
 	// Unpack puts the code of an app into dir (created if missing).
 	Unpack(ctx context.Context, appID, dir string, log io.Writer) (Commit, error)
 	// TidyUploads removes what no app needs any more.

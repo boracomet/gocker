@@ -29,7 +29,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; code that people send themselves, kept in the folder `uploads` |
-| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, domains, redirects, crash watching |
+| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
@@ -90,5 +90,7 @@ Every panel writes a number (its turn) to its servers. When a panel moves to ano
 ## Access
 
 A person has one role. A role has panel-wide capabilities (`core.Cap`) and grants (`core.Grant`): a level (`view`, `use`, `manage`) on one app or repository, or on all. A repository grant also covers the apps deployed from it. An app or repository without at least `view` answers 404, not 403, so names do not leak (exception: notification channels, which whoever has `alerts.manage` chooses). Lists contain only what the role may see. Whoever created an app manages it while their role may still create such apps. `core.Principal.LevelOn` is the only place that decides this.
+
+A grant can also be on a project or on one of its environments; it covers the apps in it, also later ones, and `manage` opens its variables. So whoever moves an app into an environment needs *manage* there, and nobody can lose or gain an app by moving it without that right.
 
 Built-in roles: `owner`, `admin`, `developer`, `viewer` (seeded in `internal/store`). Only an owner may create, change or remove an owner. Nobody can hand out a capability or grant they do not have, or change their own role. The last owner cannot be removed or disabled.

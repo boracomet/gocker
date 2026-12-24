@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
 )
 
 // patchBody holds what can be changed later. Source, driver and repository stay as they were.
@@ -36,7 +38,8 @@ type patchBody struct {
 		Trusted *bool   `json:"trusted"`
 	} `json:"compose"`
 
-	Tags *[]string `json:"tags"`
+	Tags          *[]string `json:"tags"`
+	EnvironmentID *string   `json:"environmentId"` // "" takes the app out of its project
 }
 
 func set[T any](to *T, from *T) {
@@ -175,13 +178,23 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		return app, false, err
 	}
 	fields, needsDeploy := changes(old, app)
+	if b.EnvironmentID != nil {
+		other, err := s.replace(ctx, p, &app, *b.EnvironmentID)
+		if err != nil {
+			return app, false, err
+		}
+		needsDeploy = needsDeploy || other
+	}
+	if app.EnvironmentID != old.EnvironmentID {
+		fields = append(fields, "environment")
+	}
 	for _, name := range fields {
 		if old.FromFile.Has(name) {
 			return app, false, inAppFile(name)
 		}
 	}
 	if len(fields) > 0 {
-		if err := s.st.UpdateApp(ctx, app); err != nil {
+		if err := errors.Join(s.st.UpdateApp(ctx, app), s.st.SetAppEnvironment(ctx, id, app.EnvironmentID)); err != nil {
 			return app, false, err
 		}
 		s.o.Audit.Record(ctx, p, "app.update", "app", app.ID, map[string]any{"name": app.Name, "fields": fields})
@@ -195,7 +208,7 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 }
 
 func (s *Service) getEnv(c *gin.Context) {
-	app, _, ok := s.app(c, core.LevelManage)
+	app, p, ok := s.app(c, core.LevelManage)
 	if !ok {
 		return
 	}
@@ -204,17 +217,24 @@ func (s *Service) getEnv(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	for i := range env {
-		if env[i].Secret {
-			env[i].Value = ""
-		}
+	given, err := s.st.GivenEnv(c.Request.Context(), app.EnvironmentID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
 	}
 	f, err := s.versionFile(c.Request.Context(), app.CurrentID)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"items": env, "fromFile": f.WithEnv([]core.EnvVar{})})
+	to := []reaches{}
+	if app.CurrentID == "" {
+		if to, err = s.reaches(c.Request.Context(), p, app); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
+	httpx.OK(c, gin.H{"items": unseen(env), "reaches": to, "given": unseen(given), "fromFile": f.WithEnv([]core.EnvVar{})})
 }
 
 // errNoList stops a request that forgot its list. Read as an empty one it would delete everything.
@@ -269,15 +289,24 @@ func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, 
 	if err != nil {
 		return nil, err
 	}
-	before := map[string]core.EnvVar{}
-	for _, v := range old {
-		before[v.Key] = v
-	}
 	shared, err := s.sharedByKey(ctx)
 	if err != nil {
 		return nil, err
 	}
-	env := make([]core.EnvVar, 0, len(items))
+	env, changed, err := mergeEnv(p, old, items, shared)
+	if err != nil || len(changed) == 0 {
+		return nil, err
+	}
+	return changed, s.st.SetEnv(ctx, appID, env)
+}
+
+// mergeEnv makes the new list out of the old one and what somebody sent, and names the variables that are different.
+func mergeEnv(p *core.Principal, old []core.EnvVar, items []envItem, shared map[string]store.SharedVar) (env []core.EnvVar, changed []string, err error) {
+	before := map[string]core.EnvVar{}
+	for _, v := range old {
+		before[v.Key] = v
+	}
+	env = make([]core.EnvVar, 0, len(items))
 	for _, v := range items {
 		now := core.EnvVar{Key: v.Key, Secret: v.Secret}
 		was, known := before[v.Key]
@@ -289,7 +318,7 @@ func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, 
 		}
 		if now.Shared != "" {
 			if err := take(&now, shared, now.Shared == was.Shared || p.Can(core.CapSettings)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		if now.Build = was.Build; v.Build != nil {
@@ -303,12 +332,12 @@ func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, 
 		case known && was.Shared == "" && (v.Secret || !was.Secret):
 			now.Value = was.Value
 		default: // new, or a secret that would become readable
-			return nil, core.Bad("env", "missing_value", core.Tf("Please type the value of %s.", "Lütfen %s değişkeninin değerini yazın.", cut(v.Key, 40)))
+			return nil, nil, core.Bad("env", "missing_value", core.Tf("Please type the value of %s.", "Lütfen %s değişkeninin değerini yazın.", cut(v.Key, 40)))
 		}
 		env = append(env, now)
 	}
 	if err := checkEnv(env); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, v := range env {
 		if was, known := before[v.Key]; !known || was != v {
@@ -319,11 +348,8 @@ func (s *Service) saveEnv(ctx context.Context, p *core.Principal, appID string, 
 	for key := range before { // removed
 		changed = append(changed, key)
 	}
-	if len(changed) == 0 {
-		return nil, nil
-	}
 	slices.Sort(changed)
-	return changed, s.st.SetEnv(ctx, appID, env)
+	return env, changed, nil
 }
 
 func (s *Service) putVolumes(c *gin.Context) {

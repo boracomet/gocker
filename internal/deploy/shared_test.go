@@ -63,7 +63,7 @@ func TestSharedVariables(t *testing.T) {
 	}
 	is(mail, core.EnvVar{Key: "OWN", Value: "1"})
 
-	mark, err := w.st.BuildSecretsMark(bg, app.ID)
+	mark, err := w.st.BuildSecretsMark(bg, app)
 	w.must(err)
 	out := w.ok("owner", "PUT", "/variables/SMTP_PASS", `{"value":"second-secret","secret":true}`)
 	if got := item(out, "item", "used"); got != 1.0 {
@@ -71,7 +71,7 @@ func TestSharedVariables(t *testing.T) {
 	}
 	mail.Value = "second-secret"
 	is(mail, core.EnvVar{Key: "OWN", Value: "1"})
-	if next, err := w.st.BuildSecretsMark(bg, app.ID); err != nil || next == mark {
+	if next, err := w.st.BuildSecretsMark(bg, app); err != nil || next == mark {
 		t.Error("the build would keep the old secret", err)
 	}
 	refuse("owner", "DELETE", "/variables/SMTP_PASS", "", "in_use")

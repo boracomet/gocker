@@ -229,7 +229,7 @@ func (s *Service) fillCopies(ctx context.Context, r *repair) error {
 		s.mu.Unlock()
 		return nil
 	}
-	env, err := s.st.Env(ctx, r.app.ID)
+	env, err := s.st.StartEnv(ctx, r.app)
 	if err == nil {
 		err = s.addLiveSecrets(ctx, r.app.ID, env)
 	}

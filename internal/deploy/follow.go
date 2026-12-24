@@ -171,7 +171,11 @@ func (s *Service) followInstance(ctx context.Context, app core.App, id string, o
 
 // maskOf hides the secrets of an app. One that was changed is still in use, and in the log, until the next version is live.
 func (s *Service) maskOf(ctx context.Context, appID string) (*strings.Replacer, error) {
-	env, err := s.st.Env(ctx, appID)
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.st.StartEnv(ctx, app)
 	if err != nil {
 		return nil, err
 	}
