@@ -88,6 +88,7 @@ type Service struct {
 	ready chan struct{} // closed when the traces of an earlier run are cleaned up
 	slots chan struct{} // one per build that may run at the same time
 	hands chan struct{} // one per repair that may run at the same time
+	hauls chan struct{} // one per version on its way to another machine
 	wg    sync.WaitGroup
 
 	saving   sync.Mutex // one change of settings at a time, so that none undoes another
@@ -98,6 +99,8 @@ type Service struct {
 	lanes    map[string]*lane
 	down     map[string]core.Text       // drivers that do not answer, with the reason
 	draining map[string]bool            // instances that finish their last requests
+	silent   string                     // the drivers in down when the routes were made
+	roamed   time.Time                  // the last look at every machine
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
 	looks    map[string]look // what the last look at the change requests of an app found
@@ -128,6 +131,7 @@ func New(o Options) *Service {
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),
+		hauls:    make(chan struct{}, 2),
 		lanes:    map[string]*lane{},
 		down:     map[string]core.Text{},
 		draining: map[string]bool{},

@@ -129,7 +129,10 @@ type BuildsOn struct {
 	On string `json:"on"`
 }
 
-const BuildsOnPanel = "panel"
+const BuildsOnPanel = OnPanel
+
+// OnPanel names the panel's own machine where "" would say something else.
+const OnPanel = "panel"
 
 // DeployRequest asks for a new deployment.
 type DeployRequest struct {

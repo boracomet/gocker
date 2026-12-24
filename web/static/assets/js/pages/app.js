@@ -48,6 +48,7 @@ export default async function app({ params, signal, refresh }) {
   }, { wide: true });
   const running = a.desired === 'running', published = !!a.currentDeploymentId;
   const multi = a.driver === 'compose', kin = multi && !!a.compose.project; // kin: it ran before Gocker took it over
+  const spread = a.machines?.length > 1, copies = a.copies * (spread ? a.machines.length : 1); // spread: it runs on several machines
   const locked = (a.driver === 'process' || (multi && a.compose.trusted)) && !can('host.run'); // what it starts runs on the machine itself
   const lockedNote = () => note('info', multi ? t('This app may use the machine itself, so only people who may start programs there can change this. Ask an administrator.', 'Bu uygulama makinenin kendisini kullanabiliyor, bu yüzden bunu yalnızca orada program çalıştırabilen kişiler değiştirebilir. Bir yöneticiye sorun.') : t('This app runs directly on the machine, so only people who may start programs there can change this. Ask an administrator.', 'Bu uygulama doğrudan makinede çalışıyor, bu yüzden bunu yalnızca orada program çalıştırabilen kişiler değiştirebilir. Bir yöneticiye sorun.'));
 
@@ -102,8 +103,10 @@ export default async function app({ params, signal, refresh }) {
     const box = h('div');
     let stop;
     const show = (n) => { stop?.abort(); stop = new AbortController(); fill(box, draw('', AbortSignal.any([signal, stop.signal]), n)); };
-    show('1');
-    return h('div', { class: 'stack' }, h('div', { style: 'max-width:320px' }, field('copy', t('Copy', 'Kopya'), { value: '1', options: Array.from({ length: a.copiesUp }, (_, i) => [String(i + 1), t('Copy {0}', '{0}. kopya', i + 1)]), onchange: (e) => show(e.target.value) })), box);
+    const one = (n) => t('Copy {0}', '{0}. kopya', n), on = (m, n) => [`${n}&server=${encodeURIComponent(m.serverId || 'panel')}`, m.up > 1 ? `${tx(m.name)}, ${one(n).toLowerCase()}` : tx(m.name)];
+    const options = spread ? a.machines.flatMap((m) => Array.from({ length: m.up }, (_, i) => on(m, i + 1))) : Array.from({ length: a.copiesUp }, (_, i) => [String(i + 1), one(i + 1)]);
+    show(options[0][0]);
+    return h('div', { class: 'stack' }, h('div', { style: 'max-width:320px' }, field('copy', spread ? t('Machine', 'Makine') : t('Copy', 'Kopya'), { value: options[0][0], options, onchange: (e) => show(e.target.value) })), box);
   }
 
   async function inside() {
@@ -142,7 +145,8 @@ export default async function app({ params, signal, refresh }) {
           a.current && [h('dt', null, t('Live version', 'Yayındaki sürüm')), h('dd', null, h('a', { href: `${base}/versions/${a.current.id}` }, deployTitle(a.current)), h('div', { class: 'small muted' }, deployMeta(a.current)))],
           a.source === 'git' && [h('dt', null, t('New code', 'Yeni kod')), h('dd', null, a.autoDeploy ? t('Goes online by itself', 'Kendiliğinden yayına çıkar') : t('Waits for you to publish', 'Yayınlamanızı bekler'))],
           h('dt', null, t('Runs', 'Çalıştığı yer')), h('dd', null, multi ? (a.serverName ? t('in several containers on {0}', '{0} sunucusunda, birkaç konteynerde', a.serverName) : t('in several containers', 'birkaç konteynerde')) : a.driver !== 'docker' ? t('directly on this machine', 'doğrudan bu makinede') : a.serverName ? t('in a container on {0}', '{0} sunucusunda, konteynerde', a.serverName) : t('in a container', 'konteynerde')),
-          a.copies > 1 && [h('dt', null, t('Copies', 'Kopyalar')), h('dd', null, a.copiesUp >= a.copies || !running ? String(a.copies) : t('{0} of {1} ready', '{1} kopyanın {0} tanesi hazır', a.copiesUp, a.copies))])),
+          spread && [h('dt', null, t('Machines', 'Makineler')), h('dd', null, a.machines.map((m) => h('div', null, tx(m.name), !running ? null : m.away ? h('span', { class: 'muted' }, ' · ', t('does not answer', 'yanıt vermiyor')) : m.up < a.copies ? h('span', { class: 'muted' }, ' · ', t('getting ready', 'hazırlanıyor')) : null)))],
+          (a.copies > 1 || spread) && [h('dt', null, t('Copies', 'Kopyalar')), h('dd', null, a.copiesUp >= copies || !running ? String(copies) : t('{0} of {1} ready', '{1} kopyanın {0} tanesi hazır', a.copiesUp, copies))])),
       services,
       data.connection.length > 0 && card(t('Sign-in and connection', 'Giriş ve bağlantı bilgileri'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For your first sign-in, and for other apps on this panel that need to reach it.', 'İlk girişiniz ve bu panelde ona ulaşması gereken diğer uygulamalar için.')), h('dl', { class: 'kv' }, data.connection.map((c) => [h('dt', null, tx(c.label)), h('dd', { class: 'row', style: 'flex-wrap:nowrap' }, secretText(c))]))),
       manage && running && !a.web && a.port > 0 && card(t('Reach it from your own computer', 'Kendi bilgisayarınızdan bağlanın'), h('p', { class: 'muted', style: 'margin-bottom:.9rem' }, t('For DBeaver, TablePlus, psql and other programs. No port is opened to the internet: everything goes through this panel. You need the gocker program on that computer.', 'DBeaver, TablePlus, psql ve benzeri programlar için. İnternete port açılmaz, her şey bu panelin içinden geçer. O bilgisayarda gocker programı kurulu olmalı.')),
@@ -307,6 +311,22 @@ export default async function app({ params, signal, refresh }) {
     return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), ...(manage ? await Promise.all([guardCard(id, signal, (on) => { a.guarded = on; draw(); }), noticeCard(id, signal, (on) => { a.paused = on; })]) : []), manage && a.web && card(t('Temporary address', 'Geçici adres'), quick), manage && a.web && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), await adding()));
   }
 
+  // Several machines at once are for apps that keep nothing on any of them.
+  async function machinesCard() {
+    if (!can('apps.create') || kin || multi || a.preview.of || !a.web) return null;
+    const all = (await get('/places', { signal }).catch(() => ({ items: [] }))).items;
+    const places = [{ id: 'panel', name: t("The panel's machine", 'Panelin makinesi'), ready: true }, ...all].filter((p) => p.id !== (a.serverId || 'panel'));
+    if (!all.length || (data.volumes.length && !spread)) return null;
+    const home = a.serverId ? a.serverName : t("the panel's machine", 'panelin makinesi');
+    return card(t('Run on several machines', 'Birkaç makinede çalıştır'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, t('Visitors are shared among the machines, and when one does not answer the others go on. Only for apps that keep their data elsewhere, such as in a database.', 'Ziyaretçiler makineler arasında paylaşılır, biri yanıt vermezse ötekiler devam eder. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için.')), form({ label: t('Save', 'Kaydet'), onsubmit: async (v) => {
+      await patch(`/apps/${id}`, { alsoOn: places.filter((p) => v['on-' + p.id]).map((p) => p.id) });
+      toast(t('Saved', 'Kaydedildi'));
+      refresh();
+    } }, h('p', null, t('It runs on {0}. Also on:', 'Çalıştığı yer: {0}. Ayrıca:', home)),
+    places.map((p) => check('on-' + p.id, p.name, a.alsoOn.includes(p.id), !p.ready && t('Not ready at the moment', 'Şu anda hazır değil'))),
+    note('info', t('Everybody comes in through the machine of this panel, so that one has to stay on.', 'Herkes bu panelin makinesinden geçer, bu yüzden o makine açık kalmalıdır.'), a.serverId && a.domains?.length > 0 && ' ' + t('The DNS records of its domains have to show the address of that machine.', 'Alan adlarının DNS kaydı o makinenin adresini göstermelidir.'))));
+  }
+
   // Another machine is offered when there is one and this person may put apps there.
   async function movingCard() {
     if (!can('apps.create') || !published || kin) return null;
@@ -355,7 +375,7 @@ export default async function app({ params, signal, refresh }) {
     const fixed = locked || a.fromFile.includes('volumes');
     const configs = manage && !multi && await configCard(id, { proc, locked, lockedNote, saved: (need) => need && needsPublish(msg) }, signal);
     const rules = manage && await releaseCard(id, signal), previews = manage && git && !kin && !a.preview.of && await previewsCard(a, signal), projects = await allProjects(signal);
-    const [moving, old, file, parts] = manage && !proc ? await Promise.all([movingCard(), leftCard(), fileCard(msg), multi ? get(`/apps/${id}/services`, { signal }).then((r) => r.items).catch(() => []) : null]) : [];
+    const [moving, old, file, machines, parts] = manage && !proc ? await Promise.all([movingCard(), leftCard(), fileCard(msg), machinesCard(), multi ? get(`/apps/${id}/services`, { signal }).then((r) => r.items).catch(() => []) : null]) : [];
     return h('div', { class: 'stack-l' }, msg,
       h('section', { class: 'card' }, keepFromFile(a, form({ class: 'narrow', onsubmit: async (v) => { const r = await patch('/apps/' + id, { ...(multi ? several(v) : v), tags: v.tags.split(',') }); toast(t('Saved', 'Kaydedildi')); const web = a.web; Object.assign(a, r.item); if (a.web !== web) bar.replaceWith(bar = strip()); if (r.needsDeploy) needsPublish(msg); } },
         h('div', { class: 'cols' }, field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }), field('tags', t('Tags', 'Etiketler'), { value: a.tags.join(', '), placeholder: t('shop, client A', 'mağaza, müşteri A'), help: t('For finding apps in the list. Separate them with commas.', 'Uygulamaları listede bulmak için. Virgülle ayırın.') })),
@@ -372,10 +392,10 @@ export default async function app({ params, signal, refresh }) {
         h('div', { class: 'cols' }, !multi && field('port', t('Port', 'Port'), { type: 'number', min: 0, max: 65535, value: a.port || '', help: noPort() }), field('healthPath', t('Health page', 'Sağlık sayfası'), { value: a.healthPath, mono: true, help: t('Leave it empty if unsure. A page inside your app, such as /healthz, that Gocker opens to see that a new version works.', 'Emin değilseniz boş bırakın. Yeni sürümün çalıştığını anlamak için Gocker’ın açtığı, uygulamanızın içindeki bir sayfa; örneğin /healthz.') })),
         multi && !kin && can('host.run') && trustBox(a.compose.trusted, git),
         !proc && !multi && h('div', { class: 'cols' }, field('memoryMb', t('Memory limit (MB)', 'Bellek sınırı (MB)'), { type: 'number', min: 0, value: a.memoryMb, help: t('0 = no limit', '0 = sınırsız') }), field('cpuMilli', t('Processor limit', 'İşlemci sınırı'), { type: 'number', min: 0, step: 100, value: a.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') })),
-        a.web && !multi && (data.volumes.length === 0 || a.copies > 1) && field('copies', t('How many copies run', 'Kaç kopya çalışsın'), { type: 'number', min: 1, max: 10, value: a.copies, help: t('Several copies share the visitors and answer for each other when one fails. Only for apps that keep their data elsewhere, such as in a database. Limits count for each copy.', 'Birkaç kopya ziyaretçileri paylaşır, biri kapanırsa diğerleri yanıt verir. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için. Sınırlar her kopya için ayrı geçerlidir.') })))),
+        a.web && !multi && (data.volumes.length === 0 || a.copies > 1) && field('copies', spread ? t('How many copies run on each machine', 'Her makinede kaç kopya çalışsın') : t('How many copies run', 'Kaç kopya çalışsın'), { type: 'number', min: 1, max: 10, value: a.copies, help: t('Several copies share the visitors and answer for each other when one fails. Only for apps that keep their data elsewhere, such as in a database. Limits count for each copy.', 'Birkaç kopya ziyaretçileri paylaşır, biri kapanırsa diğerleri yanıt verir. Yalnızca verisini başka yerde, örneğin bir veritabanında tutan uygulamalar için. Sınırlar her kopya için ayrı geçerlidir.') })))),
       file,
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line: name:/path.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör: ad:/yol.')), fixed ? h('div', { class: 'stack' }, h('div', null, vols, where), locked ? lockedNote() : fromFile()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where))),
-      manage && code && !multi && appFileCard(a), configs, rules, previews, manage && !locked && !kin && !a.preview.of && can('apps.create') && copyCard(a, projects), moving, old,
+      manage && code && !multi && appFileCard(a), configs, rules, previews, manage && !locked && !kin && !a.preview.of && can('apps.create') && copyCard(a, projects), machines, moving, old,
       card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: !kin && (multi || data.volumes.length > 0) && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
   }
 

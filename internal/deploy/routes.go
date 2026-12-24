@@ -103,13 +103,15 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID),
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
-		if all := to.everywhere(); len(to.copies) > 0 {
+		if all := to.everywhere(a); len(all) > 0 {
 			routes[at[a.ID]].Target, routes[at[a.ID]].Also = all[0], all[1:]
 		}
 		if t, ok := trials[a.ID]; ok && t.Key != "" && a.ServerID == "" {
 			routes[at[a.ID]].Trial = &core.Trial{Target: to.second, Version: t.DeploymentID, Live: a.CurrentID, Key: t.Key, Percent: t.Percent, From: t.From}
 		}
-		if s.direct(a) {
+		// A server that receives visitors itself also gets the names of an app on several machines, although they should
+		// lead to this one: until their DNS records are changed, it answers with the copies that it has.
+		if s.fronted(a) {
 			owner[a.ID] = a.ServerID
 			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID)}
 			// Until the app was looked at, the database knows best: the server must not show it as stopped meanwhile.
@@ -151,10 +153,12 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			continue
 		}
 		if server := owner[d.AppID]; server != "" && !name.Tunnel && !core.IsStar(d.Host) {
-			serverOf[d.Host] = server
 			r := &far[server][farAt[d.AppID]]
 			r.Hosts = append(r.Hosts, name)
-			continue
+			if s.direct(all[d.AppID]) {
+				serverOf[d.Host] = server
+				continue
+			}
 		}
 		if i, ok := at[d.AppID]; ok {
 			routes[i].Hosts = append(routes[i].Hosts, name)

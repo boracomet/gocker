@@ -122,21 +122,18 @@ func (s *Service) index(c *gin.Context) {
 }
 
 func (s *Service) counts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT server_id, COUNT(*) FROM apps GROUP BY server_id`)
+	apps, err := s.st.Apps(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
-		var id string
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, err
+	for _, a := range apps {
+		out[a.ServerID]++
+		for _, id := range a.Others() {
+			out[id]++
 		}
-		out[id] = n
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // places lists where an app can run, for everybody who may create one.
@@ -421,7 +418,7 @@ func (s *Service) remove(c *gin.Context) {
 		return
 	}
 	// The condition is part of the command: an app may have moved there a moment ago.
-	res, err := s.st.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=? AND NOT EXISTS (SELECT 1 FROM apps WHERE server_id=?)`, r.ID, r.ID)
+	res, err := s.st.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=? AND NOT EXISTS (SELECT 1 FROM apps WHERE server_id=? OR ',' || also_on || ',' LIKE '%,' || ? || ',%')`, r.ID, r.ID, r.ID)
 	if err == nil {
 		if n, _ := res.RowsAffected(); n == 0 {
 			err = core.ErrNotFound
@@ -430,6 +427,9 @@ func (s *Service) remove(c *gin.Context) {
 	if err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM left_behind WHERE server_id=?`, r.ID); err != nil {
+		slog.Warn("notes about a removed server not removed", "server", r.Name, "err", err)
 	}
 	if online { // what we put there goes too, as far as it can be reached
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

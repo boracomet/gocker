@@ -85,6 +85,9 @@ func (s *Service) checkFile(ctx context.Context, app *core.App, vols []core.Volu
 	if len(vols) > 0 && app.Copies > 1 {
 		return errDataCopies
 	}
+	if len(vols) > 0 && len(app.Others()) > 0 {
+		return errDataSpread
+	}
 	files, err := s.st.StartFiles(ctx, *app)
 	for _, one := range files {
 		if err := apart(nil, vols, one.Path); err != nil {

@@ -34,6 +34,8 @@ type lane struct {
 	second  string // where the version on trial answers, "" = nowhere
 	w2      watch  // the same as w for that version
 	copies  copies // more of the live version beside its instance
+
+	away map[string]*copies // those on other machines, by server
 }
 
 // job is one deployment in memory.
@@ -360,6 +362,7 @@ func (s *Service) work(l *lane) {
 		close(j.done)
 		s.announce(context.WithoutCancel(s.base), d)
 		if drv != nil { // last: whatever goes wrong here must not keep the app busy
+			s.pruneOthers(d.AppID) // first: afterwards nobody knows the oldest ones any more
 			s.prune(drv, d.AppID, d.ServerID)
 		}
 	}

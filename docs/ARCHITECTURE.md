@@ -30,7 +30,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
-| `internal/deploy` | apps, deployments, rollbacks, several copies, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
+| `internal/deploy` | apps, deployments, rollbacks, several copies, also on several machines, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here; it never writes there |
 | `internal/catalog` | ready-made apps and databases |
@@ -75,9 +75,20 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 4. Without volumes: the new instance starts next to the old one. When it is healthy the proxy switches in one step, the old one gets 10 seconds to finish its requests and is removed. If it never becomes healthy it is removed and the old one keeps serving.
 5. With volumes two copies must not write to the same data, so the old instance is stopped first. If the new one fails, the old one is started again.
 6. The newest 5 artifacts of an app are kept for rollbacks.
-7. The other copies of an app start one after the other before the switch, and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
+7. The other copies of an app start one after the other before the switch, also those on [other machines](#one-app-on-several-machines), and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
+
+## One app on several machines
+
+`internal/deploy/spread.go`. An app without data of its own can run on more machines than the one it belongs to (`App.AlsoOn`), with `copies` instances on each. Its own machine stays its home: versions are built and kept there, and the instance there is the one that everything else works with (terminal, trial, first command). The others hold only the version that is live.
+
+- **A new version** is brought to the other machines first, while the old one still answers everywhere: by its digest from the registry, or from the home machine as an image. Then it starts at home, then on the others, and the proxy switches to all of them in one step. A machine that is away or refuses holds nobody up; the periodic check brings the version there later, in the background, at most two at a time.
+- **Visitors** always come through the panel's machine, because only that one reaches all others. A visitor stays with one copy; when it cannot be reached the next one answers. As soon as the check finds a machine silent, its copies get no visitors until it answers again. If no machine answers, all addresses stay in the table: the panel may be the one that is cut off.
+- **When the home machine is lost** the others go on. Moving the app to one of them needs nothing from the lost one, because the version is there already.
+- **What nobody wants any more is removed**, but only containers and images, never stored data. The check looks at the machines of an app all the time, and at every other server each ten minutes, since an app can be taken off a machine while that is away. For an app that was deleted meanwhile, a line in `left_behind` remembers where it still runs.
+
+This keeps an app online when a server fails. It does not when the panel's own machine fails.
 
 ## Submodules and large files
 

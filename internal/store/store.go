@@ -129,6 +129,7 @@ ALTER TABLE shared_env ADD COLUMN problem TEXT NOT NULL DEFAULT ''; -- why it di
 ALTER TABLE apps ADD COLUMN tags TEXT NOT NULL DEFAULT ''; -- with commas between them
 ALTER TABLE apps ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN copies INTEGER NOT NULL DEFAULT 1; -- how many times the app runs
+ALTER TABLE apps ADD COLUMN also_on TEXT NOT NULL DEFAULT ''; -- more machines where it runs, with commas between them
 ALTER TABLE apps ADD COLUMN before_cmd TEXT NOT NULL DEFAULT ''; -- runs once in a new version before it starts
 ALTER TABLE api_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT ''; -- the only apps it is for, as JSON; '' = everything its person may do
 ALTER TABLE api_tokens ADD COLUMN level INTEGER NOT NULL DEFAULT 0; -- and the most it may do with them

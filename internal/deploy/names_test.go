@@ -225,7 +225,9 @@ func TestFollow(t *testing.T) {
 	// So is a copy that starts beside it.
 	b.copies(app.ID, 2)
 	b.reconcile(bg)
-	copied := b.copiesOf(app.ID)
+	a, err := b.st.App(bg, app.ID)
+	b.must(err)
+	copied := b.besides(a)
 	if len(copied) != 1 {
 		t.Fatalf("copies: %+v", copied)
 	}

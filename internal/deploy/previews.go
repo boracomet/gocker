@@ -485,7 +485,8 @@ func (s *Service) likeness(ctx context.Context, from core.App) (d draft, err err
 	}
 	a, now := &d.app, core.Now()
 	a.ID, a.CurrentID, a.CreatedAt, a.UpdatedAt = core.NewID("app"), "", now, now
-	a.Copies, a.NoIndex = 1, true // two sites with the same pages confuse search engines
+	a.Copies, a.AlsoOn = 1, ""
+	a.NoIndex = true // two sites with the same pages confuse search engines
 	return d, nil
 }
 

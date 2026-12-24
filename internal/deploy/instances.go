@@ -149,7 +149,7 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 	if err != nil {
 		slog.Warn("version on trial not started, trying again later", "app", app.ID, "err", err)
 	}
-	if app.Copies > 1 {
+	if app.Copies > 1 || len(app.Others()) > 0 {
 		s.checkSoon()
 	}
 	return nil
@@ -171,9 +171,10 @@ func (s *Service) Stop(ctx context.Context, appID string) error {
 			return err
 		}
 		s.hideTrial(app.ID)
-		copies := s.setCopies(app.ID, nil)
+		copies, away := s.setCopies(app.ID, nil), s.setAway(app.ID, nil)
 		s.point(ctx, app.ID, core.Instance{})
 		s.endCopies(ctx, drv, copies)
+		s.endAway(ctx, app, away)
 		if t != nil { // it comes back when the app is started
 			if err := s.halt(ctx, drv, second.InstanceID, s.tm.grace); err != nil {
 				slog.Warn("version on trial still runs, trying again later", "app", app.ID, "err", err)
@@ -441,6 +442,10 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	if err := s.removeAll(ctx, app, withData); err != nil {
 		return err
 	}
+	var left []string
+	if app.Driver == core.DriverDocker {
+		left = s.removeAway(ctx, app)
+	}
 	logs, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=?`, app.ID)
 	if err != nil {
 		return err
@@ -458,6 +463,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		s.removeLog(id)
 	}
 	s.forgetApp(ctx, app.ID)
+	s.noteGone(ctx, app.ID, left)
 	s.mu.Lock()
 	delete(s.lanes, app.ID)
 	delete(s.looks, app.ID)

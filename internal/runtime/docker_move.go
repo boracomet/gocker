@@ -74,6 +74,21 @@ func (d *Docker) StoredVolumes(ctx context.Context, appID string) ([]string, err
 	return out, nil
 }
 
+// HasImage tells whether an image is on this engine.
+func (d *Docker) HasImage(ctx context.Context, artifact string) (bool, error) {
+	if !imagePattern.MatchString(artifact) {
+		return false, errArtifactMissing
+	}
+	e, _, err := d.connect(ctx)
+	if err != nil {
+		return false, err
+	}
+	if _, err = e.image(ctx, artifact); hasStatus(err, http.StatusNotFound) {
+		return false, nil
+	}
+	return err == nil, d.engineError(err)
+}
+
 // SaveImage streams an image, so that another engine can load exactly the same one.
 func (d *Docker) SaveImage(ctx context.Context, artifact string) (io.ReadCloser, error) {
 	if !imagePattern.MatchString(artifact) {

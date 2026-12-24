@@ -44,7 +44,7 @@ func (s *Service) Follow(ctx context.Context, appID string, emit func(service, l
 			if begun && id != last {
 				o = core.LogOptions{Follow: true, Tail: fromStart}
 			}
-			if err := s.followInstance(ctx, app, id, o, emit); err != nil {
+			if err := s.followInstance(ctx, app, app.ServerID, id, o, emit); err != nil {
 				slog.Debug("log of an app cannot be followed", "app", appID, "err", err)
 				break
 			}
@@ -74,16 +74,16 @@ func (s *Service) followCopies(ctx context.Context, appID string, emit func(serv
 	busy := map[string]bool{} // the copies we know, true while their output is read
 	begun := false
 	for ctx.Err() == nil {
-		s.mu.Lock()
-		var run []core.Instance
-		seen := false
-		if l := s.lanes[appID]; l != nil {
-			run, seen = l.copies.run, l.seen
+		var run []placed
+		if app, err := s.st.App(ctx, appID); err == nil {
+			run = s.besides(app)
 		}
+		s.mu.Lock()
+		seen := s.lanes[appID] != nil && s.lanes[appID].seen
 		s.mu.Unlock()
 		mu.Lock()
 		for id, reading := range busy {
-			if !reading && !slices.ContainsFunc(run, func(c core.Instance) bool { return c.ID == id }) {
+			if !reading && !slices.ContainsFunc(run, func(c placed) bool { return c.ID == id }) {
 				delete(busy, id)
 			}
 		}
@@ -100,7 +100,7 @@ func (s *Service) followCopies(ctx context.Context, appID string, emit func(serv
 			all.Go(func() {
 				app, err := s.st.App(ctx, appID)
 				if err == nil {
-					err = s.followInstance(ctx, app, c.ID, o, emit)
+					err = s.followInstance(ctx, app, c.server, c.ID, o, emit)
 				}
 				if err != nil {
 					slog.Debug("log of a copy cannot be followed", "app", appID, "err", err)
@@ -140,12 +140,12 @@ func (s *Service) liveInstance(ctx context.Context, appID string) (core.App, str
 	return app, cur.InstanceID, nil
 }
 
-func (s *Service) followInstance(ctx context.Context, app core.App, id string, o core.LogOptions, emit func(service, line string)) error {
+func (s *Service) followInstance(ctx context.Context, app core.App, server, id string, o core.LogOptions, emit func(service, line string)) error {
 	mask, err := s.maskOf(ctx, app.ID)
 	if err != nil {
 		return err
 	}
-	drv, err := s.driver(ctx, app.Place())
+	drv, err := s.driver(ctx, core.Place(app.Driver, server))
 	if err != nil {
 		return err
 	}
