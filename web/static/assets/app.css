@@ -168,7 +168,7 @@ details > summary { cursor: pointer; font-weight: 580; color: var(--ink-2); padd
 
 /* dialog, toast */
 dialog { width: min(540px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: var(--r-l); background: var(--surface); color: inherit; box-shadow: var(--shadow-lg); } dialog.wide { width: min(780px, calc(100vw - 2rem)); } dialog::backdrop { background: rgb(10 16 28 / .5); }
-.dlg { display: flex; flex-direction: column; gap: 1.1rem; padding: 1.5rem; } .dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-top: .3rem; }
+.dlg { display: flex; flex-direction: column; gap: 1.1rem; padding: 1.5rem; } .dlg > .between:first-child { flex-wrap: nowrap; align-items: flex-start; } .dlg > .between:first-child > h2 { min-width: 0; overflow-wrap: anywhere; } .dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-top: .3rem; }
 .toasts { position: fixed; inset: auto 1rem 1rem auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; display: flex; flex-direction: column; gap: .6rem; width: min(380px, calc(100vw - 2rem)); } .toast { padding: .8rem 1rem; border-radius: 13px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-lg); font-weight: 520; } .toast.bad { background: var(--bad); color: #fff; } :root[data-theme="dark"] .toast.bad { color: #2a0f09; }
 
 /* signed-out pages */
