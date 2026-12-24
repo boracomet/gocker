@@ -191,7 +191,13 @@ func TestWhoMayConnect(t *testing.T) {
 	if _, res, err := websocket.Dial(t.Context(), w.srv.URL+"/apps/db/connect", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://evil.example"}}}); err == nil || res.StatusCode != 403 {
 		t.Error("a page of another site got through")
 	}
-	w.s.open["u"] = perPerson
+	for full := false; !full; time.Sleep(time.Millisecond) { // the connection from above may still be ending
+		w.s.mu.Lock()
+		if full = w.s.open["u"] == 0; full {
+			w.s.open["u"] = perPerson
+		}
+		w.s.mu.Unlock()
+	}
 	if _, res, err := websocket.Dial(t.Context(), w.srv.URL+"/apps/db/connect", nil); err == nil || res.StatusCode != 409 {
 		t.Error("no limit")
 	}
