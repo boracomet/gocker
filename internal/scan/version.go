@@ -15,6 +15,9 @@ func compareVersions(eco, a, b string) (order int, ok bool) {
 	if a == b {
 		return 0, true
 	}
+	if order := systemOrder(eco); order != nil {
+		return order(a, b), true
+	}
 	parse := versionParsers[eco]
 	if parse == nil {
 		return 0, false

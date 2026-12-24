@@ -57,7 +57,9 @@ func TestScanOfApp(t *testing.T) {
 		code       int
 	}{
 		{`{"status":"never","findings":[]}`, "not scanned yet", 0},
-		{`{"status":"unsupported","findings":[]}`, "Only apps made from your own code", 0},
+		{`{"status":"unsupported","findings":[]}`, "neither code of yours nor an image", 0},
+		{`{"status":"done","online":true,"files":0,"findings":[],"images":[{"file":"nginx:1.27","system":"Debian GNU/Linux 13","packages":116,"unfixed":{"critical":2,"high":1,"low":7},"note":{}}]}`, "10 more known holes in this image have no fix yet, 3 of them urgent or serious.", 0},
+		{`{"status":"done","files":0,"findings":[],"images":[{"file":"tiny:1","packages":0,"unfixed":{},"note":{"en":"No list in it.","tr":"x"}}]}`, "No list in it.", 1},
 		{`{"status":"done",` + good, "Nothing found (3 files, 0 packages).", 0},
 		{`{"status":"done",` + scanFound[1:], "AWS key in the code", 1},
 		{`{"status":"done","files":0,"findings":[]}`, "No file was looked at", 1},
@@ -71,7 +73,7 @@ func TestScanOfApp(t *testing.T) {
 		if r.want(t, c.code); !strings.Contains(r.out, c.says) && !strings.Contains(r.err+r.out, c.says) {
 			t.Errorf("%s: %q is missing in\n%s%s", c.body, c.says, r.out, r.err)
 		}
-		if all := strings.Contains(r.out, "Nothing found"); all != strings.Contains(c.body, good) {
+		if all := strings.Contains(r.out, "Nothing found"); all != (strings.Contains(c.body, good) || strings.Contains(c.body, "nginx")) {
 			t.Errorf("%s: %s", c.body, r.out)
 		}
 		gocker(t, "scan", "--app", "blog", "--json").want(t, c.code, `"findings"`)

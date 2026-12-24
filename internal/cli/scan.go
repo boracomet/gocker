@@ -22,9 +22,19 @@ type scanView struct {
 	FinishedAt int64       `json:"finishedAt"`
 	Files      int         `json:"files"`
 	Packages   int         `json:"packages"`
+	Images     []scanImage `json:"images"`
 	Counts     counts      `json:"counts"`
 	Notes      []core.Text `json:"notes"`
 	Findings   []finding   `json:"findings"`
+}
+
+// scanImage is an image the app runs from. A folder has none.
+type scanImage struct {
+	File     string    `json:"file"`
+	System   string    `json:"system"`
+	Packages int       `json:"packages"`
+	Unfixed  counts    `json:"unfixed"`
+	Note     core.Text `json:"note"`
 }
 
 // counts holds every finding that is not ignored; the list itself can be shorter.
@@ -50,8 +60,15 @@ type finding struct {
 	Ignored  bool      `json:"ignored"`
 }
 
-// empty reports a result that says nothing: no file was read. It must never look like good news.
-func (v scanView) empty() bool { return v.Files+v.Packages+len(v.Findings) == 0 }
+// empty reports a result that says nothing: no file was read and no list of packages. It must never look like good news.
+func (v scanView) empty() bool { return v.Files+v.Packages+v.inImages()+len(v.Findings) == 0 }
+
+func (v scanView) inImages() (n int) {
+	for _, i := range v.Images {
+		n += i.Packages
+	}
+	return n
+}
 
 // failed reports whether a build has to stop here.
 func (v scanView) failed() bool { return v.empty() || v.Counts.Critical+v.Counts.High > 0 }
@@ -131,7 +148,7 @@ func (s *session) scanOfApp(ctx context.Context, in input) error {
 func (s *session) showLastScan(v scanView) {
 	switch v.Status {
 	case "unsupported":
-		s.say(core.T("Only apps made from your own code can be scanned.", "Yalnızca kendi kodunuzdan oluşturulan uygulamalar taranabilir."))
+		s.say(core.T("This app has neither code of yours nor an image.", "Bu uygulamada ne sizin kodunuz ne de bir imaj var."))
 		return
 	case "never":
 		s.say(core.T("This app was not scanned yet. Start a scan on its page in the panel.", "Bu uygulama henüz taranmadı. Panelde uygulamanın sayfasından bir tarama başlatın."))
@@ -148,7 +165,7 @@ func (s *session) showLastScan(v scanView) {
 			s.warn(v.Error)
 		}
 		if v.empty() {
-			s.say(core.T("There is no earlier result, so nothing is known about this code.", "Daha eski bir sonuç yok, bu yüzden bu kod hakkında bir şey bilinmiyor."))
+			s.say(core.T("There is no earlier result, so nothing is known about this app.", "Daha eski bir sonuç yok, bu yüzden bu uygulama hakkında bir şey bilinmiyor."))
 			return
 		}
 		s.note(core.T("This is the result of the one before it.", "Bu, bir öncekinin sonucudur."))
@@ -194,14 +211,29 @@ func (s *session) showScan(v scanView, toAllow core.Text) {
 	for _, n := range v.Notes {
 		s.note(n)
 	}
+	for _, i := range v.Images {
+		if about := strings.Trim(i.File+" · "+i.System, " ·"); about != "" {
+			s.put(s.out, faint, word(about))
+		}
+		if !i.Note.IsZero() {
+			s.note(i.Note)
+		}
+		if n := i.Unfixed.Critical + i.Unfixed.High + i.Unfixed.Medium + i.Unfixed.Low; n > 0 {
+			s.note(core.Tf("%d more known holes in this image have no fix yet, %d of them urgent or serious.",
+				"Bu imajdaki bilinen %d açık için daha düzeltme çıkmadı; %d tanesi acil ya da ciddi.", n, i.Unfixed.Critical+i.Unfixed.High))
+		}
+	}
+	if v.empty() && len(v.Images) > 0 {
+		return // the note above says why there was nothing to compare
+	}
 	if v.empty() {
 		s.warn(core.T("No file was looked at, so this says nothing about the code. Check the folder and its .gitignore file.", "Hiçbir dosyaya bakılmadı, bu yüzden kod hakkında bir şey söylenemez. Klasörü ve içindeki .gitignore dosyasını kontrol edin."))
 		return
 	}
-	if v.Packages > 0 && !v.Online {
+	if v.Packages+v.inImages() > 0 && !v.Online {
 		s.note(core.Join(" ", core.T("Packages were not compared with the list of known holes.", "Paketler bilinen açıklar listesiyle karşılaştırılmadı."), toAllow))
 	}
-	looked := s.textf("%d files, %d packages", "%d dosya, %d paket", v.Files, v.Packages)
+	looked := s.textf("%d files, %d packages", "%d dosya, %d paket", v.Files, v.Packages+v.inImages())
 	if len(open) == 0 {
 		s.good(core.Tf("Nothing found (%s).", "Bir şey bulunmadı (%s).", looked))
 		return

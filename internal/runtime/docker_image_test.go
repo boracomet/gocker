@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 // warnings collects what is logged for the operator during a test.
@@ -140,5 +143,31 @@ func TestPlainName(t *testing.T) {
 	}
 	if reservedName("registry.example.com/gocker/x") || reservedName("gockerx/y") {
 		t.Error("an image of somebody else was refused")
+	}
+}
+
+func TestImagesOfAnApp(t *testing.T) {
+	for ref, want := range map[string]string{
+		"nginx:1.27@sha256:" + strings.Repeat("a", 64):  "nginx:1.27",
+		"ghcr.io/a/b@sha256:" + strings.Repeat("a", 64): "ghcr.io/a/b",
+		"postgres":                          "postgres",
+		"gocker/shop:3-abcdef":              "",
+		"localhost/gocker/shop-web:3-abcd":  "",
+		"sha256:" + strings.Repeat("a", 64): "",
+	} {
+		if got := writtenName(ref); got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
+	}
+	part := func(id, service, image string, running bool) composePart {
+		var x composePart
+		x.ID, x.Config.Image, x.State.Running = id, image, running
+		x.Config.Labels = labels{labelService: service}
+		return x
+	}
+	got := imagesOf([]composePart{part("1", "job", "busybox:1", false), part("2", "web", "gocker/shop-web:1-a", true), part("3", "worker", "gocker/shop-web:1-a", true), part("4", "old", "redis:7", false), part("5", "cache", "redis:7", true)})
+	want := []core.Image{{Container: "2", Service: "web"}, {Container: "5", Name: "redis:7", Service: "cache"}, {Container: "1", Name: "busybox:1", Service: "job"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
 	}
 }

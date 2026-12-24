@@ -12,6 +12,7 @@ import (
 type osvEntry struct {
 	ID        string        `json:"id"`
 	Aliases   []string      `json:"aliases"`
+	Upstream  []string      `json:"upstream"` // of an entry of a system: the problems it is about
 	Withdrawn string        `json:"withdrawn"`
 	Summary   string        `json:"summary"`
 	Details   string        `json:"details"`
@@ -26,6 +27,9 @@ type osvEntry struct {
 		Specific struct {
 			Informational any `json:"informational"` // RustSec: not a vulnerability but e.g. "unmaintained"
 		} `json:"database_specific"`
+		System struct {
+			Urgency any `json:"urgency"` // Debian: "unimportant" when it is a hole on paper only
+		} `json:"ecosystem_specific"`
 	} `json:"affected"`
 	Specific struct {
 		Severity any `json:"severity"`
@@ -41,6 +45,7 @@ type osvSeverity struct {
 type advisory struct {
 	id        string
 	names     []string // id and aliases
+	about     []string // the CVE numbers an entry of a system stands for
 	modified  string
 	withdrawn bool
 	summary   string
@@ -65,6 +70,14 @@ func (v *osvEntry) shorten(modified string) *advisory {
 			a.names = append(a.names, n)
 		}
 	}
+	for _, n := range v.Upstream {
+		if strings.HasPrefix(n, "CVE-") && vulnID.MatchString(n) && len(a.about) < 200 {
+			a.about = append(a.about, n)
+		}
+	}
+	if len(a.about) == 1 { // the same problem has an entry for each system; people know it by this number
+		a.names = append(a.names, a.about[0])
+	}
 	if a.summary == "" {
 		for line := range strings.Lines(v.Details) {
 			if a.summary = clean(strings.Trim(line, "# \r\n"), 300); a.summary != "" {
@@ -72,15 +85,22 @@ func (v *osvEntry) shorten(modified string) *advisory {
 			}
 		}
 	}
-	scores, notice := v.Severity, len(v.Affected) > 0
+	scores, notice, onPaper := v.Severity, len(v.Affected) > 0, len(v.Affected) > 0
 	for _, x := range v.Affected {
 		scores = append(scores, x.Severity...)
 		s, _ := x.Specific.Informational.(string)
 		notice = notice && s != ""
+		urgency, _ := x.System.Urgency.(string)
+		onPaper = onPaper && urgency == "unimportant"
 		if len(a.affected) == maxAffected {
 			continue
 		}
-		eco, _, _ := strings.Cut(x.Package.Ecosystem, ":")
+		eco := x.Package.Ecosystem
+		if systemOrder(eco) != nil {
+			eco = strings.TrimSuffix(eco, ubuntuLong) // each release has a fix of its own
+		} else {
+			eco, _, _ = strings.Cut(eco, ":")
+		}
 		one := affected{eco: eco, name: x.Package.Name}
 		for _, r := range x.Ranges {
 			if r.Type != "SEMVER" && r.Type != "ECOSYSTEM" {
@@ -97,6 +117,9 @@ func (v *osvEntry) shorten(modified string) *advisory {
 		a.affected = append(a.affected, one)
 	}
 	word, _ := v.Specific.Severity.(string)
+	if word == "" {
+		word = systemWord(v)
+	}
 	switch {
 	case strings.HasPrefix(v.ID, harmful):
 		a.severity, a.rated = Critical, true
@@ -104,7 +127,7 @@ func (v *osvEntry) shorten(modified string) *advisory {
 		a.severity, a.rated = Medium, true
 	case slices.Contains(severities, strings.ToLower(word)):
 		a.severity, a.rated = strings.ToLower(word), true
-	case notice:
+	case notice, onPaper:
 		a.severity, a.rated = Low, true
 	default:
 		best := -1.0
@@ -118,6 +141,29 @@ func (v *osvEntry) shorten(modified string) *advisory {
 		}
 	}
 	return a
+}
+
+// systemWord is what the makers of a system say about how serious a problem is there: Ubuntu in a severity of its own
+// kind, Red Hat's relatives in front of the title. "" when they say nothing.
+func systemWord(v *osvEntry) string {
+	if len(v.Affected) == 0 || systemOrder(v.Affected[0].Package.Ecosystem) == nil {
+		return ""
+	}
+	word, _, _ := strings.Cut(v.Summary, ":")
+	for _, s := range v.Severity {
+		if s.Type == "Ubuntu" {
+			word = s.Score
+		}
+	}
+	switch strings.ToLower(word) {
+	case "important":
+		return High
+	case "negligible":
+		return Low
+	case "moderate", Critical, High, Medium, Low:
+		return word
+	}
+	return ""
 }
 
 // fixedIn is the smallest version after the used one in which this problem is gone, or "".

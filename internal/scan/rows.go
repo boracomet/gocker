@@ -80,13 +80,13 @@ func (s *Service) markFailed(ctx context.Context, appID string, sha *string, e *
 	return err
 }
 
-func (s *Service) markDone(ctx context.Context, appID string, r saved) error {
+func (s *Service) markDone(ctx context.Context, appID, sha string, r saved) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
 	_, err = s.st.DB.ExecContext(ctx, `UPDATE scans SET status = 'done', error = '', commit_sha = ?, online = ?, finished_at = ?, report = ? WHERE app_id = ?`,
-		r.Commit, r.Online, core.Now(), string(raw), appID)
+		sha, r.Online, core.Now(), string(raw), appID)
 	return err
 }
 
@@ -118,19 +118,30 @@ func (s *Service) setIgnored(ctx context.Context, appID, key string, on bool) er
 	return err
 }
 
-// unscanned finds the apps with code whose live version is not the one that was scanned. Sent code has no commit; its
-// own ID takes that place.
+// What a report says about the image: the version it belongs to, "" when it is about none, and whether looking failed.
+const (
+	lookedAt  = `COALESCE(CASE s.report WHEN '' THEN NULL ELSE json_extract(s.report, '$.image.of') END, '')`
+	notLooked = `CAST(COALESCE(CASE s.report WHEN '' THEN NULL ELSE json_extract(s.report, '$.image.failed') END, '0') AS BIGINT) = 1`
+)
+
+// unscanned finds the apps whose live version is not the one that was scanned: its code or its image. Sent code has no
+// commit; its own ID takes that place.
 func (s *Service) unscanned(ctx context.Context, failedToo bool) ([]string, error) {
 	return s.ids(ctx, `SELECT a.id FROM apps a JOIN deployments d ON d.id = a.current_id LEFT JOIN scans s ON s.app_id = a.id
 		LEFT JOIN uploads u ON u.app_id = a.id AND a.source = 'upload'
-		WHERE (u.id IS NOT NULL OR a.source = 'git' AND a.repo_id IS NOT NULL AND d.commit_sha <> '') AND COALESCE(s.status, '') <> 'running'
-		AND (COALESCE(s.commit_sha, '') <> COALESCE(u.id, d.commit_sha) OR ?1 = 1 AND s.status = 'failed') ORDER BY a.created_at`, failedToo)
+		WHERE COALESCE(s.status, '') <> 'running' AND (
+			(u.id IS NOT NULL OR a.source = 'git' AND a.repo_id IS NOT NULL AND d.commit_sha <> '')
+				AND (COALESCE(s.commit_sha, '') <> COALESCE(u.id, d.commit_sha) OR ?1 = 1 AND s.status = 'failed')
+			OR a.driver <> 'process' AND (`+lookedAt+` <> a.current_id
+				OR ?1 = 1 AND `+notLooked+`))
+		ORDER BY a.created_at`, failedToo)
 }
 
 // outdated finds the reports with packages whose last complete answer is older than before.
 func (s *Service) outdated(ctx context.Context, before int64) ([]string, error) {
 	return s.ids(ctx, `SELECT app_id FROM scans WHERE report <> '' AND status <> 'running'
-		AND CAST(json_extract(report, '$.packages') AS BIGINT) > 0 AND CAST(json_extract(report, '$.checkedAt') AS BIGINT) < ?`, before)
+		AND CAST(json_extract(report, '$.packages') AS BIGINT) + CAST(COALESCE(json_extract(report, '$.image.count'), '0') AS BIGINT) > 0
+		AND CAST(json_extract(report, '$.checkedAt') AS BIGINT) < ?`, before)
 }
 
 func (s *Service) ids(ctx context.Context, query string, args ...any) ([]string, error) {

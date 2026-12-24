@@ -59,6 +59,7 @@ func (p dockerPart) RemoveData(ctx context.Context, appID string) error {
 var (
 	_ core.Driver = (*Compose)(nil)
 	_ core.Execer = (*Compose)(nil)
+	_ core.Imager = (*Compose)(nil)
 )
 
 // NewCompose returns the driver for compose projects on the engine of o.Docker.

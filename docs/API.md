@@ -421,19 +421,21 @@ All *(`*`)*, because the panel's own backup goes there with every secret in it. 
 | `POST /setup/move` *open* | the file as the request's body, with the setup code in `X-Setup-Token` |
 | `POST /setup/move/open` *open* | `{token, passphrase}` → `{from, apps: n}`; then the panel starts again with everything in it |
 
-## Code scan — `internal/scan`
+## Security scan — `internal/scan`
 
-Looks through an app's source code for secrets that were committed, packages with known vulnerabilities and risky Dockerfile lines. Only apps with `source: "git"` or `"upload"`; others answer `status: "unsupported"`.
+Looks through an app's source code for secrets that were committed, packages with known vulnerabilities and risky Dockerfile lines, and into the images the live version runs from for packages of their system with known vulnerabilities. An app that has neither code nor an image (`driver: "process"` with a ready-made artifact) answers `status: "unsupported"`.
 
 | Route | |
 |---|---|
-| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, counts: Counts, notes: [Text], truncated: bool, findings: [Finding]}`; at most 1000 findings, the most serious first, and `truncated` when there were more; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
-| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running; 409 `scan_unsupported` without code, 429 `scan_queue_full` |
+| `GET /apps/:id/scan` *(use)* | → `{status: "never"\|"running"\|"done"\|"failed"\|"unsupported", error: Text, commitSha, online: bool, startedAt, finishedAt, files, packages, images: [Image], counts: Counts, notes: [Text], truncated: bool, findings: [Finding]}`; at most 1000 findings, the most serious first, and `truncated` when there were more; `notes` say honestly what was not looked at (limits, osv.dev not reachable); while a scan runs, the older findings stay visible |
+| `POST /apps/:id/scan` *(use)* | starts one in the background → `{}`; also `{}` when one is already running; 409 `scan_unsupported` without code and without a published image, 429 `scan_queue_full` |
 | `POST /apps/:id/scan/ignore` *(manage)* | `{key, ignored: bool}` → `{}` |
 | `GET /scans` | → `{items: [{appId, appName, status, finishedAt, counts: Counts}]}` for apps the role may *use* |
 | `GET /scan/settings`, `PUT` *(settings.manage)* | `{online: bool, afterDeploy: bool}`; default `{false, true}` |
 
-`Counts`: `{critical, high, medium, low}` without ignored findings. `Finding`: `{key, kind: "secret"\|"package"\|"dockerfile", severity: "critical"\|"high"\|"medium"\|"low", title: Text, detail: Text, fix: Text, file, line, package, version, fixedIn, advisory, link, ignored: bool}`; `key` stays the same between scans. A secret's value is never stored or returned, only its kind and place. `online` asks osv.dev about package names and versions (never code); it is off until the owner turns it on.
+`Counts`: `{critical, high, medium, low}` without ignored findings. `Finding`: `{key, kind: "secret"\|"package"\|"dockerfile"\|"image", severity: "critical"\|"high"\|"medium"\|"low", title: Text, detail: Text, fix: Text, file, line, package, version, fixedIn, advisory, link, ignored: bool}`; `key` stays the same between scans. A secret's value is never stored or returned, only its kind and place. `online` asks osv.dev about package names and versions (never code); it is off until the owner turns it on.
+
+`Image`: `{file, name, service, system, packages, unfixed: Counts, over: bool, note: Text}`. `file` is the same as in the findings of this image, `name` is `""` when Gocker built it, `service` is set for apps of several containers. Only holes that have a fix are findings; the others are counted in `unfixed` and become findings on the day a fix exists. `over` means that nobody repairs this system any more, which is a finding of its own. `note` says why packages were not compared. A message is sent for new urgent findings in an image, and for urgent and serious ones in the code.
 
 ## Health
 

@@ -43,7 +43,7 @@ backup.New(backup.Options{Store, Drivers, Deployer core.Deployer, DataDir string
 ## Added later
 
 ```go
-scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Code core.CodeKeeper, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
+scan.New(scan.Options{Store *store.Store, Source core.SourceFetcher, Code core.CodeKeeper, Drivers *core.Drivers, Bus *events.Bus, Notify core.Notifier, Audit core.Auditor, DataDir string}) *scan.Service // Routes, Run(ctx)
 reach.New(reach.Options{Store *store.Store, Drivers *core.Drivers, Audit core.Auditor}) *reach.Service // httpx.Module
 
 scan.Dir(ctx, dir string, scan.DirOptions{Online bool}) (scan.Report, error) // also used by `gocker scan <folder>`, without a panel

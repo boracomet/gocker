@@ -115,7 +115,7 @@ func newBench(t *testing.T) *bench {
 		"nobody":  {UserID: "nobody"},
 		"creator": {UserID: "creator", Caps: []core.Cap{core.CapAppsCreate}},
 	}}
-	b.s = New(Options{Store: st, Source: b, Bus: b.bus, Notify: b, Audit: b, DataDir: dir})
+	b.s = New(Options{Store: st, Source: b, Drivers: core.NewDrivers(map[string]core.Driver{core.DriverDocker: &plain{yard{images: []core.Image{{}}}, st}}), Bus: b.bus, Notify: b, Audit: b, DataDir: dir})
 	b.s.osv = b.osv.client()
 	b.s.tm.settle = time.Millisecond
 	_, err = st.DB.Exec(`INSERT INTO repos (id, provider, full_name, clone_url, default_branch, created_at) VALUES ('repo_1', 'git', 'a/shop', 'https://git.shop.com/a/shop', 'main', 1)`)
@@ -151,13 +151,37 @@ func (b *bench) app(id string, change ...func(*core.App)) {
 	b.must(b.st.CreateApp(context.Background(), a, nil, nil))
 }
 
-// live makes a commit the current version, as internal/deploy does.
-func (b *bench) live(app, sha string) {
+// version makes a commit the current version, as internal/deploy does.
+func (b *bench) version(app, sha string) string {
 	b.Helper()
 	d := core.Deployment{ID: core.NewID("dep"), AppID: app, Status: core.DeployLive, CommitSHA: sha, CreatedAt: core.Now()}
 	b.must(b.st.CreateDeployment(context.Background(), &d))
 	b.must(b.st.SetAppCurrent(context.Background(), app, d.ID))
+	return d.ID
+}
+
+func (b *bench) news() {
 	b.bus.Publish(events.TopicPanel, events.Message{Event: "status", Data: "anything"})
+}
+
+func (b *bench) live(app, sha string) {
+	b.Helper()
+	b.version(app, sha)
+	b.news()
+}
+
+// plain runs every app from an image without a list of packages, so that a test is only about code.
+type plain struct {
+	yard
+	st *store.Store
+}
+
+func (p *plain) List(ctx context.Context) (out []core.Instance, err error) {
+	apps, err := p.st.Apps(ctx)
+	for _, a := range apps {
+		out = append(out, core.Instance{ID: a.ID, AppID: a.ID, DeploymentID: a.CurrentID, Running: true})
+	}
+	return out, err
 }
 
 func (b *bench) call(who, method, path, body string) (int, string) {
@@ -210,7 +234,7 @@ func TestScanAfterDeploy(t *testing.T) {
 	b.code["c1"] = map[string]string{"a.txt": first, ".env": "API_KEY=" + pw, "requirements.txt": "flask==1.0"}
 	b.code["c2"] = map[string]string{"a.txt": "\n" + first, "b.txt": second, ".env": "API_KEY=" + pw}
 	b.app("app_1")
-	b.app("app_2", func(a *core.App) { a.Source, a.RepoID = core.SourceImage, "" })
+	b.app("app_2", func(a *core.App) { a.Source, a.RepoID, a.Driver = core.SourceImage, "", core.DriverProcess })
 	if v := b.get("app_1"); v.Status != "never" || v.Findings == nil || v.Notes == nil {
 		t.Errorf("before the first scan: %+v", v)
 	}
@@ -297,7 +321,7 @@ func TestIgnore(t *testing.T) {
 func TestAccess(t *testing.T) {
 	b := newBench(t)
 	b.app("app_1")
-	b.app("app_2", func(a *core.App) { a.Source, a.RepoID = core.SourceImage, "" })
+	b.app("app_2", func(a *core.App) { a.Source, a.RepoID, a.Driver = core.SourceImage, "", core.DriverProcess })
 	for _, c := range []struct {
 		who, method, path, body string
 		want                    int

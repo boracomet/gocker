@@ -47,7 +47,7 @@ func TestCompareVersions(t *testing.T) {
 	}
 	for _, c := range [][3]string{
 		{ecoNPM, "latest", "1.0.0"}, {ecoNPM, "1.0.0", ""}, {ecoPyPI, "1.0+local", "1.0"}, {ecoComposer, "dev-main", "1.0"},
-		{ecoNPM, "99999999999999999999.0.0", "1.0.0"}, {ecoNPM, "1.0.0-99999999999999999999", "1.0.0-1"}, {"Debian", "1", "2"},
+		{ecoNPM, "99999999999999999999.0.0", "1.0.0"}, {ecoNPM, "1.0.0-99999999999999999999", "1.0.0-1"}, {"Hex", "1", "2"},
 	} {
 		if _, ok := compareVersions(c[0], c[1], c[2]); ok {
 			t.Errorf("%s: %q and %q cannot be compared for certain", c[0], c[1], c[2])

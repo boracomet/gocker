@@ -249,3 +249,49 @@ func (d *Docker) RemoveArtifact(ctx context.Context, ref string) error {
 	}
 	return nil
 }
+
+// Images implements core.Imager.
+func (d *Docker) Images(ctx context.Context, id string) ([]core.Image, error) {
+	_, c, err := d.owned(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return []core.Image{{Container: c.ID, Name: writtenName(c.Config.Image)}}, nil
+}
+
+// writtenName is the name of an image without the digest we added, and "" for our own ones and for those that have
+// none any more, because their tag moved on.
+func writtenName(ref string) string {
+	name, _, _ := strings.Cut(ref, "@")
+	if short, _ := splitImage(name); reservedName(short) || !imagePattern.MatchString(name) {
+		return ""
+	}
+	return name
+}
+
+// Images implements core.Imager.
+func (c *Compose) Images(ctx context.Context, id string) ([]core.Image, error) {
+	_, _, all, err := c.find(ctx, id)
+	return imagesOf(all), err
+}
+
+// imagesOf lists each image once. A container that runs says more than one that ended.
+func imagesOf(all []composePart) []core.Image {
+	var out []core.Image
+	seen := map[string]bool{}
+	for _, up := range []bool{true, false} {
+		for _, x := range all {
+			if x.State.Running != up || seen[x.Config.Image] {
+				continue
+			}
+			seen[x.Config.Image] = true
+			out = append(out, core.Image{Container: x.ID, Name: writtenName(x.Config.Image), Service: x.service()})
+		}
+	}
+	return out
+}
+
+// ReadFile implements core.Imager.
+func (c *Compose) ReadFile(ctx context.Context, id, name string) (core.File, io.ReadCloser, error) {
+	return c.d.ReadFile(ctx, id, name)
+}

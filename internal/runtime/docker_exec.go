@@ -246,4 +246,5 @@ var (
 	_ core.Execer    = (*Docker)(nil)
 	_ core.Sandboxer = (*Docker)(nil)
 	_ core.Preparer  = (*Docker)(nil)
+	_ core.Imager    = (*Docker)(nil)
 )

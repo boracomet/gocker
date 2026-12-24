@@ -46,7 +46,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
 | `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; moving the whole panel to another computer |
-| `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles |
+| `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |
 | `internal/mcp` | lets AI assistants use the public API with a key of their own |
@@ -101,6 +101,14 @@ A version is made where its app runs, unless a machine was chosen for that under
 ## Moving the panel
 
 `POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that.
+
+## Looking into images
+
+`internal/scan/image.go` opens the list that the package manager of an image keeps (dpkg, apk, or the SQLite database of rpm) through the container of the live version, so nothing is started and nothing is downloaded. It asks osv.dev about every package under the name of its system and release (`internal/scan/distro.go`), which has an entry for each problem and says in which version of that release it was repaired. The packages of the kernel are left out: a container runs on the kernel of its machine.
+
+A large image has hundreds of holes that nobody has repaired yet. They are counted and not listed, and asked about again every day. A system whose makers have stopped looking after it would show fewer and fewer holes, because nobody writes them down any more; that is why the days on which this happens are in the code. The list in `distro.go` needs a new line for every new release of Debian, Ubuntu and Alpine. A release that is not in it is taken for one that is still looked after.
+
+What an image holds beside the packages of its system, such as the program itself, is not looked at.
 
 ## Access
 

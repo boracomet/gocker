@@ -23,6 +23,7 @@ type Options struct {
 	Store   *store.Store
 	Source  core.SourceFetcher
 	Code    core.CodeKeeper // code that people sent themselves
+	Drivers *core.Drivers   // to look into the images that apps run from
 	Bus     *events.Bus
 	Notify  core.Notifier
 	Audit   core.Auditor
@@ -41,7 +42,7 @@ type timing struct {
 
 const maxQueue = 500
 
-// Service scans the code of apps, one at a time.
+// Service scans the code of apps and the images they run from, one app at a time.
 type Service struct {
 	o   Options
 	st  *store.Store
@@ -60,9 +61,14 @@ type Service struct {
 
 type job int
 
+// From the least to the most work. A job that waits is replaced only by one that does more.
 const (
-	jobScan  job = iota + 1 // check the code out and look at everything
-	jobAsk                  // ask again about the packages of the last report
+	jobAsk  job = iota + 1 // ask again about the packages of the last report
+	jobNew                 // look at what changed since then: the code, the image or both
+	jobScan                // look at everything
+)
+
+const (
 	workDir  = "work"
 	workName = "scan-"
 )
@@ -128,7 +134,7 @@ func (s *Service) look(ctx context.Context, all bool) {
 			slog.Error("apps to scan not found", "err", err)
 		}
 		for _, id := range ids {
-			if err := s.enqueue(ctx, id, jobScan); err != nil {
+			if err := s.enqueue(ctx, id, jobNew); err != nil {
 				slog.Warn("scan not started", "app", id, "err", err)
 			}
 		}
@@ -157,12 +163,12 @@ func (s *Service) enqueue(ctx context.Context, appID string, j job) error {
 	defer s.mu.Unlock()
 	waiting := s.jobs[appID]
 	switch {
-	case waiting == jobScan || waiting == j:
+	case waiting >= j:
 		return nil
 	case waiting == 0 && len(s.queue) >= maxQueue:
 		return errFull
 	}
-	if j == jobScan {
+	if j != jobAsk {
 		if s.active == appID {
 			return nil // running; when it ends, look finds out whether a newer version is live by then
 		}
@@ -197,7 +203,7 @@ func (s *Service) next() (appID string, j job) {
 	s.queue = slices.Delete(s.queue, 0, 1)
 	j = s.jobs[appID]
 	delete(s.jobs, appID)
-	if j == jobScan {
+	if j != jobAsk {
 		s.active = appID
 	}
 	return appID, j
@@ -216,12 +222,12 @@ func (s *Service) work(ctx context.Context) {
 			if j == 0 {
 				break
 			}
-			if j == jobScan {
-				s.scanApp(ctx, id)
-				scanned = true
-			} else {
+			if j == jobAsk {
 				s.askAgain(ctx, id)
+				continue
 			}
+			s.scanApp(ctx, id, j == jobScan)
+			scanned = true
 		}
 		if scanned { // a newer version may have gone live meanwhile
 			s.look(ctx, false)

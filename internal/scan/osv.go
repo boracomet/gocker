@@ -24,7 +24,7 @@ const (
 	vulnBody    = 8 << 20
 	maxRounds   = 50   // pages of one batch
 	maxVulns    = 5000 // different problems in one scan
-	maxCached   = 2000
+	maxCached   = 4000
 	osvParallel = 4
 )
 

@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/gin-gonic/gin"
@@ -16,8 +17,8 @@ const (
 
 var (
 	errUnsupported = core.Conflict("scan_unsupported", core.T(
-		"Only apps made from your own code can be scanned. This one comes from a ready-made image.",
-		"Yalnızca kendi kodunuzdan oluşturulan uygulamalar taranabilir. Bu uygulama hazır bir imajdan geliyor."))
+		"There is nothing to scan: this app has neither code that we can get nor an image.",
+		"Taranacak bir şey yok: bu uygulamanın ne alabileceğimiz bir kodu ne de bir imajı var."))
 	errNoFinding = core.Bad("key", "finding_unknown", core.T(
 		"This finding is not in the last scan any more. Reload the page.",
 		"Bu bulgu son taramada artık yok. Sayfayı yenileyin."))
@@ -41,6 +42,9 @@ func (s *Service) app(c *gin.Context, need core.Level) (core.App, bool) {
 	return app, true
 }
 
+// hasScan tells whether an app has anything to look at: code, or an image.
+func hasScan(a core.App) bool { return a.HasCode() || a.Driver != core.DriverProcess }
+
 type view struct {
 	Status     string      `json:"status"`
 	Error      core.Text   `json:"error"`
@@ -49,7 +53,8 @@ type view struct {
 	StartedAt  int64       `json:"startedAt"`
 	FinishedAt int64       `json:"finishedAt"`
 	Files      int         `json:"files"`
-	Packages   int         `json:"packages"`
+	Packages   int         `json:"packages"` // that the code asks for
+	Images     []Image     `json:"images"`
 	Truncated  bool        `json:"truncated"`
 	Counts     Counts      `json:"counts"`
 	Notes      []core.Text `json:"notes"`
@@ -62,8 +67,8 @@ func (s *Service) getScan(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	v := view{Status: statusUnsupported, Notes: []core.Text{}, Findings: []Finding{}}
-	if !app.HasCode() {
+	v := view{Status: statusUnsupported, Images: []Image{}, Notes: []core.Text{}, Findings: []Finding{}}
+	if !hasScan(app) {
 		httpx.OK(c, v)
 		return
 	}
@@ -82,9 +87,12 @@ func (s *Service) getScan(c *gin.Context) {
 		httpx.OK(c, v)
 		return
 	}
-	var last struct { // the report without its long list of packages
+	var last struct { // the report without its long lists of packages
 		Report
 		Commit string `json:"commit"`
+		Image  struct {
+			List []Image `json:"list"`
+		} `json:"image"`
 	}
 	ignored, err := s.ignoredKeys(ctx, app.ID)
 	if err == nil {
@@ -99,8 +107,9 @@ func (s *Service) getScan(c *gin.Context) {
 		for i := range last.Findings {
 			last.Findings[i].Ignored = ignored[last.Findings[i].Key]
 		}
-		v.CommitSHA, v.Online, v.Files, v.Packages, v.Truncated = last.Commit, last.Online, last.Files, last.Packages, last.Truncated
+		v.CommitSHA, v.Online, v.Files, v.Packages, v.Truncated = cmp.Or(last.Commit, r.commit), last.Online, last.Files, last.Packages, last.Truncated
 		v.Notes, v.Findings, v.Counts = last.Notes, last.Findings, count(last.Findings)
+		v.Images = append(v.Images, last.Image.List...)
 	}
 	if app.Source != core.SourceGit {
 		v.CommitSHA = "" // it is our own mark there
@@ -113,7 +122,7 @@ func (s *Service) startScan(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !app.HasCode() || (app.Source == core.SourceGit && app.RepoID == "") {
+	if !scannable(app) && (app.Driver == core.DriverProcess || app.CurrentID == "") {
 		httpx.Fail(c, errUnsupported)
 		return
 	}
@@ -187,8 +196,8 @@ func (s *Service) listScans(c *gin.Context) {
 	}
 	items := []item{}
 	for _, a := range apps {
-		if !a.HasCode() || httpx.User(c).LevelOn(a) < core.LevelUse {
-			continue // there is nothing to scan in a ready-made image
+		if !hasScan(a) || httpx.User(c).LevelOn(a) < core.LevelUse {
+			continue
 		}
 		one := item{AppID: a.ID, AppName: a.Name, Status: statusNever}
 		if r := all[a.ID]; r != nil {
