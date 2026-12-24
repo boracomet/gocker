@@ -50,10 +50,11 @@ type MachineOptions struct {
 // Machines is the file manager: the files of this machine and of the servers, and what is on its way between them.
 // Nothing is deleted for good here. What people delete or replace goes to a folder in the home of the account.
 type Machines struct {
-	o    MachineOptions
-	base context.Context
-	stop context.CancelFunc
-	look time.Duration // how often a transfer asks whether the person may still do this
+	o     MachineOptions
+	base  context.Context
+	stop  context.CancelFunc
+	look  time.Duration // how often a transfer asks whether the person may still do this
+	again time.Duration // how long until the next try to take away what is left of one
 
 	mu      sync.Mutex
 	jobs    []*job
@@ -61,7 +62,7 @@ type Machines struct {
 }
 
 func NewMachines(o MachineOptions) *Machines {
-	s := &Machines{o: o, look: 10 * time.Second}
+	s := &Machines{o: o, look: 10 * time.Second, again: 30 * time.Second}
 	s.base, s.stop = context.WithCancel(context.Background())
 	return s
 }

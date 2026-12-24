@@ -103,26 +103,46 @@ func settle(ctx context.Context, d core.Disk, temp, to, how string) (at string, 
 	return to, false, err
 }
 
-// clear takes away what is left of something that did not arrive, on a connection of its own if need be.
+// clear takes away what is left of something that did not arrive. A machine that does not answer now gets it done when
+// it is back.
 func (s *Machines) clear(place, temp string) {
+	err := s.cleared(place, temp)
+	if err == nil {
+		return
+	}
+	go func() {
+		for range 120 { // an hour
+			select {
+			case <-s.base.Done():
+				return
+			case <-time.After(s.again):
+			}
+			if err = s.cleared(place, temp); err == nil {
+				return
+			}
+		}
+		slog.Warn("part of a transfer not removed", "server", place, "path", temp, "err", err)
+	}()
+}
+
+// cleared does it once, on a connection of its own if need be.
+func (s *Machines) cleared(place, temp string) error {
 	ctx, done := context.WithTimeout(context.WithoutCancel(s.base), 20*time.Second)
 	defer done()
 	d, err := s.disk(ctx, place)
 	if err != nil {
-		return
+		return err
 	}
 	f, err := d.Look(ctx, temp, false)
-	if err != nil {
-		return
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case f.Kind == core.FileFolder:
+		return trash(ctx, d, temp)
 	}
-	if f.Kind == core.FileFolder {
-		err = trash(ctx, d, temp)
-	} else {
-		err = d.Remove(ctx, temp)
-	}
-	if err != nil {
-		slog.Warn("part of a transfer not removed", "server", place, "path", temp, "err", err)
-	}
+	return d.Remove(ctx, temp)
 }
 
 // patient reads a body of any length. httpx gives a request one minute for all of it; here every piece gets that long.

@@ -204,6 +204,7 @@ func TestRealFiles(t *testing.T) {
 		return res.StatusCode == 200
 	})
 	carry(m{"from": "", "paths": []string{filepath.Join(site, "empty")}, "to": id, "dir": "/root/in"})
+	eventually(t, "the half file to be taken away", 3*time.Minute, func() bool { return there("ls -A /root/in | wc -l") == "1" })
 	there("rm -rf /root/in /root/.gocker-trash")
 	b.call("DELETE", "/servers/"+id, nil, nil, 200)
 }

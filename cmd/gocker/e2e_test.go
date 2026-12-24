@@ -304,6 +304,13 @@ func (s site) waitLiveWithin(number int, limit time.Duration) {
 		if last.Item.State == "failed" && strings.Contains(last.Item.Health.En, "allows only a few requests per hour") {
 			s.t.Skip("others with the address of this machine have used up what GitHub allows without an account")
 		}
+		if last.Item.State == "failed" && strings.Contains(last.Item.Health.En, "could not reach GitHub") {
+			c, err := net.DialTimeout("tcp", "api.github.com:443", 10*time.Second) // without any code of Gocker
+			if err != nil {
+				s.t.Skip("this machine does not reach GitHub: ", err)
+			}
+			c.Close()
+		}
 		return last.Item.State == "running" && last.Item.Current != nil && last.Item.Current.Number == number
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,10 +29,16 @@ import (
 )
 
 // other is a second machine. It is this one again, without a folder that is closed.
-type other struct{ slow chan struct{} }
+type other struct {
+	slow chan struct{}
+	gone atomic.Bool
+}
 
 func (o *other) Name(id string) string { return map[string]string{"srv_b": "B"}[id] }
 func (o *other) Disk(context.Context, string) (core.Disk, error) {
+	if o.gone.Load() {
+		return nil, errors.New("no answer")
+	}
 	return slowDisk{local{}, o}, nil
 }
 
@@ -84,7 +91,7 @@ func newDesk(t *testing.T) *desk {
 	d := &desk{T: t, o: &other{}, home: fromNative(home), caps: []core.Cap{core.CapAll}}
 	d.may.Store(true)
 	d.s = NewMachines(MachineOptions{Store: st, Servers: d.o, Audit: st, DataDir: data, Confirm: func(*gin.Context) { d.confirmed.Add(1) }, Still: func(context.Context, *core.Principal) bool { return d.may.Load() }})
-	d.s.look = 5 * time.Millisecond
+	d.s.look, d.s.again = 5*time.Millisecond, 5*time.Millisecond
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	d.s.Routes(nil, r.Group("", func(c *gin.Context) { httpx.SetUser(c, &core.Principal{UserID: "u", Caps: d.caps}) }))
@@ -469,6 +476,24 @@ func TestTransferEnds(t *testing.T) {
 	for _, id := range ids {
 		d.want(200, "", "DELETE", "/transfers/"+id, nil)
 		d.end(id)
+	}
+}
+
+// What is left of a file goes away once the machine is back that did not answer.
+func TestLeftoverWaitsForTheMachine(t *testing.T) {
+	d := newDesk(t)
+	d.put("dst/"+partial+"x", "half")
+	d.o.gone.Store(true)
+	d.s.clear("srv_b", d.home+"/dst/"+partial+"x")
+	time.Sleep(30 * time.Millisecond)
+	if got := d.read("dst/" + partial + "x"); got != "half" {
+		t.Fatal(got)
+	}
+	d.o.gone.Store(false)
+	for stop := time.Now().Add(5 * time.Second); len(d.names(d.home+"/dst")) > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(stop) {
+			t.Fatal("it is still there")
+		}
 	}
 }
 
