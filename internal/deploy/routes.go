@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -79,15 +78,20 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		}
 		return nil
 	}
+	base, err := s.baseName(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	targets := s.snapshotTargets()
 	far := map[string][]core.Route{}
 	farAt := map[string]int{} // place of an app in the table of its server
 	owner := map[string]string{}
-	parts := map[string]core.App{}
+	parts, all := map[string]core.App{}, map[string]core.App{}
 	at := make(map[string]int, len(apps))
 	routes := make([]core.Route, 0, len(apps))
 	for _, a := range apps {
 		to := targets[a.ID]
+		all[a.ID] = a
 		if a.Driver == core.DriverCompose {
 			parts[a.ID] = a
 		}
@@ -130,11 +134,11 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 	}
 	serverOf := map[string]string{}
 	for _, d := range domains {
-		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel}
+		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel, Cert: s.certificateOf(base, all[d.AppID], d)}
 		if a, ok := parts[d.AppID]; ok && d.Service != "" {
 			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
 			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID), Hosts: []core.RouteHost{name}}
-			if !s.direct(a) || name.Tunnel { // the tunnel ends here, wherever the app runs
+			if !s.straight(a, d) {
 				r.Target = to.ports[key]
 				routes = append(routes, r)
 				continue
@@ -146,7 +150,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			far[a.ServerID] = append(far[a.ServerID], r)
 			continue
 		}
-		if server := owner[d.AppID]; server != "" && !name.Tunnel {
+		if server := owner[d.AppID]; server != "" && !name.Tunnel && !core.IsStar(d.Host) {
 			serverOf[d.Host] = server
 			r := &far[server][farAt[d.AppID]]
 			r.Hosts = append(r.Hosts, name)
@@ -176,8 +180,17 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 // hostOf is the name a new version is asked for: some frameworks refuse names they do not know.
 func (s *Service) hostOf(ctx context.Context, app core.App) string {
 	if ds, err := s.st.Domains(ctx, app.ID); err == nil {
-		if i := slices.IndexFunc(ds, func(d core.Domain) bool { return d.Service == "" }); i >= 0 {
-			return ds[i].Host
+		star := ""
+		for _, d := range ds {
+			if d.Service == "" && !core.IsStar(d.Host) {
+				return d.Host
+			}
+			if rest, ok := strings.CutPrefix(d.Host, "*."); ok && d.Service == "" && star == "" {
+				star = "www." + rest
+			}
+		}
+		if star != "" {
+			return star
 		}
 	}
 	return app.Slug + ".localhost"

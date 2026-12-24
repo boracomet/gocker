@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -29,6 +30,16 @@ const (
 
 func badHost(code string, msg core.Text) error { return core.Bad("host", code, msg) }
 
+// cleanName is cleanHost for the names of apps, which may begin with a star.
+func cleanName(in string) (string, error) {
+	rest, star := strings.CutPrefix(strings.TrimSpace(in), "*.")
+	host, err := cleanHost(rest)
+	if err == nil && star {
+		host = "*." + host
+	}
+	return host, err
+}
+
 // cleanHost turns what a person typed into a host name, or explains what is wrong with it.
 func cleanHost(in string) (string, error) {
 	h := strings.ToLower(strings.TrimSpace(in))
@@ -44,7 +55,7 @@ func cleanHost(in string) (string, error) {
 			"ü ya da ş gibi harfler içeren adların xn-- ile başlayan ikinci bir yazımı vardır. Alan adı sağlayıcınız bunu gösterir (genellikle punycode denir); lütfen o yazımı girin."))
 	}
 	if strings.Contains(h, "*") {
-		return "", badHost("wildcard", core.T("Names with a star are not possible here. Please add every name on its own.", "Burada yıldızlı adlar kullanılamaz. Lütfen her adı tek tek ekleyin."))
+		return "", badHost("wildcard", core.T("A star only works at the beginning of a name that leads to an app, as in *.example.com.", "Yıldız yalnızca bir uygulamaya götüren adın başında olur, *.example.com gibi."))
 	}
 	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil {
 		return "", badHost("is_address", core.T("This is an IP address. Please type a name such as blog.example.com.", "Bu bir IP adresi. Lütfen blog.example.com gibi bir ad yazın."))
@@ -86,7 +97,7 @@ func (s *Service) listDomains(c *gin.Context) {
 	}
 	out := gin.H{"items": ds, "zones": s.zones(p), "recordIps": []string{}}
 	if len(s.zones(p)) > 0 {
-		out["recordIps"] = append([]string{}, s.recordIPs(c.Request.Context(), app)...)
+		out["recordIps"] = append([]string{}, s.recordIPs(c.Request.Context(), app, s.direct(app))...)
 	}
 	httpx.OK(c, out)
 }
@@ -120,6 +131,10 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, w
 	if err := s.mayLead(p, want.Via); err != nil {
 		return core.Domain{}, err
 	}
+	return s.give(ctx, p, app, want, replace)
+}
+
+func (s *Service) give(ctx context.Context, p *core.Principal, app core.App, want core.Domain, replace bool) (core.Domain, error) {
 	d, err := s.newDomain(ctx, app, want)
 	if err == nil && d.Via != "" {
 		if err = s.lead(ctx, app, d, replace); err != nil {
@@ -143,8 +158,18 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, w
 		defer cancel()
 		s.noteDNS(ctx, app, d.ID, s.checkDNSOf(ctx, app, d))
 		s.awaitLock(app, d)
+		s.awaitShared(app, d)
 	})
 	return d, nil
+}
+
+var errStarSecure = &core.Error{Status: http.StatusConflict, Code: "star_needs_dns", Field: "host", Message: core.T(
+	"For a name with a star, the certificate needs a DNS record that Gocker makes itself. Connect the Cloudflare account of this domain first (Settings → Cloudflare). Without it, switch the secure connection off here, or add every name on its own.",
+	"Yıldızlı bir adın sertifikası, Gocker’ın kendisinin oluşturacağı bir DNS kaydı ister. Önce bu alan adının Cloudflare hesabını bağlayın (Ayarlar → Cloudflare). O olmadan burada güvenli bağlantıyı kapatın ya da her adı tek tek ekleyin.")}
+
+// provable tells whether Gocker can make the records of a name.
+func (s *Service) provable(host string) bool {
+	return s.o.Names != nil && slices.ContainsFunc(s.o.Names.Zones(), func(z string) bool { return host == z || strings.HasSuffix(host, "."+z) })
 }
 
 func errTaken() *core.Error {
@@ -167,9 +192,12 @@ func (s *Service) newDomain(ctx context.Context, app core.App, want core.Domain)
 	if want.Service == "" && (!app.Web || app.Port == 0) {
 		return d, errNotWeb
 	}
-	host, err := cleanHost(want.Host)
+	host, err := cleanName(want.Host)
 	if err != nil {
 		return d, err
+	}
+	if core.IsStar(host) && want.HTTPS && want.Via != core.ViaTunnel && !s.provable(host) {
+		return d, errStarSecure
 	}
 	taken := errTaken()
 	// Browsers send a cookie to every port of a name, so an app under a name of the panel would get its sessions.
@@ -256,12 +284,13 @@ func (s *Service) checkDomain(c *gin.Context) {
 	}
 	r := s.checkDNSOf(ctx, app, d)
 	s.noteDNS(ctx, app, d.ID, r)
-	if s.direct(app) {
+	if s.straight(app, d) {
 		if len(r.Found) > 0 {
 			s.spawn(func() { s.awaitLock(app, d) })
 		}
 	} else if len(r.Found) > 0 && s.o.Proxy != nil { // not only when r.OK: behind a router or Cloudflare the addresses differ
 		s.o.Proxy.Retry(d.Host)
+		s.spawn(func() { s.awaitShared(app, d) })
 	}
 	httpx.OK(c, r)
 }
@@ -277,11 +306,19 @@ type dnsResult struct {
 
 // checkDNSOf looks up a name that should lead to an app, wherever its visitors arrive.
 func (s *Service) checkDNSOf(ctx context.Context, app core.App, d core.Domain) dnsResult {
-	own := s.o.PublicIPs
-	if s.direct(app) {
+	own, host := s.o.PublicIPs, d.Host
+	if s.straight(app, d) {
 		own = func(context.Context) []string { return s.o.Fronts.Addresses(app.ServerID) }
 	}
-	r := s.lookUp(ctx, d.Host, own)
+	rest, star := strings.CutPrefix(host, "*.")
+	if star { // nobody can look up a star, only one of the names it stands for
+		host = "gocker-check." + rest
+	}
+	r := s.lookUp(ctx, host, own)
+	if star && !r.OK && !r.unknown && len(r.Found) == 0 && len(r.Expected) > 0 {
+		r.Message = core.Tf("The names under %s do not lead anywhere yet. At your domain provider, create a record of type %s with the name %s and the value %s. It can take up to a few hours to show up.",
+			"%s altındaki adlar henüz bir yere götürmüyor. Alan adı sağlayıcınızda türü %s, adı %s, değeri %s olan bir kayıt oluşturun. Görünmesi birkaç saat sürebilir.", rest, recordType(r.Expected[0]), d.Host, r.Expected[0])
+	}
 	if d.Via == core.ViaRecord && !r.OK && !r.unknown { // the record is right, so nobody has to go to the domain provider
 		r.Message = core.T("Gocker has created the record at Cloudflare. It can take a few minutes until the name leads here everywhere.",
 			"Gocker kaydı Cloudflare’de oluşturdu. Adın her yerde buraya götürmesi birkaç dakika sürebilir.")
@@ -292,7 +329,7 @@ func (s *Service) checkDNSOf(ctx context.Context, app core.App, d core.Domain) d
 // awaitLock watches for the certificate of a name whose visitors arrive on a server of their own: only opening the
 // address like a browser tells whether it is there.
 func (s *Service) awaitLock(app core.App, d core.Domain) {
-	if !s.direct(app) || !d.HTTPS {
+	if !s.straight(app, d) || !d.HTTPS {
 		return
 	}
 	for _, wait := range []time.Duration{0, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute} {
@@ -403,9 +440,13 @@ func (s *Service) noteDNS(ctx context.Context, app core.App, id string, r dnsRes
 	if err != nil {
 		return
 	}
-	secure := s.proxyStatus().secure() || s.direct(app)
+	secure := s.proxyStatus().secure() || s.straight(app, d)
+	b, err := s.baseName(ctx)
+	shared := err == nil && s.certified(s.certificateOf(b, app, d))
 	s.changeDomain(ctx, d.Host, func(now string) (string, core.Text) {
 		switch {
+		case shared && secure && (d.Via == core.ViaRecord || len(r.Found) > 0): // behind a router the addresses differ
+			return domainActive, core.Text{}
 		case !r.OK && now == domainActive:
 			return "", core.Text{}
 		case !r.OK:
@@ -425,8 +466,18 @@ func (s *Service) noteDNS(ctx context.Context, app core.App, id string, r dnsRes
 func (s *Service) OnCert(host string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.base), 10*time.Second)
 	defer cancel()
+	set := func(status string, problem core.Text, first bool) {
+		for _, name := range s.sharing(ctx, host) {
+			s.changeDomain(ctx, name, func(now string) (string, core.Text) {
+				if first && name != host && now == domainActive {
+					return "", core.Text{} // it still has a certificate of its own from before
+				}
+				return status, problem
+			})
+		}
+	}
 	if err == nil {
-		s.setDomain(ctx, host, domainActive, core.Text{})
+		set(domainActive, core.Text{}, false)
 		return
 	}
 	why := messageOf(plain(err, "no_certificate", core.T(
@@ -436,15 +487,15 @@ func (s *Service) OnCert(host string, err error) {
 	_ = errors.As(err, &e)
 	switch {
 	case e != nil && e.Code == "certificate_not_saved":
-		s.setDomain(ctx, host, domainActive, why) // visitors do not notice anything yet
+		set(domainActive, why, false) // visitors do not notice anything yet
 	case e != nil && e.Code == "certificate_not_renewed":
-		s.setDomain(ctx, host, domainActive, why)
+		set(domainActive, why, false)
 		s.notifyCertificate(ctx, host, core.SeverityWarning, why)
 	case e != nil && e.Code == "certificate_expired":
-		s.setDomain(ctx, host, domainError, why)
+		set(domainError, why, false)
 		s.notifyCertificate(ctx, host, core.SeverityCritical, why)
 	default:
-		s.setDomain(ctx, host, domainError, why)
+		set(domainError, why, true)
 	}
 }
 

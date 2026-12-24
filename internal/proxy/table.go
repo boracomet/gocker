@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"cmp"
+	"maps"
 	"net/http/httputil"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 // table is never changed once it is built; Apply swaps the whole of it.
 type table struct {
 	hosts map[string]*place
+	certs map[string]bool // the names on the certificates it needs
 	apps  map[string]*app // by ID
 }
 
@@ -18,7 +21,8 @@ type table struct {
 type place struct {
 	app   *app
 	https bool
-	local bool // a name that only means something on this machine
+	cert  string // the name on its certificate
+	local bool   // a name that only means something on this machine
 
 	tunnel bool // only for visitors who come through the permanent tunnel
 
@@ -39,7 +43,7 @@ type app struct {
 }
 
 func (p *Proxy) build(routes []core.Route) *table {
-	t := &table{hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
+	t := &table{certs: map[string]bool{}, hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
 	for _, r := range routes {
 		a := p.version(r, r.Target, r.Also...)
 		a.guard, a.notice = r.Guard, r.Notice
@@ -61,7 +65,10 @@ func (p *Proxy) build(routes []core.Route) *table {
 				continue // the first app keeps the name
 			}
 			local := host == "localhost" || strings.HasSuffix(host, ".localhost")
-			t.hosts[host] = &place{app: a, https: h.HTTPS && !local && !h.Tunnel, local: local, tunnel: h.Tunnel, redirect: r.Redirect}
+			to := &place{app: a, https: h.HTTPS && !local && !h.Tunnel, cert: cmp.Or(h.Cert, host), local: local, tunnel: h.Tunnel, redirect: r.Redirect}
+			if t.hosts[host] = to; to.https {
+				t.certs[to.cert] = true
+			}
 		}
 	}
 	return t
@@ -81,32 +88,51 @@ func (p *Proxy) version(r core.Route, target string, also ...string) *app {
 
 // place is what a host leads to, nil when it is not in the table.
 func (p *Proxy) place(host string) *place {
-	if t := p.table.Load(); t != nil {
-		return t.hosts[host]
+	return p.find(p.table.Load(), host)
+}
+
+// find looks for a name of its own first, then for one with a star. A star never covers a name of the panel, because
+// browsers would send the panel's cookies to the app.
+func (p *Proxy) find(t *table, host string) *place {
+	if t == nil {
+		return nil
 	}
-	return nil
+	if to := t.hosts[host]; to != nil {
+		return to
+	}
+	to := t.hosts[core.StarOf(host)]
+	if to == nil || p.o.Own != nil && slices.ContainsFunc(p.o.Own(), func(own string) bool { return cleanHost(own) == host }) {
+		return nil
+	}
+	return to
 }
 
 // wantsCert tells whether a host is one we get certificates for: nothing else ever reaches the authority.
-func (p *Proxy) wantsCert(host string) bool {
+func (p *Proxy) wantsCert(host string) bool { return p.certFor(host) != "" }
+
+// certFor is the name on the certificate for a host, which is another one when names share it, or "".
+func (p *Proxy) certFor(host string) string {
 	if host == "" {
-		return false
+		return ""
 	}
-	if to := p.place(host); to != nil && to.https {
-		return true
+	if host == p.panelHost() || host == p.hookHost() || host == p.privateHost() {
+		return host
 	}
-	return host == p.panelHost() || host == p.hookHost() || host == p.privateHost()
+	t := p.table.Load()
+	if t != nil && t.certs[host] {
+		return host
+	}
+	if to := p.find(t, host); to != nil && to.https {
+		return to.cert
+	}
+	return ""
 }
 
 // certHosts lists those hosts in alphabetical order.
 func (p *Proxy) certHosts() []string {
 	var out []string
 	if t := p.table.Load(); t != nil {
-		for host, to := range t.hosts {
-			if to.https {
-				out = append(out, host)
-			}
-		}
+		out = slices.Collect(maps.Keys(t.certs))
 	}
 	for _, h := range []string{p.panelHost(), p.hookHost(), p.privateHost()} {
 		if h != "" {
@@ -126,6 +152,9 @@ func (p *Proxy) checkKinds(host string) []string {
 	var kinds []string
 	if p.byDNS(host) { // works for every name, also when nobody can reach this machine
 		kinds = append(kinds, checkDNS)
+	}
+	if core.IsStar(host) { // the authority accepts nothing else
+		return kinds
 	}
 	if host != p.privateHost() {
 		kinds = append(kinds, checkTLS)

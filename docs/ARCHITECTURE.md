@@ -77,6 +77,12 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
 
+## Names and certificates
+
+A host is looked up in the table of the proxy as it is, then with its first part replaced by a star. A star never covers a name under which the panel is opened, because browsers would send the panel's cookies to the app.
+
+A name gets its certificate over port 80, or through a DNS record when its domain is at the connected Cloudflare account. A name with a star can only use the second way. The names that apps get by themselves (`internal/deploy/address.go`) share the certificate of `*.<that name>` whenever it can be had, which spares the few that the authority gives out per week and keeps the names of apps out of the public lists. When names begin to share one, the certificate from before stays in use until the new one is there.
+
 ## Several machines
 
 The panel stays one program on one machine. A server needs SSH and Docker, nothing of Gocker. The panel keeps one SSH connection per server, speaks the Docker API through it, and remembers the server's key, so another machine in between is noticed. Visitors either come to the server itself, where a small container of ours holds the ports 80 and 443 and gets its routes from the panel, or through the panel's machine.

@@ -213,7 +213,8 @@ type Redirect struct {
 // RouteHost is one host name of a Route.
 type RouteHost struct {
 	Host  string
-	HTTPS bool // get a certificate and send http:// visitors to https://
+	HTTPS bool   // get a certificate and send http:// visitors to https://
+	Cert  string // the name on that certificate when it is shared, such as *.example.com; "" = Host
 
 	Tunnel bool // visitors only come through the permanent tunnel, which takes care of https
 }

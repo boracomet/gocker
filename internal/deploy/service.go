@@ -266,6 +266,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/events", s.streamEvents)
 	api.GET("/proxy", httpx.Need(core.CapSettings), s.getProxy)
 	api.PUT("/proxy", httpx.Need(core.CapSettings), s.putProxy)
+	api.GET("/address", httpx.Need(core.CapAppsCreate), s.getAddress)
+	api.PUT("/address", httpx.Need(core.CapSettings), s.putAddress)
 	api.GET("/redirects", httpx.Need(core.CapSettings), s.listRedirects)
 	api.POST("/redirects", httpx.Need(core.CapSettings), s.addRedirect)
 	api.DELETE("/redirects/:id", httpx.Need(core.CapSettings), s.deleteRedirect)

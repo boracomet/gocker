@@ -177,7 +177,7 @@ func (s *Service) sentCode(ctx context.Context) (map[string]*sentCode, error) {
 func standing(d core.Domain, web bool) int {
 	_, fromIP := ipInName(d.Host)
 	switch {
-	case d.Status != domainActive, d.Service != "" && web:
+	case d.Status != domainActive, d.Service != "" && web, core.IsStar(d.Host): // nobody can open a star
 		return 0
 	case d.Service != "":
 		return 1
@@ -326,7 +326,7 @@ func (s *Service) domainURL(app core.App, d core.Domain) string {
 	if d.Via == core.ViaTunnel {
 		return "https://" + d.Host
 	}
-	if s.direct(app) {
+	if s.straight(app, d) {
 		if d.HTTPS {
 			return "https://" + d.Host
 		}

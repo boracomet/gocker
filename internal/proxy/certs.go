@@ -35,12 +35,12 @@ var errNotOurs = errors.New("not one of our host names")
 
 // certNeeds is what the certificates have to know about the rest of the proxy.
 type certNeeds struct {
-	wanted func(host string) bool
-	hosts  func() []string
-	open   func() bool                // whether the https port is open; without it a try can only fail
-	kinds  func(host string) []string // of checks that can work
-	byDNS  func(host string) bool     // whether we make its records ourselves; may be nil
-	known  <-chan struct{}            // closed when the first table is here
+	name  func(host string) string // on its certificate, "" for a host that is not ours
+	hosts func() []string
+	open  func() bool                // whether the https port is open; without it a try can only fail
+	kinds func(host string) []string // of checks that can work
+	byDNS func(host string) bool     // whether we make its records ourselves; may be nil
+	known <-chan struct{}            // closed when the first table is here
 }
 
 // certs gets certificates before the first visitor needs them and renews them in time, keeps failing hosts
@@ -99,19 +99,22 @@ func (c *certs) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	ctx, cancel := context.WithTimeout(hello.Context(), patience)
 	defer cancel()
 	host := cleanHost(hello.ServerName)
-	if host != "" && !c.wanted(host) {
+	if host != "" && c.name(host) == "" {
 		select { // right after the start nobody knows yet which names are ours
 		case <-c.known:
 		case <-ctx.Done():
 		}
 	}
-	if !c.wanted(host) {
+	if c.name(host) == "" {
 		return nil, errNotOurs
 	}
 	if len(hello.SupportedProtos) == 1 && hello.SupportedProtos[0] == acme.ALPNProto {
 		return c.issuer.answerTLS(host) // the authority checks that the name leads here
 	}
-	return c.obtain(ctx, host)
+	c.mu.Lock()
+	name := c.best(host)
+	c.mu.Unlock()
+	return c.obtain(ctx, name)
 }
 
 // of returns the state of a wanted host. The first time it looks for a certificate on the disk.
@@ -128,7 +131,36 @@ func (c *certs) of(host string) *certState { // c.mu is held
 func (c *certs) usable(host string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.of(host)
+	name := c.best(host)
+	return name != "" && c.good(name)
+}
+
+// best is the name on the certificate a host gets now. When names begin or cease to share one, the new certificate is
+// not there yet, but the one from before still works.
+func (c *certs) best(host string) string { // c.mu is held
+	name := c.name(host)
+	if name == "" {
+		return ""
+	}
+	for _, n := range []string{name, host, core.StarOf(host)} {
+		if n != "" && c.good(n) {
+			return n
+		}
+	}
+	return name
+}
+
+// good remembers nothing about a name without a certificate: a star covers more names than anybody could count.
+func (c *certs) good(name string) bool { // c.mu is held
+	s := c.state[name]
+	if s == nil {
+		cert := c.files.cert(name, c.now())
+		if cert == nil {
+			return false
+		}
+		s = &certState{cert: cert}
+		c.state[name] = s
+	}
 	return s.cert != nil && c.now().Before(s.cert.Leaf.NotAfter)
 }
 
@@ -248,6 +280,9 @@ func later(a, b time.Time) time.Time {
 // use up the few failures it allows.
 func (c *certs) ask(host string) ([]byte, *tls.Certificate, error) {
 	if c.byDNS == nil || !c.byDNS(host) {
+		if core.IsStar(host) {
+			return nil, nil, errStar
+		}
 		ctx, cancel := context.WithTimeout(c.life, 10*time.Second)
 		_, err := c.lookup(ctx, host)
 		cancel()
@@ -355,7 +390,7 @@ func (c *certs) round(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for host, s := range c.state {
-		if s.running == nil && !c.wanted(host) {
+		if s.running == nil && c.name(host) == "" {
 			delete(c.state, host)
 		}
 	}

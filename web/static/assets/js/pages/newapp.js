@@ -7,10 +7,11 @@ import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
 import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
 import { sender, codeNotes } from '../send.js';
+import { newAddress } from './address.js';
 import { allProjects, environmentField } from './projects.js';
 
 export default async function newapp({ query, signal, refresh }) {
-  const [drivers, repos, catalog, places, projects] = await Promise.all([get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items), allProjects(signal)]);
+  const [address, drivers, repos, catalog, places, projects] = await Promise.all([newAddress(signal), get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items), allProjects(signal)]);
   const here = drivers.items.find((d) => d.name === 'docker'), far = places.filter((p) => p.ready), docker = here?.available || !far.length ? here : { available: true }, from = state.info.canCreateFrom;
   const usable = repos.items.filter((r) => r.level !== 'view' && r.ready);
   const body = h('div', { class: 'stack-l' });
@@ -32,9 +33,14 @@ export default async function newapp({ query, signal, refresh }) {
   // Where it runs is only a question when there is more than one machine.
   const machine = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
-  let into = query.get('in') || '';
-  const projectField = () => environmentField(projects, into, { onchange: (e) => { into = e.target.value; } });
-  const publish = (app) => post('/apps', { ...app, environmentId: into });
+  let into = query.get('in') || '', named = true;
+  const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; } }), address.host && web && addressField()];
+  const addressField = () => {
+    const box = check('named', t('Give it an address under {0}', '{0} altında bir adres ver', address.host), named, t('Everybody who knows the address can then open the app. A database or a worker gets none.', 'Adresi bilen herkes uygulamayı açabilir. Veritabanına ya da arka plan işine adres verilmez.'));
+    box.querySelector('input').onchange = (e) => { named = e.target.checked; };
+    return box;
+  };
+  const publish = (app) => post('/apps', { ...app, environmentId: into, address: named });
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
 
   function shelf(category) {
@@ -47,7 +53,7 @@ export default async function newapp({ query, signal, refresh }) {
     fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('h2', null, x.name), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
       const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
       created(await publish({ name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
-    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
+    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
   }
 
   function image() {

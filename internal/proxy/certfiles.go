@@ -12,16 +12,19 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 const accountFile = "acme_account+key"
 
 // certFiles is the folder with the account key and the certificates. The file of a host is called like the
-// host and holds its key and its certificates as PEM.
+// host, with _ for a star, and holds its key and its certificates as PEM.
 type certFiles string
 
-func (d certFiles) path(name string) string { return filepath.Join(string(d), filepath.Base(name)) }
+func (d certFiles) path(name string) string {
+	return filepath.Join(string(d), strings.ReplaceAll(filepath.Base(name), "*", "_")) // Windows allows no star in a file name
+}
 
 // cert returns the kept certificate of a host, or nil when a new one is needed. It does not look at the
 // beginning of its time: when the clock of this machine is behind, visitors can still use it.

@@ -227,7 +227,7 @@ export default async function app({ params, signal, refresh }) {
       return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
     };
     // Only the server knows the proxy's ports: a.url is right for the first name that works, and so for others of the same kind.
-    const href = (d) => { if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
+    const href = (d) => { if (d.host.startsWith('*.')) return ''; if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
     const answer = (d) => {
       const r = checked.get(d.id);
       if (!r || (d.lastError && d.lastError !== tx(r.message))) return d.lastError; // something newer happened
@@ -298,7 +298,7 @@ export default async function app({ params, signal, refresh }) {
         text.textContent = covered && way ? '' : !name ? t('Under one of your domains at Cloudflare ({0}) Gocker does the rest by itself.', 'Cloudflare’deki alan adlarınızdan birinin altında ({0}) gerisini Gocker kendisi yapar.', zones.join(', ')) : byHand;
       };
       show();
-      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, via, own, to);
+      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.')), via, own, to);
     }
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again

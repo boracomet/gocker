@@ -53,13 +53,14 @@ func (s *Service) lead(ctx context.Context, app core.App, d core.Domain, replace
 	if d.Via == core.ViaTunnel {
 		return s.o.Names.Through(ctx, d.Host, replace)
 	}
-	return s.o.Names.Lead(ctx, d.Host, s.recordIPs(ctx, app), replace)
+	return s.o.Names.Lead(ctx, d.Host, s.recordIPs(ctx, app, s.straight(app, d)), replace)
 }
 
-// recordIPs is what a DNS record for an app should say, nothing when its machine has no lasting address.
-func (s *Service) recordIPs(ctx context.Context, app core.App) []string {
+// recordIPs is what a DNS record for an app should say, nothing when the machine has no lasting address. straight: the
+// visitors arrive on the server of the app.
+func (s *Service) recordIPs(ctx context.Context, app core.App, straight bool) []string {
 	switch {
-	case s.direct(app):
+	case straight:
 		return s.o.Fronts.Addresses(app.ServerID)
 	case s.o.RecordIPs != nil:
 		return s.o.RecordIPs(ctx)

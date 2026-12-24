@@ -581,6 +581,12 @@ func (s *Service) direct(app core.App) bool {
 	return app.ServerID != "" && s.o.Fronts != nil && s.o.Fronts.Direct(app.ServerID)
 }
 
+// straight tells that for the visitors of one name. Those of the tunnel arrive here, wherever the app runs, and so do
+// those of a name with a star: only Gocker can get the certificate for it.
+func (s *Service) straight(app core.App, d core.Domain) bool {
+	return d.Via != core.ViaTunnel && !core.IsStar(d.Host) && s.direct(app)
+}
+
 // answersSafely opens an encrypted connection the way a browser does.
 func answersSafely(ctx context.Context, host string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

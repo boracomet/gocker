@@ -49,6 +49,7 @@ func (s *Service) duplicateApp(c *gin.Context) {
 		return
 	}
 	s.o.Audit.Record(ctx, p, "app.copy", "app", made.ID, map[string]any{"name": made.Name, "from": app.Name})
+	s.welcome(ctx, p, made)
 	v, err := s.view(ctx, p, made)
 	if err != nil {
 		httpx.Fail(c, err)
