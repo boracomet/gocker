@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Only one of them: recipes, catalog, share, podman, vault or git"
+        description: "Only one of them: recipes, catalog, share, podman, vault, git or movein"
         default: ""
   schedule:
     - cron: "17 3 * * 1"
@@ -200,3 +200,48 @@ jobs:
           for i in $(seq 240); do [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8929/api/v4/version)" = 401 ] && break; sleep 5; done
           token=$(docker exec forge gitlab-rails runner "puts User.find_by_username('root').personal_access_tokens.create!(scopes: ['api', 'sudo'], name: 'test', expires_at: 2.days.from_now).token" | tail -1)
           GOCKER_FORGE_TEST=gitlab GOCKER_FORGE_URL=http://127.0.0.1:8929 GOCKER_FORGE_TOKEN=$token go test -count=1 -v -run TestRealForge ./internal/gitsrc || { docker logs --tail 80 forge; exit 1; }
+
+  movein:
+    name: Moving in from ${{ matrix.panel }}
+    if: inputs.only == '' || inputs.only == 'movein'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        panel: [coolify, dokploy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Coolify # the newest one, as people install it
+        if: matrix.panel == 'coolify'
+        run: |
+          password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
+          sudo -E env ROOT_USERNAME=maker ROOT_USER_EMAIL=maker@example.com ROOT_USER_PASSWORD="$password" bash -c 'curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash' > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; exit 1; }
+          for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:8000/api/health && break; sleep 2; done
+          docker ps
+          docker exec coolify php artisan tinker --execute 'App\Models\InstanceSettings::first()->update(["is_api_enabled" => true]);'
+          key() { docker exec coolify php artisan tinker --execute '$u = App\Models\User::first(); session(["currentTeam" => $u->teams()->first()]); echo $u->createToken("test", ['"$1"'])->plainTextToken;' | tee /tmp/key.log | grep -oE '[0-9]+\|[A-Za-z0-9]+' | tail -1; }
+          fill=$(key '"root"'); read=$(key '"read", "read:sensitive"'); echo "::add-mask::$fill"; echo "::add-mask::$read"
+          [ -n "$read" ] || { cat /tmp/key.log; exit 1; }
+          GOCKER_MOVEIN_TEST=coolify GOCKER_MOVEIN_URL=http://127.0.0.1:8000 GOCKER_MOVEIN_KEY=$read GOCKER_MOVEIN_FILL=$fill go test -count=1 -timeout 15m -v -run TestRealPanel ./internal/movein || { docker logs --tail 40 coolify; exit 1; }
+      - name: Dokploy # the newest one, as people install it
+        if: matrix.panel == 'dokploy'
+        run: |
+          password="Aa1!$(openssl rand -hex 12)"; echo "::add-mask::$password"
+          curl -fsSL https://dokploy.com/install.sh -o /tmp/install.sh
+          sudo ADVERTISE_ADDR="$(hostname -I | awk '{print $1}')" sh /tmp/install.sh > /tmp/install.log 2>&1 || { tail -60 /tmp/install.log; exit 1; }
+          at=http://127.0.0.1:3000
+          for i in $(seq 120); do curl -fs -o /dev/null $at/api/health && break; sleep 2; done
+          docker ps
+          ask() { curl -sS -b /tmp/jar -c /tmp/jar -H "Origin: $at" -H 'Content-Type: application/json' "$@"; }
+          ask -d "{\"email\":\"maker@example.com\",\"password\":\"$password\",\"name\":\"maker\",\"lastName\":\"test\"}" $at/api/auth/sign-up/email | cut -c1-300
+          org=$(ask $at/api/auth/organization/list | jq -r '.[0].id')
+          ask -d "{\"name\":\"test\",\"metadata\":{\"organizationId\":\"$org\"}}" $at/api/user.createApiKey > /tmp/key.json
+          key=$(jq -r '.key // empty' /tmp/key.json); echo "::add-mask::$key"
+          [ -n "$key" ] || { cat /tmp/key.json; exit 1; }
+          GOCKER_MOVEIN_TEST=dokploy GOCKER_MOVEIN_URL=$at GOCKER_MOVEIN_KEY=$key go test -count=1 -timeout 15m -v -run TestRealPanel ./internal/movein || { docker service ls; docker service logs --tail 40 dokploy; exit 1; }
