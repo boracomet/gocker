@@ -66,7 +66,8 @@ func TestCopies(t *testing.T) {
 	first := three("three copies to answer")
 
 	var visits, errors atomic.Int64
-	var example atomic.Value
+	var example, step atomic.Value
+	step.Store("nothing yet")
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -78,17 +79,19 @@ func TestCopies(t *testing.T) {
 			}
 			if code, body := s.visitWith(fmt.Sprint("Browser ", visits.Add(1)%50)); code != http.StatusOK {
 				errors.Add(1)
-				example.Store(body)
+				example.Store(fmt.Sprintf("during %q: %d %s", step.Load(), code, body))
 			}
 		}
 	}()
 
-	for _, name := range first { // one of them is the instance that everything else works with
+	for n, name := range first { // one of them is the instance that everything else works with
+		step.Store(fmt.Sprintf("kill %d of 3", n+1))
 		if out, err := exec.Command("docker", "kill", name).CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 		three("three copies after " + name + " was killed") // the instance itself starts again, a copy beside it is replaced
 	}
+	step.Store("a new version")
 	before := who()
 	b.call("POST", "/apps/"+s.id+"/deploy", nil, nil, 200)
 	s.waitLive(2)
@@ -97,6 +100,7 @@ func TestCopies(t *testing.T) {
 			t.Errorf("%s of the old version still gets visitors", name)
 		}
 	}
+	step.Store("back to one copy")
 	b.call("PATCH", "/apps/"+s.id, m{"copies": 1}, nil, 200)
 	eventually(t, "one copy to be left", time.Minute, func() bool { return up() == 1 && len(who()) == 1 })
 
