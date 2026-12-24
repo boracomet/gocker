@@ -83,8 +83,14 @@ func TestPanelMoves(t *testing.T) {
 	if err := wake(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the old panel to go on", 20*time.Second, func() bool { return healthcheck(t.Context(), cfg) == nil && !resting() })
-	b.call("GET", "/me", nil, nil, 200)
+	eventually(t, "the old panel to go on", 20*time.Second, func() bool {
+		res, err := b.c.Get(b.base + "/me")
+		if err != nil {
+			return false // it changes over, and nobody answers for a moment
+		}
+		res.Body.Close()
+		return res.StatusCode == http.StatusOK
+	})
 	if err := wake(t.Context(), cfg); err == nil {
 		t.Error("a panel that does not rest was woken")
 	}
