@@ -84,6 +84,7 @@ type googleCopy struct {
 	inserts  int
 	told     func() // called for every change that is accepted
 	deaf     bool   // questions about a change are refused, as when too many were asked
+	silent   string // the warning in place of the servers of us-central1-a, or "nothing at all"
 }
 
 func newGoogleCopy() *googleCopy {
@@ -385,11 +386,20 @@ func (c *googleCopy) compute(w http.ResponseWriter, r *http.Request, p string) {
 		}
 		var items []any
 		for _, id := range slices.Sorted(maps.Keys(c.instances)) {
-			if i := c.instances[id]; i.Labels["gocker"] == mark {
+			if i := c.instances[id]; i.Labels["gocker"] == mark && (c.silent == "" || i.zone != "us-central1-a") {
 				items = append(items, i.shown())
 			}
 		}
-		copyPage(w, r, items, 1, copyScopes("instances"))
+		copyPage(w, r, items, 1, func(page []any) any {
+			out := copyScopes("instances")(page).(map[string]map[string]any)
+			if c.silent == "nothing at all" {
+				return map[string]any{}
+			}
+			if c.silent != "" {
+				out["zones/us-central1-a"] = map[string]any{"warning": map[string]string{"code": c.silent}}
+			}
+			return out
+		})
 	case "POST /global/firewalls":
 		var f copyFirewall
 		if !copyBody(w, r, &f) {
@@ -671,6 +681,9 @@ func copyPageAs(w http.ResponseWriter, r *http.Request, field string, items []an
 	from, _ := strconv.Atoi(strings.TrimPrefix(r.FormValue("pageToken"), "page-"))
 	to := min(from+size, len(items))
 	out := map[string]any{field: shape(items[from:to])}
+	if all, ok := out[field].(map[string]any); ok && len(all) == 0 {
+		out["unreachables"] = []string{"zones/us-central1-a"}
+	}
 	if to < len(items) {
 		out["nextPageToken"] = fmt.Sprintf("page-%d", to)
 	}
@@ -789,19 +802,21 @@ func TestGoogleSaysNo(t *testing.T) {
 
 func TestGoogleCheck(t *testing.T) {
 	for code, change := range map[string]func(*googleCopy){
-		"<nil>":           func(r *googleCopy) { r.noCRM = true },
+		"<nil>":           nil,
 		"key_rights":      func(r *googleCopy) { r.noRights = true },
 		"api_off":         func(r *googleCopy) { r.refuse["SERVICE_DISABLED"] = true },
 		"account_payment": func(r *googleCopy) { r.refuse["BILLING_DISABLED"] = true },
 		"no_network":      func(r *googleCopy) { r.noNet = true },
 		"wrong_clock":     func(r *googleCopy) { r.clock = true },
+		"api_off ":        func(r *googleCopy) { r.noCRM = true }, // whether the rights are enough is not known then
 	} {
+		code = strings.TrimSpace(code)
 		c, r, _ := googleOpen(t, change)
 		err := c.check(t.Context())
 		if googleCode(err) != code || len(r.costs()) > 0 {
 			t.Errorf("want %s, got %v", code, err)
 		}
-		if code == "api_off" && !strings.Contains(err.Error(), "compute.googleapis.com") {
+		if code == "api_off" && err != nil && !strings.Contains(err.Error(), "compute.googleapis.com") {
 			t.Errorf("it does not say where: %v", err)
 		}
 	}
@@ -866,6 +881,58 @@ func TestGoogleTwice(t *testing.T) {
 	}
 }
 
+// The first zone was sold out, and has servers again when the order is repeated.
+func TestGoogleTwiceOtherZone(t *testing.T) {
+	c, r, w := googleOpen(t, func(r *googleCopy) { r.full = []string{"us-central1-a"} })
+	a, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.full = nil
+	if b, err := c.create(t.Context(), w); err != nil || a.ID != b.ID || len(r.instances) != 1 {
+		t.Errorf("%+v %+v %v: %v", a, b, err, r.costs())
+	}
+}
+
+// Google leaves out the servers of a zone and only says so in a warning. Nobody may take that for "there is none".
+func TestGoogleZoneNotListed(t *testing.T) {
+	c, r, w := googleOpen(t, nil)
+	if _, err := c.create(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	for _, r.silent = range []string{"UNREACHABLE", "LIST_OVERHEAD_QUOTA_EXCEED", "nothing at all"} {
+		if all, err := c.find(t.Context(), w.Mark); googleCode(err) != "company_away" {
+			t.Errorf("%s: %+v %v", r.silent, all, err)
+		}
+	}
+}
+
+// The name is taken, and nobody can say right now by whom. The server may be ours, so it stays.
+func TestGoogleTakenByWhom(t *testing.T) {
+	asked := 0
+	c, r := googleTrial(nil).open(t, googleFile(googleKeys()[0]), func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if q.Method == "GET" && strings.Contains(q.URL.Path, "/instances/") {
+				if asked++; asked <= 3 { // before the order, one for each zone
+					copyNo(w, 404, "notFound", "", "The resource was not found", "")
+					return
+				} else if asked == 4 {
+					http.Error(w, "", 503)
+					return
+				}
+			}
+			next.ServeHTTP(w, q)
+		})
+	})
+	w := ordered
+	w.Place, w.Size, w.System = "us-central1", "e2-small", "ubuntu-24.04"
+	copied := r.(*googleCopy)
+	copied.instances["us-central1-a/shop-1"] = &copyInstance{Name: "shop-1", zone: "us-central1-a", Labels: map[string]string{"gocker": w.Mark}}
+	if m, err := c.create(t.Context(), w); googleCode(err) != "company_away" || len(copied.instances) != 1 {
+		t.Errorf("%+v %v: %v", m, err, copied.costs())
+	}
+}
+
 // The server is gone, and removing it stopped before the disk and the firewall rule.
 func TestGoogleRest(t *testing.T) {
 	c, r, w := googleOpen(t, nil)
@@ -912,7 +979,8 @@ func TestGoogleStart(t *testing.T) {
 			lines = append(lines, l)
 		}
 	}
-	if len(lines) != strings.Count(start, "\n")-1 {
+	// The first value counts for sshd, also before the files its settings include.
+	if len(lines) != strings.Count(start, "\n")-1 || !strings.Contains(start, "sed -i '1i PermitRootLogin prohibit-password' /etc/ssh/sshd_config\n") {
 		t.Fatalf("SSH is not opened for root:\n%s", start)
 	}
 	test := strings.Replace(strings.Join(lines, "\n"), "/var/lib/gocker-first-start", dir+"/first", 1)

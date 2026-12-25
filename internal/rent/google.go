@@ -255,9 +255,6 @@ func (g *google) check(ctx context.Context) error {
 		"compute.disks.create", "compute.disks.delete", "compute.subnetworks.use", "compute.subnetworks.useExternalIp", "compute.firewalls.create", "compute.firewalls.delete", "compute.networks.updatePolicy"}
 	var has struct{ Permissions []string }
 	err := g.rights.do(ctx, "POST", "/v3/projects/"+g.project+":testIamPermissions", nil, map[string]any{"permissions": need}, &has)
-	if code := refused(err).Code; code == "SERVICE_DISABLED" || code == "accessNotConfigured" {
-		return nil // Servers can be opened without this service. Only the question stays open.
-	}
 	if err == nil && len(has.Permissions) < len(need) {
 		return errRights(googleName)
 	}
@@ -546,9 +543,9 @@ func googleParts(id string) (zone, name, mark string) {
 	return p[0], p[1], p[2]
 }
 
-// create tries one zone of the place after the other as long as they are sold out. The name of a server can only be
-// there once in its zone: that, and no request ID, makes a repeated order harmless, because with the same ID Google
-// might go on answering a second try with the failure of the first.
+// create tries one zone of the place after the other as long as they are sold out. A repeated order is harmless: all
+// zones are asked for the server first, and in its zone a name can only be there once. A request ID would not do,
+// because with the same one Google might go on answering a second try with the failure of the first.
 func (g *google) create(ctx context.Context, w wish) (machine, error) {
 	types, err := g.types(ctx, w.Size)
 	if err != nil {
@@ -558,20 +555,22 @@ func (g *google) create(ctx context.Context, w wish) (machine, error) {
 	if err != nil {
 		return machine{}, err
 	}
+	types = slices.DeleteFunc(types, func(t googleType) bool { return t.region != w.Place || systems[w.System][t.arch()] == "" })
+	for _, t := range types {
+		if m, err := g.look(ctx, googleID(t.Zone, googleLabel(w.Name), w.Mark)); !errors.Is(err, errGone) {
+			return m, err
+		}
+	}
 	err = errSoldOut(googleName)
 	for _, t := range types {
-		image := systems[w.System][t.arch()]
-		if t.region != w.Place || image == "" {
-			continue
-		}
 		id := googleID(t.Zone, googleLabel(w.Name), w.Mark)
-		if err = g.order(ctx, w, t, image); err == nil {
+		if err = g.order(ctx, w, t, systems[w.System][t.arch()]); err == nil {
 			return machine{ID: id}, nil
 		}
 		no := refused(err)
 		if googleThere(err) {
-			if m, e := g.look(ctx, id); e == nil {
-				return m, nil
+			if m, e := g.look(ctx, id); !errors.Is(e, errGone) {
+				return m, e
 			}
 		}
 		var told *core.Error
@@ -626,13 +625,13 @@ func (g *google) order(ctx context.Context, w wish, t googleType, image string) 
 }
 
 // googleStart wraps the script, because Google runs it at every start and we want it once. In between it opens SSH for
-// root with a key, which some images refuse.
+// root with a key, which some images refuse. For sshd the first value counts, so it goes above everything else.
 func googleStart(script string) string {
 	return `#!/bin/sh
 f=/var/lib/gocker-first-start
 [ -e "$f" ] && exit 0
-sed -i 's/^PermitRootLogin no/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
-systemctl try-reload-or-restart ssh
+sed -i '1i PermitRootLogin prohibit-password' /etc/ssh/sshd_config
+systemctl --no-block try-reload-or-restart ssh
 base64 -d > "$f" <<'end'
 ` + base64.StdEncoding.EncodeToString([]byte(script)) + `
 end
@@ -657,16 +656,31 @@ func (i googleInstance) machine() machine {
 	return m
 }
 
+// find does not know anything when a zone is missing in the answer: Google says so in a warning, and a server there
+// would be forgotten.
 func (g *google) find(ctx context.Context, mark string) (out []machine, err error) {
+	type warning struct{ Code string }
 	pages, err := googlePages[struct {
-		Items map[string]struct{ Instances []googleInstance }
+		Warning      warning
+		Unreachables []string
+		Items        map[string]struct {
+			Warning   warning
+			Instances []googleInstance
+		}
 	}](ctx, g.compute, g.at("/aggregated/instances"), url.Values{"filter": {fmt.Sprintf("labels.gocker = %q", mark)}})
 	for _, p := range pages {
+		said := append(p.Unreachables, p.Warning.Code)
 		for _, scope := range p.Items {
+			said = append(said, scope.Warning.Code)
 			for _, i := range scope.Instances {
 				if i.Labels["gocker"] == mark {
 					out = append(out, i.machine())
 				}
+			}
+		}
+		for _, s := range said {
+			if s != "" && s != "NO_RESULTS_ON_PAGE" {
+				return nil, errAway(googleName).With(fmt.Errorf("some servers are not listed: %s", s))
 			}
 		}
 	}
