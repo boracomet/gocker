@@ -47,6 +47,8 @@ jobs:
           go-version-file: go.mod
       - name: Formatting
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Every name in the pages exists # they have no build step that would notice
+        run: scripts/pages.sh
       - run: go vet ./...
       - name: Tests, with real Docker
         env:

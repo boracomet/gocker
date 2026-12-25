@@ -1,5 +1,5 @@
 // Router and frame. Addresses are hash based (#/apps/app_x/logs), so the server only serves one page.
-import { configure, get, post } from './api.js';
+import { ApiError, configure, get, post } from './api.js';
 import { t, setLang, lang } from './i18n.js';
 import { h, fill, btn, dialog, form, field, note, head, skeleton, toast, themeToggle, keepFocus } from './ui.js';
 import { icon as glyph } from './icons.js';
@@ -178,6 +178,12 @@ export async function signOut() {
 }
 
 let asking = null, looking = false, stale = null;
+// A button that breaks must not look as if nothing happened. Messages without an error (such as those of a
+// ResizeObserver) are harmless.
+const broke = (err) => { if (err && err.name !== 'AbortError' && err.status !== 401) toast(err instanceof ApiError ? err.message : t('Something went wrong on this page. Please load it again.', 'Bu sayfada bir sorun oldu. Lütfen sayfayı yenileyin.'), 'bad'); };
+addEventListener('error', (e) => broke(e.error));
+addEventListener('unhandledrejection', (e) => broke(e.reason));
+
 configure({
   onSignedOut,
   // The rule was switched on while this tab was open: read our own account again, then route() leads to the right page.
