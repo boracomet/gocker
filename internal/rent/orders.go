@@ -165,10 +165,14 @@ func (s *Service) record(ctx context.Context, p *core.Principal, action string, 
 		company = k.Name
 	}
 	there := slices.DeleteFunc([]string{company, o.Offer.Host, o.Remote, o.Address}, func(v string) bool { return v == "" })
-	s.o.Audit.Record(ctx, p, action, "rent_order", o.ID, map[string]any{
+	detail := map[string]any{
 		"name": o.Name, "host": strings.Join(there, " · "), "company": company, "machine": o.Remote, "mark": o.Mark, "server": o.Server,
 		"place": o.Offer.Place.ID, "size": o.Offer.Size.ID, "price": o.Offer.Price.Month + " " + o.Offer.Currency,
-	})
+	}
+	if o.Offer.Asked != 0 { // there may be a server of which we know only the mark
+		detail["uncertain"] = true
+	}
+	s.o.Audit.Record(ctx, p, action, "rent_order", o.ID, detail)
 }
 
 // wanted is what the page sends when somebody orders a server.
@@ -204,16 +208,21 @@ func (s *Service) place(ctx context.Context, p *core.Principal, in wanted) (orde
 		return order{}, errUnread("once")
 	}
 	mark := markOf(in.Once)
-	if o, err := s.order(ctx, "o.mark", mark); err == nil || !errors.Is(err, core.ErrNotFound) {
+	if o, err := s.order(ctx, "o.mark", mark); err == nil {
+		s.begin(o.ID, 0, false) // in case the first request ended before it could
+		return o, nil
+	} else if !errors.Is(err, core.ErrNotFound) {
 		return o, err
 	}
 	o, err := s.agree(ctx, in)
+	ctx = context.WithoutCancel(ctx) // whoever ordered may go now
 	if err == nil {
 		o.Mark, o.By = mark, p.UserID
 		err = s.add(ctx, &o)
 	}
 	if err != nil {
 		if first, e := s.order(ctx, "o.mark", mark); e == nil {
+			s.begin(first.ID, 0, false)
 			return first, nil
 		}
 		return order{}, err
@@ -415,6 +424,7 @@ func (s *Service) work(ctx context.Context, id string, first bool) {
 		}
 		return
 	}
+	first = first && o.Offer.Asked == 0
 	for s.goes(o) {
 		limited, cancel := context.WithTimeout(ctx, s.tm.limits[o.State])
 		err := s.step(limited, &o, first)
@@ -527,11 +537,9 @@ func (s *Service) still(ctx context.Context, k *kind, o order) error {
 // seek looks for the server of an order by its mark. A company may not list a new server at once. So when an answer
 // got lost, it is asked again and again before we believe that there is none.
 func (s *Service) seek(ctx context.Context, c company, k *kind, o *order) (*machine, error) {
-	lag, since := s.tm.lag, s.now()
+	lag, since := s.tm.lag, s.now() // not since we asked: the company may have been at work until a moment ago
 	if o.Offer.Asked == 0 {
 		lag = 0
-	} else if asked := time.UnixMilli(o.Offer.Asked); asked.Before(since) {
-		since = asked
 	}
 	var found []machine
 	err := s.insist(ctx, func() (ok bool, err error) {
@@ -544,8 +552,8 @@ func (s *Service) seek(ctx context.Context, c company, k *kind, o *order) (*mach
 	case err != nil:
 		return nil, err
 	case len(found) > 1:
-		return nil, core.Conflict(twins.Code, core.Tf("%s shows %d servers that belong to this one order. Gocker did not touch them. Look there which one you need, delete the others and try again.",
-			"%s bu tek siparişe ait %d sunucu gösteriyor. Gocker hiçbirine dokunmadı. Orada hangisi gerekliyse onu bırakın, ötekileri silin ve yeniden deneyin.", k.Name, len(found)))
+		return nil, core.Conflict(twins.Code, core.Tf("%s shows %d servers that belong to this one order. Each of them costs money, and Gocker did not touch them. Look there which one you need, delete the others and try again.",
+			"%s bu tek siparişe ait %d sunucu gösteriyor. Her biri ücretlendirilir ve Gocker hiçbirine dokunmadı. Orada hangisi gerekliyse onu bırakın, ötekileri silin ve yeniden deneyin.", k.Name, len(found)))
 	case len(found) == 1:
 		return &found[0], nil
 	}

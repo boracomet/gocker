@@ -112,6 +112,33 @@ func TestAnotherKey(t *testing.T) {
 	d.want("DELETE", "/rent/accounts/"+a, nil, nil, 409, "account_in_use")
 }
 
+// Either all of a change counts or nothing of it.
+func TestChangeOfNameAndKey(t *testing.T) {
+	d := newDesk(t)
+	a := d.connect("token-of-anna-1")
+	d.connect("token-of-bert-1")
+	d.want("PATCH", "/rent/accounts/"+a, form{"name": "acme 2", "key": form{"token": "token-of-anna-2", "project": "7"}}, nil, 409, "name_taken")
+	d.want("POST", "/rent/accounts", form{"company": "acme", "key": form{"token": "token-of-anna-1", "project": "7"}}, nil, 409, "account_known")
+	d.want("PATCH", "/rent/accounts/"+a, form{"name": "Anna", "key": form{"token": "token-of-anna-2", "project": "7"}}, nil, 200, "")
+	d.want("POST", "/rent/accounts", form{"company": "acme", "key": form{"token": "token-of-anna-2", "project": "7"}}, nil, 409, "account_known")
+}
+
+// As long as nobody knows whether a server came to be, the key of another account would hide it for good.
+func TestAnotherKeyInDoubt(t *testing.T) {
+	d := newDesk(t)
+	a := d.connect("token-of-anna-1")
+	d.on("created", acmeFails(acmeCut))
+	d.on("find", acmeFails(acmeCut))
+	d.buy(a, "shop")
+	if o := d.rest(); !strings.Contains(o.Problem.EN, "not certain") {
+		t.Fatalf("%+v", o)
+	}
+	d.on("find", nil)
+	use := func(token string) form { return form{"key": form{"token": token, "project": "7"}} }
+	d.want("PATCH", "/rent/accounts/"+a, use("token-of-bert-1"), nil, 409, "order_in_doubt")
+	d.want("PATCH", "/rent/accounts/"+a, use("token-of-anna-2"), nil, 200, "")
+}
+
 func TestSameKeyTwiceAtOnce(t *testing.T) {
 	d := newDesk(t)
 	var both sync.WaitGroup

@@ -428,12 +428,11 @@ func (s *Service) change(c *gin.Context) {
 	}
 	if err == nil && in.Key != nil {
 		err = s.changeKey(ctx, a, in.Key)
-	}
-	if err == nil && in.Name != nil {
+	} else if err == nil {
 		_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=? WHERE id=?`, a.Name, a.ID)
-		if store.IsUnique(err) {
-			err = errAccountName
-		}
+	}
+	if store.IsUnique(err) {
+		err = errAccountName
 	}
 	if err != nil {
 		httpx.Fail(c, err)
@@ -443,7 +442,7 @@ func (s *Service) change(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": a})
 }
 
-// changeKey puts another key in the place of the one that is there. It must open the same account at the company: with
+// changeKey puts another key in the place of the one that is there, and keeps the name of a with it. It must open the same account at the company: with
 // the key of another one we would lose sight of our servers, and they would go on costing money.
 func (s *Service) changeKey(ctx context.Context, a account, in map[string]string) error {
 	k := s.kind(a.Company)
@@ -474,7 +473,7 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 	if err != nil {
 		return err
 	}
-	if _, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET key_enc=? WHERE id=?`, sealed, a.ID); err == nil {
+	if _, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=?, key_enc=? WHERE id=?`, a.Name, sealed, a.ID); err == nil {
 		s.clear(a.ID)
 	}
 	return err
@@ -482,20 +481,39 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 
 // belongs looks for our servers of an account with another key. One that is found is proof enough.
 func (s *Service) belongs(ctx context.Context, a account, k *kind, words key) error {
-	ours, err := s.orders(ctx, `WHERE o.account_id=? AND o.remote_id<>''`, a.ID)
-	if err != nil || len(ours) == 0 {
+	all, err := s.orders(ctx, `WHERE o.account_id=?`, a.ID)
+	if err != nil || len(all) == 0 {
 		return err
 	}
 	c, err := s.speak(k, words)
 	if err != nil {
 		return err
 	}
-	for _, o := range ours {
-		if _, err := c.look(ctx, o.Remote); err == nil {
-			return nil
-		} else if !errors.Is(err, errGone) {
-			return err
+	known, doubt := false, ""
+	for _, o := range all {
+		switch {
+		case o.Remote != "":
+			known = true
+			if _, err = c.look(ctx, o.Remote); errors.Is(err, errGone) {
+				continue
+			}
+		case o.Offer.Asked != 0:
+			var found []machine
+			if found, err = c.find(ctx, o.Mark); err == nil && len(found) == 0 {
+				doubt = o.Name
+				continue
+			}
+		default:
+			continue
 		}
+		return err
+	}
+	if doubt != "" && !known {
+		return core.Conflict("order_in_doubt", core.Tf("It is not certain yet whether %s opened the server %s, and with this key it cannot be found. First try that order again, delete it or take it out of the list.",
+			"%s şirketinin %s sunucusunu açıp açmadığı henüz kesin değil ve bu anahtarla sunucu bulunamıyor. Önce o siparişi yeniden deneyin, silin ya da listeden çıkarın.", k.Name, doubt))
+	}
+	if !known {
+		return nil
 	}
 	return core.Conflict("other_account", core.Tf("With this key none of your servers at %s can be found, so it belongs to another account. Connect that one as a new account.",
 		"Bu anahtarla %s üzerindeki sunucularınızın hiçbiri bulunamıyor, yani başka bir hesaba ait. O hesabı yeni bir hesap olarak bağlayın.", k.Name))

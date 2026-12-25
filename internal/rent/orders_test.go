@@ -73,21 +73,18 @@ func TestOrder(t *testing.T) {
 func TestLostAnswer(t *testing.T) {
 	lost := func(t *testing.T, call string, how func(context.Context) error, late int) (*desk, orderView) {
 		d := newDesk(t)
-		d.s.tm.create = 20 * time.Millisecond
 		a := d.connect("token-of-anna-1")
 		d.acme.late = late
 		d.on(call, how)
 		d.buy(a, "shop")
 		return d, d.rest()
 	}
-	hold, _ := acmeHang()
 	for name, c := range map[string]struct {
 		how  func(context.Context) error
 		late int
 	}{
 		"TheServerExists":    {acmeFails(acmeCut), 0},
 		"ItAppearsLate":      {acmeFails(acmeCut), 20},
-		"TheAnswerNeverCame": {hold, 0},
 		"The company broke":  {acmeFails(acmeNo(502, "")), 3},
 		"No words at all":    {acmeFails(errors.New("strange")), 1},
 		"A no came too late": {acmeFails(acmeNo(403, "the firewall is not yours")), 0},
@@ -99,6 +96,19 @@ func TestLostAnswer(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("TheAnswerNeverCame", func(t *testing.T) {
+		d := newDesk(t)
+		d.s.tm.create = time.Millisecond
+		a := d.connect("token-of-anna-1")
+		hold, _ := acmeHang()
+		d.on("create", acmeFails(nil)) // it arrives, however slow this machine is
+		d.on("created", hold)
+		d.buy(a, "shop")
+		if o := d.rest(); o.State != stateReady || d.acme.called("create") != 1 || d.acme.exist() != 1 {
+			t.Errorf("%d servers: %+v", d.acme.exist(), o)
+		}
+	})
 
 	t.Run("ThereIsNone", func(t *testing.T) {
 		d, o := lost(t, "create", acmeFails(acmeCut), 0)
@@ -177,7 +187,7 @@ func TestTwins(t *testing.T) {
 	untouched := func(state string) {
 		t.Helper()
 		o := d.rest()
-		if o.State != state || !strings.Contains(o.Problem.EN, "2 servers") || d.acme.called("create") != 1 || d.acme.called("remove") != 0 || d.acme.exist() != 2 {
+		if o.State != state || !strings.Contains(o.Problem.EN, "2 servers") || !strings.Contains(o.Problem.EN, "costs money") || d.acme.called("create") != 1 || d.acme.called("remove") != 0 || d.acme.exist() != 2 {
 			t.Errorf("%d servers: %+v", d.acme.exist(), o)
 		}
 	}
@@ -286,6 +296,44 @@ func TestOldOrder(t *testing.T) {
 				t.Errorf("%+v", o)
 			}
 		})
+	}
+}
+
+// Gocker ended while the company made the server, and nobody knows when its list shows it. The time that passed since the
+// question says nothing about that.
+func TestRestartBeforeTheListKnows(t *testing.T) {
+	d := newDesk(t)
+	d.acme.late = 20
+	hold, there := acmeHang()
+	d.on("created", hold)
+	d.buy(d.connect("token-of-anna-1"), "shop")
+	d.arrives(there)
+	d.close()
+	d.on("created", nil)
+	d.clock.pass(10 * time.Minute)
+	d.open()
+	if o := d.rest(); o.State != stateReady || d.acme.called("create") != 1 || d.acme.exist() != 1 {
+		t.Errorf("%d servers: %+v", d.acme.exist(), o)
+	}
+}
+
+// The order was written down, but whoever did it could not begin with it. The next request with the same word does.
+func TestOrderNobodyBegan(t *testing.T) {
+	d := newDesk(t)
+	ctx, a := context.Background(), d.connect("token-of-anna-1")
+	o, err := d.s.agree(ctx, wanted{Account: a, Name: "shop", Place: "fsn", Size: "small", System: "ubuntu-24.04", Price: Price{"3.79", "0.006"}, Currency: "EUR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Mark, o.By = markOf("once-for-shop"), "usr_ada"
+	if err := d.s.add(ctx, &o); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.buy(a, "shop"); got.ID != o.ID {
+		t.Errorf("another order: %+v", got)
+	}
+	if o := d.rest(); o.State != stateReady || d.acme.called("create") != 1 {
+		t.Errorf("%+v", o)
 	}
 }
 
@@ -641,6 +689,9 @@ func TestForget(t *testing.T) {
 	d.want("POST", "/rent/orders/"+d.list()[0].ID+"/forget", form{"name": "blog"}, nil, 200, "")
 	if d.rest().ID != "" {
 		t.Error("it is still there")
+	}
+	if _, all := d.audit(); !strings.Contains(all[strings.LastIndex(all, "rent.forget"):], `"uncertain":true`) || strings.Count(all, "uncertain") != 1 {
+		t.Error("nobody says that a server may be there: ", all)
 	}
 }
 
