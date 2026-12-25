@@ -28,6 +28,7 @@ import (
 const (
 	ownTime  = 15 * time.Minute // installing WireGuard may take a while
 	lookTime = 5 * time.Second
+	handTime = time.Minute // for leaving or removing something there while a person waits
 	ownAgain = time.Minute // until the next try; it doubles every time
 	ownRest  = time.Hour
 )
@@ -353,7 +354,7 @@ func (s *Service) lookAtOwns(ctx context.Context) error {
 		}
 		wg.Go(func() {
 			out := &ownOutput{}
-			if err := s.Machines.Script(ctx, o.serverID, ownShell+ownLook, out); err != nil {
+			if err := s.Machines.Script(ctx, o.serverID, ownLook(o.serverID), out); err != nil {
 				s.care(o.serverID, func(c *ownCare) { c.seen = false })
 				return
 			}
@@ -363,6 +364,9 @@ func (s *Service) lookAtOwns(ctx context.Context) error {
 			s.care(o.serverID, func(c *ownCare) {
 				if busy = c.busy; !busy {
 					c.seen, c.up = true, mine && said["up"] == "1"
+					if said["waits"] == "" { // the script ran and removed itself
+						c.placed = ""
+					}
 				}
 			})
 			if mine && !busy {
@@ -507,7 +511,9 @@ func (s *Service) startOwn(c *gin.Context) {
 	if _, root := s.account(id); root {
 		s.beginOwn(id)
 	} else if s.take(id) { // the line for the person is worth nothing before the file is there
-		s.applyOwn(context.WithoutCancel(ctx), id)
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), handTime)
+		s.applyOwn(work, id)
+		cancel()
 		link = pageLink(c, "/servers/"+id+"/terminal")
 	}
 	views, _, err := s.ownViews(ctx, s.inside.Load().network)
@@ -584,6 +590,10 @@ func (s *Service) endOwn(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	if !serverID.MatchString(id) { // it becomes part of a line for an administrator
+		httpx.Fail(c, core.ErrNotFound)
+		return
+	}
 	if !s.take(id) {
 		httpx.Fail(c, errOwnBusy)
 		return
@@ -603,21 +613,25 @@ func (s *Service) endOwn(c *gin.Context) {
 }
 
 func (s *Service) takeDown(ctx context.Context, id string) (command string, note core.Text) {
+	line := "sudo " + endLine(id)
 	if s.Machines == nil || !slices.Contains(s.machineIDs(), id) {
-		return endLine(id), textOwnLeft
+		return line, textOwnLeft
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	if s.Machines.User(id) == "root" { // small systems have no sudo
+		line = endLine(id)
+	}
+	ctx, cancel := context.WithTimeout(ctx, handTime)
 	defer cancel()
 	online, root := s.account(id)
 	if online && !root {
 		_ = s.Machines.Script(ctx, id, "rm -f "+ownFileAt(id), &ownOutput{}) // it holds keys
 	}
 	if !online || !root {
-		return endLine(id), textOwnLeft
+		return line, textOwnLeft
 	}
 	if err := s.Machines.Script(ctx, id, asRoot(endScript(id)), &ownOutput{}); err != nil {
 		slog.Warn("the tunnel of a server was not ended there", "server", id, "err", err)
-		return endLine(id), textOwnLeft
+		return line, textOwnLeft
 	}
 	return "", core.Text{}
 }

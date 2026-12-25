@@ -192,6 +192,9 @@ func (s *Service) setup(c *gin.Context, in setupRequest) (devices []Step, err er
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := ownBlock(network); !ok && s.hasOwn(ctx) {
+		return nil, errTooSmall // nobody could end those tunnels any more
+	}
 	if ip, err := netip.ParseAddr(endpoint); err == nil && network.Contains(ip) {
 		return nil, errEndpoint // devices would look for the entrance of the tunnel inside it
 	}

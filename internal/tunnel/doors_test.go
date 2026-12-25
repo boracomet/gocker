@@ -42,7 +42,6 @@ func (f *farAway) set(ids ...string) {
 }
 
 func (f *farAway) Name(id string) string                    { return "name of " + id }
-func (f *farAway) User(string) string                       { return "root" }
 func (f *farAway) Machine(string) (core.MachineState, bool) { return core.MachineState{}, true }
 
 func (f *farAway) Reach(_ context.Context, id, addr string) (net.Conn, error) {
@@ -59,6 +58,15 @@ func (f *farAway) SSH(_ context.Context, id string) (net.Conn, error) {
 }
 
 func (f *farAway) Host(string) (string, int) { return "203.0.113.7", 2222 }
+
+func (f *farAway) User(string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.guest {
+		return "ops"
+	}
+	return "root"
+}
 
 func (f *farAway) Account(string) (string, bool) {
 	f.mu.Lock()

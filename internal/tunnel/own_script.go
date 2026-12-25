@@ -121,13 +121,17 @@ const ownEnd = `systemctl disable --now wg-quick@wg-gocker 2>/dev/null; ` +
 	`p=$(sed -n "s/^port=//p" $root/var/lib/gocker-tunnel/state 2>/dev/null); ` +
 	`if command -v ufw >/dev/null 2>&1; then ufw delete allow in on wg-gocker; [ -z "$p" ] || ufw delete allow "$p/udp"; fi; ` +
 	`if command -v firewall-cmd >/dev/null 2>&1; then for k in "" --permanent; do firewall-cmd $k --zone=trusted --remove-interface=wg-gocker; [ -z "$p" ] || firewall-cmd $k --remove-port="$p/udp"; done; fi; ` +
+	`if [ -e $root/sys/class/net/wg-gocker ]; then ip link del wg-gocker; fi; ` + // started by hand
 	`rm -f $root/etc/wireguard/wg-gocker.conf $root/etc/wireguard/wg-gocker.key; rm -rf $root/var/lib/gocker-tunnel; ` +
 	`if [ -e $root/sys/class/net/wg-gocker ]; then echo "The tunnel is still on."; exit 1; else echo "Done."; fi`
 
-// ownLook tells what a server knows about its tunnel, to every account there.
-const ownLook = `cat "$root/var/lib/gocker-tunnel/state" 2>/dev/null
+// ownLook tells what a server knows about its tunnel, to every account there, and whether a script waits for a person.
+func ownLook(id string) string {
+	return ownShell + `cat "$root/var/lib/gocker-tunnel/state" 2>/dev/null
 [ ! -e "$root/sys/class/net/wg-gocker" ] || echo up=1
+[ ! -e ` + ownFileAt(id) + ` ] || echo waits=1
 exit 0`
+}
 
 // ownPlace is where every path of the scripts begins. Tests put a folder here.
 const ownPlace = "root=''\n"
@@ -160,20 +164,20 @@ func putFile(id, script string) string {
 	return "umask 077; mkdir -p \"$HOME\"/.gocker && cat > " + at + ".new <<'GOCKER_FILE' && mv -f " + at + ".new " + at + "\n" + whole(script) + "[ $? != 0 ] || rm -f -- \"$0\"\nGOCKER_FILE\n"
 }
 
-// notOurs ends a script where another panel made the tunnel.
+// notOurs ends a script where another panel made the tunnel, or somebody by hand: ours has written down its owner.
 func notOurs(id string) string {
-	return `o=$(sed -n "s/^owner=//p" $root/var/lib/gocker-tunnel/state 2>/dev/null); if [ -n "$o" ] && [ "$o" != "` + id + `" ]; then echo "This tunnel belongs to another panel."; exit 0; fi; `
+	return `o=$(sed -n "s/^owner=//p" $root/var/lib/gocker-tunnel/state 2>/dev/null); if [ "$o" != "` + id + `" ] && { [ -n "$o" ] || [ -e $root/etc/wireguard/wg-gocker.conf ]; }; then echo "This tunnel belongs to another panel."; exit 0; fi; `
 }
 
 func endScript(id string) string { return ownShell + notOurs(id) + ownEnd }
 
-// endLine is for people whose panel may not do it itself. Without an id it ends the tunnel of any panel.
+// endLine is for an administrator, where the panel may not do it itself. Without an id it ends the tunnel of any panel.
 func endLine(id string) string {
 	line := ownEnd
 	if id != "" {
 		line = notOurs(id) + line
 	}
-	return "sudo sh -c '" + strings.ReplaceAll(line, "$root", "") + "'"
+	return "sh -c '" + strings.ReplaceAll(line, "$root", "") + "'"
 }
 
 // ownAnswer reads "gocker-key=…" lines of a script, or the lines of ownLook without the beginning.

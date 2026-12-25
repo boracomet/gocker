@@ -298,7 +298,16 @@ func TestOwnByHand(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(b.root, "sys/class/net/wg-gocker")); err != nil {
 		t.Fatal(err)
 	}
-	if v := w.own("srv_b"); v.State != ownFailed || v.Problem.EN != textOwnStopped.EN {
+	// The script is gone, so no line that needs it is shown before there is a new one.
+	if v := w.own("srv_b"); v.State != ownFailed || v.Problem.EN != textOwnStopped.EN || v.Command != "" {
+		t.Errorf("%+v", v)
+	}
+	w.ok("POST", "/tunnel/servers/srv_b/own", obj{"endpoint": "b.example.com", "port": 51999}, &a)
+	if v := w.own("srv_b"); v.Command != a.Command || a.Command == "" {
+		t.Errorf("%+v", v)
+	}
+	byHand()
+	if v := w.own("srv_b"); v.State != ownRunning || v.Command != "" {
 		t.Errorf("%+v", v)
 	}
 
@@ -428,6 +437,30 @@ func TestOwnCatchesUp(t *testing.T) {
 	w.until("the server knows it", func() bool { return !strings.Contains(b.conf(), "[Peer]") })
 }
 
+// The panel's account is root there, but the script fails: the line has no sudo, which small systems lack.
+func TestOwnEndFails(t *testing.T) {
+	w, b := newOwn(t, false)
+	w.ok("POST", "/tunnel/servers/srv_a/own", obj{}, nil)
+	w.becomes("srv_a", ownRunning)
+	b.program("systemctl", "")
+	b.program("ip", "")
+	var e struct {
+		Command string
+		Note    core.Text
+	}
+	w.ok("DELETE", "/tunnel/servers/srv_a/own", nil, &e)
+	if !strings.HasPrefix(e.Command, "sh -c '") || e.Note.IsZero() {
+		t.Errorf("%+v", e)
+	}
+	// The line can be run again, although the first try took the files away already.
+	b.program("ip", `[ "$*" != "link del wg-gocker" ] || rm -rf "$NET"`)
+	var out strings.Builder
+	line := strings.NewReplacer(" /sys/", " "+b.root+"/sys/", " /etc/", " "+b.root+"/etc/", " /var/", " "+b.root+"/var/").Replace(e.Command)
+	if err := b.shell(t.Context(), "0", line+"\n", &out); err != nil || !strings.Contains(out.String(), "Done.") {
+		t.Errorf("%v %s", err, out.String())
+	}
+}
+
 func TestOwnRights(t *testing.T) {
 	w, _ := newOwn(t, false)
 	routes := [][2]string{{"POST", "/tunnel/servers/srv_a/own"}, {"DELETE", "/tunnel/servers/srv_a/own"}, {"POST", "/tunnel/peers/" + w.phone.ID + "/renew"}}
@@ -469,6 +502,10 @@ func TestDamagedOwn(t *testing.T) {
 			t.Errorf("%q became a script", set)
 		}
 	}
+	if _, err := w.s.o.Store.DB.Exec(`UPDATE tunnel_own SET server_id = 'x";reboot;"'`); err != nil {
+		t.Fatal(err)
+	}
+	w.refused(404, "not_found", "", "DELETE", "/tunnel/servers/x%22%3Breboot%3B%22/own", nil)
 }
 
 func TestLongFileHasNoCode(t *testing.T) {
@@ -508,5 +545,66 @@ func TestOwnTunnelHere(t *testing.T) {
 				t.Errorf("%s the start, %s: %s", name, path, text)
 			}
 		}
+	}
+}
+
+// Somebody made an interface with this name by hand. Neither the setup nor the end of a tunnel may touch it.
+func TestOwnLeavesOthersAlone(t *testing.T) {
+	w, b := newOwn(t, false)
+	if err := os.MkdirAll(filepath.Join(b.root, "etc/wireguard"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.touch("etc/wireguard/wg-gocker.conf", "mine")
+	w.ok("POST", "/tunnel/servers/srv_a/own", obj{}, nil)
+	if v := w.becomes("srv_a", ownFailed); !strings.Contains(v.Problem.EN, "End that tunnel first") {
+		t.Errorf("%+v", v)
+	}
+	w.ok("DELETE", "/tunnel/servers/srv_a/own", nil, nil)
+	if b.conf() != "mine" || strings.Contains(b.read("log"), "disable") {
+		t.Errorf("%q\n%s", b.conf(), b.read("log"))
+	}
+}
+
+// Started with wg-quick by hand, the interface does not end with its service.
+func TestOwnEndsByHand(t *testing.T) {
+	w, b := newOwn(t, false)
+	w.ok("POST", "/tunnel/servers/srv_a/own", obj{}, nil)
+	w.becomes("srv_a", ownRunning)
+	b.program("systemctl", "")
+	b.program("ip", `[ "$*" != "link del wg-gocker" ] || rm -rf "$NET"`)
+	var e struct{ Command string }
+	w.ok("DELETE", "/tunnel/servers/srv_a/own", nil, &e)
+	if _, err := os.Stat(filepath.Join(b.root, "sys/class/net/wg-gocker")); err == nil || e.Command != "" {
+		t.Errorf("the tunnel is still on: %q", e.Command)
+	}
+}
+
+// The range of the tunnel cannot become so small that nobody could end these tunnels any more.
+func TestOwnKeepsItsRoom(t *testing.T) {
+	w, _ := newOwn(t, false)
+	w.ok("DELETE", "/tunnel/peers/"+w.phone.ID, nil, nil)
+	w.ok("DELETE", "/tunnel/peers/"+w.other.ID, nil, nil)
+	w.ok("POST", "/tunnel/servers/srv_a/own", obj{}, nil)
+	w.becomes("srv_a", ownRunning)
+	small := obj{"endpoint": "8.8.8.8", "network": "10.78.5.0/28"}
+	w.refused(409, "tunnel_too_small", "", "POST", "/tunnel", small)
+	w.ok("DELETE", "/tunnel/servers/srv_a/own", nil, nil)
+	w.ok("POST", "/tunnel", small, nil)
+}
+
+// A server that does not answer must not hold the person, nor the work on it, for ever.
+func TestOwnByHandHasAnEnd(t *testing.T) {
+	w, _ := newOwn(t, true)
+	limited := make(chan bool, 9)
+	w.far.mu.Lock()
+	w.far.run = func(ctx context.Context, _, _ string, _ io.Writer) error {
+		_, ok := ctx.Deadline()
+		limited <- ok
+		return errors.New("no answer")
+	}
+	w.far.mu.Unlock()
+	w.ok("POST", "/tunnel/servers/srv_a/own", obj{}, nil)
+	if !<-limited {
+		t.Error("this could take for ever")
 	}
 }

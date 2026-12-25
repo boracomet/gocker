@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -31,13 +30,9 @@ func (s *Service) endOwnHere(os string) []Step {
 	if !ok || os != s.host || len(s.ownAddrs(func(p netip.Prefix) bool { return own.Contains(p.Addr()) })) == 0 {
 		return nil
 	}
-	line := endLine("")
-	if os == osAlpine {
-		line = strings.TrimPrefix(line, "sudo ")
-	}
 	return []Step{step(core.T("End the tunnel this machine had as a server", "Bu makinenin sunucuyken sahip olduğu tüneli kaldırın"), core.T(
 		"The panel is on this machine now. The machine still has a tunnel of its own from before, and the two get in each other's way.",
-		"Panel artık bu makinede. Makinede eskiden kalan kendi tüneli hâlâ duruyor ve ikisi birbirini engelliyor."), cmd(os, "End it", "Kaldırın", line))}
+		"Panel artık bu makinede. Makinede eskiden kalan kendi tüneli hâlâ duruyor ve ikisi birbirini engelliyor."), cmd(os, "End it", "Kaldırın", root(os, endLine(""))))}
 }
 
 // maybeAtHome reports whether devices may meet a router in front of this machine: it does not have the

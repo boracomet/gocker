@@ -53,7 +53,7 @@ The page then shows a second address, for example `ssh root@10.77.5.194`.
 - **Removing a device:** where the panel is an administrator, the server forgets it by itself. Elsewhere the page says that the server still knows it, and shows the line to run.
 - **A server that somebody took over** can send data to your devices through its own tunnel. Through the doors it cannot. That is why the doors are the better way for most people.
 - After a change of the address or port of that server your devices need a new code.
-- Take the tunnel away with **End its own tunnel** before you remove the server from the panel.
+- Take the tunnel away with **End its own tunnel** before you remove the server from the panel. If the panel cannot do it there, it shows one line. Keep that line until somebody ran it on the server: until then your devices still get in, also those you remove later.
 
 **New code** also helps when a code got into the wrong hands: the device gets a new key and a new address. Follow the shown steps, so that the tunnel forgets the old one.
 
