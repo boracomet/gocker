@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -110,8 +111,8 @@ func openOracle(k key, base string, c *http.Client) (company, error) {
 		return nil, core.Bad("compartment", "bad_key", core.T("This is not the OCID of a compartment. It begins with ocid1.compartment.", "Bu bir compartment OCID'si değil. ocid1.compartment ile başlar."))
 	}
 	if block, _ := pem.Decode([]byte(strings.TrimSpace(k["key"]))); block != nil {
-		if any, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-			a.key, _ = any.(*rsa.PrivateKey)
+		if k, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+			a.key, _ = k.(*rsa.PrivateKey) // nil when it is of another kind
 		} else {
 			a.key, _ = x509.ParsePKCS1PrivateKey(block.Bytes) // nil when it is neither
 		}
@@ -149,6 +150,7 @@ func (c *oracleAPI) wire(service, region, token string) *wire {
 
 // sign follows https://docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm.
 func (c *oracleAPI) sign(r *http.Request, body []byte) error {
+	r.URL.RawQuery = strings.ReplaceAll(r.URL.RawQuery, "+", "%20") // a space, as the examples of Oracle write it
 	r.Header.Set("Date", time.Now().UTC().Format(http.TimeFormat))
 	names := []string{"date", "(request-target)", "host"}
 	values := []string{r.Header.Get("Date"), strings.ToLower(r.Method) + " " + r.URL.RequestURI(), r.Host}
@@ -249,7 +251,7 @@ type oracleThing struct {
 	Address            string            `json:"publicIp"`               // of a connection to a network
 	System             string            `json:"operatingSystemVersion"` // of an image
 	Name               string            `json:"displayName"`
-	Compartment        string            `json:"compartmentId"` // none = an image of Oracle itself
+	Compartment        string            `json:"compartmentId"`
 }
 
 type oracleRegion struct {
@@ -384,6 +386,16 @@ func oracleSizes(shape string) (out []oracleSize) {
 
 // room asks which of these sizes can be had at a place right now.
 func (c *oracleAPI) room(ctx context.Context, region, domain string, sizes []oracleSize) (map[string]bool, error) {
+	out := map[string]bool{}
+	for some := range slices.Chunk(sizes, 10) { // no limit is documented, so we ask for ten at a time
+		if err := c.ask(ctx, region, domain, some, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (c *oracleAPI) ask(ctx context.Context, region, domain string, sizes []oracleSize, out map[string]bool) error {
 	type ask struct {
 		Shape  string        `json:"instanceShape"`
 		Config *oracleConfig `json:"instanceShapeConfig,omitempty"`
@@ -401,9 +413,8 @@ func (c *oracleAPI) room(ctx context.Context, region, domain string, sizes []ora
 		Answers []ask `json:"shapeAvailabilities"`
 	}
 	if err := c.wire("iaas", region, "").do(ctx, http.MethodPost, "/computeCapacityReports", nil, in, &said); err != nil {
-		return nil, err
+		return err
 	}
-	out := map[string]bool{}
 	for _, a := range said.Answers {
 		for _, s := range sizes {
 			if f := s.config(); a.Status == "AVAILABLE" && a.Shape == s.shape && (f == nil || a.Config != nil && *a.Config == *f) {
@@ -411,7 +422,7 @@ func (c *oracleAPI) room(ctx context.Context, region, domain string, sizes []ora
 			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // prices reads the price list: US dollars by the number of the part. Where the first units are free, it is the price of
@@ -472,12 +483,16 @@ func (s oracleSize) price(parts map[string]*big.Rat) (Price, bool) {
 	return Price{Month: month.FloatString(2), Hour: new(big.Rat).Quo(month, big.NewRat(730, 1)).FloatString(4)}, true
 }
 
-// images lists the systems Oracle offers in a region, the newest first. Debian is not among them.
+// oracleImage is how Oracle names its own images. The small ones, which say Minimal, lack too much.
+var oracleImage = lazyre.New(`^Canonical-Ubuntu-[0-9.]+(-aarch64)?-[0-9.]+-[0-9]+$`)
+
+// images lists the systems Oracle offers in a region, the newest first, without those people made in their account.
+// Debian is not among them.
 func (c *oracleAPI) images(ctx context.Context, region string, more ...string) ([]oracleThing, error) {
 	list, err := oracleAll[oracleThing](ctx, c.wire("iaas", region, ""), "/images", append([]string{"compartmentId", c.compartment, "operatingSystem", "Canonical Ubuntu",
 		"lifecycleState", "AVAILABLE", "sortBy", "TIMECREATED", "sortOrder", "DESC"}, more...)...)
 	return slices.DeleteFunc(list, func(i oracleThing) bool {
-		return i.Compartment != "" || !strings.HasPrefix(i.Name, "Canonical-Ubuntu-") || systemID("ubuntu", i.System) == ""
+		return i.Compartment == c.compartment || !oracleImage.MatchString(i.Name) || systemID("ubuntu", i.System) == ""
 	}), err
 }
 
@@ -880,23 +895,24 @@ func (c *oracleAPI) remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	for i.State != "TERMINATED" {
-		if i.State != "TERMINATING" {
-			// A server that is just being made cannot be deleted for a moment.
-			if err := w.do(ctx, http.MethodDelete, "/instances/"+server, url.Values{"preserveBootVolume": {"false"}}, nil, nil); err != nil && refused(err).Status != http.StatusConflict && refused(err).Status != http.StatusNotFound {
-				return err
-			}
+	err = until(ctx, func() (bool, error) {
+		var no error
+		if i.State != "TERMINATED" && i.State != "TERMINATING" {
+			no = w.do(ctx, http.MethodDelete, "/instances/"+server, url.Values{"preserveBootVolume": {"false"}}, nil, nil)
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(pause):
+		now, err := c.server(ctx, region, compartment, server)
+		if err == errGone || now.State == "TERMINATED" {
+			return true, nil
 		}
-		if i, err = c.server(ctx, region, compartment, server); err == errGone {
-			break
-		} else if err != nil {
-			return err
+		i = now
+		// A server that is just being made cannot be deleted for a moment. Every other no stays one.
+		if err != nil || i.State == "TERMINATING" || refused(no).Status == http.StatusConflict {
+			return false, err
 		}
+		return false, no
+	})
+	if err != nil {
+		return err
 	}
 	// The disk goes with the server. It stays when somebody deleted the server at Oracle and kept it.
 	for _, l := range links {
