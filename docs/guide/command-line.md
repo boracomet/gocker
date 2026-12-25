@@ -23,6 +23,7 @@ Without an address you sign in to the panel on this machine.
 | `gocker status` | Your machines, your apps, open warnings and the security score |
 | `gocker apps` | Lists your apps |
 | `gocker create shop .` | Makes an app from the folder you are in |
+| `gocker create shop . --dir apps/web` | The same for one app of a project that holds several |
 | `gocker create shop-db --template postgres` | Makes a database or another ready-made app |
 | `gocker deploy blog` | Puts the newest code online and follows the log |
 | `gocker logs blog` | Shows what an app writes, live |

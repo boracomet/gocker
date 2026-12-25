@@ -44,13 +44,14 @@ func commands() []command {
 		},
 		{
 			name: "create", min: 1, max: 2, run: (*session).create,
-			usage: core.T("create <name> [folder] [--template ID] [--on SERVER] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]", "create <ad> [klasör] [--template KİMLİK] [--on SUNUCU] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]"),
+			usage: core.T("create <name> [folder] [--dir apps/web] [--template ID] [--on SERVER] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]", "create <ad> [klasör] [--dir apps/web] [--template KİMLİK] [--on SUNUCU] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]"),
 			about: core.T("make a new app from a folder on this computer, or a database", "bu bilgisayardaki bir klasörden yeni uygulama ya da bir veritabanı oluşturur"),
 			more: core.T(
 				"Takes the folder you are in or the one you name; a .zip or .tar.gz file works too. No Git repository is needed. What .gitignore names, node_modules and .env files are not sent.\nGocker recognises the usual kinds of projects and builds them itself. For everything else, put a Dockerfile into the folder.\nReady-made apps need no folder: gocker create shop-db --template postgres",
 				"Bulunduğunuz ya da yazdığınız klasörü alır; .zip veya .tar.gz dosyası da olur. Git deposu gerekmez. .gitignore'da yazanlar, node_modules ve .env dosyaları gönderilmez.\nGocker yaygın proje türlerini tanır ve kendisi hazırlar. Diğerleri için klasöre bir Dockerfile koyun.\nHazır uygulamalar klasör istemez: gocker create shop-db --template postgres"),
 			options: []option{
 				{"port", "3000", core.T("where your program answers; 0 = it has no web page", "programınızın yanıt verdiği port; 0 = web sayfası yok")},
+				{"dir", "apps/web", core.T("the folder of the app inside the project, when there are several; everything is sent, this one is built", "projede birden fazla uygulama varsa bununkinin klasörü; hepsi gönderilir, bu derlenir")},
 				{"template", "postgres", core.T("a ready-made app or database instead of a folder", "klasör yerine hazır bir uygulama ya da veritabanı")},
 				{"on", "SERVER", core.T("the server it runs on; without it the panel's own machine", "çalışacağı sunucu; yazmazsanız panelin kendi makinesi")},
 				{"memory", "512", core.T("the most memory it may use, in megabytes", "kullanabileceği en fazla bellek, megabayt olarak")},
