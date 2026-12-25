@@ -446,3 +446,79 @@ func TestActivityList(t *testing.T) {
 		t.Error("sent although it is off:", got)
 	}
 }
+
+type told struct{ events []core.Event }
+
+func (n *told) Notify(_ context.Context, e core.Event) { n.events = append(n.events, e) }
+
+// One entry the place does not like must not keep all later ones back.
+func TestOneRefusedEntry(t *testing.T) {
+	b := newBench(t)
+	b.caps = append(b.caps, core.CapAudit)
+	code, out := b.do("POST", "/log-targets", `{"name":"siem","kind":"http","address":"https://a.example.com","audit":true,"enabled":true}`)
+	if code != 200 {
+		t.Fatal(code, out)
+	}
+	for i := range 40 {
+		b.st.Record(t.Context(), nil, fmt.Sprintf("n%d.", i), "app", "app_1", nil)
+	}
+	list, err := b.targets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := &queue{t: list[0]}
+	b.tm.refused = time.Hour
+	all := false
+	b.send = func(_ context.Context, _ target, lines []line) error {
+		for _, l := range lines {
+			if all || strings.Contains(l.text, `"n17."`) || strings.Contains(l.text, `"n18."`) {
+				return refused{errors.New("400 no")}
+			}
+		}
+		for _, l := range lines {
+			b.got = append(b.got, l.text)
+		}
+		return nil
+	}
+	if err := b.reportTo(t.Context(), q); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.arrived(); strings.Count(got, `"action":"n`) != 38 || strings.Count(got, `"n39."`) != 1 || q.state.Lost != 2 || q.state.Failing {
+		t.Errorf("%d arrived, %+v", strings.Count(got, `"action":"n`), q.state)
+	}
+
+	// A place that refuses everything loses nothing.
+	all, b.got = true, nil
+	for i := range 30 {
+		b.st.Record(t.Context(), nil, fmt.Sprintf("m%d.", i), "app", "app_1", nil)
+	}
+	if err := b.reportTo(t.Context(), q); err == nil || q.state.Lost != 2 {
+		t.Error(err, q.state)
+	}
+	all = false
+	if _ = b.reportTo(t.Context(), q); len(b.got) != 0 {
+		t.Error("it is asked again without a pause")
+	}
+	q.next = time.Time{}
+	if err := b.reportTo(t.Context(), q); err != nil || strings.Count(b.arrived(), `"action":"m`) != 30 {
+		t.Error(err, len(b.got))
+	}
+}
+
+func TestPeopleHearThatAPlaceTakesNothing(t *testing.T) {
+	n := &told{}
+	s, q, no := New(Options{Notify: n}), &queue{t: target{ID: "log_1", Name: "siem"}}, errors.New("401 no")
+	s.note(t.Context(), q, 1, no, false)
+	s.note(t.Context(), q, 1, no, false)
+	if len(n.events) != 0 {
+		t.Fatal("told at once")
+	}
+	q.since = q.since.Add(-time.Hour)
+	s.note(t.Context(), q, 1, no, false)
+	s.note(t.Context(), q, 1, no, false)
+	s.note(t.Context(), q, 1, nil, false)
+	s.note(t.Context(), q, 1, nil, false)
+	if len(n.events) != 2 || n.events[0].Severity != core.SeverityWarning || n.events[1].Severity != core.SeverityInfo {
+		t.Errorf("%+v", n.events)
+	}
+}

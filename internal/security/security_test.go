@@ -373,3 +373,19 @@ func TestRoutes(t *testing.T) {
 		t.Error("still ignored")
 	}
 }
+
+func TestNobodyIsTold(t *testing.T) {
+	s := newService(t)
+	if c := s.told(t.Context(), nil); c.Status != "warn" || c.Link != "/notifications/channels" {
+		t.Errorf("%+v", c)
+	}
+	add := `INSERT INTO channels (id, kind, name, config_enc, events, enabled, created_at) VALUES (?,'mail','x','','["app.crashed"]',?,1)`
+	for id, on := range map[string]int{"off": 0, "on": 1} {
+		if _, err := s.o.Store.DB.Exec(add, id, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := s.told(t.Context(), nil); c.Status != "ok" {
+		t.Errorf("%+v", c)
+	}
+}

@@ -247,7 +247,17 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
   server_id TEXT NOT NULL, -- its ID in servers, chosen with the order
   secret_enc TEXT NOT NULL DEFAULT '', host_key TEXT NOT NULL DEFAULT '', -- how the server proves itself the first time, and how it is known since
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
-) STRICT;`
+) STRICT;
+CREATE TABLE messages ( -- the last things Gocker had to tell, also those nobody was told
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, event_enc TEXT NOT NULL,
+  channels INTEGER NOT NULL -- how many wanted to hear it
+) STRICT;
+CREATE TABLE message_waits ( -- channels that did not get a message yet, or never did
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  lost INTEGER NOT NULL DEFAULT 0, -- 1: given up
+  PRIMARY KEY (message_id, channel_id)
+) STRICT;
+DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its place`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

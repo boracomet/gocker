@@ -193,9 +193,9 @@ func (s *Service) keepWall(ctx context.Context) {
 	s.wall.mu.Lock()
 	defer s.wall.mu.Unlock()
 	s.followOff(ctx)
-	if s.wall.set.On && s.wall.until.IsZero() && !s.standing(ctx) {
+	if s.wall.set.On && s.wall.until.IsZero() && (s.wall.problem != nil || !s.standing(ctx)) {
 		if s.wall.problem = s.put(ctx, s.wall.set); s.wall.problem == nil {
-			slog.Warn("something removed the rules of the firewall, they are back")
+			slog.Warn("the rules of the firewall were not in force, they are back")
 		}
 	}
 }

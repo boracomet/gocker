@@ -424,3 +424,34 @@ func TestRoutes(t *testing.T) {
 		t.Errorf("%v", out)
 	}
 }
+
+func TestPeopleHearThatTheRulesAreNotInForce(t *testing.T) {
+	s, c, k := linux(t)
+	n := s.o.Notify.(*told)
+	s.wall.set = Wall{On: true}
+	s.set.Countries = Countries{Mode: countriesBlock, List: []string{"XX"}}
+	_ = s.set.check()
+	minutes := func(count int) {
+		for range count {
+			s.keepWall(t.Context())
+			s.warn(t.Context())
+			c.add(time.Minute)
+		}
+	}
+	k.refuse = errors.New("nft is gone")
+	minutes(3)
+	if len(n.events) != 0 {
+		t.Fatal("told at once", n.events)
+	}
+	minutes(10)
+	if len(n.events) != 2 || n.events[0].Severity != core.SeverityCritical || n.events[0].Key == n.events[1].Key {
+		t.Fatalf("%+v", n.events)
+	}
+	// The table stands, but a repair is still needed: the last attempt failed.
+	k.refuse, k.stands = nil, true
+	s.geo = &geo{}
+	minutes(3)
+	if len(n.events) != 4 || n.events[2].Severity != core.SeverityInfo || n.events[2].Key != n.events[0].Key || s.wall.problem != nil {
+		t.Fatalf("%+v %v", n.events, s.wall.problem)
+	}
+}

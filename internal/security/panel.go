@@ -23,6 +23,7 @@ func (s *Service) panelChecks() []check {
 		{"panel.datadir", groupPanel, 6, core.T("Who can read Gocker's data", "Gocker'ın verilerini kim okuyabiliyor"), s.dataDir},
 		{"panel.tokens", groupPanel, 2, core.T("API tokens", "API anahtarları"), s.tokens},
 		{"panel.mail", groupPanel, 1, core.T("E-mail", "E-posta"), s.mail},
+		{"panel.told", groupPanel, 2, core.T("Who hears of problems", "Sorunlardan kimin haberi oluyor"), s.told},
 	}
 }
 
@@ -202,6 +203,20 @@ func (s *Service) mail(_ context.Context, _ *env) *Check {
 	return warn(core.T("E-mail is not set up", "E-posta kurulu değil"),
 		core.T("Gocker cannot warn you by mail or send a password reset link.", "Gocker size e-postayla uyarı ya da şifre sıfırlama bağlantısı gönderemez."),
 		core.T("Add your mail server in the mail settings.", "E-posta ayarlarına posta sunucunuzu ekleyin.")).at("/notifications")
+}
+
+func (s *Service) told(ctx context.Context, _ *env) *Check {
+	n, ok := s.count(ctx, `SELECT COUNT(*) FROM channels WHERE enabled=1 AND events != '[]'`)
+	switch {
+	case !ok:
+		return unreadableDB(core.T("Who hears of problems", "Sorunlardan kimin haberi oluyor"))
+	case n > 0:
+		return okay(core.T("Somebody hears when something breaks", "Bir şey bozulduğunda birine haber veriliyor"),
+			core.T("Gocker sends its messages somewhere outside the panel.", "Gocker mesajlarını panelin dışında bir yere de gönderiyor."))
+	}
+	return warn(core.T("Nobody hears when something breaks", "Bir şey bozulduğunda kimseye haber verilmiyor"),
+		core.T("When an app stops or a backup fails, it only stands in the panel. You may find out weeks later.", "Bir uygulama durduğunda ya da yedek alınamadığında bu yalnızca panelde yazar. Haftalar sonra fark edebilirsiniz."),
+		core.T("Choose under Mail and alerts where Gocker shall tell you: by mail, in a chat or on your phone.", "E-posta ve bildirimler sayfasında nereye haber verileceğini seçin: e-posta, bir sohbet ya da telefonunuz.")).at("/notifications/channels")
 }
 
 // plainNetworks reports whether the allow list holds anything but Tailscale's range, which is encrypted.

@@ -448,3 +448,50 @@ func TestPanelName(t *testing.T) {
 		t.Error("not only owners may do it", code)
 	}
 }
+
+type told chan core.Event
+
+func (n told) Notify(_ context.Context, e core.Event) { n <- e }
+
+func TestPeopleHearThatTheTunnelIsDown(t *testing.T) {
+	n, up := make(told, 10), make(chan bool)
+	s := &Service{tm: timing{pause: time.Millisecond, patience: time.Millisecond}, o: Options{Notify: n, Keep: func(ctx context.Context, _, _ string, connected func(bool)) error {
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case v := <-up:
+				connected(v)
+			}
+		}
+	}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); s.keep(ctx, &running{id: "t1"}, "x") }()
+	next := func() core.Event {
+		select {
+		case e := <-n:
+			return e
+		case <-time.After(10 * time.Second):
+			t.Fatal("nobody is told")
+		}
+		return core.Event{}
+	}
+	up <- true
+	up <- false
+	if e := next(); e.Kind != core.EventSiteDown || e.Severity != core.SeverityCritical {
+		t.Error(e)
+	}
+	up <- true
+	if e := next(); e.Kind != core.EventSiteUp {
+		t.Error(e)
+	}
+	s.tm.patience = time.Hour
+	up <- false
+	up <- true
+	cancel()
+	<-done
+	if len(n) != 0 {
+		t.Error("a short break is no news", <-n)
+	}
+}

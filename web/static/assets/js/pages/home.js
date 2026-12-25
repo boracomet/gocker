@@ -14,10 +14,11 @@ export default async function home({ signal, refresh }) {
   // The check can take many seconds when it has to look again. The page waits for it only a moment and fills it in later.
   const safety = can('security.view') && quiet(get('/security', { signal }));
   const panel = can('settings.manage') && can('host.run') && lookTakeover(signal), soon = () => new Promise((done) => setTimeout(done, 300));
-  const [apps, deployments, system, , access, backups, repos, move] = await Promise.all([
+  const [apps, deployments, system, , access, backups, repos, move, , channels] = await Promise.all([
     get('/apps', { signal }), get('/deployments?limit=6', { signal }),
     can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, soon()]),
     can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null, panel && Promise.race([panel, soon()]),
+    can('alerts.manage') ? quiet(get('/channels', { signal })) : null,
   ]);
   const [items] = withoutPreviews(apps.items), bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
 
@@ -39,7 +40,7 @@ export default async function home({ signal, refresh }) {
   return [
     h('section', { class: 'hero' }, h('div', null, h('h1', { tabindex: '-1' }, title), lead, h('div', { class: 'row', style: 'margin-top:1.1rem' }, bad.length ? btn(t('See what happened', 'Ne olduğuna bak'), null, { href: '#/apps/' + bad[0].id, kind: 'primary' }) : can('apps.create') && btn(t('New app', 'Yeni uygulama'), null, { href: '#/apps/new', kind: 'primary', icon: 'plus' }))), h('img', { src: '/assets/img/gocker.svg', alt: '' })),
     arrivalHint(move?.arrival), convert,
-    checklist({ items, repos, access, backups }),
+    checklist({ items, repos, access, backups, channels }),
     items.length ? h('section', { class: 'stack' }, h('div', { class: 'between' }, h('h2', null, t('Apps', 'Uygulamalar')), h('a', { href: '#/apps' }, t('See all', 'Tümünü gör'))), h('div', { class: 'grid' }, items.slice(0, 6).map(appCard))) : null,
     h('div', { class: 'grid two' },
       system && card(t('This machine', 'Bu makine'), h('div', { class: 'stack' },
@@ -111,12 +112,13 @@ export const appCard = (a) => h('a', { class: 'card stack-s', href: '#/apps/' + 
 const decided = () => { try { return !!localStorage.getItem('gocker.access'); } catch { return false; } };
 
 // The first steps for somebody new. It disappears once everything is done.
-function checklist({ items, repos, access, backups }) {
+function checklist({ items, repos, access, backups, channels }) {
   const steps = [
     can('repos.manage') && [repos?.items.length > 0, 'github', t('Connect GitHub', "GitHub'ı bağlayın"), t('So new code goes online by itself.', 'Yeni kodunuz kendiliğinden yayına çıksın.'), '#/repos'],
     can('apps.create') && [items.length > 0, 'rocket', t('Publish your first app', 'İlk uygulamanızı yayınlayın'), t('From your code or ready-made.', 'Kendi kodunuzdan ya da hazır olarak.'), '#/apps/new'],
     [state.me.twoFactor, 'phone', t('Turn on two-step sign-in', 'İki adımlı girişi açın'), t('A stolen password is then not enough.', 'Parolanız çalınsa bile yetmez.'), '#/settings/profile'],
     access && [access.mode !== 'local' || decided(), 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],
+    channels && [channels.items.some((c) => c.enabled), 'bell', t('Choose where Gocker tells you when something breaks', 'Bir şey bozulduğunda nereye haber verileceğini seçin'), t('By mail, in a chat or on your phone.', 'E-postayla, bir sohbette ya da telefonunuzda.'), '#/notifications/channels'],
     backups && can('*') && [backups.schedule.panel, 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
   ].filter(Boolean);
   const left = steps.filter((s) => !s[0]);
