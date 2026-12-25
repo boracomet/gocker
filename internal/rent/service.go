@@ -62,7 +62,7 @@ type Service struct {
 	now   func() time.Time
 	wait  func(ctx context.Context, d time.Duration) error // tests let time pass without waiting
 
-	saving sync.Mutex // one new account or order at a time, so that no two get the same key or name
+	saving sync.Mutex // one new account, key or order at a time, so that no two get the same key or name and no order begins with a key that goes
 
 	mu      sync.Mutex
 	run     context.Context // of everything that is under way
@@ -442,25 +442,37 @@ func (s *Service) change(c *gin.Context) {
 	httpx.OK(c, gin.H{"item": a})
 }
 
-// changeKey puts another key in the place of the one that is there, and keeps the name of a with it. It must open the same account at the company: with
-// the key of another one we would lose sight of our servers, and they would go on costing money.
+// changeKey puts another key in the place of the one that is there, and keeps the name of a with it. It must open the
+// same account at the company: with the key of another one we would lose sight of our servers, and they would go on
+// costing money.
 func (s *Service) changeKey(ctx context.Context, a account, in map[string]string) error {
 	k := s.kind(a.Company)
 	if k == nil {
 		return errUnknown(a.Company)
 	}
 	words, err := k.fit(in)
+	if err != nil {
+		return err
+	}
+	before, err := s.settled(ctx, a.ID)
 	if err == nil {
 		err = s.try(ctx, k, words)
 	}
 	if err == nil {
-		err = s.belongs(ctx, a, k, words)
+		err = s.belongs(ctx, before, k, words)
 	}
 	if err != nil {
 		return err
 	}
 	s.saving.Lock()
 	defer s.saving.Unlock()
+	after, err := s.settled(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.EqualFunc(before, after, func(a, b order) bool { return a.ID == b.ID && a.Remote == b.Remote && a.Offer.Asked == b.Offer.Asked }) {
+		return errOrdering // what we asked the company about is no longer all there is
+	}
 	all, err := s.accounts(ctx)
 	if err != nil {
 		return err
@@ -479,11 +491,19 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 	return err
 }
 
-// belongs looks for our servers of an account with another key. One that is found is proof enough.
-func (s *Service) belongs(ctx context.Context, a account, k *kind, words key) error {
-	all, err := s.orders(ctx, `WHERE o.account_id=?`, a.ID)
-	if err != nil || len(all) == 0 {
-		return err
+// settled returns the orders of an account when none of them is just making a server.
+func (s *Service) settled(ctx context.Context, id string) ([]order, error) {
+	all, err := s.orders(ctx, `WHERE o.account_id=?`, id)
+	if err == nil && slices.ContainsFunc(all, func(o order) bool { return o.State == stateOrdering && o.Problem.IsZero() }) {
+		err = errOrdering
+	}
+	return all, err
+}
+
+// belongs looks for our servers with another key of their account. One that is found is proof enough.
+func (s *Service) belongs(ctx context.Context, all []order, k *kind, words key) error {
+	if len(all) == 0 {
+		return nil
 	}
 	c, err := s.speak(k, words)
 	if err != nil {
@@ -691,6 +711,7 @@ func (q quiet) remove(ctx context.Context, id string) error { return q.hide(q.co
 var (
 	errPerson      = &core.Error{Status: 403, Code: "confirm_required", Message: core.T("Please type your password again to continue.", "Devam etmek için lütfen şifrenizi yeniden yazın.")}
 	errAccountName = core.Conflict("name_taken", core.T("Another account already has this name.", "Bu adı başka bir hesap kullanıyor."))
+	errOrdering    = core.Conflict("order_under_way", core.T("A server is being ordered with this account at the moment. Please change the key when that is done.", "Şu anda bu hesapla bir sunucu sipariş ediliyor. Lütfen anahtarı bu iş bitince değiştirin."))
 	errAccountUsed = core.Conflict("account_in_use", core.T("Servers that were opened with this account are still in the list. Delete them first, or take them out of the list.", "Bu hesapla açılan sunucular hâlâ listede. Önce onları silin ya da listeden çıkarın."))
 )
 
@@ -703,5 +724,5 @@ func errUnknown(company string) *core.Error {
 }
 
 func errNoServers(company string) *core.Error {
-	return core.Conflict("no_servers", core.Tf("%s rents out no servers.", "%s sunucu kiralamıyor.", company))
+	return core.Conflict("no_servers", core.Tf("%s rents out no servers.", "%s kiralık sunucu sunmuyor.", company))
 }

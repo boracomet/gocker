@@ -320,15 +320,9 @@ func TestRestartBeforeTheListKnows(t *testing.T) {
 // The order was written down, but whoever did it could not begin with it. The next request with the same word does.
 func TestOrderNobodyBegan(t *testing.T) {
 	d := newDesk(t)
-	ctx, a := context.Background(), d.connect("token-of-anna-1")
-	o, err := d.s.agree(ctx, wanted{Account: a, Name: "shop", Place: "fsn", Size: "small", System: "ubuntu-24.04", Price: Price{"3.79", "0.006"}, Currency: "EUR"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	o.Mark, o.By = markOf("once-for-shop"), "usr_ada"
-	if err := d.s.add(ctx, &o); err != nil {
-		t.Fatal(err)
-	}
+	d.aside()
+	a := d.connect("token-of-anna-1")
+	o := d.deskAdded(a, "shop")
 	if got := d.buy(a, "shop"); got.ID != o.ID {
 		t.Errorf("another order: %+v", got)
 	}
