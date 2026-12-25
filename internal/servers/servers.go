@@ -66,7 +66,8 @@ type Service struct {
 	signer ssh.Signer
 	run    context.Context // while Run works
 	wg     sync.WaitGroup
-	looked time.Time // when somebody last had the page open
+	looked time.Time  // when somebody last had the page open
+	joins  sync.Mutex // one server joins at a time
 
 	turn int // see core.SettingTurn
 
