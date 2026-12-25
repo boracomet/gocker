@@ -1,7 +1,6 @@
 package rent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,7 +44,7 @@ type keeper struct {
 type spans struct {
 	fresh  time.Duration // a list of domains that is older is asked for again when somebody uses it
 	undo   time.Duration // for putting something back in order after everything else
-	again  time.Duration // until a text is taken away that could not be taken away before
+	again  time.Duration // until something is taken away that could not be taken away before; the pauses grow
 	spread time.Duration // until all name servers of a domain show a new record. Some companies publish every few minutes
 	blind  time.Duration // the same when they do not answer us at all, or some of them do not
 	look   time.Duration // between the first two questions; the pauses grow
@@ -77,7 +76,7 @@ func (d *Domains) keepers() []keeper {
 	all, err := d.s.accounts(ctx)
 	if err != nil {
 		slog.Error("the accounts that look after domains cannot be read", "err", err)
-		return nil
+		return d.list // what we knew is better than a certificate that gives up
 	}
 	d.list = nil
 	for _, a := range all {
@@ -168,11 +167,15 @@ func (d *Domains) Wake() {
 
 // Run takes away what was left behind and asks for old lists of domains again, when somebody uses them. It ends with ctx.
 func (d *Domains) Run(ctx context.Context) {
+	pause := d.tm.again
 	for {
 		var later <-chan time.Time
 		if len(d.keepers()) > 0 {
-			if d.sweep(ctx) {
-				later = time.After(d.tm.again)
+			if d.sweep(ctx) { // perhaps for good: the domain may have gone to another company
+				later = time.After(pause)
+				pause = min(2*pause, d.tm.fresh)
+			} else {
+				pause = d.tm.again
 			}
 			d.refresh(ctx)
 		}
@@ -206,7 +209,11 @@ func (d *Domains) refill(ctx context.Context, id string) error {
 	d.mu.Lock()
 	d.tried[id] = d.s.now()
 	d.mu.Unlock()
-	b, err := d.open(ctx, id)
+	a, err := d.s.account(ctx, id)
+	if err != nil {
+		return err
+	}
+	b, err := d.with(a)
 	if err != nil {
 		return err
 	}
@@ -214,24 +221,39 @@ func (d *Domains) refill(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return d.keep(ctx, id, zones)
+	return d.keep(ctx, a, zones)
 }
 
-func (d *Domains) keep(ctx context.Context, id string, zones []string) error {
+// keep writes down the domains of an account, unless it has got another key since a was read.
+func (d *Domains) keep(ctx context.Context, a account, zones []string) error {
 	raw, err := json.Marshal(filled(zones))
 	if err == nil {
-		_, err = d.s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET zones=?, zones_at=? WHERE id=?`, string(raw), d.s.now().UnixMilli(), id)
+		_, err = d.s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET zones=?, zones_at=? WHERE id=? AND key_enc=?`, string(raw), d.s.now().UnixMilli(), a.ID, a.sealed)
 	}
 	d.changed()
 	return err
 }
 
-// open opens the way to the DNS of an account that is in the list.
-func (d *Domains) open(ctx context.Context, id string) (book, error) {
-	a, err := d.s.account(ctx, id)
-	if err != nil {
-		return nil, err
+// enter waits for its turn in an account and opens the way to its DNS. Only then, because the account may have got
+// another key meanwhile, or be gone.
+func (d *Domains) enter(ctx context.Context, id string) (b book, done func(), err error) {
+	if done, err = d.turn(ctx, id); err != nil {
+		return nil, nil, err
 	}
+	a, err := d.s.account(ctx, id)
+	if err == nil {
+		b, err = d.with(a)
+	} else if errors.Is(err, core.ErrNotFound) {
+		err = core.ErrNoDomain.With(err)
+	}
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return b, done, nil
+}
+
+func (d *Domains) with(a account) (book, error) {
 	k := d.s.kind(a.Company)
 	if k == nil {
 		return nil, errUnknown(a.Company)
@@ -329,11 +351,7 @@ func (d *Domains) Lead(ctx context.Context, host string, ips []string, replace b
 	if !ok {
 		return core.ErrNoDomain
 	}
-	b, err := d.open(ctx, k.id)
-	if err != nil {
-		return err
-	}
-	done, err := d.turn(ctx, k.id)
+	b, done, err := d.enter(ctx, k.id)
 	if err != nil {
 		return err
 	}
@@ -347,7 +365,7 @@ func (d *Domains) settle(ctx context.Context, b book, k keeper, zone, host strin
 	if err != nil {
 		return err
 	}
-	noted, err := d.entries(ctx, `account_id=? AND name=? AND type<>'TXT'`, k.id, host)
+	noted, err := d.entries(ctx, `account_id=? AND zone=? AND name=? AND type<>'TXT'`, k.id, zone, host)
 	if err != nil {
 		return err
 	}
@@ -377,7 +395,13 @@ func (d *Domains) settle(ctx context.Context, b book, k keeper, zone, host strin
 	var back []func(context.Context) error
 	drop := func(list []record) error {
 		for _, r := range list {
-			back = append(back, func(ctx context.Context) error { return b.add(ctx, zone, r) })
+			back = append(back, func(ctx context.Context) error {
+				now, err := b.records(ctx, zone, host)
+				if err != nil || among(now, r) { // the company did not let it go
+					return err
+				}
+				return b.add(ctx, zone, r)
+			})
 			if err := b.drop(ctx, zone, r); err != nil {
 				return err
 			}
@@ -396,7 +420,7 @@ func (d *Domains) settle(ctx context.Context, b book, k keeper, zone, host strin
 				if err := b.drop(ctx, zone, r); err != nil {
 					return err
 				}
-				_, err := d.s.st.DB.ExecContext(ctx, `DELETE FROM rent_records WHERE account_id=? AND name=? AND type=? AND value=?`, k.id, r.Name, r.Type, r.Value)
+				_, err := d.s.st.DB.ExecContext(ctx, `DELETE FROM rent_records WHERE account_id=? AND zone=? AND name=? AND type=? AND value=?`, k.id, zone, r.Name, r.Type, r.Value)
 				return err
 			})
 			if err := b.add(ctx, zone, r); err != nil {
@@ -437,7 +461,7 @@ func (d *Domains) goBack(ctx context.Context, host string, back []func(context.C
 	}
 }
 
-// Forget removes the records we made for a name. Others stay.
+// Forget removes the records we made for a name, unless an app has got the name again meanwhile. Others stay.
 func (d *Domains) Forget(ctx context.Context, host string) error {
 	all, err := d.entries(ctx, `name=? AND type<>'TXT'`, host)
 	for _, e := range all {
@@ -446,40 +470,51 @@ func (d *Domains) Forget(ctx context.Context, host string) error {
 	return err
 }
 
-// take deletes a record of ours at its company, and only then our note about it.
+// take deletes a record of ours at its company when nobody needs it any more, and only then our note about it.
 func (d *Domains) take(ctx context.Context, e entry) error {
-	b, err := d.open(ctx, e.account)
-	if err != nil {
-		return err
-	}
-	done, err := d.turn(ctx, e.account)
+	b, done, err := d.enter(ctx, e.account)
 	if err != nil {
 		return err
 	}
 	defer done()
-	if d.waiting(e.account, e.record) {
-		return nil
+	if needed, err := d.needed(ctx, e); err != nil || needed {
+		return err
 	}
+	return d.remove(ctx, b, e)
+}
+
+func (d *Domains) remove(ctx context.Context, b book, e entry) error {
 	if err := b.drop(ctx, e.zone, e.record); err != nil {
 		return err
 	}
 	return d.strike(ctx, e.id)
 }
 
-// sweep takes away the texts no certificate waits for any more, such as those from before Gocker was killed. It tells
-// whether some are left.
+// needed tells whether a certificate waits for a text, or an app has the name of an address. An app has its name
+// before the record is made, so with the turn in the account the answer stays true.
+func (d *Domains) needed(ctx context.Context, e entry) (yes bool, err error) {
+	if e.Type == "TXT" {
+		return d.waits(e.account, e.record) > 0, nil
+	}
+	err = d.s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM domains WHERE host=? AND via=?)`, e.Name, core.ViaRecord).Scan(&yes)
+	return yes, err
+}
+
+// sweep takes away the texts no certificate waits for any more, such as those from before Gocker was killed, and the
+// addresses of names whose app went while the company was away. It tells whether some are left.
 func (d *Domains) sweep(ctx context.Context) (left bool) {
-	all, err := d.entries(ctx, `type='TXT'`)
+	all, err := d.entries(ctx, `1=1`)
 	if err != nil {
-		slog.Warn("the records for certificates cannot be read", "err", err)
+		slog.Warn("our DNS records cannot be read", "err", err)
 		return true
 	}
 	for _, e := range all {
-		if d.waiting(e.account, e.record) {
-			continue
+		needed, err := d.needed(ctx, e)
+		if err == nil && !needed {
+			err = d.take(ctx, e)
 		}
-		if err := d.take(ctx, e); err != nil && ctx.Err() == nil {
-			slog.Warn("a record for a certificate is still there", "name", e.Name, "err", err)
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("a DNS record that nobody needs is still there", "name", e.Name, "type", e.Type, "err", err)
 			left = true
 		}
 	}
@@ -487,25 +522,30 @@ func (d *Domains) sweep(ctx context.Context) (left bool) {
 }
 
 // leave takes away the texts of an account that is about to go, also those a certificate waits for: nobody could do that
-// afterwards. The addresses of names stay, so that no site goes offline by surprise.
-func (d *Domains) leave(ctx context.Context, id string) {
+// afterwards. The addresses of names stay, so that no site goes offline by surprise. Nothing new is made there before
+// done is called.
+func (d *Domains) leave(ctx context.Context, id string) (done func()) {
 	ctx, cancel := context.WithTimeout(ctx, d.tm.undo)
 	defer cancel()
+	b, done, err := d.enter(ctx, id)
+	if err != nil {
+		slog.Warn("records for certificates may stay at a company", "err", err)
+		return func() {}
+	}
 	all, err := d.entries(ctx, `account_id=? AND type='TXT'`, id)
 	for _, e := range all {
 		d.hold(id, e.record, -d.waits(id, e.record))
-		err = errors.Join(err, d.take(ctx, e))
+		err = errors.Join(err, d.remove(ctx, b, e))
 	}
 	if err != nil {
 		slog.Warn("records for certificates stay at a company", "err", err)
 	}
+	return done
 }
 
 func liveKey(account string, r record) string { return account + " " + r.Name + " " + r.Value }
 
-// waiting tells whether a certificate waits for a text at this moment.
-func (d *Domains) waiting(account string, r record) bool { return d.waits(account, r) > 0 }
-
+// waits counts the certificates that wait for a text at this moment.
 func (d *Domains) waits(account string, r record) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -554,11 +594,7 @@ func (d *Domains) Prove(ctx context.Context, host, text string) (undo func(), er
 }
 
 func (d *Domains) show(ctx context.Context, k keeper, zone string, r record) error {
-	b, err := d.open(ctx, k.id)
-	if err != nil {
-		return err
-	}
-	done, err := d.turn(ctx, k.id)
+	b, done, err := d.enter(ctx, k.id)
 	if err != nil {
 		return err
 	}
@@ -598,19 +634,25 @@ func (d *Domains) spread(ctx context.Context, company, zone string, r record) er
 // askServers asks the name servers of a domain, not the one of this machine: that one remembers for a while that there
 // was nothing.
 func askServers(ctx context.Context, zone, name, text string) (know, lack, silent int) {
+	return askThrough(ctx, net.DefaultResolver, "53", zone, name, text)
+}
+
+// askThrough finds the name servers with the resolver of this machine.
+func askThrough(ctx context.Context, here *net.Resolver, port, zone, name, text string) (know, lack, silent int) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	servers, err := net.DefaultResolver.LookupNS(ctx, zone+".")
-	if len(servers) == 0 {
-		return tally([]error{cmp.Or(err, errors.New("no name servers"))})
+	servers, err := here.LookupNS(ctx, zone+".")
+	if len(servers) == 0 { // many routers do not answer this question, so it says nothing about the record
+		slog.Debug("no name servers found", "zone", zone, "err", err)
+		return 0, 0, 1
 	}
 	said := make([]error, len(servers))
 	var wg sync.WaitGroup
 	for i, s := range servers {
 		wg.Go(func() {
 			r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				dialer := net.Dialer{Timeout: 3 * time.Second}
-				return dialer.DialContext(ctx, network, net.JoinHostPort(s.Host, "53"))
+				dialer := net.Dialer{Timeout: 3 * time.Second, Resolver: here}
+				return dialer.DialContext(ctx, network, net.JoinHostPort(s.Host, port))
 			}}
 			found, err := r.LookupTXT(ctx, name+".")
 			if err == nil && !slices.Contains(found, text) {

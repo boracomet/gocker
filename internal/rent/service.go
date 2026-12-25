@@ -395,17 +395,17 @@ func (s *Service) try(ctx context.Context, k *kind, words key, names bool) (zone
 
 // learn writes down which domains an account looks after. With a key that was meant for servers it is no problem when
 // there are none.
-func (s *Service) learn(ctx context.Context, k *kind, id string, zones []string) {
+func (s *Service) learn(ctx context.Context, k *kind, a account, zones []string) {
 	if k.names == nil {
 		return
 	}
 	var err error
 	if zones != nil {
-		err = s.names.keep(ctx, id, zones)
+		err = s.names.keep(ctx, a, zones)
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		err = s.names.refill(ctx, id)
+		err = s.names.refill(ctx, a.ID)
 	}
 	s.names.changed()
 	if err != nil {
@@ -449,7 +449,7 @@ func (s *Service) connect(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.learn(ctx, k, a.ID, zones)
+	s.learn(ctx, k, a, zones)
 	if now, err := s.account(ctx, a.ID); err == nil {
 		a = now
 	}
@@ -583,7 +583,8 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 	}
 	if _, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=?, key_enc=? WHERE id=?`, a.Name, sealed, a.ID); err == nil {
 		s.clear(a.ID)
-		s.learn(ctx, k, a.ID, zones)
+		a.sealed = sealed
+		s.learn(ctx, k, a, zones)
 	}
 	return err
 }
@@ -646,7 +647,11 @@ func (s *Service) disconnect(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.names.leave(ctx, a.ID)
+	if held, err := s.orders(ctx, `WHERE o.account_id=?`, a.ID); err != nil || len(held) > 0 {
+		httpx.Fail(c, cmp.Or(err, error(errAccountUsed)))
+		return
+	}
+	defer s.names.leave(ctx, a.ID)()
 	// An order holds on to its account in the database too, so one that comes at this moment is noticed.
 	if _, err = s.st.DB.ExecContext(ctx, `DELETE FROM rent_accounts WHERE id=?`, a.ID); store.IsForeignKey(err) {
 		err = errAccountUsed

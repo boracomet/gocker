@@ -238,7 +238,7 @@ CREATE TABLE rent_accounts ( -- accounts at companies that rent out servers
 CREATE TABLE rent_records ( -- DNS records we made there. Only these are ever changed or deleted without asking
   id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES rent_accounts(id) ON DELETE CASCADE, zone TEXT NOT NULL,
   name TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL,
-  UNIQUE (account_id, name, type, value)
+  UNIQUE (account_id, zone, name, type, value)
 ) STRICT;
 CREATE TABLE rent_orders ( -- servers opened there. A row is written before the company hears of it and stays until the server is gone
   id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES rent_accounts(id), mark TEXT NOT NULL UNIQUE, -- the mark is on the server at the company
