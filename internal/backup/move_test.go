@@ -336,7 +336,7 @@ func TestMove(t *testing.T) {
 	if adopted != 0 || servers != 1 || near != "" || farArtifact == "" || oldArtifact != "" || turn != 1 || engine != `{"panel":"pnl_old","pulled":[]}` {
 		t.Errorf("adopted %d, servers %d, near %q, far %q, old %q, turn %d, engine %s", adopted, servers, near, farArtifact, oldArtifact, turn, engine)
 	}
-	if got, want := to.doorsNow(), "db@1:25432> ssh@1:20022> ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1> place 2>srv_far own>srv_far"; got != want {
+	if got, want := to.doorsNow(), "db@1:25432> ssh@1:20022> ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1> place 2>srv_far own>srv_far ren>srv_ren ren_far>srv_far ren_near>"; got != want {
 		t.Errorf("doors:\n%s, want\n%s", got, want)
 	}
 	var builds core.BuildsOn // the new computer made the versions as a server, and goes on doing so

@@ -299,6 +299,17 @@ func (r *deskRack) Has(id string) bool {
 	return ok
 }
 
+func (r *deskRack) Known(hostKey, _ string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, j := range r.list {
+		if j.HostKey == hostKey {
+			return id
+		}
+	}
+	return ""
+}
+
 func (r *deskRack) Leave(ctx context.Context, id string) error {
 	if err := r.run(ctx, "leave"); err != nil {
 		return err

@@ -21,8 +21,8 @@ const serverCard = (s, bill) => h('a', { class: 'card stack-s', href: '#/servers
   h('div', { class: 'small muted break' }, [s.host, s.os, apps(s.apps), bill].filter(Boolean).join(' · ')),
   s.state === 'away' || s.state === 'unready' ? h('p', { class: 'small' }, tx(s.problem)) : s.checked > 0 && figures(s));
 
-const hereCard = (here, n) => h('a', { class: 'card stack-s', href: '#/monitoring' }, h('div', { class: 'between' }, h('h3', null, t('This machine', 'Bu makine')), status('ok', t('The panel runs here', 'Panel burada'))),
-  h('div', { class: 'small muted break' }, [here.hostname, here.platform || here.os, apps(n)].filter(Boolean).join(' · ')),
+const hereCard = (here, n, bill) => h('a', { class: 'card stack-s', href: '#/monitoring' }, h('div', { class: 'between' }, h('h3', null, t('This machine', 'Bu makine')), status('ok', t('The panel runs here', 'Panel burada'))),
+  h('div', { class: 'small muted break' }, [here.hostname, here.platform || here.os, apps(n), bill].filter(Boolean).join(' · ')),
   figures({ cpu: here.now.cpu, memKnown: true, memUsed: here.now.memUsed, memTotal: here.memoryTotal, diskUsed: here.now.diskUsed, diskTotal: here.diskTotal }));
 
 export const direct = (on) => check('direct', t('Visitors come to this server directly', 'Ziyaretçiler doğrudan bu sunucuya gelsin'), on, t('Its sites then work even while the panel is off, with their own certificates. Needs ports 80 and 443 free and open there. Turned off, visitors come through the panel\'s machine.', 'Böylece siteleri panel kapalıyken de çalışır ve kendi sertifikalarını alır. Orada 80 ve 443 portlarının boş ve açık olması gerekir. Kapalıysa ziyaretçiler panelin makinesinden geçer.'));
@@ -93,7 +93,7 @@ export default async function servers({ params, signal, refresh }) {
   const order = (s) => rented.orders.find((o) => o.server === s.id);
   const put = (box, what) => { const refocus = keepFocus(box); fill(box, what); box.hidden = !box.firstChild; refocus(); };
   // As long as its order is under way a server only stands above: in the list it would look as if something were missing.
-  const draw = () => put(grid, [here && hereCard(here, r.here), r.items.filter((s) => !order(s) || !rent.ui.moving(order(s))).map((s) => serverCard(s, order(s) && rent.ui.bill(rented, order(s))))]);
+  const draw = () => put(grid, [here && hereCard(here, r.here, order({ id: '' }) && rent.ui.bill(rented, order({ id: '' }))), r.items.filter((s) => !order(s) || !rent.ui.moving(order(s))).map((s) => serverCard(s, order(s) && rent.ui.bill(rented, order(s))))]);
   draw();
   again(signal, async () => { r = await get('/servers', { signal, quiet: true }); draw(); }, late);
   rent?.ui && rent.ui.watch(signal, rented, (x, changed) => { rented = x; put(orders, rent.ui.above(x, changed)); put(accounts, rent.ui.accounts(x, changed)); draw(); });
