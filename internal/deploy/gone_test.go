@@ -391,6 +391,7 @@ func TestSlowDownloadDoesNotUseUpTheTimeForTheStart(t *testing.T) {
 	b, here, _, _ := twoMachines(t)
 	app := b.addApp(nil, nil, nil)
 	b.live(app.ID)
+	b.tm.build = time.Hour
 	b.must(b.Stop(bg, app.ID))
 	here.with(func() { clear(here.inst); clear(here.artifacts) })
 	ctx, leave := context.WithCancel(bg)
