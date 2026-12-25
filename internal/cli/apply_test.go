@@ -244,14 +244,16 @@ func TestApplyChecks(t *testing.T) {
 	}
 }
 
+const twoAppsList = `{"items":[
+		{"id":"app_a","slug":"a","name":"a","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[]},
+		{"id":"app_b","slug":"b","name":"b","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"domains":[{"id":"dom_1","host":"www.example.com","https":true}]}]}`
+
 // twoApps has a name that is about to go from the second app to the first, which comes earlier in the alphabet.
 func twoApps(t *testing.T) *fakePanel {
 	f := newFake(t)
 	signIn(t, f)
 	f.json("GET /projects", `{"items":[]}`)
-	f.json("GET /apps", `{"items":[
-		{"id":"app_a","slug":"a","name":"a","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[]},
-		{"id":"app_b","slug":"b","name":"b","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"domains":[{"id":"dom_1","host":"www.example.com","https":true}]}]}`)
+	f.json("GET /apps", twoAppsList)
 	for _, a := range []string{"app_a", "app_b"} {
 		f.json("GET /apps/"+a, `{"item":{},"volumes":[]}`)
 		f.json("GET /apps/"+a+"/env", `{"items":[]}`)
@@ -378,5 +380,42 @@ func TestApplyPaths(t *testing.T) {
 		if got := changesOf(f)[n:]; !slices.Equal(got, x.want) {
 			t.Errorf("%s: %v", x.file, got)
 		}
+	}
+}
+
+// Whoever takes a name away takes the paths of other apps with it. That stands in the difference, and a file that keeps
+// such a path is refused.
+func TestApplyTellsOfPathsThatGoWithAName(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	f.json("GET /projects", `{"items":[]}`)
+	f.json("GET /apps", `{"items":[
+		{"id":"app_a","slug":"a","name":"a","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[{"id":"dom_2","host":"www.example.com","path":"/api","https":true,"of":"app_b"}]},
+		{"id":"app_b","slug":"b","name":"b","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[{"id":"dom_1","host":"www.example.com","https":true}]}]}`)
+	for _, a := range []string{"app_a", "app_b"} {
+		f.json("GET /apps/"+a, `{"item":{},"volumes":[]}`)
+		f.json("GET /apps/"+a+"/env", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/tasks", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/guard", `{"item":{}}`)
+	}
+	f.json("DELETE /apps/app_b/domains/dom_1", `{}`)
+	gocker(t, "apply", writeFile(t, "apps: {a: {domains: [www.example.com/api]}, b: {domains: []}}"), "--yes", "--delete").want(t, 1, "www.example.com/api", "Nothing was changed")
+	if got := changesOf(f); len(got) > 0 {
+		t.Fatalf("changed all the same: %v", got)
+	}
+	gocker(t, "apply", writeFile(t, "apps: {b: {domains: []}}"), "--yes", "--delete").want(t, 0, "- domains www.example.com", "- a: domains www.example.com/api")
+	if got := changesOf(f); !slices.Equal(got, []string{"DELETE /apps/app_b/domains/dom_1"}) {
+		t.Errorf("%v", got)
+	}
+}
+
+// Taking a name away also deletes the DNS record Gocker made for it. So a name that moves is led to its new app in the
+// same way, also when the file does not say how.
+func TestApplyMovesANameWithItsRecord(t *testing.T) {
+	f := twoApps(t)
+	f.json("GET /apps", strings.Replace(twoAppsList, `"https":true`, `"https":true,"via":"record"`, 1))
+	gocker(t, "apply", writeFile(t, "apps: {a: {domains: [www.example.com]}, b: {domains: []}}"), "--yes", "--delete").want(t, 0, "+ domains www.example.com, via record")
+	if b := f.body("POST /apps/app_a/domains"); !strings.Contains(b, `"via":"record"`) {
+		t.Error(b)
 	}
 }

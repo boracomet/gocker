@@ -249,7 +249,15 @@ func (p *planner) plan(ctx context.Context) error {
 				return problem("domain_taken", "%s: %s leads to %s on the panel. Write that app with its domains in the file too and add --delete, so that the name can move. Nothing was changed.",
 					"%s: %s panelde %s uygulamasına götürüyor. Adın taşınabilmesi için o uygulamayı da alan adlarıyla dosyaya yazın ve --delete ekleyin. Hiçbir şey değiştirilmedi.", app, key, a.Slug)
 			}
-			if _, stays := p.hosts[host(d.Host)]; d.Path != "" && stays && p.goes[key] == "" {
+			_, stays := p.hosts[host(d.Host)]
+			if d.Path != "" && !stays && p.goes[host(d.Host)] != "" && p.goes[key] == "" {
+				if p.hosts[key] != "" {
+					return problem("name_goes", "%s: the file takes the name %s away from its app but keeps the path %s. A path needs its name. Write the name in the file too, or take the path out. Nothing was changed.",
+						"%s: dosya %s adını uygulamasından kaldırıyor ama %s yolunu tutuyor. Bir yolun adı da olmalı. Adı da dosyaya yazın ya da yolu çıkarın. Hiçbir şey değiştirilmedi.", a.Slug, host(d.Host), key)
+				}
+				p.below.add('-', a.Slug+": domains "+d.Host+d.Path) // it goes with the name
+			}
+			if d.Path != "" && stays && p.goes[key] == "" {
 				p.below.do(func(ctx context.Context) error { // the paths go with a name that moves
 					if !p.gone[host(d.Host)] {
 						return nil
@@ -1139,6 +1147,19 @@ func (p *planner) letGo(ctx context.Context, host string) error {
 	return p.send(ctx, nil, http.MethodDelete, path, nil)
 }
 
+// via is how a name that another app has now is led there. When it moves, the record goes with the old app, so the new
+// one needs its own.
+func (w *world) via(app, name string) string {
+	for _, a := range w.apps {
+		for _, d := range a.Domains {
+			if a.Slug != app && d.Path == "" && host(d.Host) == name {
+				return d.Via
+			}
+		}
+	}
+	return ""
+}
+
 func (p *planner) domains(x *section, a *appRow, want []appfile.Domain) error {
 	base := appPath(a.appView) + "/domains"
 	found, left := pairs(want, a.Domains, func(w appfile.Domain, h core.Domain) bool { return host(w.Host) == host(h.Host+h.Path) })
@@ -1168,6 +1189,8 @@ func (p *planner) domains(x *section, a *appRow, want []appfile.Domain) error {
 					a.Slug, d.Host, a.Slug, d.Host)
 			}
 			continue
+		} else if d.Via == "" {
+			d.Via = p.w.via(a.Slug, host(d.Host))
 		}
 		x.add('+', shownDomain(d))
 		body := map[string]any{"host": d.Host, "https": d.Secure(), "service": d.Service, "port": d.Port, "via": d.Via, "strip": d.Strip}
@@ -1313,7 +1336,11 @@ func (p *planner) newApp(ctx context.Context, x *section, name string, want appf
 	for _, t := range want.Tasks {
 		x.add('+', "tasks "+t.Name+": "+t.Schedule+"  "+shownText(t.Command))
 	}
-	for _, d := range want.Domains {
+	for i, d := range want.Domains {
+		if d.Via == "" {
+			d.Via = p.w.via(name, host(d.Host))
+			want.Domains[i] = d
+		}
 		x.add('+', shownDomain(d))
 	}
 	if want.Domains != nil || want.Access != nil {
