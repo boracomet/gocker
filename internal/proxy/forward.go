@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"strings"
 	"sync"
 	"time"
 )
@@ -12,8 +13,8 @@ import (
 // newTransport makes the connections to all apps. There is no limit per app: open WebSockets and live
 // streams would use it up. Nothing here tries a request again; Go itself only does so when a kept
 // connection turns out to be closed and the request has no body.
-func newTransport() *http.Transport {
-	return &http.Transport{
+func newTransport() *transport {
+	t := &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:        64,
 		MaxIdleConnsPerHost: 8,
@@ -24,6 +25,31 @@ func newTransport() *http.Transport {
 		DisableCompression:     true, // pass on what the app sent instead of unpacking it
 		MaxResponseHeaderBytes: 256 << 10,
 	}
+	return &transport{Transport: t, grpc: sync.OnceValue(func() *http.Transport {
+		two := t.Clone()
+		two.Protocols = new(http.Protocols)
+		two.Protocols.SetUnencryptedHTTP2(true)
+		return two
+	})}
+}
+
+// transport speaks HTTP/1.1 with apps, which every app understands, except for gRPC: that only exists in HTTP/2.
+type transport struct {
+	*http.Transport
+	grpc func() *http.Transport
+}
+
+func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if isGRPC(r) {
+		return t.grpc().RoundTrip(r)
+	}
+	return t.Transport.RoundTrip(r)
+}
+
+// isGRPC leaves out gRPC-Web, which browsers speak and which works in HTTP/1.1.
+func isGRPC(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.Header.Get("Content-Type"), "application/grpc")
+	return ok && r.ProtoMajor == 2 && (rest == "" || rest[0] == '+' || rest[0] == ';')
 }
 
 // forwarder sends requests to an app, which may run at several places. Bodies stream in both directions, WebSockets and other

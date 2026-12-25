@@ -15,6 +15,7 @@ import (
 const (
 	stallTime = time.Minute // how long a visitor may neither take nor send anything
 	leftovers = time.Second // for the rest of an upload the app does not want, so that the connection can be used again
+	quietCall = time.Hour   // instead of stallTime for what a gRPC client sends: both sides of a call may have nothing to say for long
 	smallBody = 64 << 10    // up to this size the app gets a request only when all of it is here
 )
 

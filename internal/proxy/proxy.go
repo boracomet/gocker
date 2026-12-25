@@ -73,7 +73,7 @@ type Proxy struct {
 	table     atomic.Pointer[table] // nil until the first Apply
 	first     sync.Once
 	known     chan struct{} // closed by the first Apply
-	transport *http.Transport
+	transport *transport
 	buffers   buffers
 	certs     *certs
 	http      side
@@ -294,6 +294,9 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
+		if isGRPC(r) {
+			body.stall = quietCall
+		}
 		r.Body = body
 		// Many apps answer one request after the other, so a slow sender would keep everybody else waiting.
 		if 0 < r.ContentLength && r.ContentLength <= smallBody {
