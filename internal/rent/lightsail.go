@@ -3,10 +3,7 @@ package rent
 import (
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,11 +26,10 @@ const (
 	lightsailHome = "us-east-1" // the region that is asked for the list of all others
 	lightsailTag  = "gocker"    // the tag that holds the ID of a server, with the mark in it
 	lightsailOpen = "gocker-ports"
-	lightsailLeft = "gocker-delete" // on the disks of a server that is being deleted
 	lightsailSeen = 30 * time.Second
 
 	// lightsailRights is all the key has to be allowed to do.
-	lightsailRights = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Resource":"*","Action":["lightsail:GetRegions","lightsail:GetBundles","lightsail:GetBlueprints","lightsail:GetInstance","lightsail:GetInstances","lightsail:GetOperation","lightsail:GetStaticIps","lightsail:GetDisks","lightsail:GetInstanceSnapshots","lightsail:GetDiskSnapshots","lightsail:CreateInstances","lightsail:TagResource","lightsail:OpenInstancePublicPorts","lightsail:DeleteInstance","lightsail:ReleaseStaticIp","lightsail:DeleteDisk","lightsail:DeleteInstanceSnapshot","lightsail:DeleteDiskSnapshot"]}]}`
+	lightsailRights = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Resource":"*","Action":["lightsail:GetRegions","lightsail:GetBundles","lightsail:GetBlueprints","lightsail:GetInstance","lightsail:GetInstances","lightsail:GetOperation","lightsail:CreateInstances","lightsail:TagResource","lightsail:OpenInstancePublicPorts","lightsail:DeleteInstance"]}]}`
 )
 
 var lightsailKind = &kind{
@@ -53,8 +49,8 @@ var lightsailKind = &kind{
 		core.T("Open the new user, then \"Security credentials\", and choose \"Create access key\". Choose \"Other\", then \"Next\" and \"Create access key\".", "Yeni kullanıcıyı ve ardından \"Security credentials\" sekmesini açıp \"Create access key\" seçin. \"Other\", sonra \"Next\" ve \"Create access key\" seçin."),
 		core.T("Copy both parts of the key and paste them here.", "Anahtarın iki parçasını da kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("The price includes the disk, the IPv4 address and an amount of traffic every month, which depends on the size and the place. What goes out beyond it costs extra for every GB. A server that is only stopped costs the same, and gets another address when it starts again. Deleting a server from here also deletes the disks and fixed addresses attached to it and all its snapshots. A load balancer, and copies of its snapshots in other regions, stay and go on costing money until you delete them at Amazon.",
-		"Fiyata disk, IPv4 adresi ve her ay boyuta ve yere göre değişen bir trafik miktarı dahildir. Bunun üzerindeki giden trafiğin her GB'ı ayrıca ücretlidir. Yalnızca durdurulan bir sunucu aynı ücreti tutar ve yeniden başladığında başka bir adres alır. Bir sunucuyu buradan silmek, ona bağlı diskleri ve sabit adresleri ve bütün anlık görüntülerini de siler. Yük dengeleyici (load balancer) ve anlık görüntülerin başka bölgelerdeki kopyaları kalır; siz onları Amazon'da silene kadar ücretleri işlemeye devam eder."),
+	Note: core.T("The price includes the disk, the IPv4 address and an amount of traffic every month, which depends on the size and the place. What goes out beyond it costs extra for every GB. A server that is only stopped costs the same, and gets another address when it starts again. Disks, static IPs, snapshots and load balancers that you add at Amazon yourself stay there when the server is deleted, and go on costing money. A static IP costs money only from then on, because it is free while a server uses it. Automatic snapshots that you switch on there are deleted together with the server.",
+		"Fiyata disk, IPv4 adresi ve her ay boyuta ve yere göre değişen bir trafik miktarı dahildir. Bunun üzerindeki giden trafiğin her GB'ı ayrıca ücretlidir. Yalnızca durdurulan bir sunucu aynı ücreti tutar ve yeniden başladığında başka bir adres alır. Amazon'da kendiniz eklediğiniz diskler, sabit adresler (static IP), anlık görüntüler (snapshot) ve yük dengeleyiciler (load balancer) sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder. Sabit adres, bir sunucu onu kullanırken ücretsizdir; ücreti ancak o zaman başlar. Orada açtığınız otomatik anlık görüntüler sunucuyla birlikte silinir."),
 	Net:  true,
 	Base: "https://lightsail." + lightsailHome + ".amazonaws.com",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -106,12 +102,6 @@ type lightsailInstance struct {
 	}
 }
 
-type lightsailDisk struct {
-	Name, Arn, State, AttachedTo string
-	IsSystemDisk                 bool
-	Tags                         []lightsailMark
-}
-
 type lightsailOperation struct {
 	ID, Status, ErrorCode, ErrorDetails string
 	IsTerminal                          bool
@@ -122,35 +112,10 @@ func (l *lightsail) call(ctx context.Context, region, action string, in, out any
 	w.sign = func(r *http.Request, body []byte) error {
 		r.Header.Set("Content-Type", "application/x-amz-json-1.1")
 		r.Header.Set("X-Amz-Target", "Lightsail_20161128."+action)
-		lightsailSign(r, body, l.id, l.secret, region, "lightsail", time.Now())
+		awsSign(r, body, "lightsail", region, l.id, l.secret, time.Now())
 		return nil
 	}
 	return w.do(ctx, http.MethodPost, "/", nil, in, out)
-}
-
-// lightsailSign adds the signature of version 4
-// (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
-func lightsailSign(r *http.Request, body []byte, id, secret, region, service string, now time.Time) {
-	at := now.UTC().Format("20060102T150405Z")
-	r.Header.Set("X-Amz-Date", at)
-	names, headers := []string{"host"}, "host:"+r.URL.Host+"\n"
-	for _, k := range []string{"x-amz-date", "x-amz-target"} {
-		if v := r.Header.Get(k); v != "" {
-			names, headers = append(names, k), headers+k+":"+v+"\n"
-		}
-	}
-	names, headers = append([]string{"content-type"}, names...), "content-type:"+r.Header.Get("Content-Type")+"\n"+headers
-	signed := strings.Join(names, ";")
-	hash := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
-	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, headers, signed, hash(body)}, "\n")
-	scope := at[:8] + "/" + region + "/" + service + "/aws4_request"
-	key := []byte("AWS4" + secret)
-	for _, part := range []string{at[:8], region, service, "aws4_request", "AWS4-HMAC-SHA256\n" + at + "\n" + scope + "\n" + hash([]byte(canonical))} {
-		m := hmac.New(sha256.New, key)
-		m.Write([]byte(part))
-		key = m.Sum(nil)
-	}
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+id+"/"+scope+", SignedHeaders="+signed+", Signature="+hex.EncodeToString(key))
 }
 
 // words also takes the key out: a refused signature can come with a copy of what was sent.
@@ -243,8 +208,7 @@ func (l *lightsail) check(ctx context.Context) error {
 	if _, err := l.regions(ctx, lightsailHome); err != nil {
 		return err
 	}
-	// All of these are needed to take a server away again, so a right that is missing is noticed before one is opened.
-	for _, what := range []string{"Bundles", "Blueprints", "Instances", "Disks", "StaticIps", "InstanceSnapshots", "DiskSnapshots"} {
+	for _, what := range []string{"Bundles", "Blueprints", "Instances"} {
 		if err := l.call(ctx, lightsailHome, "Get"+what, struct{}{}, nil); err != nil {
 			return err
 		}
@@ -579,11 +543,11 @@ func (l *lightsail) look(ctx context.Context, id string) (machine, error) {
 }
 
 func (l *lightsail) tag(ctx context.Context, region, name, key, value string) error {
-	return l.drop(ctx, region, "TagResource", map[string]any{"resourceName": name, "tags": []lightsailMark{{key, value}}})
+	return l.change(ctx, region, "TagResource", map[string]any{"resourceName": name, "tags": []lightsailMark{{key, value}}})
 }
 
-// drop deletes or tags one thing and waits until that is done. It does not mind when it was gone.
-func (l *lightsail) drop(ctx context.Context, region, action string, in any) error {
+// change deletes or tags one thing and waits until that is done. It does not mind when it was gone.
+func (l *lightsail) change(ctx context.Context, region, action string, in any) error {
 	var out struct{ Operations []lightsailOperation }
 	if err := l.call(ctx, region, action, in, &out); err != nil {
 		if refused(err).Code == "NotFoundException" {
@@ -599,93 +563,22 @@ func (l *lightsail) drop(ctx context.Context, region, action string, in any) err
 	return nil
 }
 
-// remove takes the server last of what can only be found through it. Disks come after it, because they cannot be deleted
-// while they are attached: they get a tag first, so that a second try finds them without the server.
+// remove deletes the server alone, with which its disk and its own address go. The company detaches what people added
+// there and keeps it: disks, static IPs and snapshots. The add-ons are the automatic snapshots, which it keeps for no
+// server that is gone, and as long as they are switched on it may refuse to delete one.
 func (l *lightsail) remove(ctx context.Context, id string) error {
 	at, err := lightsailPlace(id)
 	if err != nil {
 		return err
 	}
-	i, err := l.instance(ctx, at)
+	if _, err = l.instance(ctx, at); err == nil {
+		err = l.change(ctx, at.region, "DeleteInstance", map[string]any{"instanceName": at.name, "forceDeleteAddOns": true})
+	}
 	if err == nil {
-		err = l.removeServer(ctx, at, i)
+		err = until(ctx, func() (bool, error) { _, err := l.instance(ctx, at); return false, err })
 	}
-	if err != nil && !errors.Is(err, errGone) {
-		return err
+	if errors.Is(err, errGone) {
+		return nil
 	}
-	return until(ctx, func() (bool, error) {
-		disks, err := lightsailList[lightsailDisk](ctx, l, at.region, "GetDisks")
-		if err != nil {
-			return false, err
-		}
-		done := true
-		for _, d := range disks {
-			// Somebody may have given it to another server meanwhile.
-			if lightsailMarked(d.Tags, lightsailLeft) != at.id() || d.AttachedTo != "" && d.AttachedTo != at.name {
-				continue
-			}
-			done = false
-			if d.State == "available" || d.State == "error" {
-				if err := l.drop(ctx, at.region, "DeleteDisk", map[string]any{"diskName": d.Name, "forceDeleteAddOns": true}); err != nil {
-					return false, err
-				}
-			}
-		}
-		return done, nil
-	})
-}
-
-func (l *lightsail) removeServer(ctx context.Context, at lightsailAt, i lightsailInstance) error {
-	from := []string{i.Arn}
-	disks, err := lightsailList[lightsailDisk](ctx, l, at.region, "GetDisks")
-	if err != nil {
-		return err
-	}
-	for _, d := range disks {
-		if d.IsSystemDisk || d.AttachedTo != at.name {
-			continue
-		}
-		from = append(from, d.Arn)
-		if lightsailMarked(d.Tags, lightsailLeft) == at.id() {
-			continue
-		}
-		if err := l.tag(ctx, at.region, d.Name, lightsailLeft, at.id()); err != nil {
-			return err
-		}
-	}
-	addresses, err := lightsailList[struct{ Name, AttachedTo string }](ctx, l, at.region, "GetStaticIps")
-	if err != nil {
-		return err
-	}
-	for _, a := range addresses {
-		if a.AttachedTo == at.name {
-			if err := l.drop(ctx, at.region, "ReleaseStaticIp", map[string]string{"staticIpName": a.Name}); err != nil {
-				return err
-			}
-		}
-	}
-	for _, kind := range []string{"InstanceSnapshot", "DiskSnapshot"} {
-		type snapshot struct{ Name, FromInstanceArn, FromDiskArn string }
-		all, err := lightsailList[snapshot](ctx, l, at.region, "Get"+kind+"s")
-		if err != nil {
-			return err
-		}
-		for _, s := range all {
-			if s.FromInstanceArn != "" && slices.Contains(from, s.FromInstanceArn) || s.FromDiskArn != "" && slices.Contains(from, s.FromDiskArn) {
-				if err := l.drop(ctx, at.region, "Delete"+kind, map[string]string{strings.ToLower(kind[:1]) + kind[1:] + "Name": s.Name}); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if err := l.drop(ctx, at.region, "DeleteInstance", map[string]any{"instanceName": at.name, "forceDeleteAddOns": true}); err != nil {
-		return err
-	}
-	return until(ctx, func() (bool, error) {
-		_, err := l.instance(ctx, at)
-		if errors.Is(err, errGone) {
-			return true, nil
-		}
-		return false, err
-	})
+	return err
 }

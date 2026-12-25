@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -64,7 +63,6 @@ type lsRegion struct {
 	disks       []*lsDisk
 	addresses   map[string]string // static IP to server
 	snapshots   map[string]string // name to the ARN of its server
-	busy        bool              // the next look at the disks still shows those that were deleted
 	diskCopies  map[string]string // name to the ARN of its disk
 	ops         map[string]string // ID to how it ends
 	bundles     []map[string]any
@@ -272,17 +270,15 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		IncludeAvailabilityZones            bool
-		PageToken, InstanceName             string
-		AvailabilityZone, BlueprintId       string
-		BundleId, UserData, IpAddressType   string
-		InstanceNames                       []string
-		Tags                                []lsTag
-		OperationId, ResourceName, DiskName string
-		StaticIpName, InstanceSnapshotName  string
-		DiskSnapshotName                    string
-		ForceDeleteAddOns                   bool
-		PortInfo                            *lsPort
+		IncludeAvailabilityZones          bool
+		PageToken, InstanceName           string
+		AvailabilityZone, BlueprintId     string
+		BundleId, UserData, IpAddressType string
+		InstanceNames                     []string
+		Tags                              []lsTag
+		OperationId, ResourceName         string
+		ForceDeleteAddOns                 bool
+		PortInfo                          *lsPort
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
@@ -399,72 +395,7 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			done(s.name)
 			return
 		}
-		for _, d := range at.disks {
-			if d.Name == in.ResourceName {
-				d.Tags = append(d.Tags, in.Tags...)
-				done(d.Name)
-				return
-			}
-		}
 		missing(in.ResourceName)
-	case "GetStaticIps":
-		var list []any
-		for a, to := range at.addresses {
-			list = append(list, map[string]any{"name": a, "attachedTo": to, "isAttached": to != "", "ipAddress": "192.0.2.9", "resourceType": "StaticIp"})
-		}
-		page("staticIps", list, 100)
-	case "ReleaseStaticIp":
-		if _, ok := at.addresses[in.StaticIpName]; !ok {
-			missing(in.StaticIpName)
-			return
-		}
-		delete(at.addresses, in.StaticIpName)
-		done(in.StaticIpName)
-	case "GetInstanceSnapshots":
-		var list []any
-		for n, from := range at.snapshots {
-			list = append(list, map[string]any{"name": n, "fromInstanceArn": from, "state": "available"})
-		}
-		page("instanceSnapshots", list, 100)
-	case "DeleteInstanceSnapshot":
-		if _, ok := at.snapshots[in.InstanceSnapshotName]; !ok {
-			missing(in.InstanceSnapshotName)
-			return
-		}
-		delete(at.snapshots, in.InstanceSnapshotName)
-		done(in.InstanceSnapshotName)
-	case "GetDiskSnapshots":
-		var list []any
-		for n, from := range at.diskCopies {
-			list = append(list, map[string]any{"name": n, "fromDiskArn": from, "state": "completed"})
-		}
-		page("diskSnapshots", list, 100)
-	case "DeleteDiskSnapshot":
-		if _, ok := at.diskCopies[in.DiskSnapshotName]; !ok {
-			missing(in.DiskSnapshotName)
-			return
-		}
-		delete(at.diskCopies, in.DiskSnapshotName)
-		done(in.DiskSnapshotName)
-	case "GetDisks":
-		if in.PageToken == "" {
-			if !at.busy {
-				at.disks = slices.DeleteFunc(at.disks, func(d *lsDisk) bool { return d.State == "deleting" })
-			}
-			at.busy = false
-		}
-		page("disks", lsAny(at.disks), 1)
-	case "DeleteDisk":
-		n := slices.IndexFunc(at.disks, func(d *lsDisk) bool { return d.Name == in.DiskName })
-		switch {
-		case n < 0:
-			missing(in.DiskName)
-		case at.disks[n].State != "available":
-			no(400, "OperationFailureException", "The disk is attached")
-		default:
-			at.disks[n].State, at.busy = "deleting", true // "may remain in the deleting state for several minutes"
-			done(in.DiskName)
-		}
 	case "DeleteInstance":
 		s := c.server(region, in.InstanceName)
 		if s == nil {
@@ -554,17 +485,6 @@ func told(err error) string {
 }
 
 func TestLightsail(t *testing.T) { lightsailTrial.run(t) }
-
-// The example with content-type, host and x-amz-date that Amazon published for years in its General Reference: a
-// signature that was not computed by anything here.
-func TestLightsailSignature(t *testing.T) {
-	r, _ := http.NewRequest("GET", "https://iam.amazonaws.com/?Action=ListUsers&Version=2010-05-08", nil)
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-	lightsailSign(r, nil, "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "us-east-1", "iam", time.Date(2015, 8, 30, 12, 36, 0, 0, time.UTC))
-	if got := r.Header.Get("Authorization"); got != "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7" {
-		t.Error(got)
-	}
-}
 
 func TestLightsailOffers(t *testing.T) {
 	c, r := lightsailOpened(t)
@@ -682,7 +602,7 @@ func TestLightsailRefusals(t *testing.T) {
 
 // Whoever cannot take a server away again must learn it before one is opened.
 func TestLightsailCheckRights(t *testing.T) {
-	for _, action := range []string{"GetDisks", "GetStaticIps", "GetInstanceSnapshots", "GetDiskSnapshots", "GetBundles"} {
+	for _, action := range []string{"GetInstances", "GetBlueprints", "GetBundles"} {
 		c, r := lightsailOpened(t)
 		r.refuse[action] = [2]string{"AccessDeniedException", ""}
 		if err := c.check(t.Context()); told(err) != "key_rights" {
@@ -731,37 +651,37 @@ func TestLightsailRemove(t *testing.T) {
 	}
 	at := r.regions[w.Place]
 	at.disks = []*lsDisk{
-		{Name: "theirs", Arn: "arn:theirs", AttachedTo: "other", IsAttached: true, State: "in-use"},
-		{Name: "data", Arn: "arn:data", AttachedTo: w.Name, IsAttached: true, State: "in-use", Tags: []lsTag{{"test", ""}}},
+		{Name: "data", Arn: "arn:data", AttachedTo: w.Name, IsAttached: true, State: "in-use"},
 		{Name: "loose", Arn: "arn:loose", State: "available"},
 		// Tags travel with a snapshot to what people make from it.
 		{Name: "copy", Arn: "arn:copy", State: "available", Tags: r.server(w.Place, w.Name).tags},
-		{Name: "moved", Arn: "arn:moved", AttachedTo: "other", IsAttached: true, State: "in-use", Tags: []lsTag{{"gocker-delete", m.ID}}},
 	}
 	at.addresses["fixed"], at.addresses["their-ip"] = w.Name, "other"
-	at.snapshots["monday"], at.snapshots["their-monday"] = r.server(w.Place, w.Name).arn, r.server(w.Place, "other").arn
-	at.diskCopies["data-monday"], at.diskCopies["their-data"] = "arn:data", "arn:theirs"
+	at.snapshots["monday"], at.diskCopies["data-monday"] = r.server(w.Place, w.Name).arn, "arn:data"
 
-	// It breaks off after the server went: its disk is the last thing left, and the second try finds it.
-	r.refuse["DeleteDisk"] = [2]string{"ServiceException", ""}
+	// The first try fails, the second one breaks off while the server is on its way out.
+	r.refuse["DeleteInstance"] = [2]string{"ServiceException", ""}
 	if err := c.remove(t.Context(), m.ID); err == nil {
-		t.Fatal("a disk is left and nobody says so")
+		t.Fatal("the server is left and nobody says so")
 	}
-	if !slices.Contains(r.costs(), w.Place+" disk data") {
-		t.Fatal(r.costs())
+	delete(r.refuse, "DeleteInstance")
+	r.refuse["GetOperation"] = [2]string{"ServiceException", ""}
+	if err := c.remove(t.Context(), m.ID); err == nil {
+		t.Fatal("nobody knows whether the server is gone")
 	}
-	delete(r.refuse, "DeleteDisk")
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second) // a disk that is somebody else's by now is not waited for
-	defer cancel()
-	if err := c.remove(ctx, m.ID); err != nil {
-		t.Fatal(err)
+	delete(r.refuse, "GetOperation")
+	for range 2 { // the second time it is gone already
+		if err := c.remove(t.Context(), m.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
-	want := []string{" disk copy", " disk loose", " disk moved", " disk snapshot their-data", " disk theirs", " server other", " snapshot their-monday"}
+	// What people made or attached stays, and only the server is gone.
+	want := []string{" address fixed", " disk copy", " disk data", " disk loose", " disk snapshot data-monday", " server other", " snapshot monday"}
 	for i := range want {
 		want[i] = w.Place + want[i]
 	}
-	if left := r.costs(); !slices.Equal(left, want) || at.addresses["their-ip"] != "other" || len(at.addresses) != 1 {
-		t.Errorf("left: %v %v", left, at.addresses)
+	if left := r.costs(); !slices.Equal(left, want) || at.addresses["their-ip"] != "other" {
+		t.Errorf("left %v, want %v", left, want)
 	}
 
 	// Everything that was asked on the way, from the offers to the end, is in the rights people are told to give.

@@ -120,7 +120,7 @@ func (x *ec2Replica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	ec2Sign(again, body, m[4], m[3], m[1], ec2Good["secret"], at)
+	awsSign(again, body, m[4], m[3], m[1], ec2Good["secret"], at)
 	right := again.Header.Get("Authorization") == r.Header.Get("Authorization")
 	if m[4] == "pricing" {
 		x.pricing(w, r, m[3], m[1] == ec2Good["id"] && right, body)
@@ -789,17 +789,6 @@ func (x *ec2Replica) pricing(w http.ResponseWriter, r *http.Request, region stri
 		out["NextToken"] = strconv.Itoa(to)
 	}
 	_ = json.NewEncoder(w).Encode(out)
-}
-
-// The example in "Create a signed AWS API request" of the IAM user guide.
-func TestEC2Sign(t *testing.T) {
-	r, _ := http.NewRequest("GET", "https://iam.amazonaws.com/?Action=ListUsers&Version=2010-05-08", nil)
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-	ec2Sign(r, nil, "iam", "us-east-1", "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", time.Date(2015, 8, 30, 12, 36, 0, 0, time.UTC))
-	want := "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7"
-	if got := r.Header.Get("Authorization"); got != want {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
 }
 
 func TestEC2Hosts(t *testing.T) {

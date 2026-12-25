@@ -46,6 +46,7 @@ type scwServer struct {
 	script      string
 	began       bool
 	wait        int // answers until the state is reached
+	local       []string
 }
 
 type scwDisk struct {
@@ -505,6 +506,9 @@ func (c *scwCopy) show(id string) map[string]any {
 			volumes["0"] = map[string]any{"id": disk, "volume_type": "sbs_volume", "boot": true}
 		}
 	}
+	for n, disk := range s.local {
+		volumes[strconv.Itoa(n+1)] = map[string]any{"id": "local-" + disk, "name": disk, "volume_type": "l_ssd"}
+	}
 	return map[string]any{"id": id, "name": s.asked["name"], "project": s.asked["project"], "state": s.state, "tags": s.asked["tags"], "public_ips": ips, "volumes": volumes, "zone": s.zone}
 }
 
@@ -854,6 +858,36 @@ func TestScalewayBusy(t *testing.T) {
 				t.Errorf("%v after %d refusals, left: %v", err, n, r.costs())
 			}
 		})
+	}
+}
+
+// "The terminate action will result in the deletion of l_ssd and scratch volumes types."
+func TestScalewayKeepsLocalDisks(t *testing.T) {
+	c, r, w := scwOpen(t)
+	m, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if m, err = c.look(t.Context(), m.ID); err != nil || m.Running {
+			break
+		}
+	}
+	had := r.costs()
+	for _, s := range r.servers {
+		s.local = []string{"videos", "photos"}
+	}
+	if err := c.remove(t.Context(), m.ID); err == nil || !strings.Contains(err.Error(), "videos, photos") || !m.Running {
+		t.Fatalf("%v", err)
+	}
+	if left := r.costs(); !slices.Equal(left, had) {
+		t.Errorf("left %v, want %v", left, had)
+	}
+	for _, s := range r.servers {
+		s.local = nil
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, still costs money: %v", err, r.costs())
 	}
 }
 

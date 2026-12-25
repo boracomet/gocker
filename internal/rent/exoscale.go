@@ -47,8 +47,8 @@ var exoscale = &kind{
 			"“IAM”, ardından “Keys” bölümünü açın, yeni bir API anahtarı ekleyin ve az önce oluşturduğunuz rolü seçin."),
 		core.T("Copy the API key and the API secret right away and paste both here.", "API key ve API secret değerlerini hemen kopyalayıp ikisini de buraya yapıştırın."),
 	},
-	Note: core.T("Exoscale bills by use; the price of a month is that of 730 hours, with the disk and the address. A server that is only switched off still costs its disk. Outgoing traffic beyond 1.42 GB per server and hour costs extra. When you delete a server here, its disk and its snapshots at Exoscale go with it. Elastic IPs and block storage volumes that you added there yourself stay and go on costing money.",
-		"Exoscale kullanıma göre ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Yalnızca kapatılan bir sunucunun diski ücretlendirilmeye devam eder. Sunucu başına saatte 1,42 GB'ı aşan giden trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde Exoscale'deki diski ve anlık görüntüleri de silinir. Orada kendiniz eklediğiniz Elastic IP adresleri ve block storage diskleri kalır ve ücretlendirilmeye devam eder."),
+	Note: core.T("Exoscale bills by use; the price of a month is that of 730 hours, with the disk and the address. A server that is only switched off still costs its disk. Outgoing traffic beyond 1.42 GB per server and hour costs extra. Elastic IPs and block storage volumes that you add at Exoscale yourself stay there when the server is deleted, and go on costing money. Snapshots would be deleted with it: as long as the server has any, Gocker does not delete it and tells you what to do.",
+		"Exoscale kullanıma göre ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Yalnızca kapatılan bir sunucunun diski ücretlendirilmeye devam eder. Sunucu başına saatte 1,42 GB'ı aşan giden trafik ayrıca ücretlidir. Exoscale'de kendiniz eklediğiniz Elastic IP adresleri ve block storage diskleri sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder. Anlık görüntüler (snapshot) ise onunla birlikte silinirdi: sunucuda bunlardan biri olduğu sürece Gocker sunucuyu silmez ve ne yapmanız gerektiğini söyler."),
 	Net:  true,
 	Base: exoscaleBase,
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -483,6 +483,7 @@ type exoscaleInstance struct {
 	ID, State string
 	Address   string `json:"public-ip"`
 	Labels    map[string]string
+	Snapshots []struct{ ID string }
 }
 
 func (i exoscaleInstance) machine(zone, mark string) machine {
@@ -538,7 +539,8 @@ func (e *exoscaleAPI) look(ctx context.Context, id string) (machine, error) {
 	return i.machine(zone, mark), nil
 }
 
-// remove deletes the server, whose disk and snapshots go with it, and then what create made for it.
+// remove deletes the server, whose disk goes with it, and then what create made for it. The company would delete its
+// snapshots too, and those only a person makes: as long as there are any, nothing is deleted.
 func (e *exoscaleAPI) remove(ctx context.Context, id string) error {
 	var z *wire
 	var mark string
@@ -552,6 +554,10 @@ func (e *exoscaleAPI) remove(ctx context.Context, id string) error {
 		}
 		if err != nil || i.State == "destroying" || i.State == "expunging" {
 			return false, err
+		}
+		if n := len(i.Snapshots); n > 0 {
+			return false, core.Conflict("server_has_snapshots", core.Tf("Snapshots of this server at Exoscale: %d. Exoscale would delete them together with the server, so nothing was deleted. Open the server there and export the snapshots you want to keep. Then delete its snapshots there and try again.",
+				"Bu sunucunun Exoscale'deki anlık görüntü (snapshot) sayısı: %d. Exoscale bunları sunucuyla birlikte silerdi, bu yüzden hiçbir şey silinmedi. Orada sunucuyu açın ve saklamak istediğiniz anlık görüntüleri dışa aktarın (export). Sonra anlık görüntülerini orada silin ve yeniden deneyin.", n))
 		}
 		_, err = e.change(ctx, z, "DELETE", "/instance/"+i.ID, nil)
 		tries++

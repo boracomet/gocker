@@ -59,9 +59,14 @@ type company interface {
 	find(ctx context.Context, mark string) ([]machine, error)
 	// look asks about one server, and returns errGone when there is none any more.
 	look(ctx context.Context, id string) (machine, error)
-	// remove deletes a server and everything that would go on costing money without it, such as its disk or address.
-	// It waits until the company says that it is gone. When it returns nil, nothing of it costs anything any more;
-	// that is also the answer for a server that was gone already.
+	// remove deletes a server and what its order made for it, such as its system disk, its address or its security group,
+	// and nothing else. What a person made or attached at the company by hand is never deleted: snapshots, images, more
+	// disks, reserved addresses. It may hold the only copy of their data. It stays there and goes on costing money, which
+	// the page says before it asks. When the company would delete such a thing together with the server, remove detaches
+	// it where that is safe; otherwise it deletes nothing and returns an error that says what is in the way and what to
+	// do. Only backups that the company makes by itself and keeps for no server that is gone may go with it.
+	// It waits until the company says that the server is gone. When it returns nil, nothing that the order made costs
+	// anything any more; that is also the answer for a server that was gone already.
 	remove(ctx context.Context, id string) error
 }
 
