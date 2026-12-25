@@ -21,7 +21,7 @@ URL, CODE = "https://gocker.org", "https://github.com/boracomet/gocker/blob/main
 # The order of the menu: the group, and its pages with the picture on the ship.
 MENU = [
     ("Start", ["install", "first-app", "coolify-dokploy"]),
-    ("Every day", ["versions", "domains", "backups"]),
+    ("Every day", ["versions", "domains", "backups", "messages"]),
     ("Growing", ["servers", "private-access", "security"]),
     ("Tools", ["command-line", "gocker-yaml", "assistants"]),
     ("Reference", ["configuration", "benchmark", "good-to-know"]),
@@ -33,7 +33,7 @@ ELSEWHERE = {
     "benchmark": ("docs/BENCHMARK.md", "What the panel itself costs", "Benchmark",
                   "Memory, processor and disk of Gocker, Dokploy and Coolify at rest, empty and with three apps installed: every number, and how it was measured."),
 }
-SHIP = {"install": "install", "first-app": "blog", "coolify-dokploy": "moving", "versions": "v13", "domains": "https", "backups": "backup", "servers": "server",
+SHIP = {"install": "install", "first-app": "blog", "coolify-dokploy": "moving", "versions": "v13", "domains": "https", "backups": "backup", "messages": "ntfy", "servers": "server",
         "private-access": "tunnel", "security": "firewall", "command-line": "gocker", "gocker-yaml": "yaml", "assistants": "claude",
         "configuration": "settings", "benchmark": "42 MB", "good-to-know": "notes", "": "docs"}
 PAINT = {"Start": "#c4431f", "Every day": "#35558c", "Growing": "#2b7a75", "Tools": "#35558c", "Reference": "#c4431f"}

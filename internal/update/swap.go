@@ -100,7 +100,7 @@ func (g *Guard) begin() error {
 	g.st = st
 	switch {
 	case st.Phase == pending && st.To == g.version:
-		if st.Starts > 0 {
+		if st.Starts > 1 { // once can be a power cut
 			return g.undo(errors.New("the new version ended before it answered"))
 		}
 		st.Starts++

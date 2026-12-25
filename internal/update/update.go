@@ -22,6 +22,7 @@ import (
 const (
 	settingAuto = "update.auto"
 	settingSkip = "update.skip" // a version that does not work here; it is not tried again by itself
+	settingWait = "update.wait" // a delay
 	panelPage   = "/settings/panel"
 )
 
@@ -68,11 +69,21 @@ type Service struct {
 	part      float64   // of the download, 0 to 1
 	failed    core.Text // why the last installation stopped
 	last      *state
+
+	ready *Next // downloaded and tried, but not installed yet; belongs to whoever installs
+}
+
+// delay is a version that installs itself but could not yet.
+type delay struct {
+	Tag   string `json:"tag"`
+	Since int64  `json:"since"`
+	Told  bool   `json:"told"`
 }
 
 type timings struct {
 	first, every time.Duration // when we look for a new version
-	again        time.Duration // when we try once more after an installation that failed
+	again        time.Duration // when we try once more after an installation that failed; longer each time
+	patience     time.Duration // how long a version may be in the way of something before people hear of it
 	settled      time.Duration // how long a new version has to answer before the old one is thrown away
 	limit        time.Duration // when a new version that does not answer is given up
 	tick         time.Duration
@@ -80,7 +91,7 @@ type timings struct {
 
 func New(o Options) *Service {
 	s := &Service{o: o, src: newSource(o.API, o.Tokens), installing: make(chan struct{}, 1),
-		tm: timings{first: time.Minute, every: 10 * time.Minute, again: time.Hour, settled: 10 * time.Second, limit: 3 * time.Minute, tick: time.Second}}
+		tm: timings{first: time.Minute, every: 10 * time.Minute, again: time.Hour, patience: 24 * time.Hour, settled: 10 * time.Second, limit: 3 * time.Minute, tick: time.Second}}
 	if g := o.Guard; g.st != nil && g.st.Phase != pending {
 		last := *g.st
 		s.last = &last
@@ -144,6 +155,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.tell(ctx)
 	next := time.NewTimer(s.tm.first)
 	defer next.Stop()
+	fails := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -154,30 +166,64 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.check(ctx); err == nil && s.wanted(ctx) {
 			if why := s.o.Busy(); !why.IsZero() {
 				wait = s.tm.first // somebody would notice; look again soon
+				s.late(ctx, why)
 			} else if err := s.install(ctx, nil); err != nil {
 				slog.Warn("the update did not work", "err", err)
-				wait = s.tm.again // each time the whole program is downloaded
-				s.giveUp(ctx, err)
+				wait = min(s.tm.again<<min(fails, 5), 24*time.Hour)
+				fails++
+				if !s.giveUp(ctx, err) {
+					s.late(ctx, say(err))
+				}
 			}
 		}
 		next.Reset(wait)
 	}
 }
 
-// giveUp remembers a version that can never work here, so that it is not downloaded again and again, and says so.
-func (s *Service) giveUp(ctx context.Context, err error) {
-	if !errors.Is(err, errDoesNotRun) && !errors.Is(err, errCannotRead) {
+// late says once for each version that it has not been installed for a long time, and why.
+func (s *Service) late(ctx context.Context, why core.Text) {
+	s.mu.Lock()
+	tag := s.latest.Tag
+	s.mu.Unlock()
+	var d delay
+	if _, err := s.o.Store.Setting(ctx, settingWait, &d); err != nil {
+		slog.Error("setting not read", "key", settingWait, "err", err)
 		return
+	}
+	switch now := time.Now(); {
+	case d.Tag != tag:
+		d = delay{Tag: tag, Since: now.UnixMilli()}
+	case d.Told || now.Sub(time.UnixMilli(d.Since)) < s.tm.patience:
+		return
+	default:
+		d.Told = true
+	}
+	if err := s.o.Store.SetSetting(ctx, settingWait, d); err != nil {
+		slog.Error("setting not saved", "key", settingWait, "err", err)
+		return
+	}
+	if d.Told {
+		s.o.Notify.Notify(ctx, core.Event{Kind: core.EventUpdate, Severity: core.SeverityWarning, Link: panelPage, Key: tag,
+			Title: core.Tf("Gocker %s could not be installed for more than a day", "Gocker %s bir günden uzun süredir kurulamadı", tag), Body: why})
+	}
+}
+
+// giveUp remembers a version that can never work here, so that it is not downloaded again and again, and says so.
+// It reports false for every other problem.
+func (s *Service) giveUp(ctx context.Context, err error) bool {
+	if !errors.Is(err, errDoesNotRun) && !errors.Is(err, errCannotRead) {
+		return false
 	}
 	s.mu.Lock()
 	tag := s.latest.Tag
 	s.mu.Unlock()
 	if err := s.o.Store.SetSetting(ctx, settingSkip, tag); err != nil {
 		slog.Error("setting not saved", "key", settingSkip, "err", err)
-		return
+		return true
 	}
 	s.o.Notify.Notify(ctx, core.Event{Kind: core.EventUpdate, Severity: core.SeverityWarning, Link: panelPage, Key: tag,
 		Title: core.Tf("Gocker %s was not installed", "Gocker %s kurulmadı", tag), Body: say(err)})
+	return true
 }
 
 // settle waits until this new version has answered for a while.
@@ -311,17 +357,8 @@ func (s *Service) install(ctx context.Context, p *core.Principal) (err error) {
 		return err
 	}
 	slog.Info("installing a new version", "from", s.o.Version, "to", r.Tag)
-	s.doing(stepDownload, 0)
-	file, err := s.src.download(ctx, r, s.o.Guard.exe, func(part, whole int64) { s.doing(stepDownload, float64(part)/float64(max(whole, 1))) })
+	file, err := s.fetch(ctx, r)
 	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = os.Remove(file)
-		}
-	}()
-	if err := try(ctx, file, r.Tag); err != nil {
 		return err
 	}
 	s.doing(stepSave, 1)
@@ -330,8 +367,33 @@ func (s *Service) install(ctx context.Context, p *core.Principal) (err error) {
 	}
 	s.doing(stepRestart, 1)
 	s.o.Audit.Record(ctx, p, "panel.update_start", "panel", "", map[string]any{"from": s.o.Version, "to": r.Tag})
+	s.ready = nil
 	s.o.Restart(&Next{file: file, version: r.Tag}) // from here on this version only closes what is open
 	return nil
+}
+
+// fetch brings the program of r and tries it. It stays when the installation stops after that, so that the next attempt
+// does not download it again. A start of Gocker throws it away.
+func (s *Service) fetch(ctx context.Context, r *release) (file string, err error) {
+	if s.ready != nil && s.ready.version == r.Tag {
+		if _, err := os.Stat(s.ready.file); err == nil {
+			return s.ready.file, nil
+		}
+	} else if s.ready != nil {
+		_ = os.Remove(s.ready.file)
+	}
+	s.ready = nil
+	s.doing(stepDownload, 0)
+	file, err = s.src.download(ctx, r, s.o.Guard.exe, func(part, whole int64) { s.doing(stepDownload, float64(part)/float64(max(whole, 1))) })
+	if err != nil {
+		return "", err
+	}
+	if err := try(ctx, file, r.Tag); err != nil {
+		_ = os.Remove(file)
+		return "", err
+	}
+	s.ready = &Next{file: file, version: r.Tag}
+	return file, nil
 }
 
 type view struct {

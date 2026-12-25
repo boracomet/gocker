@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/store"
 )
@@ -168,6 +169,8 @@ type Service struct {
 
 	saving sync.Mutex // one change of the settings at a time
 	wall   wall
+
+	open, everywhere trouble // of the port rules and the country rules; only Run uses them
 }
 
 // New reads what was chosen before.
@@ -177,6 +180,7 @@ func New(o Options) (*Service, error) {
 		bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]int{}, counts: map[string]int64{}}
 	_, _ = rand.Read(s.key)
 	ctx := context.Background()
+	s.open.told, s.everywhere.told = o.Store.Told(ctx, "firewall ports"), o.Store.Told(ctx, "firewall countries")
 	s.set = usual()
 	saved := usual()
 	if ok, err := o.Store.Setting(ctx, settingShield, &saved); err != nil {
@@ -366,6 +370,7 @@ func (s *Service) Run(ctx context.Context) {
 			s.tell(ctx, began, ended)
 		case <-minute.C:
 			s.keepWall(ctx)
+			s.warn(ctx)
 			s.gather(ctx)
 			s.save(ctx)
 			s.readOwners(ctx)
@@ -489,6 +494,59 @@ func (s *Service) save(ctx context.Context) {
 	}
 }
 
+// trouble is a protection that does not work. People hear of it when that lasts, and again when it is over.
+type trouble struct {
+	since time.Time
+	told  bool
+}
+
+const patience = 5 * time.Minute
+
+func (s *Service) watch(ctx context.Context, t *trouble, key string, why, title, over core.Text) {
+	e := core.Event{Kind: core.EventAttack, Severity: core.SeverityCritical, Link: "/firewall", Key: key, Title: title, Body: why}
+	switch now := s.now(); {
+	case why.IsZero():
+		told := t.told
+		*t = trouble{}
+		if !told {
+			return
+		}
+		s.o.Store.SetTold(ctx, "firewall "+key, false)
+		e.Severity, e.Title = core.SeverityInfo, over
+	case t.since.IsZero():
+		t.since = now
+		return
+	case t.told || now.Sub(t.since) < patience:
+		return
+	default:
+		t.told = true
+		s.o.Store.SetTold(ctx, "firewall "+key, true)
+	}
+	if s.o.Notify != nil {
+		s.o.Notify.Notify(ctx, e)
+	}
+}
+
+// warn tells people about rules they made that are not in force.
+func (s *Service) warn(ctx context.Context) {
+	var ports, countries core.Text
+	s.wall.mu.Lock()
+	if s.wall.set.On && s.wall.problem != nil {
+		ports = core.Join(" ", core.T("Ports you closed may be open to everybody.", "Kapattığınız portlar herkese açık olabilir."), httpx.Message(s.wall.problem))
+	}
+	s.wall.mu.Unlock()
+	s.mu.Lock()
+	if s.set.needsGeo() && s.geo == nil {
+		countries = core.T("The list of countries could not be fetched yet, so visitors from everywhere get in. Gocker tries again by itself. Check the internet connection of this machine.",
+			"Ülke listesi henüz indirilemedi, bu yüzden her yerden gelen ziyaretçiler girebiliyor. Gocker kendiliğinden yeniden dener. Bu makinenin internet bağlantısını kontrol edin.")
+	}
+	s.mu.Unlock()
+	s.watch(ctx, &s.open, "ports", ports, core.T("The firewall rules are not in force", "Güvenlik duvarı kuralları yürürlükte değil"),
+		core.T("The problem with the firewall rules is over", "Güvenlik duvarı kurallarındaki sorun bitti"))
+	s.watch(ctx, &s.everywhere, "countries", countries, core.T("The rules for countries are not in force", "Ülke kuralları yürürlükte değil"),
+		core.T("The problem with the rules for countries is over", "Ülke kurallarındaki sorun bitti"))
+}
+
 // tell writes down attacks and lets people know.
 func (s *Service) tell(ctx context.Context, began, ended []attack) {
 	for _, a := range slices.Concat(began, ended) {
@@ -509,7 +567,7 @@ func (s *Service) tell(ctx context.Context, began, ended []attack) {
 			Body: core.Tf("About %d requests per minute, far more than usual. This may be an attack, so Gocker checks the browser of new visitors before they get through. People notice a short pause at most; regular visitors notice nothing.",
 				"Dakikada yaklaşık %d istek geliyor, bu normalin çok üzerinde. Bir saldırı olabilir; bu yüzden Gocker yeni ziyaretçilerin tarayıcısını denetleyip öyle içeri alıyor. İnsanlar en fazla kısa bir bekleme fark eder, düzenli ziyaretçiler hiçbir şey fark etmez.", a.Peak)}
 		if a.EndedAt > 0 {
-			e.Severity, e.Key = core.SeverityInfo, a.ID+"-end"
+			e.Severity = core.SeverityInfo
 			e.Title = core.Tf("The rush to %s is over", "%s üzerindeki yoğunluk bitti", app.Name)
 			e.Body = core.Tf("It looks like it was an attack: of %d addresses only %d showed a real browser. At its peak there were %d requests per minute.",
 				"Büyük olasılıkla bir saldırıydı: %d adresten yalnızca %d tanesi gerçek bir tarayıcı gösterdi. En yoğun anda dakikada %d istek geldi.", a.Asked, a.Passed, a.Peak)

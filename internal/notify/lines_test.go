@@ -99,7 +99,7 @@ func TestUndeliveredMessagesSurviveARestart(t *testing.T) {
 	fires(s, "The memory is almost full")
 	stop()
 	var saved string
-	if err := s.store.DB.QueryRow(`SELECT value FROM settings WHERE key=?`, pendingKey).Scan(&saved); err != nil || strings.Contains(saved, "disk") {
+	if err := s.store.DB.QueryRow(`SELECT min(event_enc) FROM messages`).Scan(&saved); err != nil || strings.Contains(saved, "is almost full") {
 		t.Fatalf("not kept or not sealed: %v %s", err, saved)
 	}
 	fires(s, "Too late") // must not block or panic
@@ -123,8 +123,8 @@ func TestUndeliveredMessagesSurviveARestart(t *testing.T) {
 	if id(in.got()[0].body) != id(first.body) || !strings.Contains(in.got()[1].body, "memory") {
 		t.Errorf("other messages arrived: %v", in.got())
 	}
-	if raw, err := s.store.SecretSetting(context.Background(), pendingKey); raw != "" || err != nil {
-		t.Errorf("still kept: %q %v", raw, err)
+	if n := waiting(t, s); n != 0 {
+		t.Errorf("%d still wait", n)
 	}
 }
 
