@@ -483,7 +483,10 @@ func changeService(cfg config.Config) error {
 	if err := installService(cfg, s, on); err != nil {
 		return err
 	}
-	fmt.Println(say("Gocker runs again, with the settings you gave it. Those you did not name stay as they were.", "Gocker verdiğiniz ayarlarla yeniden çalışıyor. Yazmadığınız ayarlar olduğu gibi kaldı."))
+	fmt.Println(say("The settings are saved, and Gocker starts again with them. Those you did not name stay as they were.", "Ayarlar kaydedildi, Gocker onlarla yeniden başlıyor. Yazmadığınız ayarlar olduğu gibi kaldı."))
+	if backup.StandsBy(cfg.DataDir) { // it has no panel that could answer
+		return nil
+	}
 	return waitAndPrintSetup(cfg)
 }
 
