@@ -70,6 +70,7 @@ type timing struct {
 
 	logLook time.Duration // how often an open log whose instance ended looks for a new one
 	sortOut time.Duration // the parts of a compose app may take to find each other
+	tidy    time.Duration // before the second try to take back a key in the old panel; each later wait is twice as long
 }
 
 const (
@@ -134,7 +135,7 @@ func New(o Options) *Service {
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
 			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
-			logLook: 10 * time.Second, sortOut: 45 * time.Second,
+			logLook: 10 * time.Second, sortOut: 45 * time.Second, tidy: 15 * time.Second,
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),

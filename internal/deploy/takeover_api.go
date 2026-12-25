@@ -7,7 +7,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shirou/gopsutil/v4/disk"
@@ -32,6 +31,9 @@ var (
 	errTakeTrust = core.Bad("items", "needs_trust", core.T(
 		"One of these apps reaches into the machine itself. Agree to that first, or leave it out.",
 		"Bu uygulamalardan biri makinenin kendisine erişiyor. Önce bunu onaylayın ya da onu dışarıda bırakın."))
+	errTakeKey = core.Conflict("takeover_key", core.T(
+		"Gocker is still taking back an earlier key in the old panel. Try again in two minutes.",
+		"Gocker eski paneldeki önceki anahtarını hâlâ geri alıyor. İki dakika sonra yeniden deneyin."))
 	errNoImageThere = core.Conflict("no_image_there", core.T(
 		"The version that ran in the old panel is not on this machine any more.",
 		"Eski panelde çalışan sürüm artık bu makinede yok."))
@@ -143,21 +145,23 @@ func (s *Service) readOld(ctx context.Context, b takeBody) (reading, error) {
 	if b.URL != "" {
 		address = b.URL
 	}
+	s.taken.keyMu.Lock()
+	defer s.taken.keyMu.Unlock()
+	clean, err := s.takeBackKey(ctx, n, b.Panel)
+	if err != nil {
+		slog.Warn("an earlier key in the old panel could not be taken back yet", "err", err)
+	}
 	if key == "" {
-		made, undo, err := movein.MakeKey(ctx, n, r.found)
-		if undo != nil {
-			defer func() {
-				bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-				defer cancel()
-				if err := undo(bg); err != nil {
-					slog.Error("the temporary key in the old panel could not be deleted; it is called Gocker there and ends by itself after an hour", "err", err)
-				}
-			}()
+		switch {
+		case err != nil:
+			return r, movein.NeedsKey(b.Panel, err)
+		case !clean:
+			return r, errTakeKey
 		}
-		if err != nil {
+		defer s.dropKey(ctx, n, b.Panel)
+		if key, err = movein.MakeKey(ctx, n, r.found, func(t movein.Trace) error { return s.noteKey(ctx, b.Panel, t) }); err != nil {
 			return r, err
 		}
-		key = made
 	}
 	res, err := movein.Read(ctx, b.Panel, address, key, nil)
 	if err != nil {

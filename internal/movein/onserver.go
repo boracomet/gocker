@@ -72,6 +72,25 @@ var (
 	dokployOwn = []string{"dokploy", "dokploy-monitoring", "dokploy-redis", "dokploy-postgres"}
 )
 
+// Gone tells whether nothing of a panel is left on this machine. While it replaces itself by a newer version its main
+// container is away for a moment, but its database stays.
+func Gone(ctx context.Context, e Engine, panel string) (bool, error) {
+	own := dokployOwn
+	if panel == Coolify {
+		own = coolifyOwn
+	}
+	all, err := e.Neighbors(ctx)
+	if err != nil {
+		return false, err
+	}
+	services, err := e.NeighborServices(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(all, func(n core.Neighbor) bool { return slices.Contains(own, cmp.Or(n.Service, n.Name)) }) &&
+		!slices.ContainsFunc(services, func(s core.NeighborService) bool { return slices.Contains(own, s.Name) }), nil
+}
+
 func findCoolify(all []core.Neighbor) (Found, bool) {
 	f := Found{Panel: Coolify}
 	named := func(name string) *core.Neighbor {
