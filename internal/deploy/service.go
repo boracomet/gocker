@@ -44,6 +44,7 @@ type Options struct {
 	Tasks      func(context.Context, *core.Principal, core.App, core.Task) error // gives an app a command that ran at fixed times in another panel
 	Repos      Adopter                                                           // connects the repositories of apps from another panel
 	WebClosed  func(context.Context) core.Text                                   // how to open the ports for visitors when a firewall closes them; may be nil
+	Company    Company                                                           // the sign-in provider, for apps that open with an account; may be nil
 	Confirm    gin.HandlerFunc                                                   // the *confirm* rule; without it nothing can be deleted
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds

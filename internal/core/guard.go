@@ -81,6 +81,9 @@ var freeMail = []string{"gmail.com", "googlemail.com", "outlook.com", "hotmail.c
 // FreeMail tells that a domain stands for no company: letting in everybody there would let in the world.
 func FreeMail(domain string) bool { return slices.Contains(freeMail, domain) }
 
+// CompanyBack is where the provider sends visitors back to, on the name of the app they opened. It has to be allowed there.
+const CompanyBack = "/.well-known/gocker/signed-in"
+
 // Company lets visitors of apps sign in at the provider of the company. The real one is in internal/auth.
 type Company interface {
 	// SendOff returns where the visitor signs in. The browser has to keep trip, and brings state back with the answer to

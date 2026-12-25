@@ -53,6 +53,7 @@ const (
 // pathsWithout2FA are the only ones open to somebody who still has to turn on 2FA.
 var pathsWithout2FA = []string{
 	"/me", "/me/password", "/me/2fa/start", "/me/2fa/enable", "/me/2fa/disable", "/me/2fa/recovery", "/me/2fa/ask", "/me/passkeys", "/me/passkeys/start",
+	"/me/oidc/confirm/start", "/me/oidc/confirm",
 	"/auth/confirm", "/auth/logout",
 }
 

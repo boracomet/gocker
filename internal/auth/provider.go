@@ -319,7 +319,7 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 type truth bool
 
 func (t *truth) UnmarshalJSON(b []byte) error {
-	*t = slices.Contains([]string{"true", `"true"`, "1", `"1"`}, strings.ToLower(string(b)))
+	*t = truth(slices.Contains([]string{"true", `"true"`, "1", `"1"`}, strings.ToLower(string(b))))
 	return nil
 }
 
@@ -392,11 +392,11 @@ func readIDToken(token string, keys []webKey, issuer, client, nonce string, now 
 		return who, badProvider("its ID token is not valid now; is the clock of this machine right?")
 	case c.Nonce == "" || c.Nonce != nonce:
 		return who, badProvider("its ID token belongs to another sign-in")
-	case c.Subject == "" || len(c.Subject) > 255:
+	case c.Subject == "" || len(c.Subject) > 255 || hasHidden(c.Subject):
 		return who, badProvider("its ID token names nobody")
 	}
 	who = identity{issuer: c.Issuer, subject: c.Subject, email: normalEmail(c.Email), name: c.Name, workspace: c.Google != "", groups: slices.Concat(c.Groups, c.Roles)}
-	who.verified = c.Email != "" && (c.Verified != nil && bool(*c.Verified) || c.Verified == nil && bool(c.EntraOwn))
+	who.verified = emailRule.MatchString(who.email) && (c.Verified != nil && bool(*c.Verified) || c.Verified == nil && bool(c.EntraOwn))
 	who.unsaid = c.Verified == nil && !who.verified
 	_ = json.Unmarshal(c.Locale, &who.locale)
 	who.manyGroups = bytes.Contains(c.Aside, []byte(`"groups"`))
