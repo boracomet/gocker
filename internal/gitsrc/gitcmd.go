@@ -136,6 +136,12 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 		at, _ := strconv.ParseInt(f[1], 10, 64)
 		c.Author, c.At, c.Message = oneLine(f[0], 100), millis(time.Unix(at, 0)), oneLine(f[2], 200)
 	}
+	// The log leaves out what was not downloaded; the commit itself names it.
+	if raw, err := run.output(ctx, "cat-file", "commit", sha); err == nil {
+		if _, after, ok := strings.Cut(raw, "\nparent "); ok {
+			c.Parent, _, _ = strings.Cut(after, "\n")
+		}
+	}
 	note.from = refs.URL
 	return c, note, nil
 }

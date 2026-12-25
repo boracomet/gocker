@@ -24,6 +24,14 @@ Without a number, `gocker rollback` takes the newest earlier version.
 
 New code goes live by itself. To decide yourself, open **Settings** of the app and turn off **Publish new code by itself**. Then press **Publish newest code** when you are ready, or let [your pipeline](command-line.md) do it.
 
+## Several apps in one repository
+
+Give each app its folder under **Settings → Folder**, for example `apps/web`. New code is then published by itself only for the apps it changes. The others say **Not needed** in their list of versions, and nothing is built or restarted for them.
+
+An app of a JavaScript workspace, or one with a compose file, can use the whole repository. So Gocker publishes it for every change until you name the folders it needs, for example `packages/shared`, under **Settings → Folders this app is built from**. Files at the top, such as the lock file, always count.
+
+A commit with `[skip ci]` in its first line is not published by itself either. **Publish newest code** always makes a new version.
+
 ## Tell Gocker when a version works
 
 Gocker waits until the app answers on its port. An app can also have a page that says whether everything is fine, such as `/healthz`. Write it under **Settings → Health page**, and a version only goes live when that page works.

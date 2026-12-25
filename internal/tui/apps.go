@@ -161,6 +161,8 @@ func (m *model) statusName(status string) string {
 		return m.t("Canceled", "İptal edildi")
 	case core.DeploySuperseded:
 		return m.t("Skipped", "Atlandı")
+	case core.DeploySkipped:
+		return m.t("Not needed", "Gerekmedi")
 	}
 	return status
 }

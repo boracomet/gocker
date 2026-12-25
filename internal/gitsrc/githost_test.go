@@ -226,7 +226,7 @@ func TestCheckoutWithGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SHA != commits[2] || c.Message != "version three" || c.Author != "Ada" || c.At == 0 {
+	if c.SHA != commits[2] || c.Message != "version three" || c.Author != "Ada" || c.At == 0 || c.Parent != commits[1] {
 		t.Errorf("%+v", c)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "sub", "link")); string(got) != "three" {
@@ -239,7 +239,7 @@ func TestCheckoutWithGit(t *testing.T) {
 		t.Errorf("log %q", &log)
 	}
 	dir = t.TempDir()
-	if c, err := b.s.Checkout(ctx, id, "main", commits[0], dir, nil); err != nil || c.Message != "version one" {
+	if c, err := b.s.Checkout(ctx, id, "main", commits[0], dir, nil); err != nil || c.Message != "version one" || c.Parent != "" {
 		t.Errorf("older version: %+v, %v", c, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "file.txt")); string(got) != "one" {

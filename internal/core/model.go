@@ -51,6 +51,7 @@ type App struct {
 	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
 	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
 	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
+	Watch       Tags   `json:"watch"`      // folders and files outside RootDir that the app is built from too
 	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
 	Tags        Tags   `json:"tags"`
@@ -257,6 +258,7 @@ const (
 	DeployFailed     = "failed"
 	DeployCanceled   = "canceled"
 	DeploySuperseded = "superseded" // a newer request arrived before it started
+	DeploySkipped    = "skipped"    // new code that changes nothing for this app
 
 	TriggerManual   = "manual"
 	TriggerPush     = "push" // webhook
@@ -318,4 +320,5 @@ type Commit struct {
 	Message string `json:"message"` // first line
 	Author  string `json:"author"`
 	At      int64  `json:"at"`
+	Parent  string `json:"-"` // the SHA of the first commit before it, "" when that is not known
 }

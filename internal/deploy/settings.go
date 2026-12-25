@@ -18,6 +18,7 @@ type patchBody struct {
 	Name        *string   `json:"name"`
 	Branch      *string   `json:"branch"`
 	RootDir     *string   `json:"rootDir"`
+	Watch       *[]string `json:"watch"`
 	BuildMethod *string   `json:"buildMethod"`
 	Dockerfile  *string   `json:"dockerfile"`
 	BuildCmd    *string   `json:"buildCmd"`
@@ -58,6 +59,9 @@ func (b patchBody) apply(a *core.App) {
 		set(&a.Dockerfile, b.Dockerfile)
 		set(&a.BuildCmd, b.BuildCmd)
 		set(&a.AutoDeploy, b.AutoDeploy)
+		if b.Watch != nil {
+			a.Watch = watchList(*b.Watch)
+		}
 	} else {
 		set(&a.Image, b.Image)
 	}
@@ -121,6 +125,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"web", old.Web != now.Web, false},
 		{"healthPath", old.HealthPath != now.HealthPath, false},
 		{"autoDeploy", old.AutoDeploy != now.AutoDeploy, false},
+		{"watch", old.Watch != now.Watch, false},
 		{"memoryMb", old.MemoryMB != now.MemoryMB, true},
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},

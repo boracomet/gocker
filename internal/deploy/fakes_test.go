@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -255,8 +256,20 @@ func (f *fakeDriver) ids() []string {
 
 // fakeSource has code with nothing in it but, when set, the file gocker.yaml.
 type fakeSource struct {
-	mu   sync.Mutex
-	file string
+	mu    sync.Mutex
+	file  string
+	files map[string]string // more of them, by path
+	says  core.Commit       // what the next commit is, "" for the usual words
+}
+
+// put changes one file in the repository and names the commit that did it.
+func (f *fakeSource) put(name, text string, c core.Commit) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.files == nil {
+		f.files = map[string]string{}
+	}
+	f.files[name], f.says = text, c
 }
 
 func (f *fakeSource) set(file string) {
@@ -283,7 +296,13 @@ func (f *fakeSource) Checkout(_ context.Context, _, branch, sha, dir string, log
 			return core.Commit{}, err
 		}
 	}
-	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
+	for name, text := range f.files {
+		at := filepath.Join(dir, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.WriteFile(at, []byte(text), 0o600)); err != nil {
+			return core.Commit{}, err
+		}
+	}
+	return core.Commit{SHA: sha, Message: cmp.Or(f.says.Message, "fix the header"), Author: "Ada", Parent: f.says.Parent}, nil
 }
 
 // fakeCode keeps code that user_dev sent: by upload, then by app.

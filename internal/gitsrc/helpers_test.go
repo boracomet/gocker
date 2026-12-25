@@ -152,7 +152,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(422, gin.H{"message": "No commit found"})
 			return
 		}
-		reply(200, gin.H{"sha": ref, "commit": gin.H{"message": "Fix the door\n\nlong text", "author": gin.H{"name": "Ada", "date": "2026-01-02T03:04:05Z"}}})
+		reply(200, gin.H{"sha": ref, "commit": gin.H{"message": "Fix the door\n\nlong text", "author": gin.H{"name": "Ada", "date": "2026-01-02T03:04:05Z"}}, "parents": []gin.H{{"sha": shaB}}})
 	case strings.HasPrefix(rest, "/compare/"):
 		status := "diverged"
 		if strings.HasPrefix(rest, "/compare/"+shaB+"...") {

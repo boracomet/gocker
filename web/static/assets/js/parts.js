@@ -11,7 +11,7 @@ export const appState = (a) => a.unchecked && a.state === 'running' ? status('wa
 
 export const deployState = (d) => status(...({
   queued: ['busy', t('Waiting', 'Sırada')], building: ['busy', t('Building', 'Hazırlanıyor')], starting: ['busy', t('Starting', 'Başlatılıyor')], waiting: ['warn', d.waitsFor === 'freeze' ? t('Goes live later', 'Sonra yayına girecek') : t('Waits for approval', 'Onay bekliyor')], live: ['ok', t('Live', 'Yayında')], trial: ['ok', t('On trial', 'Deneniyor')],
-  replaced: ['', t('Earlier version', 'Önceki sürüm')], failed: ['bad', t('Failed', 'Başarısız')], canceled: ['', t('Canceled', 'İptal edildi')], superseded: ['', t('Skipped for a newer one', 'Yenisi geldiği için atlandı')],
+  replaced: ['', t('Earlier version', 'Önceki sürüm')], failed: ['bad', t('Failed', 'Başarısız')], canceled: ['', t('Canceled', 'İptal edildi')], superseded: ['', t('Skipped for a newer one', 'Yenisi geldiği için atlandı')], skipped: ['', t('Not needed', 'Gerekmedi')],
 }[d.status] || ['', d.status]));
 export const isBusy = (d) => ['queued', 'building', 'starting'].includes(d?.status);
 

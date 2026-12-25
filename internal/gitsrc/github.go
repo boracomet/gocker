@@ -321,6 +321,9 @@ func (g *github) commit(ctx context.Context, token, full, ref string) (core.Comm
 				Date time.Time `json:"date"`
 			} `json:"author"`
 		} `json:"commit"`
+		Parents []struct {
+			SHA string `json:"sha"`
+		} `json:"parents"`
 	}
 	// One entry per page keeps the list of changed files, which we do not need, short.
 	if _, _, err := g.do(ctx, call{path: repoPath(full, "/commits/"+escapeRef(ref)+"?per_page=1"), token: token, need: needContents, out: &c}); err != nil {
@@ -329,7 +332,11 @@ func (g *github) commit(ctx context.Context, token, full, ref string) (core.Comm
 	if !validSHA(c.SHA) {
 		return core.Commit{}, errGitHubOdd.With(errors.New("no commit in the answer"))
 	}
-	return core.Commit{SHA: c.SHA, Message: oneLine(c.Commit.Message, 200), Author: oneLine(c.Commit.Author.Name, 100), At: millis(c.Commit.Author.Date)}, nil
+	out := core.Commit{SHA: c.SHA, Message: oneLine(c.Commit.Message, 200), Author: oneLine(c.Commit.Author.Name, 100), At: millis(c.Commit.Author.Date)}
+	if len(c.Parents) > 0 {
+		out.Parent = c.Parents[0].SHA
+	}
+	return out, nil
 }
 
 // contains reports whether sha is part of a branch. GitHub also serves commits of

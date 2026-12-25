@@ -293,6 +293,8 @@ func (s *session) statusName(status string) (name, style string) {
 		return s.text("Canceled", "İptal edildi"), faint
 	case core.DeploySuperseded:
 		return s.text("Skipped for a newer one", "Yenisi geldiği için atlandı"), faint
+	case core.DeploySkipped:
+		return s.text("Not needed", "Gerekmedi"), faint
 	}
 	return status, ""
 }

@@ -125,7 +125,7 @@ func (s *Service) sweepVersions(ctx context.Context) {
 	servers := map[string]string{}
 	for _, artifact := range k.Versions() {
 		id := artifact[strings.LastIndex(artifact, "/")+1:]
-		found, err := s.ids(ctx, `SELECT server_id FROM deployments WHERE id=? AND artifact='' AND status IN (?,?,?)`, id, core.DeployFailed, core.DeployCanceled, core.DeploySuperseded)
+		found, err := s.ids(ctx, `SELECT server_id FROM deployments WHERE id=? AND artifact='' AND status IN (?,?,?,?)`, id, core.DeployFailed, core.DeployCanceled, core.DeploySuperseded, core.DeploySkipped)
 		if err != nil {
 			slog.Error("unfinished versions not looked up", "err", err)
 			return
