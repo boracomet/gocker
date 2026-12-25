@@ -18,18 +18,27 @@ type Client interface {
 // app is what GET /apps tells about an app, as far as it is shown here.
 type app struct {
 	core.App
-	Level    string           `json:"level"`
-	URL      string           `json:"url"`
-	State    string           `json:"state"`
-	Health   core.Text        `json:"health"`
-	RepoName string           `json:"repoName"`
-	Current  *core.Deployment `json:"current"`
-	Latest   *core.Deployment `json:"latest"`
-	Share    *struct {
+	Level     string           `json:"level"`
+	URL       string           `json:"url"`
+	State     string           `json:"state"`
+	Health    core.Text        `json:"health"`
+	Unchecked bool             `json:"unchecked"` // its machine does not answer
+	RepoName  string           `json:"repoName"`
+	Current   *core.Deployment `json:"current"`
+	Latest    *core.Deployment `json:"latest"`
+	Share     *struct {
 		Status  string    `json:"status"`
 		URL     string    `json:"url"`
 		Problem core.Text `json:"problem"`
 	} `json:"share"` // the temporary address
+}
+
+// shown is the state as people should read it: what was not checked is not called running.
+func (a app) shown() string {
+	if a.Unchecked && a.State == "running" {
+		return "unchecked"
+	}
+	return a.State
 }
 
 // mayUse reports whether the person may publish, start and stop the app. The panel checks it again.

@@ -137,6 +137,7 @@ type appItem struct {
 	NetTx       uint64  `json:"netTx"`
 	DiskRead    uint64  `json:"diskRead"`
 	DiskWrite   uint64  `json:"diskWrite"`
+	NoTraffic   bool    `json:"noTraffic"` // the four above were not measured
 }
 
 func (s *Service) appList(c *gin.Context) {
@@ -163,7 +164,7 @@ func (s *Service) appList(c *gin.Context) {
 	items := []appItem{}
 	for _, a := range apps {
 		if u, ok := usage[a.ID]; ok && p.LevelOn(a) >= core.LevelView {
-			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit, u.NetRx, u.NetTx, u.DiskRead, u.DiskWrite})
+			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit, u.NetRx, u.NetTx, u.DiskRead, u.DiskWrite, u.NoTraffic})
 		}
 	}
 	httpx.OK(c, gin.H{"items": items})

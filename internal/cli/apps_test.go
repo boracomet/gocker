@@ -133,12 +133,12 @@ func TestStatus(t *testing.T) {
 	f := newFake(t)
 	signIn(t, f)
 	f.json("GET /system", `{"hostname":"web-1","platform":"ubuntu 24.04","cores":4,"memoryTotal":4294967296,"diskTotal":85899345920,"uptimeSeconds":1036800,"now":{"at":1,"cpu":12.4,"memUsed":1288490188,"diskUsed":21474836480}}`)
-	f.json("GET /alerts", `{"rules":[{"metric":"disk","firing":true,"value":93.2,"appId":""},{"metric":"cpu","firing":true,"value":null,"appId":"app_blog"},{"metric":"load","firing":false,"value":1}],"history":[]}`)
+	f.json("GET /alerts", `{"rules":[{"metric":"disk","firing":true,"value":93.2,"appId":""},{"metric":"cpu","firing":true,"value":null,"appId":"app_blog"},{"metric":"load","firing":false,"value":1},{"metric":"disk","firing":false,"value":10,"appId":"","servers":[{"name":"web-2","firing":true,"value":97},{"name":"web-3","firing":false,"value":5}]},{"metric":"slow","firing":true,"value":2500,"appId":"app_blog"}],"history":[]}`)
 	f.json("GET /security", `{"score":82,"checkedAt":1,"items":[{"status":"bad"},{"status":"warn"},{"status":"warn"},{"status":"ok"}]}`)
 	gocker(t, "status").want(t, 0, "web-1 · ubuntu 24.04 · 4 cores · up for 12 days", "processor 12%", "1.2 GB / 4.0 GB (30%)", "Running: 1", "Işık Dükkânı: It crashed.",
-		"2 open", "disk use is high (93%)", "Blog: processor use is high", "82 of 100 · 1 to fix · 2 better to fix")
+		"4 open", "web-2: disk use is high (97%)", "Blog: answers are slow (2500 ms)", "disk use is high (93%)", "Blog: processor use is high", "82 of 100 · 1 to fix · 2 better to fix")
 	t.Setenv("GOCKER_LANG", "tr_TR.UTF-8")
-	gocker(t, "status").want(t, 0, "1,2 GB / 4,0 GB (%30)", "2 açık", "100 üzerinden 82")
+	gocker(t, "status").want(t, 0, "1,2 GB / 4,0 GB (%30)", "4 açık", "100 üzerinden 82")
 	t.Setenv("GOCKER_LANG", "en_US.UTF-8")
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(gocker(t, "status", "--json").out), &all); err != nil || len(all) != 4 {

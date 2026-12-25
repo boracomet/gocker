@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
@@ -23,44 +24,89 @@ type state struct {
 	value   *float64
 }
 
-// observed is the current value of a rule, if it was measured recently.
-func observed(r rule, now time.Time, m metrics.Reading, ok bool, apps []metrics.AppUsage) (float64, bool) {
-	fresh := ok && now.Sub(time.UnixMilli(m.At)) <= machineStale
-	if r.AppID != "" {
-		i := slices.IndexFunc(apps, func(a metrics.AppUsage) bool { return a.AppID == r.AppID })
-		if i < 0 || now.Sub(time.UnixMilli(apps[i].At)) > appStale {
-			return 0, false
-		}
-		a := apps[i]
-		switch r.Metric {
-		case metricCPU:
-			return a.CPUPercent, true
-		case metricMemory:
-			limit := a.MemoryLimit
-			if limit == 0 && fresh && m.MemOK {
-				limit = m.MemTotal
-			}
-			if limit == 0 {
-				return 0, false
-			}
-			return float64(a.MemoryBytes) / float64(limit) * 100, true
-		}
-		return 0, false
+// spot is what a state belongs to: a rule for whole machines watches each of them for itself.
+type spot struct{ rule, server string } // server is "" for this machine and for apps
+
+func (p spot) key() string {
+	if p.server == "" {
+		return p.rule
 	}
-	if !fresh {
-		return 0, false
+	return p.rule + "@" + p.server
+}
+
+// here is this machine, with what was measured a moment ago.
+func (s *Service) here(now time.Time) core.MachineState {
+	out := core.MachineState{Cores: runtime.NumCPU(), CPU: -1, Load: -1}
+	m, ok := s.usage.Reading()
+	if !ok || now.Sub(time.UnixMilli(m.At)) > machineStale {
+		return out
 	}
+	if m.CPUOK {
+		out.CPU = m.CPU
+	}
+	if m.LoadOK && m.Cores > 0 {
+		out.Load, out.Cores = m.Load1, m.Cores
+	}
+	if m.MemOK {
+		out.MemUsed, out.MemTotal = m.MemUsed, m.MemTotal
+	}
+	if m.DiskOK {
+		out.DiskUsed, out.DiskTotal = m.DiskUsed, m.DiskTotal
+	}
+	return out
+}
+
+// ofMachine is the value of a rule on one machine, if it was measured.
+func ofMachine(metric string, m core.MachineState) (float64, bool) {
 	switch {
-	case r.Metric == metricCPU && m.CPUOK:
+	case metric == metricCPU && m.CPU >= 0:
 		return m.CPU, true
-	case r.Metric == metricMemory && m.MemOK && m.MemTotal > 0:
+	case metric == metricMemory && m.MemTotal > 0:
 		return float64(m.MemUsed) / float64(m.MemTotal) * 100, true
-	case r.Metric == metricDisk && m.DiskOK && m.DiskTotal > 0:
+	case metric == metricDisk && m.DiskTotal > 0:
 		return float64(m.DiskUsed) / float64(m.DiskTotal) * 100, true
-	case r.Metric == metricLoad && m.LoadOK && m.Cores > 0:
-		return m.Load1 / float64(m.Cores), true
+	case metric == metricLoad && m.Load >= 0 && m.Cores > 0:
+		return m.Load / float64(m.Cores), true
 	}
 	return 0, false
+}
+
+// ofApp is the value of a rule about an app. An app without a limit may use all the memory of its machines, on.
+func ofApp(r rule, now time.Time, apps []metrics.AppUsage, on []core.MachineState) (float64, bool) {
+	i := slices.IndexFunc(apps, func(a metrics.AppUsage) bool { return a.AppID == r.AppID })
+	if i < 0 || now.Sub(time.UnixMilli(apps[i].At)) > appStale {
+		return 0, false
+	}
+	a := apps[i]
+	if r.Metric == metricCPU {
+		return a.CPUPercent, true
+	}
+	limit := a.MemoryLimit
+	if limit == 0 {
+		for _, m := range on {
+			if m.MemTotal == 0 {
+				return 0, false
+			}
+			limit += m.MemTotal
+		}
+	}
+	if r.Metric != metricMemory || limit == 0 {
+		return 0, false
+	}
+	return float64(a.MemoryBytes) / float64(limit) * 100, true
+}
+
+// machinesOf picks the machines an app runs on. One that is not known counts as one that says nothing.
+func machinesOf(a core.App, all []core.MachineState) []core.MachineState {
+	var out []core.MachineState
+	for _, id := range append([]string{a.ServerID}, a.Others()...) {
+		m := core.MachineState{ID: id, CPU: -1, Load: -1}
+		if i := slices.IndexFunc(all, func(m core.MachineState) bool { return m.ID == id }); i >= 0 {
+			m = all[i]
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 func aboutVisitors(metric string) bool { return metric == metricErrors || metric == metricSlow }
@@ -88,36 +134,61 @@ func (s *Service) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for id := range s.state {
-		if !slices.ContainsFunc(rules, func(r rule) bool { return r.ID == id }) {
-			delete(s.state, id) // the rule or its app was deleted
+	var errs []error // a rule that fails must not keep the others from being checked
+	now := s.now()
+	machines := append([]core.MachineState{s.here(now)}, s.servers()...)
+	for at := range s.state {
+		if !slices.ContainsFunc(rules, func(r rule) bool { return r.ID == at.rule }) {
+			delete(s.state, at) // the rule or its app was deleted
+		} else if !slices.ContainsFunc(machines, func(m core.MachineState) bool { return m.ID == at.server }) {
+			if err := s.close(ctx, at); err != nil { // the server is not part of this panel any more
+				errs = append(errs, err)
+			}
 		}
 	}
-	now := s.now()
-	m, ok := s.usage.Reading()
-	apps := s.usage.AppUsage()
-	var errs []error // a rule that fails must not keep the others from being checked
-	for _, r := range rules {
-		if !r.Enabled {
-			continue
+	usage := s.usage.AppUsage()
+	var apps []core.App
+	if slices.ContainsFunc(rules, func(r rule) bool { return r.Enabled && r.AppID != "" && r.Metric == metricMemory }) {
+		if apps, err = s.st.Apps(ctx); err != nil {
+			return err
 		}
-		st := s.state[r.ID]
+	}
+	note := func(r rule, m core.MachineState, v float64, have bool) {
+		at := spot{r.ID, m.ID}
+		st := s.state[at]
 		if st == nil {
 			st = &state{}
-			s.state[r.ID] = st
+			s.state[at] = st
 		}
-		v, have := s.visitors(r)
-		if !aboutVisitors(r.Metric) {
-			v, have = observed(r, now, m, ok, apps)
-		}
+		var err error
 		if have {
-			err = s.step(ctx, r, st, v, now)
+			err = s.step(ctx, r, m, st, v, now)
 		} else {
 			st.value = nil
 			err = s.unmeasured(ctx, r, st, now)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("rule %s: %w", r.ID, err))
+			errs = append(errs, fmt.Errorf("rule %s: %w", at.key(), err))
+		}
+	}
+	for _, r := range rules {
+		switch {
+		case !r.Enabled:
+		case aboutVisitors(r.Metric):
+			v, have := s.visitors(r)
+			note(r, core.MachineState{}, v, have)
+		case r.AppID != "":
+			var on []core.MachineState
+			if i := slices.IndexFunc(apps, func(a core.App) bool { return a.ID == r.AppID }); i >= 0 {
+				on = machinesOf(apps[i], machines)
+			}
+			v, have := ofApp(r, now, usage, on)
+			note(r, core.MachineState{}, v, have)
+		default:
+			for _, m := range machines {
+				v, have := ofMachine(r.Metric, m)
+				note(r, m, v, have)
+			}
 		}
 	}
 	return errors.Join(errs...)
@@ -140,7 +211,7 @@ func (s *Service) unmeasured(ctx context.Context, r rule, st *state, now time.Ti
 	if !stopped && now.Sub(st.seen) < appGone {
 		return nil
 	}
-	if err := s.close(ctx, r.ID); err != nil {
+	if err := s.close(ctx, spot{rule: r.ID}); err != nil {
 		return err
 	}
 	e := core.Event{Kind: core.EventAlertResolved, Severity: core.SeverityInfo, AppID: r.AppID, Link: "/apps/" + r.AppID, Key: r.ID}
@@ -150,10 +221,10 @@ func (s *Service) unmeasured(ctx context.Context, r rule, st *state, now time.Ti
 }
 
 // step moves one rule forward with a measured value.
-func (s *Service) step(ctx context.Context, r rule, st *state, v float64, now time.Time) error {
+func (s *Service) step(ctx context.Context, r rule, m core.MachineState, st *state, v float64, now time.Time) error {
 	// After a stretch without values nothing is known about the time in between, so the clocks start again.
 	gap := machineStale
-	if r.AppID != "" {
+	if r.AppID != "" || m.ID != "" {
 		gap = appStale
 	}
 	if now.Sub(st.seen) > gap {
@@ -174,13 +245,13 @@ func (s *Service) step(ctx context.Context, r rule, st *state, v float64, now ti
 		}
 		st.firing, st.started, st.peak, st.below = true, now.UnixMilli(), v, time.Time{}
 		// The message goes out even when the row cannot be written: on a full disk that is exactly the news.
-		s.tell(ctx, r, v, true)
-		return s.writeEvent(ctx, r, st)
+		s.tell(ctx, r, m, v, true)
+		return s.writeEvent(ctx, r, m, st)
 	}
 
 	var unwritten error
 	if st.event == 0 {
-		unwritten = s.writeEvent(ctx, r, st)
+		unwritten = s.writeEvent(ctx, r, m, st)
 	}
 	if v >= r.Threshold*hysteresis {
 		st.below = time.Time{}
@@ -196,17 +267,17 @@ func (s *Service) step(ctx context.Context, r rule, st *state, v float64, now ti
 		return err
 	}
 	st.firing, st.event, st.started, st.above, st.below = false, 0, 0, time.Time{}, time.Time{}
-	s.tell(ctx, r, v, false)
+	s.tell(ctx, r, m, v, false)
 	return unwritten
 }
 
 // writeEvent stores the row of an alert that has started; it is tried again on every check until it works.
-func (s *Service) writeEvent(ctx context.Context, r rule, st *state) error {
+func (s *Service) writeEvent(ctx context.Context, r rule, m core.MachineState, st *state) error {
 	// People were told, so the row must follow even while Gocker stops: the next start looks for it.
-	return s.st.DB.QueryRowContext(context.WithoutCancel(ctx), `INSERT INTO alert_events (rule_id, value, started_at) VALUES (?,?,?) RETURNING id`, r.ID, st.peak, st.started).Scan(&st.event)
+	return s.st.DB.QueryRowContext(context.WithoutCancel(ctx), `INSERT INTO alert_events (rule_id, server_id, value, started_at) VALUES (?,?,?,?) RETURNING id`, r.ID, m.ID, st.peak, st.started).Scan(&st.event)
 }
 
-func (s *Service) tell(ctx context.Context, r rule, v float64, firing bool) {
+func (s *Service) tell(ctx context.Context, r rule, m core.MachineState, v float64, firing bool) {
 	ctx = context.WithoutCancel(ctx) // the change is recorded, the message must follow
 	name := ""
 	link := "/monitoring"
@@ -217,7 +288,7 @@ func (s *Service) tell(ctx context.Context, r rule, v float64, firing bool) {
 		}
 	}
 	// The key keeps two rules that start together from being taken for one message.
-	e := core.Event{Kind: core.EventAlertFiring, Severity: core.SeverityWarning, AppID: r.AppID, Link: link, Key: r.ID}
+	e := core.Event{Kind: core.EventAlertFiring, Severity: core.SeverityWarning, AppID: r.AppID, Link: link, Key: spot{r.ID, m.ID}.key()}
 	if firing {
 		e.Title, e.Body = firingText(r, name, v)
 		if r.Metric == metricDisk && v >= 95 {
@@ -226,6 +297,10 @@ func (s *Service) tell(ctx context.Context, r rule, v float64, firing bool) {
 	} else {
 		e.Kind, e.Severity = core.EventAlertResolved, core.SeverityInfo
 		e.Title, e.Body = resolvedText(r, name, v)
+	}
+	if m.ID != "" {
+		e.Link = "/servers"
+		e.Title = core.Tf("Server %s: %s", "%s sunucusu: %s", m.Name, e.Title)
 	}
 	s.notify.Notify(ctx, e)
 }

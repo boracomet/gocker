@@ -125,7 +125,8 @@ func TestFireResolveRestart(t *testing.T) {
 
 func TestObserved(t *testing.T) {
 	now := time.UnixMilli(1_000_000_000)
-	m := metrics.Reading{Sample: metrics.Sample{At: now.UnixMilli(), Load1: 8}, LoadOK: true, MemOK: true, MemTotal: 1000, Cores: 4}
+	w := setup(t)
+	w.u.ok, w.u.m = true, metrics.Reading{Sample: metrics.Sample{At: now.UnixMilli(), Load1: 8}, LoadOK: true, MemOK: true, MemTotal: 1000, Cores: 4}
 	apps := []metrics.AppUsage{{AppID: "a", MemoryBytes: 50, MemoryLimit: 100, At: now.UnixMilli()}, {AppID: "b", MemoryBytes: 50, At: now.UnixMilli()}}
 	for _, c := range []struct {
 		r    rule
@@ -141,7 +142,11 @@ func TestObserved(t *testing.T) {
 		{rule{Metric: "memory", AppID: "gone"}, now, 0, false},
 		{rule{Metric: "cpu", AppID: "a"}, now.Add(time.Hour), 0, false},
 	} {
-		v, ok := observed(c.r, c.at, m, true, apps)
+		here := w.s.here(c.at)
+		v, ok := ofMachine(c.r.Metric, here)
+		if c.r.AppID != "" {
+			v, ok = ofApp(c.r, c.at, apps, []core.MachineState{here})
+		}
 		if v != c.want || ok != c.ok {
 			t.Errorf("%+v: %v %v", c.r, v, ok)
 		}
@@ -349,5 +354,102 @@ func TestChangedRuleStartsANewHistory(t *testing.T) {
 	do(admin, http.MethodPut, "/alerts/r", `{"metric":"disk","threshold":80,"forSeconds":60,"appId":"","enabled":true}`)
 	if body := do(stranger, http.MethodGet, "/alerts", ""); !strings.Contains(body, `"metric":"disk"`) || !strings.Contains(body, `"history":[]`) {
 		t.Errorf("figures of a hidden app: %s", body)
+	}
+}
+
+func (w *world) servers(list ...core.MachineState) {
+	w.s.servers = func() []core.MachineState { return list }
+}
+
+// The rules from the start apply to every machine, each with its own alert, and a server that is silent changes nothing.
+func TestServersAreWatchedToo(t *testing.T) {
+	w := setup(t)
+	if err := w.s.seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	full := core.MachineState{ID: "srv", Name: "web-2", CPU: -1, Load: -1, DiskUsed: 96, DiskTotal: 100}
+	w.servers(full)
+	w.hold(t, 11*time.Minute, 40)
+	if len(*w.sent) != 1 || !strings.Contains((*w.sent)[0].Title.EN, "web-2") || !strings.Contains((*w.sent)[0].Title.TR, "web-2") ||
+		(*w.sent)[0].Link != "/servers" || (*w.sent)[0].Severity != core.SeverityCritical {
+		t.Fatalf("%+v", *w.sent)
+	}
+	w.hold(t, 11*time.Minute, 90) // now the disk here as well: a message of its own
+	if len(*w.sent) != 2 || (*w.sent)[0].Key == (*w.sent)[1].Key || strings.Contains((*w.sent)[1].Title.EN, "web-2") {
+		t.Fatalf("%+v", *w.sent)
+	}
+	again := New(Options{Store: w.s.st, Notify: w.sent, Audit: w.s.st}) // Gocker starts again and tells nobody twice
+	again.usage, again.now = w.u, w.s.now
+	w.s = again
+	w.servers(core.MachineState{ID: "srv", Name: "web-2", CPU: -1, Load: -1})
+	w.hold(t, 20*time.Minute, 90)
+	if len(*w.sent) != 2 {
+		t.Fatalf("%+v", (*w.sent)[2:])
+	}
+	gin.SetMode(gin.TestMode)
+	list := func() string {
+		r := gin.New()
+		w.s.Routes(nil, r.Group("", func(c *gin.Context) {
+			httpx.SetUser(c, &core.Principal{UserID: "v", Caps: []core.Cap{core.CapMonitoring}})
+		}))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/alerts", nil))
+		return rec.Body.String()
+	}
+	if body := list(); !strings.Contains(body, `{"id":"srv","name":"web-2","firing":true,"value":null}`) || !strings.Contains(body, `"server":"web-2"`) {
+		t.Error(body)
+	}
+	w.servers() // the server leaves the panel: its alert ends without a word
+	w.hold(t, time.Minute, 90)
+	var open int
+	if err := w.s.st.DB.QueryRow(`SELECT COUNT(*) FROM alert_events WHERE resolved_at = 0`).Scan(&open); err != nil || open != 1 || len(*w.sent) != 2 {
+		t.Error(open, err, len(*w.sent))
+	}
+	if body := list(); strings.Contains(body, "srv") {
+		t.Error(body)
+	}
+}
+
+// An app without a limit is measured against the machine it runs on, not against the panel's.
+func TestAppOnAServer(t *testing.T) {
+	w, ctx := setup(t), context.Background()
+	app := core.App{ID: "a", Slug: "a", Name: "Blog", Source: "image", Driver: "docker", ServerID: "srv", Desired: core.StateRunning, CreatedBy: "x"}
+	if err := w.s.st.CreateApp(ctx, app, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.s.st.DB.Exec(`INSERT INTO alert_rules (id, metric, threshold, for_seconds, app_id, enabled, created_at) VALUES ('r','memory',80,60,'a',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	value := func(all ...core.MachineState) *float64 {
+		t.Helper()
+		w.servers(all...)
+		w.now = w.now.Add(checkEvery)
+		w.u.ok, w.u.m = true, metrics.Reading{Sample: metrics.Sample{At: w.now.UnixMilli()}, MemOK: true, MemTotal: 1 << 30}
+		w.u.apps = []metrics.AppUsage{{AppID: "a", MemoryBytes: 2 << 30, At: w.now.UnixMilli()}}
+		if err := w.s.check(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return w.s.state[spot{rule: "r"}].value
+	}
+	if v := value(core.MachineState{ID: "srv", MemUsed: 1, MemTotal: 32 << 30}); v == nil || *v != 6.25 {
+		t.Error("2 of 32 GB:", v)
+	}
+	if v := value(core.MachineState{ID: "srv"}); v != nil {
+		t.Error("the server said nothing:", *v)
+	}
+	admin := &core.Principal{UserID: "o", Caps: []core.Cap{core.CapAll}}
+	r := rule{Metric: metricCPU, Threshold: 700, ForSeconds: 60, AppID: "a", Enabled: true}
+	w.servers(core.MachineState{ID: "srv", Cores: 8})
+	if err := w.s.validate(ctx, admin, r); err != nil {
+		t.Error("eight cores:", err)
+	}
+	if r.Threshold = 801; w.s.validate(ctx, admin, r) == nil {
+		t.Error("more than eight cores")
+	}
+	w.s.unseen = func(context.Context, core.App) bool { return true }
+	for _, on := range []bool{true, false} { // switching such a rule off still works
+		if err := w.s.validate(ctx, admin, rule{Metric: metricErrors, Threshold: 5, ForSeconds: 60, AppID: "a", Enabled: on}); (err == nil) == on {
+			t.Error("visitors that nobody here sees", on, err)
+		}
 	}
 }

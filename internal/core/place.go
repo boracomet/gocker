@@ -74,6 +74,7 @@ func (d *Drivers) All() map[string]Driver {
 
 // MachineState is how a machine is doing, as last measured.
 type MachineState struct {
+	ID     string // of a server, "" = this machine
 	Name   string
 	System string // "Ubuntu 24.04"
 	Cores  int

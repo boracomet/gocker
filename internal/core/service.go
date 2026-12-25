@@ -108,6 +108,7 @@ type InstanceStats struct {
 	NetTxBytes     uint64  `json:"netTxBytes"`
 	DiskReadBytes  uint64  `json:"diskReadBytes"` // since the start, as the two above
 	DiskWriteBytes uint64  `json:"diskWriteBytes"`
+	NoTraffic      bool    `json:"noTraffic"` // the four above are not known: without a container nobody counts them
 }
 
 // Deployer is what other modules use to move apps.

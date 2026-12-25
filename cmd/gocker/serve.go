@@ -279,19 +279,22 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git,
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
 		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
-	machines.Changed, machines.Where = apps.Reroute, apps.Where
+	machines.Changed, machines.Where, visits.Aside = apps.Reroute, apps.Where, apps.Aside
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
-	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
+	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st, Servers: machines.Machines, Unseen: func(ctx context.Context, a core.App) bool {
+		_, all := apps.Aside(ctx, a)
+		return all
+	}})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
-	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass})
+	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening})
 	usage.Export(apps.Export, visits.Export, sites.Export)
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally})
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})

@@ -39,12 +39,19 @@ type raw struct {
 	selfOK              bool
 }
 
+// fuller keeps the disk that has less room left in relation to its size: that one is the first to stop something.
+func (r *raw) fuller(used, total uint64) {
+	if !r.diskOK || float64(used)/float64(total) > float64(r.diskUsed)/float64(r.diskTotal) {
+		r.diskUsed, r.diskTotal, r.diskOK = used, total, true
+	}
+}
+
 type netCount struct{ rx, tx uint64 }
 
 type source interface{ read(ctx context.Context) raw }
 
 type hostSource struct {
-	dir    string
+	dirs   []string // the data of Gocker, and that of the containers, which can lie on another disk
 	self   *process.Process
 	broken map[string]bool // parts that panicked once; it is logged only then
 }
@@ -85,8 +92,10 @@ func (h *hostSource) read(ctx context.Context) raw {
 	})
 	// Used is everything that is no longer free to write, which is what "almost full" means.
 	h.part("disk", func() {
-		if d, err := disk.UsageWithContext(ctx, h.dir); err == nil && d.Total >= d.Free && d.Total > 0 {
-			r.diskUsed, r.diskTotal, r.diskOK = d.Total-d.Free, d.Total, true
+		for _, dir := range h.dirs {
+			if d, err := disk.UsageWithContext(ctx, dir); err == nil && d.Total >= d.Free && d.Total > 0 {
+				r.fuller(d.Total-d.Free, d.Total)
+			}
 		}
 	})
 	h.part("network", func() {

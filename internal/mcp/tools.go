@@ -226,7 +226,7 @@ var tools = []tool{
 			}
 			return k.ask(ctx, http.MethodPost, "/apps/"+id+"/tasks/"+url.PathEscape(in.Task)+"/run", map[string]any{})
 		})},
-	{name: "app_visits", title: "Show visits", looks: true, about: "How many visitors an app had, which pages they opened and how many errors they saw.",
+	{name: "app_visits", title: "Show visits", looks: true, about: "How many visitors an app had, which pages they opened and how many errors they saw. When aside names a server, visitors go straight there and are not counted.",
 		args: []arg{appArg, {"range", "string", "24h when left out", false, []string{"1h", "24h", "7d", "30d"}}},
 		call: with(func(ctx context.Context, k *caller, in input) (any, error) {
 			id, err := k.app(ctx, in.App)

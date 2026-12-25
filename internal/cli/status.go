@@ -33,6 +33,12 @@ type alertView struct {
 		AppID  string   `json:"appId"`
 		Firing bool     `json:"firing"`
 		Value  *float64 `json:"value"`
+
+		Servers []struct {
+			Name   string   `json:"name"`
+			Firing bool     `json:"firing"`
+			Value  *float64 `json:"value"`
+		} `json:"servers"`
 	} `json:"rules"`
 }
 
@@ -149,10 +155,10 @@ func (s *session) machineLines(m systemView, p part) {
 func (s *session) appLines(apps []appView) {
 	count := map[string]int{}
 	for _, a := range apps {
-		count[a.State]++
+		count[a.shown()]++
 	}
 	facts := []string{fmt.Sprint(len(apps))}
-	for _, state := range []string{"running", "deploying", "stopped", "crashed", "failed", "new"} {
+	for _, state := range []string{"running", "unchecked", "deploying", "stopped", "crashed", "failed", "new"} {
 		if n := count[state]; n > 0 {
 			name, _ := s.stateName(state)
 			facts = append(facts, fmt.Sprintf("%s: %d", name, n))
@@ -160,8 +166,11 @@ func (s *session) appLines(apps []appView) {
 	}
 	s.fact(s.text("Apps", "Uygulama"), strings.Join(facts, " · "))
 	for _, a := range apps {
-		if a.State == "crashed" || a.State == "failed" {
+		switch a.shown() {
+		case "crashed", "failed":
 			s.detail(red, word(a.Name)+": "+word(a.Health.In(s.locale)))
+		case "unchecked":
+			s.detail(yellow, word(a.Name)+": "+word(a.Health.In(s.locale)))
 		}
 	}
 }
@@ -180,20 +189,31 @@ func (s *session) alertLines(list alertView, apps []appView, p part) {
 		names[a.ID] = word(a.Name)
 	}
 	var open []string
-	for _, r := range list.Rules {
-		if !r.Firing {
-			continue
+	warn := func(metric, of string, v *float64) {
+		line := s.metricName(metric)
+		if of != "" {
+			line = of + ": " + line
 		}
-		line := s.metricName(r.Metric)
-		if r.AppID != "" {
-			line = names[r.AppID] + ": " + line
-		}
-		if r.Value != nil && r.Metric != "load" {
-			line += " (" + s.percent(*r.Value) + ")"
-		} else if r.Value != nil {
-			line += " (" + s.decimal(*r.Value) + ")"
+		switch {
+		case v == nil:
+		case metric == "load":
+			line += " (" + s.decimal(*v) + ")"
+		case metric == "slow":
+			line += fmt.Sprintf(" (%.0f ms)", *v)
+		default:
+			line += " (" + s.percent(*v) + ")"
 		}
 		open = append(open, line)
+	}
+	for _, r := range list.Rules {
+		if r.Firing {
+			warn(r.Metric, names[r.AppID], r.Value)
+		}
+		for _, m := range r.Servers {
+			if m.Firing {
+				warn(r.Metric, word(m.Name), m.Value)
+			}
+		}
 	}
 	if len(open) == 0 {
 		s.fact(name, s.text("none", "yok"))
@@ -215,6 +235,10 @@ func (s *session) metricName(metric string) string {
 		return s.text("disk use is high", "disk kullanımı yüksek")
 	case "load":
 		return s.text("more work than the machine can handle", "makinenin yetişebileceğinden fazla iş var")
+	case "errors":
+		return s.text("many visitors get an error", "çok sayıda ziyaretçi hata alıyor")
+	case "slow":
+		return s.text("answers are slow", "yanıtlar yavaş")
 	}
 	return word(metric)
 }

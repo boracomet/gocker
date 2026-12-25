@@ -49,7 +49,7 @@ func (s *Service) machine(page *prom.Page) {
 		page.Gauge("gocker_machine_memory_total_bytes", "Memory of the machine.", float64(r.MemTotal))
 	}
 	if r.DiskOK {
-		page.Gauge("gocker_machine_disk_used_bytes", "Used space on the disk that holds the data of Gocker.", float64(r.DiskUsed))
+		page.Gauge("gocker_machine_disk_used_bytes", "Used space on the disk that holds the data of Gocker, or of Docker when that one is fuller.", float64(r.DiskUsed))
 		page.Gauge("gocker_machine_disk_total_bytes", "Size of that disk.", float64(r.DiskTotal))
 	}
 	if r.NetOK {
@@ -86,6 +86,9 @@ func (s *Service) usage(ctx context.Context, u *core.Principal, page *prom.Page)
 		page.Gauge("gocker_app_memory_bytes", "Memory of an app.", float64(x.MemoryBytes), "app", a.Slug)
 		if x.MemoryLimit > 0 {
 			page.Gauge("gocker_app_memory_limit_bytes", "The most memory an app may use. Missing when there is no limit.", float64(x.MemoryLimit), "app", a.Slug)
+		}
+		if x.NoTraffic {
+			continue
 		}
 		page.Gauge("gocker_app_network_receive_bytes_per_second", "Data that arrives at an app.", float64(x.NetRx), "app", a.Slug)
 		page.Gauge("gocker_app_network_transmit_bytes_per_second", "Data an app sends.", float64(x.NetTx), "app", a.Slug)

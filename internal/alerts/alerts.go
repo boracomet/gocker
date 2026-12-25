@@ -16,7 +16,7 @@ import (
 const (
 	checkEvery   = 10 * time.Second
 	machineStale = 30 * time.Second
-	appStale     = 150 * time.Second // apps are measured once a minute
+	appStale     = 150 * time.Second // apps and servers are measured once a minute
 	resolveFor   = time.Minute
 	appGone      = 10 * time.Minute // an alert of an app without values for this long is closed
 	hysteresis   = 0.95             // resolved only below the threshold minus five percent of it
@@ -33,27 +33,38 @@ type Options struct {
 	Store   *store.Store
 	Metrics *metrics.Service
 	Visits  func(appID string) (failed, slow float64, ok bool) // of the last minutes
+	Servers func() []core.MachineState                         // the other machines of this panel
+	Unseen  func(context.Context, core.App) bool               // no visitor of the app passes this machine
 	Notify  core.Notifier
 	Audit   core.Auditor
 }
 
 // Service evaluates the rules and answers the /alerts routes.
 type Service struct {
-	st     *store.Store
-	usage  usage
-	visits func(string) (float64, float64, bool)
-	notify core.Notifier
-	audit  core.Auditor
-	now    func() time.Time
+	st      *store.Store
+	usage   usage
+	visits  func(string) (float64, float64, bool)
+	servers func() []core.MachineState
+	unseen  func(context.Context, core.App) bool
+	notify  core.Notifier
+	audit   core.Auditor
+	now     func() time.Time
 
 	mu     sync.Mutex // guards state and keeps rule changes and checks apart
-	state  map[string]*state
+	state  map[spot]*state
 	loaded bool
 }
 
 // New returns the service. Run must be called for rules to be checked.
 func New(o Options) *Service {
-	return &Service{st: o.Store, usage: o.Metrics, visits: o.Visits, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[string]*state{}}
+	s := &Service{st: o.Store, usage: o.Metrics, visits: o.Visits, servers: o.Servers, unseen: o.Unseen, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[spot]*state{}}
+	if s.servers == nil {
+		s.servers = func() []core.MachineState { return nil }
+	}
+	if s.unseen == nil {
+		s.unseen = func(context.Context, core.App) bool { return false }
+	}
+	return s
 }
 
 // Run checks the rules until ctx ends.

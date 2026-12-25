@@ -22,6 +22,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.DELETE("/:id", s.delete)
 	g.GET("/:id/history", s.history)
 	g.POST("/:id/run", s.run)
+	api.GET("/heartbeat", httpx.Need(core.CapAlerts), s.getLife)
+	api.PUT("/heartbeat", httpx.Need(core.CapAlerts), s.setLife)
 }
 
 type view struct {
@@ -119,14 +121,23 @@ func read(c *gin.Context) (check, bool) {
 	return x, true
 }
 
+// address reads what a person typed as the address of a page.
+func address(in string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(in))
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(in) > 2000 {
+		return nil, core.Bad("url", "bad_url", core.T("Type a whole address, for example https://example.com.", "Tam bir adres yazın, örneğin https://example.com."))
+	}
+	return u, nil
+}
+
 func (in input) check() (check, error) {
 	x := check{Name: strings.TrimSpace(in.Name), URL: strings.TrimSpace(in.URL), Method: strings.ToUpper(in.Method), Every: in.Every, Timeout: in.Timeout, Expect: in.Expect, Keyword: strings.TrimSpace(in.Keyword), Fails: in.Fails, Enabled: in.Enabled}
 	if x.URL != "" && !strings.Contains(x.URL, "://") {
 		x.URL = "https://" + x.URL
 	}
-	u, err := url.Parse(x.URL)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(x.URL) > 2000 {
-		return x, core.Bad("url", "bad_url", core.T("Type a whole address, for example https://example.com.", "Tam bir adres yazın, örneğin https://example.com."))
+	u, err := address(x.URL)
+	if err != nil {
+		return x, err
 	}
 	if x.Name == "" {
 		x.Name = u.Host
@@ -244,7 +255,7 @@ func (s *Service) run(c *gin.Context) {
 	defer s.end(x.ID)
 	r := s.ask(ctx, x)
 	if x.Enabled {
-		if err := s.note(ctx, x, r); err != nil {
+		if err := s.settle(ctx, x, r); err != nil {
 			httpx.Fail(c, err)
 			return
 		}

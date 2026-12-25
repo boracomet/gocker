@@ -451,3 +451,9 @@ func TestShow(t *testing.T) {
 		print()
 	}
 }
+
+func TestAppOnASilentMachine(t *testing.T) {
+	f := newFake()
+	f.answers["GET /apps"] = `{"items":[{"id":"a1","slug":"blog","name":"Blog","level":"manage","web":true,"state":"running","unchecked":true,"health":{"en":"Docker is asleep.","tr":"Docker uyuyor."}}]}`
+	start(t, f, 120, 30).see("Kontrol edilemiyor", "Docker uyuyor.")
+}

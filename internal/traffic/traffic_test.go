@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -62,6 +63,7 @@ func TestTraffic(t *testing.T) {
 		return w.Code
 	}
 	var a struct {
+		Aside  string
 		Points []point
 		Total  point
 		Paths  []pathItem
@@ -73,6 +75,10 @@ func TestTraffic(t *testing.T) {
 		if last := a.Points[len(a.Points)-1]; last.Requests != 101 || len(a.Points) > 60 {
 			t.Errorf("%s: %d points, the last is %+v", rng, len(a.Points), last)
 		}
+	}
+	s.Aside = func(context.Context, core.App) (string, bool) { return "web-2", true }
+	if ask("/apps/a/traffic", &a); a.Aside != "web-2" {
+		t.Error("nobody hears that the visitors go somewhere else")
 	}
 	if len(a.Paths) != 3 || a.Paths[0].Path != "/slow" || a.Paths[1].Path != "/posts/*" || a.Paths[1].Requests != 91 {
 		t.Errorf("%+v", a.Paths)

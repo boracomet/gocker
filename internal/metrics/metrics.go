@@ -51,6 +51,7 @@ type AppUsage struct {
 	CPUPercent  float64 // 100 = one core
 	MemoryBytes uint64
 	MemoryLimit uint64 // 0 = none
+	NoTraffic   bool   // Rates are not known, because it runs without a container
 	At          int64
 
 	Rates
@@ -74,6 +75,7 @@ type Service struct {
 	src     source
 	now     func() time.Time
 	prime   time.Duration
+	wait    time.Duration // for one answer of a driver
 	wake    chan struct{} // a new watcher wants the faster pace
 	look    chan struct{} // somebody looks at the apps and wants newer figures
 	sources []prom.Source // see Export
@@ -105,7 +107,7 @@ func New(o Options) *Service {
 	}
 	return &Service{
 		st: o.Store, drivers: o.Drivers, dataDir: dir,
-		src: &hostSource{dir: dir}, now: time.Now, prime: primeGap,
+		src: &hostSource{dirs: []string{dir, "/var/lib/docker", "/var/lib/containers"}}, now: time.Now, prime: primeGap, wait: driverWait,
 		wake:     make(chan struct{}, 1),
 		look:     make(chan struct{}, 1),
 		watchers: map[chan events.Message]string{},

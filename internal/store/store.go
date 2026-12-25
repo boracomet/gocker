@@ -247,7 +247,8 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
   server_id TEXT NOT NULL, -- its ID in servers, chosen with the order
   secret_enc TEXT NOT NULL DEFAULT '', host_key TEXT NOT NULL DEFAULT '', -- how the server proves itself the first time, and how it is known since
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
-) STRICT;`
+) STRICT;
+ALTER TABLE alert_events ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- the machine it was about, '' = this one or an app`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
