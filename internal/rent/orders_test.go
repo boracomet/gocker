@@ -786,18 +786,16 @@ func TestDeleteAServerThatCameBackByHand(t *testing.T) {
 	}
 }
 
-// The panel moved to a server it had opened, or the standby there took over. internal/backup then empties the ID.
+// The panel moved to a server it had opened, or the standby there took over.
 func TestDeleteTheServerOfThePanel(t *testing.T) {
 	d := newDesk(t)
 	d.buy(d.connect("token-of-anna-1"), "shop")
 	o := d.rest()
 	d.rack.mu.Lock()
+	d.rack.here = d.rack.list[o.Server].HostKey
 	clear(d.rack.list)
 	d.rack.mu.Unlock()
-	if _, err := d.st.DB.Exec(`UPDATE rent_orders SET server_id=''`); err != nil {
-		t.Fatal(err)
-	}
-	if o := d.rest(); !o.Listed {
+	if o := d.rest(); !o.Listed || o.Server != "" {
 		t.Errorf("shown as if nobody used it: %+v", o)
 	}
 	d.want("DELETE", "/rent/orders/"+o.ID, form{"name": "shop"}, nil, 409, "panel_there")

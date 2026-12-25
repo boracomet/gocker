@@ -266,8 +266,9 @@ type Machines interface {
 	Prepare(ctx context.Context, id string) error
 	// Has tells whether the list holds a server.
 	Has(id string) bool
-	// Known finds a server that somebody added by hand, by its host key or else its address, "" when there is none.
-	Known(hostKey, address string) string
+	// Known finds a server that is not in the list under its own ID, by its host key or else its address: added again by
+	// hand, or "" when the panel itself runs there by now.
+	Known(hostKey, address string) (id string, yes bool)
 	// Leave takes it out of the list. It refuses as long as an app runs there.
 	Leave(ctx context.Context, id string) error
 }

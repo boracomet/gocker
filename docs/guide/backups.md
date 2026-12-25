@@ -62,6 +62,8 @@ sudo gocker service start
 
 For an encrypted backup, set its passphrase in `GOCKER_BACKUP_PASSPHRASE`. Code you sent as a folder comes back with it. The copy that Gocker makes by itself before an update leaves that code out.
 
+The panel is then as it was on the day of the backup. It does not know a server that you opened at a company after that day, and that server goes on costing money. Look at the company's own page.
+
 ## Back to any moment
 
 Somebody deleted the wrong rows at 14:33? Take a PostgreSQL database back to 14:32 instead of last night. Turn it on under **Back to any moment** and choose how many days to keep, up to 30.

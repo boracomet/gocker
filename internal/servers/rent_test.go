@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
@@ -372,15 +373,34 @@ func TestJoinRented(t *testing.T) {
 	}
 }
 
-// A server that was taken out of the list and added again by hand is still the one that was ordered.
+// A server that was taken out of the list and added again by hand is still the one that was ordered, and so is the machine
+// of the panel after a move to it.
 func TestKnown(t *testing.T) {
 	w := newWorld(t)
+	before := HostKeyFiles
+	t.Cleanup(func() { HostKeyFiles = before })
+	HostKeyFiles = filepath.Join(w.dir, "own_*_key.pub")
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	must(t, err)
+	key, err := ssh.NewPublicKey(pub)
+	must(t, err)
+	own := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	must(t, os.WriteFile(filepath.Join(w.dir, "own_ed25519_key.pub"), []byte(own+" root@here\n"), 0o600))
 	for _, r := range []Row{{ID: "a", Host: "203.0.113.1", HostKey: "ssh-ed25519 AAAAone root@a"}, {ID: "b", Host: "203.0.113.2", HostKey: "ssh-rsa AAAAtwo"}} {
 		w.s.add(r)
 	}
-	for _, c := range [][3]string{{"ssh-ed25519 AAAAone", "198.51.100.1", "a"}, {"ssh-ed25519 AAAAnew", "203.0.113.1", ""}, {"ssh-ed25519 AAAAnew", "203.0.113.2", "b"}, {"ssh-ed25519 AAAAnew", "", ""}} {
-		if got := w.s.Known(c[0], c[1]); got != c[2] {
-			t.Errorf("%v: %q", c, got)
+	for _, c := range []struct {
+		key, address, id string
+		yes              bool
+	}{
+		{"ssh-ed25519 AAAAone", "198.51.100.1", "a", true},
+		{"ssh-ed25519 AAAAnew", "203.0.113.1", "", false}, // the address went to somebody else
+		{"ssh-ed25519 AAAAnew", "203.0.113.2", "b", true},
+		{"ssh-ed25519 AAAAnew", "", "", false},
+		{own, "203.0.113.2", "", true},
+	} {
+		if id, yes := w.s.Known(c.key, c.address); id != c.id || yes != c.yes {
+			t.Errorf("%+v: %q %v", c, id, yes)
 		}
 	}
 }

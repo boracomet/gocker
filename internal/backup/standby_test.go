@@ -102,10 +102,6 @@ func (w *world) openDoors() {
 	for _, id := range []string{"srv_far", "srv_near"} {
 		w.exec(`INSERT INTO tunnel_own (server_id, endpoint, port) VALUES (?, 'x.example.com', 51820)`, id)
 	}
-	w.exec(`INSERT INTO rent_accounts (id, company, name, key_enc, created_by, created_at) VALUES ('rac', 'hetzner', 'Hetzner', '', '', 1)`)
-	for id, key := range map[string]string{"": "ssh-ed25519 AAAAhome", "srv_far": "ssh-ed25519 AAAAfar", "srv_near": farKey} {
-		w.exec(`INSERT INTO rent_orders (id, account_id, mark, name, offer, direct, state, server_id, host_key, created_by, created_at, changed_at) VALUES (?, 'rac', ?, ?, '{}', 0, 'ready', ?, ?, '', 1, 1)`, "ren"+strings.TrimPrefix(id, "srv"), id, id, id, key)
-	}
 	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, name, host, target, created_by, created_at) VALUES ('db', 1, 25432, '', 'port', 'DB', '127.0.0.1', 5432, '', 1)`)
 	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, app_id, name, target, created_by, created_at) VALUES ('web', 1, 28080, '', 'app', 'app_web', 'Web', 8080, '', 1)`)
 }
@@ -114,7 +110,7 @@ func (w *world) openDoors() {
 func (w *world) doorsNow() string {
 	w.t.Helper()
 	var all []string
-	for _, q := range []string{`SELECT id || '@' || place || ':' || port, server_id FROM tunnel_doors ORDER BY id`, `SELECT 'place ' || place, server_id FROM tunnel_places ORDER BY place`, `SELECT 'own', server_id FROM tunnel_own ORDER BY server_id`, `SELECT id, server_id FROM rent_orders ORDER BY id`} {
+	for _, q := range []string{`SELECT id || '@' || place || ':' || port, server_id FROM tunnel_doors ORDER BY id`, `SELECT 'place ' || place, server_id FROM tunnel_places ORDER BY place`, `SELECT 'own', server_id FROM tunnel_own ORDER BY server_id`} {
 		rows, err := w.st.DB.Query(q)
 		must(w.t, err)
 		for rows.Next() {
@@ -324,7 +320,7 @@ func TestStandby(t *testing.T) {
 	if host != "203.0.113.9" || key != "ssh-ed25519 AAAAold" || !direct || name == "" {
 		t.Errorf("the old machine is known as %s at %s with %s, direct %v", name, host, key, direct)
 	}
-	if got, want := strings.ReplaceAll(to.doorsNow(), old, "OLD"), "db@1:25432>OLD ssh@1:20022>OLD ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1>OLD place 2>srv_far place 3> own>srv_far ren>OLD ren_far>srv_far ren_near>"; got != want {
+	if got, want := strings.ReplaceAll(to.doorsNow(), old, "OLD"), "db@1:25432>OLD ssh@1:20022>OLD ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1>OLD place 2>srv_far place 3> own>srv_far"; got != want {
 		t.Errorf("doors:\n%s, want\n%s", got, want)
 	}
 	apps, err := to.st.Apps(t.Context())

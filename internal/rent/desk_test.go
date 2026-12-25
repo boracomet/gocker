@@ -233,6 +233,7 @@ type deskRack struct {
 	list map[string]Joining
 	apps map[string]bool // servers on which one runs
 	said []string        // the first secrets
+	here string          // the host key of the panel's machine
 }
 
 func (r *deskRack) Key() (string, error) { return "ssh-ed25519 AAAAC3Nza gocker", nil }
@@ -299,15 +300,18 @@ func (r *deskRack) Has(id string) bool {
 	return ok
 }
 
-func (r *deskRack) Known(hostKey, _ string) string {
+func (r *deskRack) Known(hostKey, _ string) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.here == hostKey {
+		return "", true
+	}
 	for id, j := range r.list {
 		if j.HostKey == hostKey {
-			return id
+			return id, true
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (r *deskRack) Leave(ctx context.Context, id string) error {

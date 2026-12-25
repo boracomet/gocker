@@ -53,7 +53,7 @@ type order struct {
 	Problem                          core.Text // why it stopped, and waits for a person
 	Remote, Address                  string    // at the company
 	Port                             int
-	Server                           string // its ID in our own list, "" when the panel itself runs there now
+	Server                           string // its ID in our own list
 	Secret                           string // sealed, "" as soon as the server is in the list
 	HostKey                          string
 	By                               string
@@ -160,17 +160,15 @@ func (s *Service) view(o order) orderView {
 		o.Direct, o.State, o.Problem, o.Address, id, listed, o.Created, o.Changed}
 }
 
-// listed finds the server of an order in our list. Somebody may have taken it out and added it again by hand since.
+// listed finds the server of an order in our list, "" is the machine of the panel. Since the order the panel may have moved
+// there, or somebody may have taken the server out and added it again by hand.
 func (s *Service) listed(o order) (id string, yes bool) {
-	if o.Server == "" || s.o.Machines.Has(o.Server) {
-		return o.Server, true
-	}
 	if o.HostKey != "" {
-		if id := s.o.Machines.Known(o.HostKey, o.Address); id != "" {
+		if id, yes := s.o.Machines.Known(o.HostKey, o.Address); yes {
 			return id, true
 		}
 	}
-	return o.Server, false
+	return o.Server, s.o.Machines.Has(o.Server)
 }
 
 // record writes into the audit list what happened with an order, and what there is at the company.
@@ -805,7 +803,7 @@ func (s *Service) remove(c *gin.Context) {
 				return errUnknown(o.Company)
 			}
 			id, listed := s.listed(*o)
-			if id == "" {
+			if listed && id == "" {
 				return errPanelThere
 			}
 			if listed {

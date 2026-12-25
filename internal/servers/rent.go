@@ -228,7 +228,10 @@ func (s *Service) Free(name string) error {
 func (s *Service) Has(id string) bool { return s.get(id) != nil }
 
 // Known implements rent.Machines. The address only counts when the server is known here by another kind of key.
-func (s *Service) Known(hostKey, address string) string {
+func (s *Service) Known(hostKey, address string) (id string, yes bool) {
+	if slices.ContainsFunc(s.ownHostKeys(), func(k string) bool { return sameKey(k, hostKey) }) {
+		return "", true
+	}
 	kind, _, _ := strings.Cut(hostKey, " ")
 	s.mu.Lock()
 	all := slices.Collect(maps.Values(s.all))
@@ -237,11 +240,14 @@ func (s *Service) Known(hostKey, address string) string {
 		v.mu.Lock()
 		r := v.row
 		v.mu.Unlock()
-		if sameKey(r.HostKey, hostKey) || r.Host == address && !strings.HasPrefix(r.HostKey, kind+" ") {
-			return r.ID
+		if sameKey(r.HostKey, hostKey) {
+			return r.ID, true
+		}
+		if r.Host == address && !strings.HasPrefix(r.HostKey, kind+" ") {
+			id = r.ID
 		}
 	}
-	return ""
+	return id, id != ""
 }
 
 func sameKey(a, b string) bool {

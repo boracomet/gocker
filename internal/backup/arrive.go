@@ -425,17 +425,6 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 			if err := takeOver(do, each, m, &a, &keys); err != nil {
 				return err
 			}
-		} else if err := do(`UPDATE rent_orders SET server_id='srv_' || id WHERE server_id=''`); err != nil { // the panel is there no longer
-			return err
-		}
-		// A server that was opened at a company and is this machine now must not be deleted as if nobody used it.
-		if err := each(`SELECT id, host_key FROM rent_orders WHERE host_key<>''`, func(id, key string) error {
-			if !slices.Contains(keys, bareKey(key)) {
-				return nil
-			}
-			return do(`UPDATE rent_orders SET server_id='' WHERE id=?`, id)
-		}); err != nil {
-			return err
 		}
 		for _, q := range []string{
 			`UPDATE domains SET status='pending', last_error='' WHERE app_id IN (SELECT id FROM apps WHERE server_id='')`,
