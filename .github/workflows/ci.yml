@@ -202,7 +202,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: [v0.2.0, v0.3.0, v0.3.1, v0.3.3] # every version that people may still run
+        from: [v0.2.0, v0.3.0, v0.3.1, v0.3.3, v0.3.4] # every version that people may still run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
