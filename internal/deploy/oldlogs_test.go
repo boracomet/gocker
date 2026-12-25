@@ -208,9 +208,10 @@ type earlierDriver struct {
 	logs map[string]string
 }
 
-func (d earlierDriver) EarlierLogs(take func(id string, log io.Reader)) {
-	for id, text := range d.logs {
-		take(id, strings.NewReader(text))
+func (d earlierDriver) EarlierLogs(_ context.Context, take func(id, appID, deploymentID string, log io.Reader)) {
+	for of, text := range d.logs {
+		p := strings.Split(of, " ")
+		take(p[0], p[1], p[2], strings.NewReader(text))
 	}
 }
 
@@ -220,10 +221,73 @@ func TestOutputFromBeforeTheRestart(t *testing.T) {
 	app := w.addApp(func(a *core.App) { a.Driver = core.DriverProcess }, nil, nil)
 	d := w.live(app.ID)
 	w.drv.with(func() { delete(w.drv.inst, d.InstanceID) })
-	w.o.Drivers.Set(core.DriverProcess, earlierDriver{w.drv, map[string]string{d.InstanceID: stamped(0, "before"), "prc_unknown": stamped(0, "x")}})
-	w.keepEarlier(bg)
+	of := " " + app.ID + " " + d.ID
+	w.o.Drivers.Set(core.DriverProcess, earlierDriver{w.drv, map[string]string{d.InstanceID + of: stamped(0, "before"),
+		"prc_copy" + of: stamped(1, "its copy"), "prc_x app_gone dep_gone": stamped(0, "x")}})
+	w.keepEarlier()
 	lines, _, _ := w.search(app.ID, "")
-	same(t, lines, "1 before")
+	same(t, lines, "1 before", "1 its copy")
+	if _, err := os.Stat(w.outputDir("app_gone")); !os.IsNotExist(err) {
+		t.Errorf("output of an app nobody knows: %v", err)
+	}
+}
+
+// TestSearchAnswerStaysSmall: long lines could fill the memory of a small machine.
+func TestSearchAnswerStaysSmall(t *testing.T) {
+	q := &logSearch{limit: 5000}
+	long := strings.Repeat("x", maxLine)
+	for i := range 3000 {
+		q.add(1, outLine{noon.Add(time.Duration(i) * time.Second), long})
+		if q.size > 2*foundText {
+			t.Fatalf("%d bytes at once", q.size)
+		}
+	}
+	q.cut()
+	if n := len(q.hits); n != foundText/maxLine || !q.more || q.hits[n-1].At != noon.Add(2999*time.Second).UnixMilli() {
+		t.Errorf("%d lines, more %v", n, q.more)
+	}
+}
+
+// TestSmallOutputsStayFew: a file takes a whole block of the disk, however little is in it.
+func TestSmallOutputsStayFew(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	dir := b.outputDir(app.ID)
+	b.must(os.MkdirAll(dir, 0o700))
+	for i := range keepRoom/diskBlock + 50 {
+		b.must(os.WriteFile(fmt.Sprintf("%s/%016d.dep_1.%x.gz", dir, i, i), []byte("x"), 0o600))
+	}
+	b.must(os.WriteFile(dir+"/new-1", nil, 0o600)) // Gocker ended while it wrote this one
+	b.tidyOutput()
+	b.must(b.saveOutput(bg, app, "dep_2", "i2", strings.NewReader(stamped(0, "last"))))
+	left, err := os.ReadDir(dir)
+	if b.must(err); len(left) != keepRoom/diskBlock || !strings.Contains(left[len(left)-1].Name(), "dep_2") {
+		t.Errorf("%d files, the last is %s", len(left), left[len(left)-1].Name())
+	}
+}
+
+// TestOutputOfAnAppDeletedMeanwhile: an old version can still be on its way out when its app is deleted.
+func TestOutputOfAnAppDeletedMeanwhile(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	b.must(b.saveOutput(bg, app, "dep_1", "i1", &onRead{strings.NewReader(stamped(0, "one")), func() { b.must(b.Delete(bg, app, false)) }}))
+	if _, err := os.Stat(b.outputDir(app.ID)); !os.IsNotExist(err) {
+		t.Errorf("the output of a deleted app: %v", err)
+	}
+}
+
+// onRead calls first before the first byte is read.
+type onRead struct {
+	io.Reader
+	first func()
+}
+
+func (r *onRead) Read(p []byte) (int, error) {
+	if r.first != nil {
+		r.first()
+		r.first = nil
+	}
+	return r.Reader.Read(p)
 }
 
 // TestFollowTheTrial: what the version on trial writes is sent on too, from its beginning.

@@ -30,7 +30,8 @@ import (
 //
 //	releases/<app>/<number>       one built version, with <number>.json beside it
 //	volumes/<app>/<name>          storage that survives deployments
-//	instances/<instance>.log      output; .json tells the next run of the panel what to clean up
+//	instances/<instance>.json     tells the next run of the panel what to clean up; the output lies beside it in
+//	                              <instance>.<app>.<deployment>.log
 type Process struct {
 	dir string
 	exe string // this program, which also serves folders of web pages
@@ -43,9 +44,10 @@ type Process struct {
 	hold     chan struct{} // closed when no app may be started again
 	holdOnce sync.Once
 
-	mu     sync.Mutex
-	items  map[string]*instance
-	closed bool
+	mu      sync.Mutex
+	items   map[string]*instance
+	earlier []string // output of the run before this one
+	closed  bool
 }
 
 var _ core.Driver = (*Process)(nil)
@@ -282,7 +284,7 @@ func (p *Process) Start(_ context.Context, s core.InstanceSpec) (core.Instance, 
 		p: p, id: core.NewID("prc"), app: s.App.ID, deployment: s.DeploymentID, artifact: s.Artifact,
 		dir: dir, run: run, static: static, env: env, volumes: volumes, wantsPort: s.App.Port != 0,
 	}
-	in.log, err = newLogFile(in.file(".log"), p.logSize)
+	in.log, err = newLogFile(in.file("."+in.app+"."+in.deployment+".log"), p.logSize)
 	if err != nil {
 		return core.Instance{}, errStartFailed.With(err)
 	}
@@ -458,24 +460,25 @@ func (p *Process) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 }
 
 // EarlierLogs hands on what instances of an earlier run of the panel wrote, and deletes it. The lines are stamped.
-func (p *Process) EarlierLogs(take func(id string, log io.Reader)) {
-	found, _ := filepath.Glob(filepath.Join(p.dir, "instances", earlierLog))
-	ids := map[string]bool{}
-	for _, f := range found {
-		id, _, _ := strings.Cut(filepath.Base(f), ".")
-		if _, err := p.find(id); err != nil { // else it is from this run
-			ids[id] = true
+// What it does not come to before ctx ends waits for the next start.
+func (p *Process) EarlierLogs(ctx context.Context, take func(id, appID, deploymentID string, log io.Reader)) {
+	p.mu.Lock()
+	all := p.earlier
+	p.earlier = nil
+	p.mu.Unlock()
+	for _, name := range all {
+		if ctx.Err() != nil {
+			return
 		}
-	}
-	for id := range ids {
 		var parts []io.Reader
 		var files []*os.File
-		for _, end := range []string{".log.1", ".log"} {
-			if f, err := os.Open(filepath.Join(p.dir, "instances", id+end)); err == nil {
+		for _, one := range []string{name + ".1", name} {
+			if f, err := os.Open(one); err == nil {
 				files, parts = append(files, f), append(parts, f)
 			}
 		}
-		take(id, io.MultiReader(parts...))
+		of := strings.Split(filepath.Base(name), ".")
+		take(of[0], of[1], of[2], io.MultiReader(parts...))
 		for _, f := range files {
 			f.Close()
 			if err := os.Remove(f.Name()); err != nil {

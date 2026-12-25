@@ -194,7 +194,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer s.wg.Wait()
 	defer s.shutdown()
 
-	s.keepEarlier(ctx)
+	s.tidyOutput()
+	s.spawn(s.keepEarlier) // no app waits for it
 	s.recover(ctx)
 	s.resumeTakeover(ctx)
 	s.resumeMoved(ctx)

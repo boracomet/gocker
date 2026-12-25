@@ -84,7 +84,7 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 
 ## What earlier versions wrote
 
-`internal/deploy/oldlogs.go`. Before an instance is removed, the end of its output is written to `<data>/logs/apps/<app>` with the time of every line: at most 10,000 lines and 2 MB of text for each instance, compressed, and 5 MB of files for each app. Nothing runs for this while an app works. Containers of a compose app are changed in place, so their output is kept before every update, and only what is newer than the last file. Apps without a container end together with Gocker; their files are taken over at the next start. A search reads what the instances still hold and then these files.
+`internal/deploy/oldlogs.go`. Before an instance is removed, the end of its output is written to `<data>/logs/apps/<app>` with the time of every line: at most 10,000 lines and 2 MB of text for each instance, compressed, and 5 MB of files for each app, where a small file counts as the 4 KB it takes on the disk. Nothing runs for this while an app works. Containers of a compose app are changed in place, so their output is kept before every update, and only what is newer than the last file. Apps without a container end together with Gocker; their files, named after the app and the version, are taken over in the background at the next start, and of them only the 2 MB count. A search reads what the instances still hold and then these files.
 
 Secret values are hidden before anything reaches the disk. For that the values that versions were started with are remembered, sealed, also after others took their place (the last 200 of an app).
 

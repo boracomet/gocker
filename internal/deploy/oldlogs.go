@@ -30,6 +30,8 @@ import (
 const (
 	keepText    = 2 << 20 // the end of what one instance wrote
 	keepRoom    = 5 << 20 // all files of one app together; they are compressed
+	diskBlock   = 4 << 10 // the least a file takes on the disk
+	foundText   = 4 << 20 // the most a search answers with
 	keepTime    = 8 * time.Second
 	keepSecrets = 200 // values that older versions knew
 
@@ -189,9 +191,12 @@ func (s *Service) saveOutput(ctx context.Context, app core.App, deployment, id s
 	}
 	room := int64(keepRoom)
 	for _, o := range slices.Backward(s.oldOutputs(app.ID)) {
-		if room -= o.size; room < 0 {
+		if room -= max(o.size, diskBlock); room < 0 {
 			os.Remove(filepath.Join(dir, o.name))
 		}
+	}
+	if _, err := s.st.App(ctx, app.ID); errors.Is(err, core.ErrNotFound) { // it was deleted meanwhile
+		s.dropOutput(app.ID)
 	}
 	return rerr
 }
@@ -207,27 +212,32 @@ func lastLines(text []byte) []byte {
 
 // earlierLogs is a driver whose apps end together with Gocker. Their output is still there at the next start.
 type earlierLogs interface {
-	EarlierLogs(take func(id string, log io.Reader))
+	EarlierLogs(ctx context.Context, take func(id, appID, deploymentID string, log io.Reader))
 }
 
-func (s *Service) keepEarlier(ctx context.Context) {
+func (s *Service) keepEarlier() {
 	drv, ok := s.o.Drivers.Get(core.DriverProcess).(earlierLogs)
 	if !ok {
 		return
 	}
-	drv.EarlierLogs(func(id string, log io.Reader) {
-		var appID, deployment string
-		if s.st.DB.QueryRowContext(ctx, `SELECT app_id, id FROM deployments WHERE instance_id=?`, id).Scan(&appID, &deployment) != nil {
-			return // nobody knows it any more
-		}
+	ctx := context.WithoutCancel(s.base) // the driver stops between two of them
+	drv.EarlierLogs(s.base, func(id, appID, deployment string, log io.Reader) {
 		app, err := s.st.App(ctx, appID)
 		if err == nil {
 			err = s.saveOutput(ctx, app, deployment, id, log)
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			slog.Warn("output from before the last start not kept", "app", appID, "err", err)
 		}
 	})
+}
+
+// tidyOutput deletes files that were not finished when Gocker ended.
+func (s *Service) tidyOutput() {
+	half, _ := filepath.Glob(filepath.Join(s.outputDir("*"), "new-*"))
+	for _, f := range half {
+		os.Remove(f)
+	}
 }
 
 func (s *Service) dropOutput(appID string) {
@@ -284,6 +294,7 @@ type logSearch struct {
 	from, to time.Time
 	limit    int
 	hits     []foundLine
+	size     int // of their text
 	more     bool
 }
 
@@ -296,15 +307,21 @@ func (q *logSearch) add(version int, l outLine) {
 	if !l.at.IsZero() {
 		at = l.at.UnixMilli()
 	}
-	if q.hits = append(q.hits, foundLine{at, version, l.text}); len(q.hits) >= 2*q.limit {
+	q.hits = append(q.hits, foundLine{at, version, l.text})
+	if q.size += len(l.text); len(q.hits) >= 2*q.limit || q.size >= 2*foundText {
 		q.cut()
 	}
 }
 
 func (q *logSearch) cut() {
 	slices.SortStableFunc(q.hits, func(a, b foundLine) int { return cmp.Compare(a.At, b.At) })
-	if n := len(q.hits) - q.limit; n > 0 {
-		q.hits, q.more = slices.Delete(q.hits, 0, n), true
+	q.size = 0
+	for i, l := range slices.Backward(q.hits) {
+		if q.size += len(l.Line); len(q.hits)-i > q.limit || q.size > foundText {
+			q.size -= len(l.Line)
+			q.hits, q.more = slices.Delete(q.hits, 0, i+1), true
+			break
+		}
 	}
 }
 
@@ -400,16 +417,19 @@ func (s *Service) findLines(ctx context.Context, app core.App, q *logSearch) (mi
 	if !compose {
 		files = s.oldOutputs(app.ID)
 	}
-	for _, f := range files {
+	for _, f := range slices.Backward(files) {
 		if read[f.mark] || f.last.Before(q.from) {
 			continue
+		}
+		if ctx.Err() != nil {
+			return true, nil // the newest are there
 		}
 		if err := s.readKept(app.ID, f, func(l outLine) { q.add(numbers[f.deployment], l) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("kept output not read", "app", app.ID, "file", f.name, "err", err)
 			missing = true
 		}
 	}
-	return missing, ctx.Err()
+	return missing, nil
 }
 
 func (s *Service) readKept(appID string, o oldOutput, emit func(outLine)) error {
