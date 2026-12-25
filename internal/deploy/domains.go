@@ -134,7 +134,7 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, w
 	}
 	admin := p.Can(core.CapSettings)
 	d, err := s.give(ctx, p, app, want, replace && admin)
-	if !admin && errors.Is(err, errLeadsAway) {
+	if !admin && isCode(err, "record_exists") {
 		err = errLeadsElsewhere.With(err)
 	}
 	return d, err
@@ -144,7 +144,8 @@ func (s *Service) give(ctx context.Context, p *core.Principal, app core.App, wan
 	d, err := s.newDomain(ctx, app, want)
 	if err == nil && d.Via != "" {
 		if err = s.lead(ctx, app, d, replace); err != nil {
-			if !errors.Is(err, errLeadsAway) { // it broke off, so something may be there
+			if !isCode(err, "record_exists") { // it broke off, so something may be there
+				s.noteLeaving([]core.Domain{d})
 				defer s.leadNoLonger([]core.Domain{d})
 			}
 			err = errors.Join(err, s.st.DeleteDomain(context.WithoutCancel(ctx), app.ID, d.ID))
@@ -258,6 +259,7 @@ func (s *Service) deleteDomain(c *gin.Context) {
 	ctx := c.Request.Context()
 	d, err := s.domain(ctx, app, c.Param("domainId"))
 	if err == nil {
+		s.noteLeaving([]core.Domain{d})
 		err = s.st.DeleteDomain(ctx, app.ID, d.ID)
 	}
 	if err != nil {

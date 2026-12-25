@@ -63,6 +63,7 @@ type exoServer struct {
 	zone, state string
 	asked       int
 	body        exoCreate
+	snapshots   []exoMap
 }
 
 type exoOp struct {
@@ -509,7 +510,7 @@ func (c *exoscaleCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *exoServer) show(id string) exoMap {
-	out := exoMap{"id": id, "name": s.body.Name, "state": s.state, "labels": s.body.Labels, "instance-type": exoMap{"id": s.body.TypeRef.ID}, "created-at": "2026-12-25T10:00:00Z"}
+	out := exoMap{"id": id, "name": s.body.Name, "state": s.state, "labels": s.body.Labels, "instance-type": exoMap{"id": s.body.TypeRef.ID}, "created-at": "2026-12-25T10:00:00Z", "snapshots": s.snapshots}
 	if s.state == "running" {
 		out["public-ip"] = "198.51.100.7"
 	}
@@ -756,6 +757,31 @@ func TestExoscaleRemoveGoesOn(t *testing.T) {
 	}
 	if left := append(copied.costs(), copied.free()...); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// "Snapshots are strongly tied to your instance: if you delete your instance, the snapshots will be deleted as well."
+func TestExoscaleKeepsSnapshots(t *testing.T) {
+	copied, c := exoscaleOpen(t)
+	m, err := c.create(t.Context(), exoscaleTrial.wish(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range copied.servers {
+		s.snapshots = []exoMap{{"id": "8d4f0f4e"}, {"id": "9a6c1b2d"}}
+	}
+	had := append(copied.costs(), copied.free()...)
+	if err := c.remove(t.Context(), m.ID); exoCode(err) != "server_has_snapshots" || !strings.Contains(err.Error(), "2") {
+		t.Fatalf("%v", err)
+	}
+	if left := append(copied.costs(), copied.free()...); !slices.Equal(left, had) {
+		t.Errorf("left %v, want %v", left, had)
+	}
+	for _, s := range copied.servers {
+		s.snapshots = nil
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(copied.costs()) > 0 {
+		t.Errorf("%v, still costs money: %v", err, copied.costs())
 	}
 }
 

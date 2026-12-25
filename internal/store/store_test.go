@@ -185,6 +185,9 @@ func TestDoors(t *testing.T) {
 	if err := add("door_3", "port", 20022, nil); !IsUnique(err) {
 		t.Errorf("two doors with one number: %v", err)
 	}
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO tunnel_own (server_id, endpoint, port) VALUES ('srv_1', 'a.example.com', 51820)`); err != nil {
+		t.Error(err)
+	}
 	if err := s.DeleteApp(ctx, "app_1"); err != nil {
 		t.Fatal(err)
 	}

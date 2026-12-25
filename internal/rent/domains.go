@@ -500,21 +500,20 @@ func (d *Domains) needed(ctx context.Context, e entry) (yes bool, err error) {
 	return yes, err
 }
 
-// sweep takes away the texts no certificate waits for any more, such as those from before Gocker was killed, and the
-// addresses of names whose app went while the company was away. It tells whether some are left.
+// sweep takes away the texts no certificate waits for any more, such as those from before Gocker was killed. It tells
+// whether some are left. Which names are gone is known to internal/deploy, which calls Forget until it works.
 func (d *Domains) sweep(ctx context.Context) (left bool) {
-	all, err := d.entries(ctx, `1=1`)
+	all, err := d.entries(ctx, `type='TXT'`)
 	if err != nil {
-		slog.Warn("our DNS records cannot be read", "err", err)
+		slog.Warn("the records for certificates cannot be read", "err", err)
 		return true
 	}
 	for _, e := range all {
-		needed, err := d.needed(ctx, e)
-		if err == nil && !needed {
-			err = d.take(ctx, e)
+		if d.waits(e.account, e.record) > 0 {
+			continue
 		}
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("a DNS record that nobody needs is still there", "name", e.Name, "type", e.Type, "err", err)
+		if err := d.take(ctx, e); err != nil && ctx.Err() == nil {
+			slog.Warn("a record for a certificate is still there", "name", e.Name, "err", err)
 			left = true
 		}
 	}

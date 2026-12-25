@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -91,6 +93,10 @@ var textNotStarted = core.T(
 
 // Restart implements core.Deployer. A stopped app is started.
 func (s *Service) Restart(ctx context.Context, appID string) error {
+	ctx, err := s.fetch(ctx, appID)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
 		if s.held(app.ID) {
 			return errHeld
@@ -117,6 +123,10 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 
 // Start implements core.Deployer.
 func (s *Service) Start(ctx context.Context, appID string) error {
+	ctx, err := s.fetch(ctx, appID)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
 		if s.held(app.ID) {
 			return errHeld
@@ -337,7 +347,10 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 
 // revive starts the stopped instance of a version, or makes a new one from its artifact when that is gone.
 func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment, vols []core.Volume) (core.Instance, error) {
-	inst, err := drv.StartExisting(ctx, cur.InstanceID)
+	inst, err := core.Instance{}, error(core.ErrNotFound)
+	if !s.isUnlaid(app.ID) {
+		inst, err = drv.StartExisting(ctx, cur.InstanceID)
+	}
 	if err != nil {
 		// Of several containers some may be missing; then the stored version brings them back.
 		there, lerr := s.find(ctx, drv, cur.InstanceID)
@@ -354,8 +367,94 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 		if inst, err = s.launch(ctx, drv, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}); err != nil {
 			return inst, err
 		}
+		s.setUnlaid(ctx, app.ID, false)
 	}
 	return inst, nil
+}
+
+// fetch downloads the image of the live version again when somebody cleaned it away. That may take far longer than a
+// start, so it comes before the time for that begins to run, and before anything is stopped.
+func (s *Service) fetch(ctx context.Context, appID string) (context.Context, error) {
+	app, err := s.st.App(ctx, appID)
+	if err != nil || app.CurrentID == "" || app.HasCode() || app.Driver != core.DriverDocker {
+		return ctx, err
+	}
+	cur, err := s.st.Deployment(ctx, app.CurrentID)
+	if err != nil {
+		return ctx, err
+	}
+	drv := s.o.Drivers.Get(app.Place())
+	m, ok := drv.(mover)
+	if !ok {
+		return ctx, nil
+	}
+	ask, stop := context.WithTimeout(ctx, s.tm.ask)
+	defer stop()
+	if inst, err := s.find(ask, drv, cur.InstanceID); err != nil || inst != nil {
+		return ctx, nil // it needs no image, or starting it says what is wrong
+	}
+	if has, err := m.HasImage(ask, cur.Artifact); err != nil || has {
+		return ctx, nil
+	}
+	ctx = context.WithoutCancel(ctx) // the app starts even when the browser goes away meanwhile
+	pull, cancel := context.WithTimeout(ctx, s.tm.build)
+	defer cancel()
+	defer context.AfterFunc(s.base, cancel)()
+	_, err = drv.Pull(pull, cur.Artifact, io.Discard)
+	return ctx, err
+}
+
+// The containers of a compose app are changed in place and do not say which version they are from. When Gocker ends in
+// the middle of that, they may be from one that never went live. Then the live version has to be laid over them.
+
+const keyUnlaid = "deploy.unlaid:" // + app ID
+
+func (s *Service) isUnlaid(appID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unlaid[appID]
+}
+
+func (s *Service) setUnlaid(ctx context.Context, appID string, on bool) {
+	s.mu.Lock()
+	was := s.unlaid[appID]
+	if on {
+		s.unlaid[appID] = true
+	} else {
+		delete(s.unlaid, appID)
+	}
+	s.mu.Unlock()
+	if was == on {
+		return
+	}
+	err := error(nil)
+	if on {
+		err = s.st.SetSetting(ctx, keyUnlaid+appID, true)
+	} else {
+		_, err = s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, keyUnlaid+appID)
+	}
+	if err != nil {
+		slog.Warn("note about the containers of an app not saved", "app", appID, "err", err)
+	}
+}
+
+// noteUnlaid is for a version that was being started when Gocker ended.
+func (s *Service) noteUnlaid(ctx context.Context, d core.Deployment) error {
+	app, err := s.st.App(ctx, d.AppID)
+	if err == nil && app.Driver == core.DriverCompose && app.CurrentID != "" && d.ServerID == app.ServerID {
+		s.setUnlaid(ctx, app.ID, true)
+	}
+	return err
+}
+
+func (s *Service) readUnlaid(ctx context.Context) error {
+	keys, err := s.ids(ctx, `SELECT key FROM settings WHERE key LIKE ?`, keyUnlaid+"%")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range keys {
+		s.unlaid[strings.TrimPrefix(k, keyUnlaid)] = true
+	}
+	return err
 }
 
 // remember saves where a version runs now.
@@ -402,11 +501,18 @@ func (s *Service) retire(drv core.Driver, id string) {
 // Delete removes an app: a deployment on its way is canceled, then instances, stored versions and routes go.
 // Stored data goes only with withData.
 func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error {
+	_, err := s.deleteFrom(ctx, app, withData, false)
+	return err
+}
+
+// deleteFrom does that. gone: when the server of the app does not answer, the app is forgotten all the same. later are
+// the servers on which something of it goes as soon as they answer again.
+func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone bool) (later []string, err error) {
 	l := s.lane(app.ID)
 	s.mu.Lock()
 	if l.deleted {
 		s.mu.Unlock()
-		return core.ErrNotFound
+		return nil, core.ErrNotFound
 	}
 	l.deleted = true // from here on no new deployment gets in
 	waiting, running := l.waiting, l.running
@@ -434,30 +540,48 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		select {
 		case <-running.done:
 		case <-wait.Done():
-			return errBusy.With(wait.Err())
+			return nil, errBusy.With(wait.Err())
 		}
 	}
 	if err := s.acquire(wait, l); err != nil {
-		return errBusy.With(err)
+		return nil, errBusy.With(err)
 	}
 	defer s.release(l)
-	if err := s.removeAll(ctx, app, withData); err != nil {
-		return err
+	err = s.removeAll(ctx, app, withData)
+	if err != nil && gone && app.ServerID != "" {
+		if !s.canAsk(ctx, app.Place()) {
+			err = nil
+			if app.Compose.Project == "" { // else it goes on without us
+				later = append(later, app.ServerID)
+			}
+		}
 	}
-	var left []string
+	if err != nil {
+		return nil, err
+	}
+	if withData {
+		later = append(later, s.dropLeft(ctx, app.ID)...)
+	}
 	if app.Driver == core.DriverDocker {
-		left = s.removeAway(ctx, app)
+		later = append(later, s.removeAway(ctx, app)...)
 	}
 	logs, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=?`, app.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names, err := s.st.Domains(ctx, app.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	slices.Sort(later)
+	later = slices.Compact(later)
+	if _, err := s.st.DB.ExecContext(ctx, `UPDATE left_behind SET driver=?, drop_data=0 WHERE app_id=?`, app.Driver, app.ID); err != nil {
+		return nil, err
+	}
+	s.noteGone(ctx, app, later, withData) // first: nobody could tell any more afterwards
+	s.noteLeaving(names)
 	if err := s.st.DeleteApp(ctx, app.ID); err != nil {
-		return err
+		return nil, err
 	}
 	done = true
 	s.endShare(app.ID)
@@ -465,7 +589,6 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		s.removeLog(id)
 	}
 	s.forgetApp(ctx, app.ID)
-	s.noteGone(ctx, app.ID, left)
 	s.mu.Lock()
 	delete(s.lanes, app.ID)
 	delete(s.looks, app.ID)
@@ -476,7 +599,16 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		s.o.Code.TidyUploads(ctx)
 	}
 	s.tell(app, stateDeleted, nil) // open lists drop it
-	return nil
+	return later, nil
+}
+
+// canAsk tells whether a machine can be asked what runs there.
+func (s *Service) canAsk(ctx context.Context, place string) bool {
+	drv, err := s.driver(ctx, place)
+	if err == nil {
+		_, err = s.list(ctx, drv)
+	}
+	return err == nil
 }
 
 // removeAll takes away what the driver holds for an app.
@@ -545,9 +677,6 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 	}
 	for _, a := range artifacts {
 		s.dropArtifact(ctx, drv, app.ID, app.ServerID, a)
-	}
-	if withData {
-		s.dropLeft(ctx, app.ID)
 	}
 	return nil
 }

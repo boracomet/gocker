@@ -53,6 +53,7 @@ type Options struct {
 // timing holds every waiting time in one place, so tests can shorten them.
 type timing struct {
 	health     time.Duration // a new version must answer within this time
+	slow       time.Duration // the same while it runs and nothing answers yet
 	healthTick time.Duration
 	settle     time.Duration // an app without a port is fine when it survives this long
 	drain      time.Duration // the old version finishes its requests
@@ -62,6 +63,7 @@ type timing struct {
 	steady     time.Duration // without a crash for this long, an incident is over
 	build      time.Duration // longest build or download
 	before     time.Duration // longest command before a new version
+	again      time.Duration // before a version that failed for a passing reason is tried once more
 
 	// An engine can take a request and never answer. No app may wait for that without end.
 	ask    time.Duration // the driver tells what runs
@@ -100,6 +102,7 @@ type Service struct {
 
 	saving   sync.Mutex // one change of settings at a time, so that none undoes another
 	domainMu sync.Mutex // the same for the status of domains
+	leading  sync.Mutex // and for DNS records
 
 	mu       sync.Mutex
 	closed   bool
@@ -111,6 +114,7 @@ type Service struct {
 	quiets   map[string]*quiet          // machines whose apps cannot be looked after, only for reconcile
 	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
+	unlaid   map[string]bool            // compose apps whose containers may be from a version that never went live
 
 	looks    map[string]look // what the last look at the change requests of an app found
 	lookSoon chan struct{}   // look at them now
@@ -135,11 +139,11 @@ func New(o Options) *Service {
 	s := &Service{
 		o: o, st: o.Store, now: time.Now, readLock: readLock,
 		tm: timing{
-			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
+			health: 90 * time.Second, slow: 10 * time.Minute, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
-			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour,
+			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour, again: time.Minute,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
-			logLook: 10 * time.Second, sortOut: 45 * time.Second, tidy: 15 * time.Second,
+			logLook: 10 * time.Second, sortOut: 90 * time.Second, tidy: 15 * time.Second,
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),
@@ -149,6 +153,7 @@ func New(o Options) *Service {
 		quiets:   map[string]*quiet{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
+		unlaid:   map[string]bool{},
 		soon:     make(chan struct{}, 1),
 		looks:    map[string]look{},
 		lookSoon: make(chan struct{}, 1),
@@ -193,7 +198,8 @@ func (s *Service) Run(ctx context.Context) {
 	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	thawed, locks := time.Time{}, s.now().Add(locksFirst-locksEvery)
+	thawed, named, locks := time.Time{}, s.now(), s.now().Add(locksFirst-locksEvery)
+	s.spawn(s.leadDue)
 	for {
 		select {
 		case <-ctx.Done():
@@ -207,6 +213,10 @@ func (s *Service) Run(ctx context.Context) {
 					locks = now
 					s.spawn(s.checkLocks)
 				}
+			}
+			if now := s.now(); now.Sub(named).Abs() >= roamTime {
+				named = now
+				s.spawn(func() { s.leadDue(); s.lookAtNames() })
 			}
 		case <-s.soon:
 			s.reconcile(ctx)
@@ -293,6 +303,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/move", httpx.Need(core.CapAppsCreate), s.moveApp)
 	api.GET("/apps/:id/left", s.getLeft)
 	api.DELETE("/apps/:id/left", s.o.Confirm, s.deleteLeft)
+	api.GET("/kept", httpx.Need(core.CapAll), s.listKept)
+	api.DELETE("/kept/:id", httpx.Need(core.CapAll), s.o.Confirm, s.deleteKept)
+	api.POST("/kept/:id/use", httpx.Need(core.CapAll), s.o.Confirm, s.useKept)
 	api.GET("/apps/:id/deployments", s.appDeployments)
 	api.GET("/apps/:id/logs", s.appLogs)
 	api.GET("/apps/:id/domains", s.listDomains)

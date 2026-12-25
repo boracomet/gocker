@@ -60,7 +60,9 @@ const sure = (o, title, button, text, act) => dialog(title, (close) => form({ da
 async function erase(o, who, changed) {
   const title = t('Delete {0} at {1}?', '{1} şirketindeki {0} silinsin mi?', o.name, who), button = t('Delete', 'Sil'), act = (body) => del('/rent/orders/' + o.id, { body });
   if (o.address) {
-    if (!await sure(o, title, button, h('p', null, t('The server is deleted with everything on it. After that it costs nothing any more. This cannot be undone.', 'Sunucu, üzerindeki her şeyle birlikte silinir. Ondan sonra ücret işlemez. Bu geri alınamaz.')), act)) return;
+    if (!await sure(o, title, button, [
+      h('p', null, t('The server and everything on it are deleted for good, and then it costs nothing any more. Backups that {0} made of it automatically may be deleted too.', 'Sunucu, üzerindeki her şeyle birlikte kalıcı olarak silinir ve ondan sonra ücret işlemez. {0} şirketinin ondan otomatik olarak aldığı yedekler de silinebilir.', who)),
+      h('p', null, t('What somebody added by hand at {0} stays there and goes on costing money, such as snapshots, extra disks and reserved addresses.', '{0} şirketinde elle eklenenler orada kalır ve ücretlendirilmeye devam eder: örneğin anlık görüntüler (snapshot), ek diskler ve ayrılmış adresler.', who))], act)) return;
   } else {
     if (!await confirm(title, t('Whatever {0} has opened for it so far is deleted too, so that it costs nothing.', '{0} bunun için şimdiye kadar ne açtıysa o da silinir, böylece ücret işlemez.', who), button, { danger: true })) return;
     await act({ name: o.name });
@@ -117,7 +119,7 @@ export function watch(signal, r, draw) {
 // leave is the last card on the page of a server that was opened here: there are two ways to get rid of it.
 export const leave = (r, o, busy, takeOut) => h('section', { class: 'card flush' }, h('h2', null, t('Remove this server', 'Bu sunucuyu kaldır')), h('div', { class: 'list' },
   busy && h('p', { class: 'muted' }, t('Move or delete its apps first.', 'Önce uygulamalarını taşıyın ya da silin.')),
-  [[t('Delete it at {0}', '{0} şirketinde sil', whose(r, o)), t('With everything on it. After that it costs nothing any more. This cannot be undone.', 'Üzerindeki her şeyle birlikte. Ondan sonra ücret işlemez. Bu geri alınamaz.'), btn(t('Delete', 'Sil'), () => erase(o, whose(r, o), () => go('/servers')), { kind: 'danger', disabled: busy })],
+  [[t('Delete it at {0}', '{0} şirketinde sil', whose(r, o)), t('With everything on it. You are asked once more before that.', 'Üzerindeki her şeyle birlikte. Silinmeden önce size bir kez daha sorulur.'), btn(t('Delete', 'Sil'), () => erase(o, whose(r, o), () => go('/servers')), { kind: 'danger', disabled: busy })],
     [t('Only take it out of Gocker', 'Yalnızca Gocker’dan çıkar'), t('It stays at {0} with everything on it and goes on costing {1} a month there.', 'Üzerindeki her şeyle {0} şirketinde kalır ve orada ayda {1} tutmaya devam eder.', whose(r, o), price(o)), btn(t('Take it out', 'Çıkar'), takeOut, { disabled: busy })],
   ].map(([title, text, button]) => h('div', null, h('div', { class: 'grow' }, h('strong', null, title), h('div', { class: 'small muted' }, text)), button))));
 

@@ -436,39 +436,52 @@ func (s *Service) dropImages(app core.App, server, keep string) {
 	}
 }
 
-// A machine that is away while an app is deleted still runs its copies when it comes back. So that is written down.
+// A machine that is away while an app is deleted still has it when it comes back. So that is written down.
 
-func (s *Service) noteGone(ctx context.Context, appID string, servers []string) {
+func (s *Service) noteGone(ctx context.Context, app core.App, servers []string, data bool) {
 	for _, server := range servers {
-		if err := s.noteLeft(ctx, appID, server); err != nil {
-			slog.Error("copies of a deleted app on a machine that is away not noted", "app", appID, "server", server, "err", err)
+		_, err := s.st.DB.ExecContext(ctx, `INSERT INTO left_behind (app_id, server_id, at, driver, drop_data) VALUES (?,?,?,?,?)
+			ON CONFLICT (app_id, server_id) DO UPDATE SET driver=excluded.driver, drop_data=excluded.drop_data`, app.ID, server, core.Now(), app.Driver, data)
+		if err != nil {
+			slog.Error("a deleted app on a machine that is away not noted", "app", app.ID, "server", server, "err", err)
 		}
 	}
 }
 
-// goneApps lists the deleted apps that may still run somewhere, by server.
-func (s *Service) goneApps(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id, server_id FROM left_behind WHERE app_id NOT IN (SELECT id FROM apps)`)
+// goneApp is a deleted app of which something may be left on a server.
+type goneApp struct {
+	id, server, driver string
+	data               bool // its data goes too
+}
+
+func (g goneApp) place() string { return core.Place(g.driver, g.server) }
+
+func (s *Service) goneApps(ctx context.Context) ([]goneApp, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id, server_id, driver, drop_data FROM left_behind WHERE app_id NOT IN (SELECT id FROM apps)`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string][]string{}
+	var out []goneApp
 	for rows.Next() {
-		var app, server string
-		if err := rows.Scan(&app, &server); err != nil {
+		var g goneApp
+		if err := rows.Scan(&g.id, &g.server, &g.driver, &g.data); err != nil {
 			return nil, err
 		}
-		if s.o.Drivers.Get(core.Place(core.DriverDocker, server)) == nil {
-			continue
+		if s.o.Drivers.Get(g.place()) != nil {
+			out = append(out, g)
 		}
-		out[server] = append(out[server], app)
 	}
 	return out, rows.Err()
 }
 
-// endGone ends the copies of a deleted app, now that their machine answers again.
-func (s *Service) endGone(ctx context.Context, drv core.Driver, appID, server string, found []core.Instance) {
+// ender is a driver that has to be told which app is gone, because it lists only those in the panel.
+type ender interface {
+	EndGone(ctx context.Context, appID string, data bool) error
+}
+
+// endGone ends what is left of a deleted app, now that its machine answers again.
+func (s *Service) endGone(ctx context.Context, drv core.Driver, g goneApp, found []core.Instance) {
 	for _, in := range found {
 		s.mu.Lock()
 		ending := s.draining[in.ID]
@@ -480,8 +493,65 @@ func (s *Service) endGone(ctx context.Context, drv core.Driver, appID, server st
 	if len(found) > 0 {
 		return // the next look tells whether that worked
 	}
-	if err := s.forgetLeft(ctx, appID, server); err != nil {
-		slog.Warn("note about a deleted app not removed", "app", appID, "err", err)
+	key := g.id + "@" + g.server
+	s.mu.Lock()
+	ending := s.draining[key]
+	s.draining[key] = true
+	s.mu.Unlock()
+	if ending {
+		return
+	}
+	end := func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.draining, key)
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(s.base, s.tm.prune+s.tm.remove)
+		defer cancel()
+		var err error
+		if e, ok := drv.(ender); ok {
+			err = e.EndGone(ctx, g.id, g.data)
+		} else if g.data {
+			err = s.dropData(ctx, drv, g.id, g.server)
+		}
+		if err == nil {
+			err = forgetLeft(ctx, s.st.DB, g.id, g.server)
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("what a deleted app left behind not removed, trying again later", "app", g.id, "server", s.serverName(g.server), "err", err)
+		}
+	}
+	if !s.spawn(end) {
+		s.mu.Lock()
+		delete(s.draining, key)
+		s.mu.Unlock()
+	}
+}
+
+// endStray removes what a compose app left on a machine from which it moved away. Its containers would start again with
+// that machine and work on old data.
+func (s *Service) endStray(app core.App, gen int, home, there core.Driver, server string) {
+	l := s.lane(app.ID)
+	if !s.takeOver(l, gen) {
+		return
+	}
+	defer s.release(l)
+	ctx, cancel := context.WithTimeout(s.base, s.allowance(app))
+	defer cancel()
+	a, ok := home.(mover)
+	b, ok2 := there.(mover)
+	if !ok || !ok2 {
+		return
+	}
+	here, err := a.Machine(ctx)
+	is, err2 := b.Machine(ctx)
+	if err != nil || err2 != nil || here.ID == "" || is.ID == "" || here.ID == is.ID {
+		return // two addresses can lead to one machine: then this is the app itself
+	}
+	_ = s.halt(ctx, there, app.ID, s.tm.dataGrace) // it is removed either way
+	if err := s.take(ctx, there, app.ID); err != nil {
+		slog.Warn("leftover not removed, trying again later", "app", app.ID, "server", s.serverName(server), "err", err)
 	}
 }
 

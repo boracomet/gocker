@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // ionos is built from https://api.ionos.com/docs/cloud/v6 (Cloud API) and https://api.ionos.com/docs/billing/v3 (prices).
@@ -34,8 +34,8 @@ var ionos = &kind{
 			"“TTL” altında token'ın ne kadar süre geçerli olacağını seçin (en fazla 365 gün) ve “Generate Token” düğmesine tıklayın."),
 		core.T("Copy the “Token Value” right away and paste it here.", "“Token Value” değerini hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("IONOS bills by the hour; the price of a month is that of 730 hours, with the disk and the address. A suspended server costs the same. Outgoing traffic beyond the free amount in the price list of IONOS costs extra. The address stays as long as you do not suspend the server or remove its network card there. Every server gets a data center of its own at IONOS, which is deleted together with the server. So put no other servers or disks into it. Snapshots and reserved IP blocks that you made there yourself stay and go on costing money. A token ends after a year at the latest: put a new one here before that.",
-		"IONOS saatlik ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Askıya alınan (suspend) sunucu da aynı ücrete tabidir. IONOS fiyat listesindeki ücretsiz miktarı aşan giden trafik ayrıca ücretlidir. Orada sunucuyu askıya almadığınız ve ağ kartını kaldırmadığınız sürece adres aynı kalır. IONOS'ta her sunucu için ayrı bir veri merkezi (data center) açılır ve sunucuyla birlikte silinir. Bu yüzden içine başka sunucu ya da disk koymayın. Orada kendiniz oluşturduğunuz anlık görüntüler (snapshot) ve ayrılmış IP blokları kalır ve ücretlendirilmeye devam eder. Token en geç bir yıl sonra sona erer: ondan önce buraya yenisini girin."),
+	Note: core.T("IONOS bills by the hour; the price of a month is that of 730 hours, with the disk and the address. A suspended server costs the same. Outgoing traffic beyond the free amount in the price list of IONOS costs extra. The address stays as long as you do not suspend the server or remove its network card there. Every server gets a data center of its own at IONOS, which is deleted together with the server. So put no other servers or disks into it: as long as there are any, Gocker deletes nothing and tells you what to do. Snapshots and reserved IP blocks that you made there yourself stay and go on costing money. A token ends after a year at the latest: put a new one here before that.",
+		"IONOS saatlik ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Askıya alınan (suspend) sunucu da aynı ücrete tabidir. IONOS fiyat listesindeki ücretsiz miktarı aşan giden trafik ayrıca ücretlidir. Orada sunucuyu askıya almadığınız ve ağ kartını kaldırmadığınız sürece adres aynı kalır. IONOS'ta her sunucu için ayrı bir veri merkezi (data center) açılır ve sunucuyla birlikte silinir. Bu yüzden içine başka sunucu ya da disk koymayın: bunlardan biri olduğu sürece Gocker hiçbir şeyi silmez ve ne yapmanız gerektiğini söyler. Orada kendiniz oluşturduğunuz anlık görüntüler (snapshot) ve ayrılmış IP blokları kalır ve ücretlendirilmeye devam eder. Token en geç bir yıl sonra sona erer: ondan önce buraya yenisini girin."),
 	Net:  true,
 	Base: "https://api.ionos.com",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -98,12 +98,14 @@ type ionosWhole struct {
 	}
 }
 
-// split tells our server, whose disk is named after the mark, from what others put into its data center.
+// split tells our server, whose disk is named after the mark, from what others put into its data center. A second disk on
+// our server is theirs too.
 func (d ionosWhole) split(mark string) (ours *ionosServer, others bool) {
 	e, disks := d.Entities, 0
+	marked := func(v ionosItem[struct{ Name string }]) bool { return v.Properties.Name == mark }
 	for i, s := range e.Servers.Items {
-		if has := s.Entities.Volumes.Items; slices.ContainsFunc(has, func(v ionosItem[struct{ Name string }]) bool { return v.Properties.Name == mark }) {
-			ours, disks = &e.Servers.Items[i], len(has)
+		if has := s.Entities.Volumes.Items; slices.ContainsFunc(has, marked) {
+			ours, disks, others = &e.Servers.Items[i], 1, others || len(has) > 1
 		} else {
 			others = true
 		}
@@ -195,7 +197,7 @@ func (c ionosAPI) check(ctx context.Context) error {
 	return err
 }
 
-var ionosNoWord = regexp.MustCompile(`[^a-z0-9]+`)
+var ionosNoWord = lazyre.New(`[^a-z0-9]+`)
 
 func ionosWordsOf(s string) []string {
 	return strings.Fields(strings.ReplaceAll(ionosNoWord.ReplaceAllString(strings.ToLower(s), " ")+" ", "cubes ", "cube "))
@@ -287,7 +289,7 @@ func (i ionosSystem) at(place string) bool {
 	return i.location == place || i.location == ionosMetro(place)
 }
 
-var ionosSystemName = regexp.MustCompile(`(?i)^(ubuntu|debian)[-: ](\d+(?:\.\d+)*)(?:[-_ ]|$)`)
+var ionosSystemName = lazyre.New(`(?i)^(ubuntu|debian)[-: ](\d+(?:\.\d+)*)(?:[-_ ]|$)`)
 
 // images lists what a server can start with and that runs our script, the newest first.
 func (c ionosAPI) images(ctx context.Context) ([]ionosSystem, error) {
@@ -540,8 +542,8 @@ func (c ionosAPI) remove(ctx context.Context, id string) error {
 		return err
 	}
 	if _, others := d.split(mark); others {
-		return core.Conflict("company_shared", core.Tf("Other servers, disks or load balancers are in the data center “%s” at IONOS, and they would be deleted too. Delete them there first, then try again.",
-			"IONOS'taki “%s” veri merkezinde başka sunucular, diskler ya da yük dengeleyiciler var ve onlar da silinirdi. Önce onları orada silin, sonra yeniden deneyin.", d.Properties.Name))
+		return core.Conflict("company_shared", core.Tf("Other servers, disks or load balancers are in the data center “%s” at IONOS, and they would be deleted too, so nothing was deleted. Take a snapshot there of the disks you want to keep, delete what does not belong to this server and try again.",
+			"IONOS'taki “%s” veri merkezinde başka sunucular, diskler ya da yük dengeleyiciler var ve onlar da silinirdi, bu yüzden hiçbir şey silinmedi. Saklamak istediğiniz disklerin orada anlık görüntüsünü (snapshot) alın, bu sunucuya ait olmayanları silin ve yeniden deneyin.", d.Properties.Name))
 	}
 	status := ""
 	if d.Metadata.State != "AVAILABLE" { // perhaps it is being deleted since an earlier try

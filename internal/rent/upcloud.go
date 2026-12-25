@@ -42,7 +42,7 @@ var upcloudKind = &kind{
 		core.T("Allowed IP ranges: enter the public address of the machine Gocker runs on. If that address changes from time to time, check Allow access from all IP addresses instead.", "Allowed IP ranges: Gocker'ın çalıştığı makinenin genel adresini girin. Bu adres zaman zaman değişiyorsa bunun yerine Allow access from all IP addresses kutusunu işaretleyin."),
 		core.T("Click Create API token and copy it right away.", "Create API token düğmesine tıklayın ve anahtarı hemen kopyalayın."),
 	},
-	Note: core.T("UpCloud takes the money from the balance of your account, which you fill up beforehand. When the balance is used up it shuts the servers down, and a month later it deletes them. In the free trial it deletes them when the trial ends, unless you have paid something in by then. The token can do everything your account there can do. Traffic costs nothing extra, but UpCloud may slow it down when you use far more than the plan includes. Backups you turn on there cost extra. A disk you attach there yourself is not deleted together with the server and goes on costing money.", "UpCloud ücreti, önceden yüklediğiniz hesap bakiyesinden düşer. Bakiye bittiğinde sunucuları kapatır, bir ay sonra da siler. Ücretsiz denemede, o zamana kadar ödeme yapmadıysanız deneme bitince sunucuları siler. Anahtar, oradaki hesabınızın yapabildiği her şeyi yapabilir. Trafik için ek ücret yoktur, ancak plana dahil olandan çok fazlasını kullanırsanız UpCloud hızı düşürebilir. Orada açtığınız yedekler ek ücretlidir. Orada kendiniz bağladığınız bir disk sunucuyla birlikte silinmez ve ücretlendirilmeye devam eder."),
+	Note: core.T("UpCloud takes the money from the balance of your account, which you fill up beforehand. When the balance is used up it shuts the servers down, and a month later it deletes them. In the free trial it deletes them when the trial ends, unless you have paid something in by then. The token can do everything your account there can do. Traffic costs nothing extra, but UpCloud may slow it down when you use far more than the plan includes. Backups you turn on there cost extra. Backups, and disks you attach there yourself, stay there when the server is deleted, and go on costing money.", "UpCloud ücreti, önceden yüklediğiniz hesap bakiyesinden düşer. Bakiye bittiğinde sunucuları kapatır, bir ay sonra da siler. Ücretsiz denemede, o zamana kadar ödeme yapmadıysanız deneme bitince sunucuları siler. Anahtar, oradaki hesabınızın yapabildiği her şeyi yapabilir. Trafik için ek ücret yoktur, ancak plana dahil olandan çok fazlasını kullanırsanız UpCloud hızı düşürebilir. Orada açtığınız yedekler ek ücretlidir. Yedekler ve orada kendiniz bağladığınız diskler sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		return &upcloud{wire{name: "UpCloud", base: base + "/1.3", http: c, sign: bearer(strings.TrimSpace(k["token"])), words: upcloudWords, means: upcloudMeans}}, nil
 	},
@@ -84,6 +84,7 @@ func upcloudMeans(status int, code, said string) *core.Error {
 type upcloudThing struct {
 	UUID      string        `json:"uuid"`
 	Title     string        `json:"title"`
+	Type      string        `json:"type"`
 	State     string        `json:"state"`
 	Access    string        `json:"access"`
 	Template  string        `json:"template_type"`
@@ -431,7 +432,7 @@ func (u *upcloud) remove(ctx context.Context, id string) error {
 		case x.State == "stopped" && other >= 0:
 			err = u.do(ctx, http.MethodPost, path+"/storage/detach", nil, m{"storage_device": m{"address": x.Devices.List[other].Address}}, nil)
 		case x.State == "stopped":
-			err = u.do(ctx, http.MethodDelete, path, url.Values{"storages": {"1"}, "backups": {"delete"}}, nil, nil)
+			err = u.do(ctx, http.MethodDelete, path, url.Values{"storages": {"1"}, "backups": {"keep"}}, nil, nil)
 		}
 		if upcloudLater(err) {
 			err = nil
@@ -444,15 +445,17 @@ func (u *upcloud) remove(ctx context.Context, id string) error {
 	return u.sweep(ctx, mark)
 }
 
-// sweep deletes disks with the mark that no server holds any more, and their backups.
+// sweep deletes disks with the mark that no server holds any more. Backups are never ours, even if they should carry the
+// labels of their disk: the order turns them off, so a person wanted them.
 func (u *upcloud) sweep(ctx context.Context, mark string) error {
 	return until(ctx, func() (bool, error) {
 		left, err := u.list(ctx, "/storage/private", mark)
 		if err != nil {
 			return false, err
 		}
+		left = slices.DeleteFunc(left, func(x upcloudThing) bool { return x.Type == "backup" })
 		for _, x := range left {
-			err := u.do(ctx, http.MethodDelete, "/storage/"+url.PathEscape(x.UUID), url.Values{"backups": {"delete"}}, nil, nil)
+			err := u.do(ctx, http.MethodDelete, "/storage/"+url.PathEscape(x.UUID), url.Values{"backups": {"keep"}}, nil, nil)
 			if err != nil && !upcloudLater(err) {
 				return false, err
 			}

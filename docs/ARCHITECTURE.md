@@ -47,7 +47,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/sftp` | the files of a server through its SSH connection. What the server answers is not trusted: a name with `/` in it is refused |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
-| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard; doors through which devices in the tunnel reach the servers |
+| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard; doors through which devices in the tunnel reach the servers; a WireGuard tunnel of its own for a server |
 | `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage or in a folder over SFTP (`box.go`); opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
@@ -127,7 +127,7 @@ A name gets its certificate over port 80, or through a DNS record when the accou
 
 DNS records are made at Cloudflare (`internal/cloudflare`) or at another company through one of the accounts in `rent_accounts` (`internal/rent/domains.go`). `cmd/gocker/names.go` puts both together: a name goes to whoever has the longest domain it belongs to, and to Cloudflare when both have the same. At Cloudflare our records carry a comment. Other companies have nothing like that, so each record is written into `rent_records`, onto the disk, before it is made, and its row goes only after the company has deleted it. Only what stands there is changed or deleted without a question. A new address is added before the old one goes, and when something breaks off, Gocker goes back to what was there.
 
-The authority looks at a DNS record once and counts failures. So nobody calls it before all name servers of the domain show the record, asked directly and not through the resolver of this machine. Companies that publish every few minutes get up to 20 minutes for that, and a try for such a name 30; the other certificates do not wait for it. A name that can be proven over its ports too gives up on the record after six minutes and takes that way. When the authority does not see the record although we did not notice that, it goes on over the ports as well. A text that was left behind because Gocker was killed or the company was away is taken away at the next start, or ten minutes later and then at growing distances, and so is the address of a name whose app is gone. Which domains an account has is asked at most every six hours, and only while something uses them.
+The authority looks at a DNS record once and counts failures. So nobody calls it before all name servers of the domain show the record, asked directly and not through the resolver of this machine. Companies that publish every few minutes get up to 20 minutes for that, and a try for such a name 30; the other certificates do not wait for it. A name that can be proven over its ports too gives up on the record after six minutes and takes that way. When the authority does not see the record although we did not notice that, it goes on over the ports as well. A text that was left behind because Gocker was killed or the company was away is taken away at the next start, or ten minutes later and then at growing distances. The address of a name whose app is gone is removed the same way as records follow a move: `names_due` keeps the name until that has worked. Which domains an account has is asked at most every six hours, and only while something uses them.
 
 ## Several machines
 
@@ -147,7 +147,15 @@ Devices in the tunnel can reach the servers too, without a tunnel on the servers
 - **The panel does not answer there.** Browsers send a cookie to every port of an address, so the panel refuses these addresses as its name and never listens at them, also not with a wide list of networks.
 - Address and port are fixed. They stay when a standby takes over and when the panel moves to another computer. After a move the doors of the panel's own machine lead to the new computer, all others to the same machines as before.
 
-The /27 before the last one is kept free for tunnels that servers may get of their own.
+### A tunnel of its own for a server
+
+Doors hang on the panel's machine. A Linux server can therefore have a tunnel of its own beside them (`own.go`, `own_script.go`, `tunnel_own`). Its address comes from the /27 before the last one and has the same number as its doors. On a device it is one more `[Peer]` in the same tunnel, because a phone runs only one VPN at a time.
+
+- **One script** sets everything up and brings it up to date: it installs WireGuard, makes the interface `wg-gocker`, opens the port in ufw or firewalld and starts it through systemd or OpenRC. The interface is not called `gocker`, because a standby panel on that server needs that name. New devices come in without a restart.
+- **Keys:** the server makes its private key itself and never shows it. The preshared key of a device and a server is an HMAC of the device's own one, so nothing more is stored and no server learns the key of another.
+- **Where the panel is root there**, or may use sudo without a password, it runs the script itself whenever the devices are others than those in `applied`. Elsewhere it leaves the script in the home of its account (`~/.gocker/tunnel-<id>.sh`, only for that account, it deletes itself) and shows one line. It does not lie in `~/.gocker/<id>`, because containers see that folder. What the server has stands there in `/var/lib/gocker-tunnel/state`, without secrets.
+- **What a device knows** stands in `tunnel_peers.knows`. When the key, address or port of such a server changes, the panel says that the device needs a new code. A new code is a new key and a new address: with the old address a lost key would keep the rights of the device until the panel's tunnel was told.
+- **It ends when the panel comes to that server**, by a takeover or a move. Both tunnels would have a way to the same devices, so the steps there begin with ending the old one, and the script refuses a machine that has the panel's tunnel.
 
 ## Moving the panel
 

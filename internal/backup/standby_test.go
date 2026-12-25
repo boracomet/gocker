@@ -99,6 +99,9 @@ func (w *world) openDoors() {
 		w.exec(`INSERT INTO tunnel_places (server_id, place) VALUES (?, ?)`, id, i+1)
 		w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, name, created_by, created_at) VALUES (?, ?, 20022, ?, 'ssh', 'SSH', '', 1)`, "ssh"+strings.TrimPrefix(id, "srv"), i+1, id)
 	}
+	for _, id := range []string{"srv_far", "srv_near"} {
+		w.exec(`INSERT INTO tunnel_own (server_id, endpoint, port) VALUES (?, 'x.example.com', 51820)`, id)
+	}
 	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, name, host, target, created_by, created_at) VALUES ('db', 1, 25432, '', 'port', 'DB', '127.0.0.1', 5432, '', 1)`)
 	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, app_id, name, target, created_by, created_at) VALUES ('web', 1, 28080, '', 'app', 'app_web', 'Web', 8080, '', 1)`)
 }
@@ -107,7 +110,7 @@ func (w *world) openDoors() {
 func (w *world) doorsNow() string {
 	w.t.Helper()
 	var all []string
-	for _, q := range []string{`SELECT id || '@' || place || ':' || port, server_id FROM tunnel_doors ORDER BY id`, `SELECT 'place ' || place, server_id FROM tunnel_places ORDER BY place`} {
+	for _, q := range []string{`SELECT id || '@' || place || ':' || port, server_id FROM tunnel_doors ORDER BY id`, `SELECT 'place ' || place, server_id FROM tunnel_places ORDER BY place`, `SELECT 'own', server_id FROM tunnel_own ORDER BY server_id`} {
 		rows, err := w.st.DB.Query(q)
 		must(w.t, err)
 		for rows.Next() {
@@ -317,7 +320,7 @@ func TestStandby(t *testing.T) {
 	if host != "203.0.113.9" || key != "ssh-ed25519 AAAAold" || !direct || name == "" {
 		t.Errorf("the old machine is known as %s at %s with %s, direct %v", name, host, key, direct)
 	}
-	if got, want := strings.ReplaceAll(to.doorsNow(), old, "OLD"), "db@1:25432>OLD ssh@1:20022>OLD ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1>OLD place 2>srv_far place 3>"; got != want {
+	if got, want := strings.ReplaceAll(to.doorsNow(), old, "OLD"), "db@1:25432>OLD ssh@1:20022>OLD ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1>OLD place 2>srv_far place 3> own>srv_far"; got != want {
 		t.Errorf("doors:\n%s, want\n%s", got, want)
 	}
 	apps, err := to.st.Apps(t.Context())

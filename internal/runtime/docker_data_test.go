@@ -171,3 +171,49 @@ func TestNamesInTheArchiveOfAVolume(t *testing.T) {
 		}
 	}
 }
+
+// What a deleted app left behind can be found again, and nothing else is in that list.
+func TestStoredOfDeletedApps(t *testing.T) {
+	f := newFakeEngine(t)
+	d := f.driver("")
+	panel := panelOf(t, d)
+	for _, v := range [][2]string{{"app_1", "data"}, {"app_1", "cache"}, {"app_2", "data"}} {
+		f.volumes[volumeName(v[0], v[1])] = volumeLabels(panel, v[0], v[1])
+	}
+	f.volumes["somebody"] = labels{}
+	f.volumes[volumeName("app_3", "data")] = volumeLabels("another panel", "app_3", "data")
+	f.volumes["copied"] = volumeLabels(panel, "app_4", "data")
+	f.sizes = map[string]int64{volumeName("app_1", "data"): 42}
+	got, err := d.StoredOf(bg, func(id string) bool { return id == "app_2" })
+	if err != nil || len(got) != 1 || !slices.Equal(got["app_1"], []Stored{{"cache", -1}, {"data", 42}}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	f.forget()
+	if got, err = d.StoredOf(bg, func(string) bool { return true }); err != nil || len(got) != 0 || f.did("GET /system/df") {
+		t.Errorf("%+v, %v: the engine counts files for nothing", got, err)
+	}
+}
+
+// A compose app that the panel no longer has is removed from a machine that was away.
+func TestEndGoneComposeApp(t *testing.T) {
+	f := newFakeEngine(t)
+	d := f.driver("")
+	c := NewCompose(ComposeOptions{Docker: d, Dir: t.TempDir(), Store: &oneApp{}})
+	panel := panelOf(t, d)
+	part := func(app, project string) string {
+		return f.add(labels{labelPanel: panel, labelManaged: "true", labelApp: app, labelService: "db", labelProject: project})
+	}
+	gone, other := part("app_1", "gocker-one"), part("app_2", "gocker-two")
+	f.grouped = map[string]labels{"n1": {labelProject: "gocker-one"}, "n2": {labelProject: "gocker-two"}}
+	mine, theirs := volumeName("app_1", "data"), volumeName("app_2", "data")
+	f.volumes[mine], f.volumes[theirs] = volumeLabels(panel, "app_1", "data"), volumeLabels(panel, "app_2", "data")
+	if err := c.EndGone(bg, "app_1", false); err != nil {
+		t.Fatal(err)
+	}
+	if f.containers[gone] != nil || f.containers[other] == nil || f.grouped["n1"] != nil || f.grouped["n2"] == nil || f.volumes[mine] == nil {
+		t.Errorf("containers %v, networks %v, volumes %v", len(f.containers), f.grouped, f.volumes)
+	}
+	if err := c.EndGone(bg, "app_1", true); err != nil || f.volumes[mine] != nil || f.volumes[theirs] == nil {
+		t.Errorf("%v: %v", err, f.volumes)
+	}
+}

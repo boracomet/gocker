@@ -401,7 +401,24 @@ export default async function app({ params, signal, refresh }) {
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line, such as data:/app/data.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör, örneğin data:/app/data.')), fixed ? h('div', { class: 'stack' }, h('div', null, vols, where), locked ? lockedNote() : fromFile()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where)),
         !database && data.bring.length > 0 && running && h('details', { style: 'margin-top:1rem' }, h('summary', null, t('Put existing files into them', 'Var olan dosyaları içlerine koyun')), bringing())),
       manage && code && !multi && appFileCard(a), configs, rules, previews, manage && !locked && !kin && !a.preview.of && can('apps.create') && copyCard(a, projects), machines, moving, old,
-      card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), async () => { const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: !kin && (multi || data.volumes.length > 0) && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk.', 'İşaretlemezseniz veriler diskte kalır.') }); if (!r) return; await del(`/apps/${id}${r.extra ? '?data=1' : ''}`); toast(t('Deleted', 'Silindi')); go('/apps'); }, { kind: 'danger', icon: 'trash' }))));
+      card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), remove, { kind: 'danger', icon: 'trash' }))));
+  }
+
+  async function remove() {
+    const r = await confirm(t('Delete {0}?', '{0} silinsin mi?', a.name), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true, check: !kin && (multi || data.volumes.length > 0) && t('Also delete its stored data', 'Saklanan verilerini de sil'), checkHelp: t('Without this the data stays on the disk. The owner finds it again under Resources.', 'İşaretlemezseniz veriler diskte kalır. Sahip onları Kaynaklar sayfasında yeniden bulur.') });
+    if (!r) return;
+    const url = `/apps/${id}?data=${r.extra ? 1 : 0}`;
+    let later = [];
+    try {
+      ({ later } = await del(url));
+    } catch (e) {
+      if (e.code !== 'driver_unavailable' || !a.serverId) throw e;
+      const sure = await confirm(t('The server does not answer', 'Sunucu yanıt vermiyor'), [e.message, h('br'), h('br'), t('Is this server gone for good? Then Gocker can forget {0}. What is stored on that server cannot be reached any more.', 'Bu sunucu artık hiç yok mu? O zaman Gocker {0} uygulamasını unutabilir. O sunucuda saklananlara artık ulaşılamaz.', a.name), ' ', !kin && t('Should the server come back after all, what is left of the app is removed there.', 'Sunucu yine de geri gelirse uygulamadan kalanlar oradan kaldırılır.')], t('The server is gone, forget the app', 'Sunucu artık yok, uygulamayı unut'), { danger: true });
+      if (!sure) return;
+      ({ later } = await del(url + '&force=1'));
+    }
+    toast(later.length ? t('Deleted. What is left on {0} goes as soon as that machine answers again.', 'Silindi. {0} üzerinde kalanlar, o makine yeniden yanıt verince silinecek.', later.map(tx).join(', ')) : t('Deleted', 'Silindi'));
+    go('/apps');
   }
 
   // several puts the answers about a compose app where the server expects them.

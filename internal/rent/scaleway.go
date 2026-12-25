@@ -1,6 +1,7 @@
 package rent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -33,7 +34,7 @@ var scalewayKind = &kind{
 		core.T("Add a rule: “Allow”, then the permission sets “InstancesFullAccess” and “BlockStorageFullAccess”, then “Specific projects” with your project. Click “Confirm rule” and “Create policy”.", "Bir kural ekleyin: “Allow”, ardından “InstancesFullAccess” ve “BlockStorageFullAccess” izinleri, ardından “Specific projects” ile projeniz. “Confirm rule” ve “Create policy” düğmelerine tıklayın."),
 		core.T("On the tab “API keys”, click “Generate API key”, choose the application as the bearer, “Never” as the expiration and “No, skip for now” for Object Storage. Copy the secret key. With a key that has run out, Gocker could no longer delete your servers.", "“API keys” sekmesinde “Generate API key” düğmesine tıklayın, “bearer” olarak uygulamayı, “expiration” için “Never”, Object Storage için “No, skip for now” seçeneğini seçin. Gizli anahtarı (secret key) kopyalayın. Süresi dolan bir anahtarla Gocker sunucularınızı artık silemez."),
 	},
-	Note: core.T("The price holds the server, its disk and its public IPv4 address. Traffic costs nothing extra. Scaleway bills by the hour; a month is counted as 730 hours. Some larger sizes can only be opened after you proved your identity there. Scaleway blocks outgoing mail (ports 25, 465 and 587) until you allow it there.", "Fiyat; sunucuyu, diskini ve genel IPv4 adresini içerir. Trafik için ek ücret alınmaz. Scaleway saatlik ücret alır; bir ay 730 saat sayılır. Bazı büyük boyutlar ancak orada kimliğinizi doğruladıktan sonra açılabilir. Scaleway, siz orada izin verene kadar giden e-postayı (25, 465 ve 587 numaralı portlar) engeller."),
+	Note: core.T("The price holds the server, its disk and its public IPv4 address. Traffic costs nothing extra. Scaleway bills by the hour; a month is counted as 730 hours. Some larger sizes can only be opened after you proved your identity there. Scaleway blocks outgoing mail (ports 25, 465 and 587) until you allow it there. Disks, addresses and snapshots that you add at Scaleway yourself stay there when the server is deleted, and go on costing money.", "Fiyat; sunucuyu, diskini ve genel IPv4 adresini içerir. Trafik için ek ücret alınmaz. Scaleway saatlik ücret alır; bir ay 730 saat sayılır. Bazı büyük boyutlar ancak orada kimliğinizi doğruladıktan sonra açılabilir. Scaleway, siz orada izin verene kadar giden e-postayı (25, 465 ve 587 numaralı portlar) engeller. Scaleway'de kendiniz eklediğiniz diskler, adresler ve anlık görüntüler (snapshot) sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		token := strings.TrimSpace(k["secret"])
 		return &scaleway{project: strings.TrimSpace(k["project"]), wire: wire{name: "Scaleway", base: base, http: c, words: scalewayWords, means: scalewayMeans,
@@ -290,7 +291,20 @@ type scalewayServer struct {
 	State     string
 	Tags      []string
 	PublicIPs []struct{ Address, Family string } `json:"public_ips"`
-	Volumes   map[string]struct{ ID string }
+	Volumes   map[string]struct {
+		ID, Name string
+		Type     string `json:"volume_type"`
+	}
+}
+
+// local names the disks that live inside the machine the server runs on. We order none.
+func (v scalewayServer) local() (names []string) {
+	for _, n := range slices.Sorted(maps.Keys(v.Volumes)) {
+		if d := v.Volumes[n]; d.Type != "" && d.Type != "sbs_volume" {
+			names = append(names, cmp.Or(d.Name, d.ID))
+		}
+	}
+	return names
 }
 
 type scalewayDisk struct{ ID, Name, Status string }
@@ -544,7 +558,8 @@ func (s *scaleway) look(ctx context.Context, id string) (machine, error) {
 }
 
 // remove deletes the server and then its address, its disk and its security group. "terminate" is for a server that runs;
-// it keeps the disk and the address.
+// it keeps the address and every disk of the kind we order. Local disks it would delete, and those only a person adds: as
+// long as there are any, nothing is deleted.
 func (s *scaleway) remove(ctx context.Context, id string) error {
 	zone, server, mark := scalewayID(id)
 	// What was just let go may be busy for a moment. A refusal ends the removal only when it stays.
@@ -564,6 +579,10 @@ func (s *scaleway) remove(ctx context.Context, id string) error {
 		}
 		if err != nil || v.State == asked {
 			return false, err
+		}
+		if local := v.local(); len(local) > 0 && (v.State == "running" || v.State == "stopped" || v.State == "stopped in place") {
+			return false, core.Conflict("server_has_disks", core.Tf("Local disks are attached to this server at Scaleway: %s. Scaleway would delete them together with the server, so nothing was deleted. Switch the server off there and detach the disks you want to keep, delete the others and try again.",
+				"Scaleway'de bu sunucuya bağlı yerel diskler var: %s. Scaleway bunları sunucuyla birlikte silerdi, bu yüzden hiçbir şey silinmedi. Sunucuyu orada kapatıp saklamak istediğiniz disklerin bağlantısını kesin, diğerlerini silin ve yeniden deneyin.", strings.Join(local, ", ")))
 		}
 		if now := v.Volumes["0"].ID; now != "" { // the last answers may not name it any more
 			disk = now

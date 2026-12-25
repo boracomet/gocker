@@ -32,7 +32,6 @@ type ovhCopy struct {
 	t          *testing.T
 	mu         sync.Mutex
 	next       int
-	allImages  bool                // the list of snapshots ignores whose they should be
 	lists      map[string][]ovhObj // by path: "instance", "volume", "region/GRA11/floatingip", ...
 	going      map[string]int      // the ID of what is being made or deleted → how often it is still seen
 	refuse     map[string][2]string
@@ -233,7 +232,7 @@ func (c *ovhCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path = strings.TrimPrefix(path, "/")
 	list, id := path, ""
-	if n := strings.LastIndex(path, "/"); n > 0 && !slices.Contains([]string{"network/public", "volume/snapshot"}, path) && !regexp.MustCompile(`^region/[^/]+/(floatingip|volumeBackup|workflow/backup)$|/interface$`).MatchString(path) {
+	if n := strings.LastIndex(path, "/"); n > 0 && !slices.Contains([]string{"network/public", "volume/snapshot"}, path) && !regexp.MustCompile(`^region/[^/]+/(floatingip|volumeBackup|workflow/backup)$`).MatchString(path) {
 		list, id = path[:n], path[n+1:]
 	}
 	if no, ok := c.refuse[r.Method+" "+list]; ok && (r.Method == "GET" || len(body) > 2 || id != "" && !strings.HasPrefix(id, "00000000-")) {
@@ -252,8 +251,6 @@ func (c *ovhCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch o := at(id); {
 	case path == "":
 		say(c.project)
-	case strings.HasSuffix(path, "/interface"):
-		say([]ovhObj{{"id": "port-" + strings.Split(path, "/")[1], "type": "private", "state": "ACTIVE", "macAddress": "fa:16:3e:00:00:01", "networkId": "pn-1", "fixedIps": []ovhObj{{"ip": "10.0.0.5"}}}, {"id": "", "type": "public"}})
 	case id != "" && o == nil:
 		ovhFail(w, 404, "Client::NotFound", "The resource you requested does not exist")
 	case r.Method == "GET" && id != "":
@@ -266,7 +263,7 @@ func (c *ovhCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			q := r.URL.Query()
-			if q.Get("region") != "" && o["region"] != q.Get("region") && list != "sshkey" || q.Get("instanceId") != "" && o["of"] != q.Get("instanceId") && !c.allImages {
+			if q.Get("region") != "" && o["region"] != q.Get("region") && list != "sshkey" {
 				continue
 			}
 			out = append(out, o)
@@ -275,26 +272,7 @@ func (c *ovhCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "DELETE" && o["status"] == "DELETING":
 		ovhFail(w, 409, "Client::Conflict", "It is being deleted already")
 	case r.Method == "DELETE":
-		if on, _ := o["attachedTo"].([]string); len(on) > 0 {
-			ovhFail(w, 409, "Client::Conflict", "Volume is attached to an instance")
-			return
-		}
-		if list == "volume" {
-			for from, all := range c.lists {
-				if (from == "volume/snapshot" || strings.HasSuffix(from, "/volumeBackup")) && slices.ContainsFunc(all, func(s ovhObj) bool { return s["volumeId"] == id }) {
-					ovhFail(w, 409, "Client::Conflict", "Volume still has snapshots or backups")
-					return
-				}
-			}
-		}
 		o["status"], c.going[id] = "DELETING", 2
-	case r.Method == "PUT" && list == "volume":
-		var in struct{ Description, Name *string }
-		_ = json.Unmarshal(body, &in)
-		if in.Description != nil {
-			o["description"] = *in.Description
-		}
-		say(o)
 	case r.Method == "POST" && list == "sshkey":
 		in := c.input(w, body, []string{"name", "publicKey"}, "region")
 		if in != nil {
@@ -527,120 +505,57 @@ func (c *ovhCopy) without(method string) []*regexp.Regexp {
 	return slices.DeleteFunc(slices.Clone(c.rules), func(x *regexp.Regexp) bool { return strings.HasPrefix(x.String(), "^"+method+" ") })
 }
 
-// belongings puts everything on a server that people can add to it at OVHcloud, and the same on somebody else's.
-func (c *ovhCopy) belongings(id string) (others int) {
-	for _, on := range []string{id, "another"} {
-		v := c.add("volume", ovhObj{"region": "GRA11", "status": "in-use", "attachedTo": []string{on}, "description": "data"})
-		c.add("volume/snapshot", ovhObj{"region": "GRA11", "status": "available", "volumeId": v})
-		c.add("region/GRA11/volumeBackup", ovhObj{"region": "GRA11", "status": "ok", "volumeId": v})
-		c.add("region/GRA11/workflow/backup", ovhObj{"instanceId": on, "cron": "0 0 * * *"})
-		c.add("region/GRA11/floatingip", ovhObj{"region": "GRA11", "status": "active", "associatedEntity": ovhObj{"id": "port-" + on, "type": "instance", "ip": "10.0.0.5"}})
-		c.add("snapshot", ovhObj{"region": "GRA11", "status": "active", "of": on})
-	}
-	c.add("region/GRA11/floatingip", ovhObj{"region": "GRA11", "status": "down", "associatedEntity": nil})
-	c.add("volume", ovhObj{"region": "GRA11", "status": "in-use", "attachedTo": []string{id, "another"}, "description": "shared"})
-	return 8
+// belongings puts everything on a server that people can add to it at OVHcloud, and returns what of it costs money.
+func (c *ovhCopy) belongings(id string) []string {
+	v := c.add("volume", ovhObj{"region": "GRA11", "status": "in-use", "attachedTo": []string{id}, "description": "data"})
+	c.add("volume/snapshot", ovhObj{"region": "GRA11", "status": "available", "volumeId": v})
+	c.add("region/GRA11/volumeBackup", ovhObj{"region": "GRA11", "status": "ok", "volumeId": v})
+	c.add("region/GRA11/floatingip", ovhObj{"region": "GRA11", "status": "active", "associatedEntity": ovhObj{"id": "port-" + id, "type": "instance", "ip": "10.0.0.5"}})
+	c.add("snapshot", ovhObj{"region": "GRA11", "status": "active", "of": id})
+	return slices.DeleteFunc(c.costs(), func(x string) bool { return x == "instance "+id })
 }
 
 func TestOVHRemove(t *testing.T) {
-	order := func(t *testing.T) (company, *ovhCopy, machine) {
-		c, r := ovhOpen(t, nil)
-		w := ordered
-		w.Place, w.Size, w.System = "GRA11", "b3-8", "ubuntu-26.04"
-		m, err := c.create(t.Context(), w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c, r, m
-	}
-	done := func(t *testing.T, r *ovhCopy, m machine, others int) {
-		t.Helper()
-		if left := r.costs(); len(left) != others || strings.Contains(strings.Join(left, " "), m.ID) {
-			t.Errorf("left %v, want %d of others", left, others)
-		}
-	}
-	t.Run("Everything", func(t *testing.T) {
-		c, r, m := order(t)
-		others := r.belongings(m.ID)
-		if err := c.remove(t.Context(), m.ID); err != nil {
-			t.Fatal(err)
-		}
-		done(t, r, m, others)
-	})
-	// Each step fails once. What is left is found by the second try, also when the server is gone already.
-	for _, step := range []string{"PUT volume", "DELETE region/GRA11/workflow/backup", "DELETE region/GRA11/floatingip", "DELETE instance", "DELETE region/GRA11/volumeBackup", "DELETE volume/snapshot", "DELETE volume", "DELETE snapshot"} {
-		t.Run(strings.ReplaceAll(step, "/", "-"), func(t *testing.T) {
-			c, r, m := order(t)
-			others := r.belongings(m.ID)
-			r.refuse[step] = [2]string{"500", "Internal server error"}
-			if err := c.remove(t.Context(), m.ID); ovhCode(err) != "company_away" {
+	for name, x := range map[string]struct {
+		spoil func(r *ovhCopy, id string)
+		fails string // how the first try ends
+	}{
+		"at once":     {func(*ovhCopy, string) {}, "<nil>"},
+		"second try":  {func(r *ovhCopy, _ string) { r.refuse["DELETE instance"] = [2]string{"500", "Internal server error"} }, "company_away"},
+		"on its way":  {func(r *ovhCopy, id string) { r.lists["instance"][0]["status"], r.going[id] = "DELETING", 6 }, "<nil>"},
+		"broken":      {func(r *ovhCopy, _ string) { r.lists["instance"][0]["status"] = "ERROR" }, "<nil>"},
+		"gone before": {func(r *ovhCopy, _ string) { r.lists["instance"] = nil }, "<nil>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, r := ovhOpen(t, nil)
+			w := ordered
+			w.Place, w.Size, w.System = "GRA11", "b3-8", "ubuntu-26.04"
+			m, err := c.create(t.Context(), w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			theirs := r.belongings(m.ID)
+			x.spoil(r, m.ID)
+			if err := c.remove(t.Context(), m.ID); ovhCode(err) != x.fails {
 				t.Fatalf("%v, asked %v", err, r.log)
 			}
-			delete(r.refuse, step)
+			clear(r.refuse)
 			if err := c.remove(t.Context(), m.ID); err != nil {
 				t.Fatal(err)
 			}
-			done(t, r, m, others)
+			if left := r.costs(); len(theirs) != 5 || !slices.Equal(left, theirs) {
+				t.Errorf("left %v, want %v", left, theirs)
+			}
+			for _, asked := range r.log {
+				if strings.HasPrefix(asked, "DELETE ") && asked != "DELETE /instance/"+m.ID || strings.HasPrefix(asked, "PUT ") {
+					t.Errorf("asked %s", asked)
+				}
+			}
 		})
 	}
-}
-
-// A place that lacks a service must not keep the server from being deleted.
-func TestOVHRemoveWhereLittleIs(t *testing.T) {
-	for _, status := range []string{"400", "404", "501"} {
-		c, r := ovhOpen(t, nil)
-		w := ordered
-		w.Place, w.Size, w.System = "GRA11", "b3-8", "ubuntu-26.04"
-		m, err := c.create(t.Context(), w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.add("volume", ovhObj{"region": "GRA11", "status": "in-use", "attachedTo": []string{m.ID}, "description": "data"})
-		for _, list := range []string{"floatingip", "volumeBackup", "workflow/backup"} {
-			r.refuse["GET region/GRA11/"+list] = [2]string{status, "Service not available in this region"}
-		}
-		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
-			t.Errorf("%s: %v, left %v", status, err, r.costs())
-		}
-	}
-}
-
-// A list of the whole project that is refused says nothing about what is in it.
-func TestOVHRemoveNotSure(t *testing.T) {
-	for _, list := range []string{"volume", "volume/snapshot", "snapshot"} {
-		for _, status := range []string{"400", "404"} {
-			c, r := ovhOpen(t, nil)
-			id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
-			r.belongings(id)
-			r.refuse["GET "+list] = [2]string{status, "No"}
-			if err := c.remove(t.Context(), id); ovhCode(err) != "company_refused" {
-				t.Errorf("%s %s: %v, left %v", list, status, err, r.costs())
-			}
-		}
-	}
-	c, r := ovhOpen(t, func(c *ovhCopy) { c.allImages = true })
-	r.add("snapshot", ovhObj{"region": "GRA11", "status": "active", "of": "another"})
-	id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
-	if err := c.remove(t.Context(), id); ovhCode(err) != "whose_snapshots" || len(r.costs()) != 1 {
-		t.Errorf("somebody else's snapshot: %v, left %v", err, r.costs())
-	}
-	if err := c.remove(t.Context(), ""); err == nil || len(r.costs()) != 1 {
-		t.Errorf("no server at all: %v, left %v", err, r.costs())
-	}
-}
-
-// What the first try asked for is still going on when the second one comes, and the company does not want to hear it again.
-func TestOVHRemoveCutOff(t *testing.T) {
-	c, r := ovhOpen(t, nil)
-	id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
-	others := r.belongings(id)
-	for _, o := range slices.Concat(r.lists["instance"], r.lists["snapshot"]) {
-		if o["id"] == id || o["of"] == id {
-			o["status"], r.going[o["id"].(string)] = "DELETING", 6
-		}
-	}
-	if err := c.remove(t.Context(), id); err != nil || len(r.costs()) != others {
-		t.Errorf("%v, left %v", err, r.costs())
+	c, _ := ovhOpen(t, nil)
+	if err := c.remove(t.Context(), ""); err == nil {
+		t.Error("it deletes without a server")
 	}
 }
 

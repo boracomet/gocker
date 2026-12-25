@@ -537,11 +537,17 @@ func (a *azure) find(ctx context.Context, mark string) ([]machine, error) {
 	return []machine{{ID: mark}}, nil
 }
 
-// holds looks into the group of a server. All that we make there, and what Azure adds to it, has the mark in its name;
-// other is something that does not.
+// azureMade are the kinds of what the template makes. All of it is called like the group.
+var azureMade = []string{"microsoft.network/networksecuritygroups", "microsoft.network/virtualnetworks", "microsoft.network/publicipaddresses",
+	"microsoft.network/networkinterfaces", "microsoft.compute/virtualmachines", "microsoft.compute/disks"}
+
+// holds looks into the group of a server. Ours is what the template made, the extensions of the server and the hour at
+// which it is switched off every day, both of which are nothing without it; other is something else. A name that only
+// begins like ours proves nothing: Azure itself proposes such names for the disks and snapshots people add.
 func (a *azure) holds(ctx context.Context, id string) (ours bool, other string, err error) {
-	err = azurePages(ctx, &a.arm, a.group(id)+"/resources", url.Values{"api-version": {azureResources}}, func(x struct{ Name string }) {
-		if strings.Contains(strings.ToLower(x.Name), id) {
+	err = azurePages(ctx, &a.arm, a.group(id)+"/resources", url.Values{"api-version": {azureResources}}, func(x struct{ Name, Type string }) {
+		name, kind := strings.ToLower(x.Name), strings.ToLower(x.Type)
+		if name == id && slices.Contains(azureMade, kind) || strings.HasPrefix(name, id+"/") || name == "shutdown-computevm-"+id {
 			ours = true
 		} else {
 			other = x.Name

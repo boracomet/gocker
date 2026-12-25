@@ -38,6 +38,25 @@ Good to know:
 
 Did you add your devices before this existed? The page then names them and shows the one line to change in the WireGuard app. The tunnel itself needs one restart, and the page shows the commands for it.
 
+### A tunnel of its own for a server
+
+The doors work only while the panel's machine is on. If you want to reach a server in any case, give it a tunnel of its own: open **Private access → My servers** and press **Give it a tunnel of its own** beside the server. You choose this for each server, and its doors stay.
+
+1. Check the address and the port, and press **Set it up there**. If the panel is an administrator on that server, it does the rest. Otherwise it shows one line for you to run there.
+2. If your provider has a firewall on its own web page, open the shown UDP port there.
+3. Press **New code** beside each of your devices, scan the code and delete the old tunnel on the device. It is still one tunnel with one switch.
+
+The page then shows a second address, for example `ssh root@10.77.5.194`.
+
+- **What it reaches:** SSH and every program that listens on all addresses of the server. A program that listens only on the server itself, and your apps, stay reachable through the doors.
+- **Only Linux**, with systemd or OpenRC. Gocker opens the port in ufw and firewalld. If you use another firewall there, open it yourself.
+- **Removing a device:** where the panel is an administrator, the server forgets it by itself. Elsewhere the page says that the server still knows it, and shows the line to run.
+- **A server that somebody took over** can send data to your devices through its own tunnel. Through the doors it cannot. That is why the doors are the better way for most people.
+- After a change of the address or port of that server your devices need a new code.
+- Take the tunnel away with **End its own tunnel** before you remove the server from the panel. If the panel cannot do it there, it shows one line. Keep that line until somebody ran it on the server: until then your devices still get in, also those you remove later.
+
+**New code** also helps when a code got into the wrong hands: the device gets a new key and a new address. Follow the shown steps, so that the tunnel forgets the old one.
+
 ### Other ways in
 
 - **Only this machine:** the safest. From elsewhere you connect over SSH.

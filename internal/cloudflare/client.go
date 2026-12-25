@@ -176,6 +176,12 @@ func (c *client) addRecord(ctx context.Context, zone string, r record) (id strin
 	return r.ID, err
 }
 
+// changeRecord turns a record into r in one step, so the name leads somewhere at every moment.
+func (c *client) changeRecord(ctx context.Context, zone, id string, r record) error {
+	_, err := c.call(ctx, http.MethodPut, "/zones/"+zone+"/dns_records/"+url.PathEscape(id), nil, r, nil)
+	return err
+}
+
 func (c *client) dropRecord(ctx context.Context, zone, id string) error {
 	_, err := c.call(ctx, http.MethodDelete, "/zones/"+zone+"/dns_records/"+url.PathEscape(id), nil, nil, nil)
 	if isStatus(err, http.StatusNotFound) {

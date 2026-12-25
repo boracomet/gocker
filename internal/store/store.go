@@ -263,7 +263,7 @@ DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its pla
 ALTER TABLE remote_copies ADD COLUMN tried TEXT NOT NULL DEFAULT ''; -- how it went when the copy was last read from there, as JSON
 ALTER TABLE alert_events ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- the machine it was about, '' = this one or an app
 ALTER TABLE tunnel_peers ADD COLUMN servers INTEGER NOT NULL DEFAULT 0; -- may use the doors
-ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '' or 'doors'
+ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '', or 'doors' and servers with a tunnel of their own
 CREATE TABLE tunnel_places ( -- the address of a machine inside the tunnel
   server_id TEXT PRIMARY KEY, place INTEGER NOT NULL UNIQUE -- '' = the panel's machine
 ) STRICT;
@@ -273,6 +273,17 @@ CREATE TABLE tunnel_doors ( -- openings to other machines. The place says at whi
   host TEXT NOT NULL DEFAULT '', target INTEGER NOT NULL DEFAULT 0, web INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE (place, port)
+) STRICT;
+ALTER TABLE deployments ADD COLUMN again INTEGER NOT NULL DEFAULT 0; -- it was tried once more by itself
+CREATE TABLE names_due ( -- names whose DNS record still has to follow: to where the app is now, or away when nobody uses the name
+  host TEXT PRIMARY KEY,
+  turn INTEGER NOT NULL DEFAULT 1 -- higher each time it is noted anew
+) STRICT;
+ALTER TABLE left_behind ADD COLUMN driver TEXT NOT NULL DEFAULT 'docker'; -- what ran the app there, once the app itself is deleted
+ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the app was deleted with its data
+CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
+  server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
+  public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

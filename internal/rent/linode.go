@@ -1,6 +1,7 @@
 package rent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -29,8 +30,8 @@ var linode = &kind{
 		core.T("Choose “Read/Write” for Linodes and “No Access” for everything else.", "Linodes için “Read/Write”, geri kalan her şey için “No Access” seçin."),
 		core.T("Click “Create Token”, copy the token right away and paste it here.", "“Create Token” düğmesine tıklayın, token'ı hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("Akamai bills every started hour, but for most sizes never more than the price of a month. Sizes whose name begins with G8 have no such limit; their month is counted here as 730 hours. A server that is switched off costs the same. G8 sizes also include no traffic, so everything they send costs extra. With the other sizes only traffic beyond the included amount does. If your account makes backups of every new server or has Linode Managed, that costs extra for each server too. A new server is not put behind the default firewall of your account, because visitors might not get through. Volumes and reserved addresses that you add to a server at Akamai are never deleted from here: as long as it has any, Gocker does not delete the server and tells you what to do.",
-		"Akamai başlayan her saati ücretlendirir, ama çoğu boyutta hiçbir zaman bir aylık fiyattan fazlasını almaz. Adı G8 ile başlayan boyutlarda böyle bir sınır yoktur; onların ayı burada 730 saat olarak hesaplanır. Kapalı bir sunucu da aynı ücrete tabidir. G8 boyutlarına trafik de dahil değildir, bu yüzden gönderdikleri her şey ayrıca ücretlidir. Diğer boyutlarda yalnızca dahil olan miktarı aşan trafik ücretlidir. Hesabınız her yeni sunucuyu yedekliyorsa ya da hesabınızda Linode Managed varsa, bunlar da her sunucu için ayrıca ücretlidir. Yeni sunucu hesabınızın varsayılan güvenlik duvarının arkasına konmaz, çünkü ziyaretçiler oradan geçemeyebilir. Akamai'de bir sunucuya eklediğiniz diskler (volume) ve ayrılmış adresler buradan hiçbir zaman silinmez: sunucuda bunlardan biri olduğu sürece Gocker sunucuyu silmez ve ne yapmanız gerektiğini söyler."),
+	Note: core.T("Akamai bills every started hour, but for most sizes never more than the price of a month. Sizes whose name begins with G8 have no such limit; their month is counted here as 730 hours. A server that is switched off costs the same. G8 sizes also include no traffic, so everything they send costs extra. With the other sizes only traffic beyond the included amount does. If your account makes backups of every new server or has Linode Managed, that costs extra for each server too. A new server is not put behind the default firewall of your account, because visitors might not get through. Volumes and reserved addresses that you add to a server at Akamai, and a snapshot that you take of it there, are never deleted from here: as long as it has any, Gocker does not delete the server and tells you what to do. Automatic backups are deleted together with the server.",
+		"Akamai başlayan her saati ücretlendirir, ama çoğu boyutta hiçbir zaman bir aylık fiyattan fazlasını almaz. Adı G8 ile başlayan boyutlarda böyle bir sınır yoktur; onların ayı burada 730 saat olarak hesaplanır. Kapalı bir sunucu da aynı ücrete tabidir. G8 boyutlarına trafik de dahil değildir, bu yüzden gönderdikleri her şey ayrıca ücretlidir. Diğer boyutlarda yalnızca dahil olan miktarı aşan trafik ücretlidir. Hesabınız her yeni sunucuyu yedekliyorsa ya da hesabınızda Linode Managed varsa, bunlar da her sunucu için ayrıca ücretlidir. Yeni sunucu hesabınızın varsayılan güvenlik duvarının arkasına konmaz, çünkü ziyaretçiler oradan geçemeyebilir. Akamai'de bir sunucuya eklediğiniz diskler (volume), ayrılmış adresler ve orada aldığınız anlık görüntü (snapshot) buradan hiçbir zaman silinmez: sunucuda bunlardan biri olduğu sürece Gocker sunucuyu silmez ve ne yapmanız gerektiğini söyler. Otomatik yedekler sunucuyla birlikte silinir."),
 	Net:  true,
 	Base: "https://api.linode.com/v4",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -223,6 +224,8 @@ type linodeServer struct {
 	Status string
 	IPv4   []string
 	Tags   []string
+
+	Backups struct{ Enabled bool }
 }
 
 func (s linodeServer) machine() machine {
@@ -318,11 +321,15 @@ func (l linodeAPI) server(ctx context.Context, id string) (s linodeServer, err e
 
 func linodePath(id string) string { return "/linode/instances/" + url.PathEscape(id) }
 
-// remove deletes the server. Its disks, backups and usual addresses go with it. Only look decides that it is gone.
+// remove deletes the server. Its disks, automatic backups and usual addresses go with it. Only look decides that it is
+// gone.
 func (l linodeAPI) remove(ctx context.Context, id string) error {
 	s, err := l.server(ctx, id)
 	if err == nil && s.Status != "deleting" {
-		if err = l.alone(ctx, id); err == nil {
+		if err = l.alone(ctx, id); err == nil && s.Backups.Enabled {
+			err = l.unsaved(ctx, id)
+		}
+		if err == nil {
 			err = l.delete(ctx, id)
 		}
 	}
@@ -368,6 +375,27 @@ func (l linodeAPI) alone(ctx context.Context, id string) error {
 	}
 	return core.Conflict("server_has_more", core.Tf("At Akamai, volumes or reserved addresses are attached to this server, and they would go on costing money without it: %s. Delete them there if nobody needs them, and try again. To keep them, delete the server there instead and then try again here.",
 		"Akamai'de bu sunucuya bağlı diskler (volume) ya da ayrılmış adresler var ve bunlar sunucu olmadan da ücretlendirilmeye devam eder: %s. Kimsenin ihtiyacı yoksa bunları orada silin ve yeniden deneyin. Saklamak istiyorsanız bunun yerine sunucuyu orada silin, sonra burada yeniden deneyin.", strings.Join(names, ", ")))
+}
+
+// unsaved returns an error when somebody took a snapshot of the server by hand. It lies among the backups, and the
+// company deletes those together with the server.
+func (l linodeAPI) unsaved(ctx context.Context, id string) error {
+	type snapshot struct{ Label string }
+	var a struct {
+		Snapshot struct {
+			Current *snapshot
+			Making  *snapshot `json:"in_progress"`
+		}
+	}
+	if err := l.do(ctx, "GET", linodePath(id)+"/backups", nil, nil, &a); err != nil {
+		return err
+	}
+	s := cmp.Or(a.Snapshot.Current, a.Snapshot.Making)
+	if s == nil {
+		return nil
+	}
+	return core.Conflict("server_has_snapshot", core.Tf("Somebody took a snapshot of this server at Akamai (%s). Akamai would delete it together with the server, so nothing was deleted. If you still need it, restore it to another server there. Then cancel the backups of this server there and try again.",
+		"Biri Akamai'de bu sunucunun anlık görüntüsünü (snapshot) almış (%s). Akamai onu sunucuyla birlikte silerdi, bu yüzden hiçbir şey silinmedi. Hâlâ gerekiyorsa onu orada başka bir sunucuya geri yükleyin. Sonra bu sunucunun yedeklemesini orada iptal edin ve yeniden deneyin.", cmp.Or(s.Label, "snapshot")))
 }
 
 // delete waits as long as the company is busy with the server, for example while it is still being made.

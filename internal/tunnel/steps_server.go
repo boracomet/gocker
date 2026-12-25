@@ -13,7 +13,7 @@ const installPage = "https://www.wireguard.com/install/"
 // serverSteps sets up the machine Gocker runs on, from nothing to a tunnel that starts by itself. settings
 // says where the person finds the settings to copy.
 func (s *Service) serverSteps(os string, t tunnelSettings, settings core.Text) []Step {
-	steps := []Step{installServerStep(os), saveServerStep(os, settings), s.firewallStep(os, t)}
+	steps := append(s.endOwnHere(os), installServerStep(os), saveServerStep(os, settings), s.firewallStep(os, t))
 	if in := s.inside.Load(); in.On {
 		steps = append(steps, doorsFirewallStep(os, in)...)
 	}
@@ -21,6 +21,18 @@ func (s *Service) serverSteps(os string, t tunnelSettings, settings core.Text) [
 		steps = append(steps, atHomeStep(t))
 	}
 	return append(steps, startServerStep(os))
+}
+
+// endOwnHere is for a panel that moved to one of its servers: that server's own tunnel has ways to the same devices, and
+// the answers of the panel would take them.
+func (s *Service) endOwnHere(os string) []Step {
+	own, ok := ownBlock(s.inside.Load().network)
+	if !ok || os != s.host || len(s.ownAddrs(func(p netip.Prefix) bool { return own.Contains(p.Addr()) })) == 0 {
+		return nil
+	}
+	return []Step{step(core.T("End the tunnel this machine had as a server", "Bu makinenin sunucuyken sahip olduğu tüneli kaldırın"), core.T(
+		"The panel is on this machine now. The machine still has a tunnel of its own from before, and the two get in each other's way.",
+		"Panel artık bu makinede. Makinede eskiden kalan kendi tüneli hâlâ duruyor ve ikisi birbirini engelliyor."), cmd(os, "End it", "Kaldırın", root(os, endLine(""))))}
 }
 
 // maybeAtHome reports whether devices may meet a router in front of this machine: it does not have the

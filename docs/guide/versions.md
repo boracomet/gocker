@@ -28,6 +28,10 @@ New code goes live by itself. To decide yourself, open **Settings** of the app a
 
 Gocker waits until the app answers on its port. An app can also have a page that says whether everything is fine, such as `/healthz`. Write it under **Settings → Health page**, and a version only goes live when that page works.
 
+Some apps prepare a lot when they start. If one runs but does not answer after 90 seconds, Gocker says so in the log of the version and waits up to 10 minutes. Cancel it there if the port is wrong. An app that keeps data, or has several containers, is offline during that time: the version before it had to make room.
+
+If Gocker itself is restarted while it makes a version of new code, it makes that version again by itself.
+
 ## Show a new version to a few visitors first
 
 Press **Try the newest version first?** on the app. The new version then runs beside the live one, and you choose:

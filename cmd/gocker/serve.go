@@ -319,7 +319,12 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		Neighbors: machines, Ports: portsOf(cfg.HTTPAddr, cfg.HTTPSAddr), Version: version,
 		Direct: slices.Equal(portsOf(cfg.HTTPAddr, cfg.HTTPSAddr), []string{"80", "443"}),
 	})
-	machines.Needed = copies.OnServer
+	machines.Needed = func(ctx context.Context, server string) error {
+		if err := copies.OnServer(ctx, server); err != nil {
+			return err
+		}
+		return tun.OnServer(ctx, server)
+	}
 
 	busy := func() core.Text {
 		switch {

@@ -697,8 +697,8 @@ func TestARefusedReplacementLeavesNothingBehind(t *testing.T) {
 	is(t, "ours", d.notes(), "")
 }
 
-// A record whose app is gone would lead visitors to an address that belongs to somebody else one day.
-func TestRecordsOfGoneAppsGoToo(t *testing.T) {
+// internal/deploy asks to forget a name until it works, and may ask too late: the name can have an app again.
+func TestForgetIsRepeated(t *testing.T) {
 	d, z := newZones(t)
 	d.dns(annas)
 	n, ctx := d.s.names, t.Context()
@@ -708,8 +708,6 @@ func TestRecordsOfGoneAppsGoToo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n.sweep(ctx)
-	is(t, "names in use", z.stands(annas), "a.example.com A 203.0.113.1, b.example.com A 203.0.113.1")
 	is(t, "forgotten although in use", why(n.Forget(ctx, "b.example.com")), "") // it went to another app in between
 	is(t, "names in use", z.stands(annas), "a.example.com A 203.0.113.1, b.example.com A 203.0.113.1")
 
@@ -719,9 +717,9 @@ func TestRecordsOfGoneAppsGoToo(t *testing.T) {
 	d.close()
 	z.on("drop", nil)
 	d.start(z)
-	d.s.names.Wake()
-	d.eventually("the record to go", func() bool { return z.stands(annas) == "b.example.com A 203.0.113.1" })
-	d.eventually("the note to go", func() bool { return d.notes() == "b.example.com A 203.0.113.1" })
+	is(t, "at last", why(d.s.names.Forget(ctx, "a.example.com")), "")
+	is(t, "names in use", z.stands(annas), "b.example.com A 203.0.113.1")
+	is(t, "ours", d.notes(), "b.example.com A 203.0.113.1")
 }
 
 // The same account gets a longer domain: what we made in the other one is still ours, there.

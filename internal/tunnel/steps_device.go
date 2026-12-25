@@ -13,12 +13,30 @@ import (
 // peerSteps are for a device that was added a moment ago. The import comes first: its settings are
 // on the screen only once. The server learns about the device before the tunnel is tried. name is what the
 // tunnel is called on the device, link the page with the server's steps.
-func (s *Service) peerSteps(os string, t tunnelSettings, name, link string) []Step {
-	steps := []Step{installDeviceStep(os), importStep(os, name), tellServerStep(link)}
+func (s *Service) peerSteps(os string, t tunnelSettings, name, link string, more []Step) []Step {
+	steps := append([]Step{installDeviceStep(os), importStep(os, name), tellServerStep(link)}, more...)
 	if s.Mode() == modeLocal {
 		steps = append(steps, openPanelStep)
 	}
 	return append(steps, s.connectStep(os, t, name), undoDeviceStep(os, name))
+}
+
+// renewSteps are for a device with a new code. Until the server knows it, only the old tunnel leads to the panel.
+func (s *Service) renewSteps(os string, t tunnelSettings, name, link string, more []Step) []Step {
+	steps := append([]Step{importStep(os, name), tellServerStep(link)}, more...)
+	old := core.T("Switch off the tunnel this device used until now, then delete it. Two of them at once get in each other's way.",
+		"Bu cihazın şimdiye kadar kullandığı tüneli kapatın, sonra silin. İkisi aynı anda açıkken birbirini engeller.")
+	if os == osLinux || os == osFreeBSD {
+		old = join(old, core.Tf("\nIts file is in the folder %[1]s, and its name begins with %[2]s- too.", "\nDosyası %[1]s klasöründedir ve onun da adı %[2]s- ile başlar.", path.Dir(configPath(os)), tunnelName))
+	}
+	return append(steps, step(core.T("Delete the old tunnel on the device", "Cihazdaki eski tüneli silin"), old), s.connectStep(os, t, name), undoDeviceStep(os, name))
+}
+
+// newCodeStep is for devices whose file does not lead to every server with a tunnel of its own.
+func newCodeStep(name string) Step {
+	return step(core.T("Give the device a new code", "Cihaza yeni bir kod verin"), core.Tf(
+		"%[1]s reaches the servers through this machine. For the servers with a tunnel of their own it needs a new code: press \"New code\" beside it.",
+		"%[1]s sunuculara bu makine üzerinden ulaşır. Kendi tüneli olan sunucular için yeni bir kod gerekir: yanındaki \"Yeni kod\" düğmesine basın.", name))
 }
 
 func installDeviceStep(os string) Step {

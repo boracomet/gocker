@@ -31,9 +31,6 @@ var errNotShared = &core.Error{Status: http.StatusForbidden, Code: "domain_not_s
 	"You may not use this domain for your apps yet. An administrator can allow it under Settings → Domains.",
 	"Bu alan adını uygulamalarınız için henüz kullanamazsınız. Bir yönetici buna Ayarlar → Alan adları bölümünden izin verebilir.")}
 
-// errLeadsAway is what a Namer says about a name with a record that somebody else made. Only its code counts here.
-var errLeadsAway = &core.Error{Code: "record_exists"}
-
 var errLeadsElsewhere = &core.Error{Status: http.StatusForbidden, Code: "record_not_yours", Field: "host", Message: core.T(
 	"This name already leads somewhere else. Only people who may change the panel’s settings can replace that. Ask an administrator, or choose another name.",
 	"Bu ad zaten başka bir yere götürüyor. Bunu yalnızca panelin ayarlarını değiştirebilenler değiştirebilir. Bir yöneticiye sorun ya da başka bir ad seçin.")}
@@ -110,64 +107,37 @@ func (s *Service) recordIPs(ctx context.Context, app core.App, straight bool) []
 
 // leadAgain follows an app that moved to a machine with another address.
 func (s *Service) leadAgain(app core.App) {
-	s.spawn(func() {
-		ctx, cancel := context.WithTimeout(s.base, 2*time.Minute)
-		defer cancel()
-		names, err := s.st.Domains(ctx, app.ID)
-		if err != nil {
-			return
-		}
-		for _, d := range names {
-			if d.Via != core.ViaRecord {
-				continue
-			}
-			if err := s.lead(ctx, app, d, false); err != nil {
-				slog.Warn("a name still leads to the old machine", "host", d.Host, "err", err)
-				continue
-			}
-			s.awaitLock(app, d)
-		}
-	})
+	if err := s.due(s.base, s.st.DB, app.ID); err != nil {
+		slog.Error("names to be led again not noted", "app", app.ID, "err", err)
+	}
+	s.spawn(s.leadDue)
 }
 
 // LeadHere makes the names of an app lead to this machine that Gocker looks after. The app came here with the panel.
 func (s *Service) LeadHere(app core.App) { s.leadAgain(app) }
 
-// leadNoLonger removes what we made for names that are gone. When that fails, accounts at other companies try again by
-// themselves; at Cloudflare the record stays.
+// leadNoLonger removes what we made for names that are gone.
 func (s *Service) leadNoLonger(gone []core.Domain) {
 	if s.o.Names == nil {
 		return
 	}
+	s.noteLeaving(gone) // again: whoever looked before they were gone has crossed them out
 	s.spawn(func() {
-		ctx, cancel := context.WithTimeout(s.base, time.Minute)
-		defer cancel()
-		for _, d := range gone {
-			if d.Via == "" {
-				continue
-			}
-			if err := s.o.Names.Forget(ctx, d.Host); err != nil {
-				slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
-			}
-			s.leadBack(ctx, d.Host)
-		}
+		s.leadDue()
 		s.o.Names.Wake()
 	})
 }
 
-// leadBack makes the record of a name again that an app got while the one from before was being removed.
-func (s *Service) leadBack(ctx context.Context, host string) {
-	names, err := s.st.Domains(ctx, "")
-	i := slices.IndexFunc(names, func(d core.Domain) bool { return d.Host == host && d.Via != "" })
-	if err != nil || i < 0 {
-		return
-	}
-	app, err := s.st.App(ctx, names[i].AppID)
-	if err == nil {
-		err = s.lead(ctx, app, names[i], false)
-	}
-	if err != nil {
-		slog.Warn("a name that came back may lead nowhere", "host", host, "err", err)
+// noteLeaving is for names that are about to go. Gocker can be killed right after that, and then only the note tells
+// that their records are still there.
+func (s *Service) noteLeaving(names []core.Domain) {
+	for _, d := range names {
+		if d.Via == "" {
+			continue
+		}
+		if _, err := s.st.DB.ExecContext(s.base, `INSERT INTO names_due (host) VALUES (?) `+dueAgain, d.Host); err != nil {
+			slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
+		}
 	}
 }
 

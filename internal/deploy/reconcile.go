@@ -102,7 +102,8 @@ func (s *Service) reconcile(ctx context.Context) {
 	}
 	answers := map[string]*answer{}
 	var asking sync.WaitGroup
-	for name := range s.toAsk(apps, gone) { // all at once: a server that is away must not hold up the others
+	ask, everywhere := s.toAsk(apps, gone)
+	for name := range ask { // all at once: a server that is away must not hold up the others
 		a := &answer{drv: s.o.Drivers.Get(name)}
 		answers[name] = a
 		asking.Go(func() { a.found, a.ok = s.look(ctx, name, a.drv) })
@@ -118,6 +119,9 @@ func (s *Service) reconcile(ctx context.Context) {
 			if a.Driver == core.DriverDocker && other.ok && server != a.ServerID && name == core.Place(core.DriverDocker, server) {
 				away[server] = seenOn{other.drv, other.found[a.ID]}
 			}
+			if everywhere && a.Driver == core.DriverCompose && a.Compose.Project == "" && other.ok && home.ok && server != a.ServerID && name == core.Place(a.Driver, server) && len(other.found[a.ID]) > 0 {
+				s.spawn(func() { s.endStray(a, gens[a.ID], home.drv, other.drv, server) })
+			}
 		}
 		if !home.ok && len(a.Others()) == 0 {
 			continue // not reachable: we know nothing, so we change nothing
@@ -129,11 +133,9 @@ func (s *Service) reconcile(ctx context.Context) {
 			repairs = append(repairs, r)
 		}
 	}
-	for server, list := range gone {
-		if from := answers[core.Place(core.DriverDocker, server)]; from != nil && from.ok {
-			for _, id := range list {
-				s.endGone(ctx, from.drv, id, server, from.found[id])
-			}
+	for _, g := range gone {
+		if from := answers[g.place()]; from != nil && from.ok {
+			s.endGone(ctx, from.drv, g, from.found[g.id])
 		}
 	}
 	s.routeMu.Lock()
@@ -222,17 +224,18 @@ func (s *Service) setDown(name string, why core.Text) {
 
 // toAsk lists the places to look at: where apps run, and now and then every other machine too. An app can have been
 // taken off a machine while that was away.
-func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bool {
-	ask := map[string]bool{}
+func (s *Service) toAsk(apps []core.App, gone []goneApp) (ask map[string]bool, everywhere bool) {
+	ask = map[string]bool{}
 	for _, a := range apps {
 		ask[a.Place()] = true
 		for _, server := range a.Others() {
 			ask[core.Place(a.Driver, server)] = true
 		}
 	}
-	for server := range gone {
-		ask[core.Place(core.DriverDocker, server)] = true
+	for _, g := range gone {
+		ask[g.place()] = true
 	}
+	composed := slices.ContainsFunc(apps, func(a core.App) bool { return a.Driver == core.DriverCompose })
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, l := range s.lanes {
@@ -241,15 +244,17 @@ func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bo
 		}
 	}
 	now := s.now()
+	if now.Sub(s.roamed).Abs() < roamTime {
+		return ask, false
+	}
+	s.roamed = now
 	for place := range s.o.Drivers.All() {
-		if server := core.ServerOf(place); place == core.Place(core.DriverDocker, server) && now.Sub(s.roamed).Abs() >= roamTime {
+		server := core.ServerOf(place)
+		if place == core.Place(core.DriverDocker, server) || composed && place == core.Place(core.DriverCompose, server) {
 			ask[place] = true
 		}
 	}
-	if now.Sub(s.roamed).Abs() >= roamTime {
-		s.roamed = now
-	}
-	return ask
+	return ask, true
 }
 
 // silence tells that other machines than at the last look do not answer.
@@ -330,6 +335,9 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 		}
 		if app.Driver == core.DriverCompose { // the page stays open while a part behind it is repaired
 			target, ports = inst.Addr, inst.Ports
+			if s.unlaid[app.ID] {
+				r.start, r.moved = !now.Before(l.w.next), nil
+			}
 		}
 	}
 	second := ""
@@ -397,6 +405,11 @@ func (s *Service) fixSoon(r *repair) bool {
 
 // fix carries out one repair, unless somebody else started to work on the app, and tells people what happened.
 func (s *Service) fix(ctx context.Context, r *repair) {
+	if r.start {
+		if _, err := s.fetch(ctx, r.app.ID); err != nil {
+			slog.Warn("image of an app not downloaded again", "app", r.app.ID, "err", err)
+		}
+	}
 	if l := s.lane(r.app.ID); s.takeOver(l, r.gen) {
 		s.mend(ctx, r)
 		s.mendCopies(ctx, r)

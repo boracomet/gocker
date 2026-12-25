@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // fakeNamer remembers where names lead.
@@ -25,7 +25,6 @@ type fakeNamer struct {
 	open     bool
 	problem  core.Text
 	woken    int
-	leaving  func() // runs before a record is forgotten
 }
 
 func (f *fakeNamer) Zones() []string { return append([]string{"example.com"}, f.more...) }
@@ -52,11 +51,11 @@ func (f *fakeNamer) Through(_ context.Context, host string, replace bool) error 
 	return f.set(host, "tunnel", replace)
 }
 func (f *fakeNamer) Forget(_ context.Context, host string) error {
-	if f.leaving != nil {
-		f.leaving()
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail != nil {
+		return f.fail
+	}
 	delete(f.at, host)
 	return nil
 }
@@ -190,39 +189,38 @@ func TestOnlyAdministratorsReplaceRecords(t *testing.T) {
 	}
 }
 
-// A name goes from one app to another while the record of the first one is still being removed.
-func TestANameThatComesBackKeepsItsRecord(t *testing.T) {
-	w := newWeb(t)
-	inside, on := make(chan struct{}, 9), make(chan struct{})
-	n := &fakeNamer{at: map[string]string{}, leaving: func() { inside <- struct{}{}; <-on }}
-	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
-	one, two := w.addApp(nil, nil, nil), w.addApp(nil, nil, nil)
-	w.live(one.ID)
-	w.live(two.ID)
-	w.ok("owner", "POST", "/apps/"+one.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
-	ds, _ := w.st.Domains(bg, one.ID)
-	w.ok("owner", "DELETE", "/apps/"+one.ID+"/domains/"+ds[0].ID, "")
-	<-inside
-	w.ok("owner", "POST", "/apps/"+two.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
-	close(on)
-	woken := func() int { n.mu.Lock(); defer n.mu.Unlock(); return n.woken }
-	w.until("the first one to be forgotten", func() bool { return woken() > 0 })
-	if got := n.all(); got != "map[a.example.com:203.0.113.7]" {
-		t.Error("the name of the second app leads nowhere:", got)
-	}
-}
-
 // Something broke off in the middle, so a record may be there although the app did not get the name.
 func TestAFailedNameIsForgotten(t *testing.T) {
 	w := newWeb(t)
-	var forgotten atomic.Int32
-	n := &fakeNamer{at: map[string]string{}, fail: core.Unavailable("company_away", core.T("away", "yok")), leaving: func() { forgotten.Add(1) }}
+	n := &slowNamer{fakeNamer: &fakeNamer{at: map[string]string{}, fail: core.Unavailable("company_away", core.T("away", "yok"))}}
+	n.meanwhile = func() { n.at["a.example.com"] = "203.0.113.7" } // it is there, but the answer got lost
 	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
 	app := w.addApp(nil, nil, nil)
 	if _, code, _ := w.call("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"a.example.com","via":"record"}`); code != "company_away" {
 		t.Error(code)
 	}
-	w.until("what may be there to be removed", func() bool { return forgotten.Load() == 1 })
+	n.mu.Lock()
+	n.fail = nil
+	n.mu.Unlock()
+	w.leadDue()
+	w.until("what may be there to be removed", func() bool { return n.all() == "map[]" })
+}
+
+// Gocker can be killed between taking a name from an app and removing its record. Then the next start has to know of it.
+func TestANameIsNotedBeforeItGoes(t *testing.T) {
+	storetest.FileOnly(t)
+	w := newWeb(t)
+	w.o.Names, w.o.RecordIPs = &fakeNamer{at: map[string]string{}}, func(context.Context) []string { return []string{"203.0.113.7"} }
+	one, two := w.addApp(nil, nil, nil), w.addApp(nil, nil, nil)
+	w.ok("owner", "POST", "/apps/"+one.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
+	w.ok("owner", "POST", "/apps/"+two.ID+"/domains", `{"host":"b.example.com","via":"record"}`)
+	if _, err := w.st.DB.Exec(`CREATE TRIGGER too_early BEFORE DELETE ON domains WHEN NOT EXISTS (SELECT 1 FROM names_due WHERE host=OLD.host)
+		BEGIN SELECT RAISE(ABORT, 'nobody would remember the record'); END`); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := w.st.Domains(bg, one.ID)
+	w.ok("owner", "DELETE", "/apps/"+one.ID+"/domains/"+ds[0].ID, "")
+	w.ok("owner", "DELETE", "/apps/"+two.ID, "")
 }
 
 // Every account decides for itself who may use its domains, and a name belongs to the longest domain.
@@ -266,6 +264,127 @@ func TestDomainsOfSeveralAccounts(t *testing.T) {
 	w.ok("owner", "PUT", "/address", `{"host":"apps.example.org","via":"record"}`)
 	if got := fmt.Sprint(w.ok("owner", "GET", "/address", "")["tunnels"]); got != "[example.com]" {
 		t.Error(got)
+	}
+}
+
+// The DNS company can be away in the very moment an app moves or a name is deleted.
+func TestNamesFollowLater(t *testing.T) {
+	b, _, _, _ := twoMachines(t)
+	n := &fakeNamer{at: map[string]string{"a.example.com": "203.0.113.7", "old.example.com": "203.0.113.7"}, fail: errors.New("away")}
+	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := b.addApp(nil, nil, stored)
+	b.must(b.st.AddDomain(bg, core.Domain{ID: "dom_a", AppID: app.ID, Host: "a.example.com", Via: core.ViaRecord, Status: domainActive}))
+	b.live(app.ID)
+	if d := b.move(app.ID, "srv_far"); d.Status != core.DeployLive {
+		t.Fatalf("%+v", d)
+	}
+	b.leadNoLonger([]core.Domain{{Host: "old.example.com", Via: core.ViaRecord}, {Host: "panel.example.com", Via: core.ViaRecord}})
+	b.o.PanelNames = func() []string { return []string{"panel.example.com"} } // it has another use now
+	text := func() string {
+		all, err := b.st.Domains(bg, app.ID)
+		b.must(err)
+		if all[0].Status != domainActive {
+			t.Errorf("%+v", all[0])
+		}
+		return all[0].LastError
+	}
+	b.until("people to be told", func() bool { return strings.Contains(text(), "keeps trying") })
+	b.shutdown()
+	b.wg.Wait()
+
+	fronts, names, panel := b.o.Fronts, b.o.Names, b.o.PanelNames
+	n.mu.Lock()
+	n.fail, n.at["panel.example.com"] = nil, "203.0.113.7"
+	n.mu.Unlock()
+	b.Service = b.open(b.st, b.o.DataDir)
+	b.o.Fronts, b.o.Names, b.o.PanelNames = fronts, names, panel
+	b.leadDue()
+	if got := n.all(); got != "map[a.example.com:203.0.113.99 panel.example.com:203.0.113.7]" || text() != "" {
+		t.Errorf("%s, %q", got, text())
+	}
+	var due int
+	b.must(b.st.DB.QueryRow(`SELECT COUNT(*) FROM names_due`).Scan(&due))
+	if due != 0 {
+		t.Errorf("%d names are still due", due)
+	}
+
+	n.mu.Lock()
+	n.fail = core.Conflict("record_exists", core.T("somebody changed it", "biri değiştirdi"))
+	n.mu.Unlock()
+	b.must(b.due(bg, b.st.DB, app.ID))
+	b.leadDue()
+	b.must(b.st.DB.QueryRow(`SELECT COUNT(*) FROM names_due`).Scan(&due))
+	if due != 0 || !strings.Contains(text(), "somebody changed it") || strings.Contains(text(), "keeps trying") {
+		t.Errorf("%d due, %q", due, text())
+	}
+}
+
+// slowNamer does something else in the middle of a change.
+type slowNamer struct {
+	*fakeNamer
+	meanwhile func()
+}
+
+func (n *slowNamer) during() {
+	if do := n.meanwhile; do != nil {
+		n.meanwhile = nil
+		do()
+	}
+}
+func (n *slowNamer) Lead(ctx context.Context, host string, ips []string, replace bool) error {
+	n.during()
+	return n.fakeNamer.Lead(ctx, host, ips, replace)
+}
+func (n *slowNamer) Forget(ctx context.Context, host string) error {
+	n.during()
+	return n.fakeNamer.Forget(ctx, host)
+}
+
+// A name can be deleted or given to another app in the very moment its record is being changed.
+func TestNamesChangeWhileTheirRecordsDo(t *testing.T) {
+	b := newBench(t)
+	n := &slowNamer{fakeNamer: &fakeNamer{at: map[string]string{}}}
+	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := b.addApp(nil, nil, nil)
+	name := core.Domain{ID: "dom_a", AppID: app.ID, Host: "a.example.com", Via: core.ViaRecord, Status: domainActive}
+	b.must(b.st.AddDomain(bg, name))
+	b.must(b.due(bg, b.st.DB, app.ID))
+	n.meanwhile = func() {
+		b.must(b.st.DeleteDomain(bg, app.ID, name.ID))
+		b.leadNoLonger([]core.Domain{name})
+	}
+	b.leadDue()
+	b.until("the record of the deleted name to go", func() bool { return n.all() == "map[]" })
+	b.wg.Wait()
+
+	b.leading.Lock() // so that only the look below does it
+	b.leadNoLonger([]core.Domain{name})
+	n.meanwhile = func() {
+		b.must(b.st.AddDomain(bg, name))
+		b.must(n.fakeNamer.Lead(bg, name.Host, []string{"203.0.113.7"}, false))
+	}
+	b.leading.Unlock()
+	b.wg.Wait()
+	if got := n.all(); got != "map[a.example.com:203.0.113.7]" {
+		t.Error("the new app lost its record:", got)
+	}
+}
+
+func TestNameWithoutLockIsLookedUpAgain(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	for _, d := range []core.Domain{{Host: "new.example.com", CreatedAt: core.Now()}, {Host: "old.example.com", CreatedAt: 1}} {
+		d.ID, d.AppID, d.Status = core.NewID("dom"), app.ID, domainPending
+		b.must(b.st.AddDomain(bg, d))
+	}
+	b.o.LookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
+	b.lookAtNames()
+	all, err := b.st.Domains(bg, app.ID)
+	b.must(err)
+	for _, d := range all {
+		if want := map[string]string{"new.example.com": domainActive, "old.example.com": domainPending}[d.Host]; d.Status != want {
+			t.Errorf("%s is %s", d.Host, d.Status)
+		}
 	}
 }
 
