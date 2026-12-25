@@ -150,3 +150,28 @@ func (s *Service) deleteRedirect(c *gin.Context) {
 	s.applyRoutes(ctx)
 	httpx.OK(c, nil)
 }
+
+// FreeName reads a name that shall lead to something else than an app, and refuses one that is in use.
+func (s *Service) FreeName(ctx context.Context, typed string) (string, error) {
+	host, err := cleanHost(typed)
+	if err != nil {
+		return "", err
+	}
+	var used bool
+	if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM domains WHERE host=?) OR EXISTS (SELECT 1 FROM redirects WHERE host=?)`, host, host).Scan(&used); err != nil {
+		return "", err
+	}
+	if used || s.panelName(host) {
+		return "", errTaken()
+	}
+	return host, nil
+}
+
+// NameLeads tells whether a name leads to this machine, and has its certificate tried for again soon.
+func (s *Service) NameLeads(ctx context.Context, host string) (bool, core.Text) {
+	r := s.checkDNS(ctx, host)
+	if len(r.Found) > 0 && s.o.Proxy != nil {
+		s.o.Proxy.Retry(host)
+	}
+	return r.OK, r.Message
+}

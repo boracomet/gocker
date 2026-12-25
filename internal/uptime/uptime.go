@@ -68,6 +68,11 @@ type Options struct {
 
 	// Refuses tells whether a server turns visitors of this host away with this status because its owner wants that; may be nil.
 	Refuses func(ctx context.Context, host string, status int) bool
+
+	// For the name of the status page; each may be nil.
+	Free  func(ctx context.Context, typed string) (host string, err error) // reads what a person typed, and refuses a name that is in use
+	Leads func(ctx context.Context, host string) (ok bool, message core.Text)
+	Where func(host string) (url string, problem core.Text) // "" while visitors do not reach it over https, and why
 }
 
 // Service implements httpx.Module.
@@ -91,11 +96,17 @@ type Service struct {
 	asked   time.Time                  // the last try of prove since the start
 	knocked time.Time
 	lost    time.Time // since when this machine has no internet
+
+	chosen atomic.Pointer[statusPage]
+	saving sync.Mutex            // one change of it at a time
+	made   atomic.Pointer[facts] // what the page said last, nil until somebody opens it
+	making sync.Mutex
 }
 
 func New(o Options) *Service {
 	s := &Service{o: o, st: o.Store, now: time.Now, wake: make(chan struct{}, 1), busy: map[string]bool{}, lifeSoon: make(chan struct{}, 1), knock: knock}
 	s.http = client(nil)
+	s.loadStatus()
 	return s
 }
 
@@ -163,7 +174,7 @@ func (s *Service) Run(ctx context.Context) {
 	defer s.wg.Wait()
 	s.wg.Go(func() { s.runLife(ctx) })
 	slots := make(chan struct{}, parallel)
-	var cleaned time.Time
+	var cleaned, rolled time.Time
 	for {
 		wait := time.Hour
 		all, err := s.all(ctx)
@@ -199,10 +210,17 @@ func (s *Service) Run(ctx context.Context) {
 				}
 			})
 		}
-		if s.now().Sub(cleaned) >= time.Hour {
+		if today := s.now().Truncate(day); !today.Equal(rolled) {
+			if err := s.rollDays(ctx); err == nil {
+				rolled = today
+			} else if ctx.Err() == nil {
+				slog.Warn("days of site checks not added up", "err", err)
+			}
+		}
+		if s.now().Sub(cleaned) >= time.Hour && !rolled.IsZero() { // what is deleted here was added up before
 			cleaned = s.now()
-			for _, q := range []string{`DELETE FROM check_history WHERE at < ?`, `DELETE FROM check_incidents WHERE ended_at > 0 AND ended_at < ?`} {
-				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
+			for q, age := range map[string]time.Duration{`DELETE FROM check_history WHERE at < ?`: keep, `DELETE FROM check_incidents WHERE ended_at > 0 AND ended_at < ?`: shownDays * day} {
+				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-age).UnixMilli()); err != nil && ctx.Err() == nil {
 					slog.Warn("old site checks not removed", "err", err)
 				}
 			}

@@ -195,12 +195,13 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if cfg.HTTPSPort != "" && cfg.HTTPSPort != "443" {
 		httpsPort = ":" + cfg.HTTPSPort
 	}
-	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: func(host string) string {
+	secureURL := func(host string) string {
 		if front == nil || !front.Secure(host) {
 			return ""
 		}
 		return "https://" + host + httpsPort
-	}})
+	}
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: secureURL})
 	if err != nil {
 		return nil, err
 	}
@@ -271,11 +272,19 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if err != nil {
 		return nil, err
 	}
+	var sites *uptime.Service
+	ownNames := func() []string { // no app may take one of these
+		if host := sites.StatusHost(); host != "" {
+			return append(tun.PanelNames(), host)
+		}
+		return tun.PanelNames()
+	}
 	front = proxy.New(proxy.Options{
 		Seen: visits.Seen, Shield: shields,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
-		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: keepers, Own: tun.PanelNames,
+		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: keepers, Own: ownNames,
+		StatusHost: func() string { return sites.StatusHost() }, Status: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sites.ServeStatus(w, r) }),
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },
@@ -283,7 +292,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: ownNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
@@ -306,7 +315,20 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	}})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured, KeysKept: shields.KeepsKeys, Servers: machines.Far})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
-	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening})
+	sites = uptime.New(uptime.Options{
+		Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening,
+		Free: apps.FreeName, Leads: apps.NameLeads, Where: func(host string) (string, core.Text) {
+			if front.Status().HTTPS.Addr == "off" { // a web server in front of Gocker may do that part
+				return "http://" + host, core.Text{}
+			}
+			for _, c := range front.Certificates() {
+				if c.Host == host {
+					return secureURL(host), c.Error
+				}
+			}
+			return secureURL(host), core.Text{}
+		},
+	})
 	usage.Export(apps.Export, visits.Export, sites.Export)
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally})
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})

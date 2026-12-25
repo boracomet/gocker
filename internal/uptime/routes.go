@@ -24,6 +24,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.POST("/:id/run", s.run)
 	api.GET("/heartbeat", httpx.Need(core.CapAlerts), s.getLife)
 	api.PUT("/heartbeat", httpx.Need(core.CapAlerts), s.setLife)
+	api.GET("/status-page", httpx.Need(core.CapAlerts), httpx.Need(core.CapSettings), s.getStatus)
+	api.PUT("/status-page", httpx.Need(core.CapAlerts), httpx.Need(core.CapSettings), s.setStatus)
 }
 
 type view struct {

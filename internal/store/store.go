@@ -294,7 +294,11 @@ CREATE TABLE app_images ( -- what registries said about the images of apps. A ro
   newer_than TEXT NOT NULL, -- the version that runs something older, '' = none
   done TEXT NOT NULL, told INTEGER NOT NULL -- the digest that was dealt with, and whether people know that a newer one is there
 ) STRICT;
-UPDATE apps SET auto_deploy = 0 WHERE source IN ('image','template'); -- it had no meaning for them before`
+UPDATE apps SET auto_deploy = 0 WHERE source IN ('image','template'); -- it had no meaning for them before
+CREATE TABLE check_days ( -- check_history added up by days in UTC, and kept longer, for the public status page
+  check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE, day INTEGER NOT NULL, -- when it began
+  total INTEGER NOT NULL, bad INTEGER NOT NULL, PRIMARY KEY (check_id, day)
+) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
