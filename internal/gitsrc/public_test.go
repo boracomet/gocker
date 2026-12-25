@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -129,6 +130,48 @@ func TestPublicGitHubNeedsNoAPI(t *testing.T) {
 	}
 }
 
+// gitThat is the program git, except for what the shell pattern and commands in special do.
+func gitThat(t *testing.T, special string) string {
+	t.Helper()
+	bin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	p := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\ncase \" $* \" in\n"+special+"\nesac\nexec '"+bin+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The way back to an older version can be longer than Gocker downloads. The version itself still fits.
+func TestPublicGitHubWithALongHistory(t *testing.T) {
+	g, addr, _, commits, _ := gitServerBehind(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.Contains(r.URL.Path, "/archive/") {
+			return false
+		}
+		_, _ = w.Write(archive(t, file{name: "r/file.txt", body: "one"}))
+		return true
+	})
+	b := newBench(t)
+	b.s.git = g
+	asGitHub(t, g, addr)
+	id := b.public("acme/blog")
+	huge := gitThat(t, `*" --depth=200 "*) dd if=/dev/zero of="$GIT_DIR/objects/pack/tmp" bs=1 count=1 seek=1100000000 2>/dev/null; exec sleep 60;;`)
+	g.findGit = func() (string, error) { return huge, nil }
+	if err := b.s.firstHead(t.Context(), id, "main", commits[0]); err != nil { // it was the newest a moment ago
+		t.Fatal(err)
+	}
+	b.gh.usedUp()
+	dir := t.TempDir()
+	if c, err := b.s.Checkout(t.Context(), id, "main", commits[0], dir, nil); err != nil || c.SHA != commits[0] || read(t, dir, "file.txt") != "one" {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if list, _ := os.ReadDir(dir); len(list) != 1 {
+		t.Errorf("the folder holds %v", list)
+	}
+}
+
 // Machines without git got public code before, and still do.
 func TestPublicGitHubWithoutTheProgramGit(t *testing.T) {
 	files := map[string][]byte{}
@@ -150,13 +193,12 @@ func TestPublicGitHubWithoutTheProgramGit(t *testing.T) {
 	b.s.git = g
 	asGitHub(t, g, addr)
 	ctx, id := context.Background(), b.public("acme/blog")
-	broken := filepath.Join(t.TempDir(), "git")
-	if err := os.WriteFile(broken, []byte("#!/bin/sh\necho x > \"$GIT_WORK_TREE/junk\"\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	broken := gitThat(t, `*) echo x > "$GIT_WORK_TREE/junk"; exit 1;;`)
+	noFetch := gitThat(t, `*" fetch "*) echo x > "$GIT_WORK_TREE/junk"; exit 1;;`)
 	for name, find := range map[string]func() (string, error){
 		"no git":     func() (string, error) { return "", errGitMissing },
 		"broken git": func() (string, error) { return broken, nil },
+		"no fetch":   func() (string, error) { return noFetch, nil },
 	} {
 		g.findGit = find
 		b.gh.set(func() { b.gh.override = nil })
