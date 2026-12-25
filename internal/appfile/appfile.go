@@ -18,6 +18,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/lazyre"
 )
@@ -112,6 +113,11 @@ func Read(code, folder string) (string, error) {
 
 // Parse understands the text. A word it does not know is a mistake, so that a typing error does not go unnoticed.
 func Parse(text string) (f File, err error) {
+	if compose.Grows([]byte(text)) { // it comes with the code, from whoever may push
+		return f, core.Bad("", "bad_app_file", core.T(
+			"gocker.yaml repeats parts of itself (with * and &) so often that it would become far too long. Write it without that.",
+			"gocker.yaml kendi bölümlerini (* ve & ile) o kadar çok yineliyor ki aşırı uzun olurdu. Dosyayı bunlar olmadan yazın."))
+	}
 	err = yaml.NewDecoder(strings.NewReader(text), yaml.DisallowUnknownField()).Decode(&f)
 	if err == nil || errors.Is(err, io.EOF) { // only remarks
 		return f, nil
