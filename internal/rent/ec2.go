@@ -204,11 +204,11 @@ func ec2Means(_ int, code, _ string) *core.Error {
 		return errRights(ec2Name)
 	case "OptInRequired": // the account is new and its card was not accepted yet
 		return errUnpaid(ec2Name)
-	case "InsufficientInstanceCapacity", "Unsupported":
+	case "InsufficientInstanceCapacity", "InsufficientVolumeCapacity", "InsufficientFreeAddressesInSubnet", "Unsupported", "InvalidInstanceType":
 		return errSoldOut(ec2Name)
-	case "InstanceLimitExceeded", "VcpuLimitExceeded", "VolumeLimitExceeded", "SecurityGroupLimitExceeded":
+	case "InstanceLimitExceeded", "VcpuLimitExceeded", "VolumeLimitExceeded", "MaxIOPSLimitExceeded", "NetworkInterfaceLimitExceeded", "SecurityGroupLimitExceeded":
 		return errLimit(ec2Name)
-	case "VPCIdNotSpecified":
+	case "VPCIdNotSpecified", "DefaultVpcDoesNotExist":
 		return ec2NoNet()
 	case "ThrottlingException", "RequestLimitExceeded":
 		return errAway(ec2Name)
@@ -573,6 +573,10 @@ func (c *ec2API) offers(ctx context.Context) (Offers, error) {
 	return out, err
 }
 
+// ec2Full are the refusals of one zone after which another one may still have room. EC2 sends some of them with a status
+// of 500, but they are a clear no all the same.
+var ec2Full = []string{"InsufficientInstanceCapacity", "InsufficientVolumeCapacity", "InsufficientFreeAddressesInSubnet", "Unsupported"}
+
 func (c *ec2API) create(ctx context.Context, w wish) (machine, error) {
 	region := w.Place
 	types, err := c.all(ctx, region, "DescribeInstanceTypes", "InstanceType.1", w.Size)
@@ -622,18 +626,20 @@ func (c *ec2API) create(ctx context.Context, w wish) (machine, error) {
 	slices.SortFunc(subnets, func(a, b ec2Subnet) int { return strings.Compare(a.Zone, b.Zone) })
 	for _, s := range subnets {
 		var out ec2Answer
-		err = c.call(ctx, region, &out, "RunInstances", append(slices.Clone(pairs), "ClientToken", w.Mark, "NetworkInterface.1.SubnetId", s.ID)...)
+		err = c.settled(ctx, "InvalidGroup.NotFound", func() error {
+			return c.call(ctx, region, &out, "RunInstances", append(slices.Clone(pairs), "ClientToken", w.Mark, "NetworkInterface.1.SubnetId", s.ID)...)
+		})
 		if err == nil && len(out.Made) == 1 {
 			return out.Made[0].machine(region, w.Mark), nil
 		}
 		if err == nil {
 			return machine{}, errAway(ec2Name)
 		}
-		if code := refused(err).Code; code != "InsufficientInstanceCapacity" && code != "Unsupported" {
+		if !slices.Contains(ec2Full, refused(err).Code) {
 			break
 		}
 	}
-	if r := refused(err); r.Status/100 == 4 || r.Code == "InsufficientInstanceCapacity" {
+	if r := refused(err); r.Status/100 == 4 || slices.Contains(ec2Full, r.Code) {
 		_ = c.ungroup(context.WithoutCancel(ctx), region, w.Mark) // costs nothing if it stays, and EC2 keeps it while a server uses it
 	}
 	return machine{}, err

@@ -39,6 +39,7 @@ type ec2Replica struct {
 	keepDisks bool            // somebody switched "delete on termination" off
 	closed    map[string]bool // regions the organisation shut
 	slow      int             // requests the price list still turns away
+	young     int             // times a new group is still unknown where servers are made
 	late      int             // times a new server is still missing in the lists
 	sharedBy  string          // somebody else's server uses the group
 }
@@ -551,6 +552,9 @@ func (x *ec2Replica) launch(w http.ResponseWriter, region string, q url.Values) 
 		bad("InvalidParameterCombination", "The T2/T3 credit specification is not supported here.")
 	case x.group(region, q.Get("NetworkInterface.1.SecurityGroupId.1")) == nil:
 		bad("InvalidGroup.NotFound", "The security group does not exist")
+	case x.young > 0:
+		x.young--
+		bad("InvalidGroup.NotFound", "The security group does not exist")
 	case err != nil || len(data) > 16384:
 		bad("InvalidParameterValue", "User data is limited to 16384 bytes")
 	case x.full[zone]:
@@ -902,7 +906,7 @@ func TestEC2SoldOut(t *testing.T) {
 }
 
 func TestEC2Refusals(t *testing.T) {
-	for code, want := range map[string]string{"VcpuLimitExceeded": "account_limit", "InstanceLimitExceeded": "account_limit", "OptInRequired": "account_payment", "UnauthorizedOperation": "key_rights", "PendingVerification": "company_refused"} {
+	for code, want := range map[string]string{"InvalidInstanceType": "sold_out", "InsufficientFreeAddressesInSubnet": "sold_out", "DefaultVpcDoesNotExist": "no_default_network", "VcpuLimitExceeded": "account_limit", "InstanceLimitExceeded": "account_limit", "OptInRequired": "account_payment", "UnauthorizedOperation": "key_rights", "PendingVerification": "company_refused"} {
 		c, r := ec2Open(t)
 		r.refuse["RunInstances"] = code
 		_, err := c.create(t.Context(), ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04"))
@@ -922,6 +926,15 @@ func TestEC2Refusals(t *testing.T) {
 	r.refuse["AuthorizeSecurityGroupIngress"] = "UnauthorizedOperation"
 	if _, err := c.create(t.Context(), ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04")); ec2Code(err) != "key_rights" || len(r.groups) > 0 || len(r.instances) > 0 {
 		t.Errorf("%v, %d groups", err, len(r.groups))
+	}
+}
+
+// A new group is not known everywhere at once.
+func TestEC2YoungGroup(t *testing.T) {
+	c, r := ec2Open(t)
+	r.young = 2
+	if _, err := c.create(t.Context(), ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04")); err != nil || len(r.instances) != 1 {
+		t.Errorf("%v, %d servers", err, len(r.instances))
 	}
 }
 
