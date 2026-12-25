@@ -460,6 +460,7 @@ func TestUpCloudRefuses(t *testing.T) {
 		{"409", "STORAGE_RESOURCES_UNAVAILABLE", "sold_out"},
 		{"403", "SERVER_CORE_LIMIT_REACHED", "account_limit"},
 		{"403", "SERVER_IP_LIMIT_REACHED", "account_limit"},
+		{"409", "SERVER_CREATING_LIMIT_REACHED", "company_refused"},
 		{"402", "INSUFFICIENT_CREDITS", "account_payment"},
 		{"403", "TRIAL_PERIOD_OVER", "account_payment"},
 		{"403", "SERVER_FORBIDDEN", "key_rights"},

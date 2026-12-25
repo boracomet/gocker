@@ -65,6 +65,8 @@ func upcloudWords(_ int, body []byte) (code, said string) {
 
 func upcloudMeans(status int, code, said string) *core.Error {
 	switch {
+	case code == "SERVER_CREATING_LIMIT_REACHED":
+		return errRefused("UpCloud", said) // too many at this moment, not too many in the account
 	case strings.HasSuffix(code, "_LIMIT_REACHED"):
 		return errLimit("UpCloud")
 	case strings.HasSuffix(code, "_RESOURCES_UNAVAILABLE"):
