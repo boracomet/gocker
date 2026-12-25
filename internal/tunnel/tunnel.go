@@ -101,7 +101,7 @@ func (s *Service) answerTunnel(c *gin.Context, first ...Step) {
 		httpx.Fail(c, err)
 		return
 	}
-	a := tunnelAnswer{Enabled: enabled, tunnelSettings: t, Peers: peers, Doors: s.inside.Load().On}
+	a := tunnelAnswer{Enabled: enabled, tunnelSettings: t, Peers: peers, Doors: s.inside.Load().On || s.hasOwn(ctx)}
 	if !enabled {
 		a.Endpoint, a.Port, a.Network = s.suggestEndpoint(ctx), s.freePort(), s.suggestNetwork(peers) // for the form
 		a.Status = s.status(tunnelSettings{}, false)
@@ -191,6 +191,9 @@ func (s *Service) setup(c *gin.Context, in setupRequest) (devices []Step, err er
 	network, err := s.chooseNetwork(in.Network, old, enabled, peers)
 	if err != nil {
 		return nil, err
+	}
+	if _, ok := ownBlock(network); !ok && s.hasOwn(ctx) {
+		return nil, errTooSmall // nobody could end those tunnels any more
 	}
 	if ip, err := netip.ParseAddr(endpoint); err == nil && network.Contains(ip) {
 		return nil, errEndpoint // devices would look for the entrance of the tunnel inside it
@@ -339,6 +342,7 @@ func (s *Service) serverConfig(c *gin.Context) {
 	s.o.Audit.Record(ctx, httpx.User(c), "tunnel.server_config", "settings", tunnelKey, map[string]any{"os": target}) // it shows a private key
 	var steps []Step
 	if target == s.host && s.up(t.server()) {
+		steps = s.endOwnHere(target)
 		// It runs already: installing and starting it again would leave the old devices in it.
 		if s.oldPort(t) {
 			steps = append(steps, s.firewallStep(target, t))

@@ -32,7 +32,7 @@ mail.New(mail.Options{Store, Audit, PanelURL func() string}) *mail.Service      
 notify.New(notify.Options{Store, Mail core.Mailer, Audit, PanelURL func() string}) *notify.Service    // httpx.Module, core.Notifier; Run(ctx)
 tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm, Person gin.HandlerFunc}) (*tunnel.Service, error)
     // httpx.Module, core.NetPolicy; Mode() string; PanelHost() string; PanelURL() string
-    // Machines (*servers.Service), Where func(appID string) string, HereSSH func(ctx) int: set before Run(ctx), which keeps the doors to the servers; Doors() string: their addresses, "" while switched off
+    // Machines (*servers.Service), Where func(appID string) string, HereSSH func(ctx) int: set before Run(ctx), which keeps the doors to the servers and their own tunnels; OnServer(ctx, id) error: goes into machines.Needed beside the one of backup; Doors() string: their addresses, "" while switched off
     // ExtraListen() []string: private addresses the panel should also listen on; Changed() <-chan struct{}; Listened(addr string, err error): result of opening an address of ExtraListen
     // AllowedPlain(ip netip.Addr) bool: may this address use the panel without TLS
     // PublicIPs(ctx) []string: addresses of this machine that are reachable from outside, from its own interfaces only

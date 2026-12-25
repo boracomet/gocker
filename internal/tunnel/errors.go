@@ -70,6 +70,14 @@ var (
 
 	errTooMany = core.Conflict("too_many_connections", core.T("Too many connections are open. Close some in your program and try again.", "Çok fazla bağlantı açık. Programınızda birkaçını kapatıp yeniden deneyin."))
 
+	errOwnThere = core.Conflict("own_tunnel_there", core.T("This server has a tunnel of its own. End it first, under Private access → My servers.", "Bu sunucunun kendi tüneli var. Önce Özel erişim → Sunucularım bölümünden onu kaldırın."))
+
+	errOwnLinux = core.Conflict("own_tunnel_linux", core.T("Only a server with Linux can get a tunnel of its own. The way through the panel works without it.", "Yalnızca Linux kullanan bir sunucunun kendi tüneli olabilir. Panel üzerinden giden yol bu olmadan da çalışır."))
+
+	errOwnAway = core.Unavailable("server_away", core.T("The panel cannot reach this server at the moment. Try again when it is back.", "Panel bu sunucuya şu anda ulaşamıyor. Sunucu geri gelince yeniden deneyin."))
+
+	errOwnBusy = core.Conflict("already_running", core.T("This is already running.", "Bu zaten çalışıyor."))
+
 	errPeerName = core.Bad("name", "bad_name", core.T("Give the device a short name with English letters, digits and dashes, for example ayse-phone.", "Cihaza İngilizce harfler, rakamlar ve tireden oluşan kısa bir ad verin, örneğin ayse-telefon."))
 
 	errPeerExists = core.Bad("name", "name_taken", core.T("A device with this name already exists. Choose another name.", "Bu adda bir cihaz zaten var. Başka bir ad seçin."))

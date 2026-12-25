@@ -42,6 +42,7 @@ type machineView struct {
 	User    string     `json:"user"`
 	Online  bool       `json:"online"`
 	Doors   []doorView `json:"doors"`
+	Own     *ownView   `json:"own"` // null for this machine
 }
 
 type doorApps struct {
@@ -54,7 +55,8 @@ type doorDevice struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Servers bool   `json:"servers"`
-	Old     bool   `json:"old"` // may use the doors, but its file does not lead there
+	Old     bool   `json:"old"`   // may use the doors, but its file does not lead there
+	Renew   bool   `json:"renew"` // needs a new code for a server with a tunnel of its own
 }
 
 type doorsAnswer struct {
@@ -72,6 +74,9 @@ type doorsAnswer struct {
 func (s *Service) getServers(c *gin.Context) {
 	ctx := c.Request.Context()
 	err := s.look(ctx) // a server that was added a moment ago is there at once
+	if err == nil {
+		err = s.lookAtOwns(ctx)
+	}
 	var a doorsAnswer
 	if err == nil {
 		a, err = s.doorsAnswer(ctx, pageLink(c, devicesPage))
@@ -98,13 +103,17 @@ func (s *Service) doorsAnswer(ctx context.Context, link string) (a doorsAnswer, 
 		return a, nil
 	}
 	a.Network, a.Allowed = t.Network, allowedIPs(in.network, in.block)
+	own, owns, err := s.ownViews(ctx, in.network)
+	if err != nil {
+		return a, err
+	}
 	peers, err := s.peers(ctx)
 	if err != nil {
 		return a, err
 	}
 	var old []string
 	for _, p := range peers {
-		d := doorDevice{p.ID, p.Name, p.Servers, p.Servers && p.knows == ""}
+		d := doorDevice{p.ID, p.Name, p.Servers, p.Servers && p.knows == "", needsCode(p, owns)}
 		if a.Devices = append(a.Devices, d); d.Old {
 			old = append(old, p.Name)
 		}
@@ -118,7 +127,7 @@ func (s *Service) doorsAnswer(ctx context.Context, link string) (a doorsAnswer, 
 			a.Apps = append(a.Apps, doorApps{app.ID, app.Name, app.Port})
 		}
 	}
-	if a.Items, err = s.machineViews(ctx, in.block); err != nil || !in.On {
+	if a.Items, err = s.machineViews(ctx, in.block, own); err != nil || !in.On {
 		return a, err
 	}
 	up, lacks := s.up(t.server()), s.lacksDoors()
@@ -139,7 +148,7 @@ func (s *Service) doorsAnswer(ctx context.Context, link string) (a doorsAnswer, 
 	return a, nil
 }
 
-func (s *Service) machineViews(ctx context.Context, block netip.Prefix) ([]machineView, error) {
+func (s *Service) machineViews(ctx context.Context, block netip.Prefix, own map[string]*ownView) ([]machineView, error) {
 	places, err := s.places(ctx)
 	if err != nil {
 		return nil, err
@@ -150,7 +159,7 @@ func (s *Service) machineViews(ctx context.Context, block netip.Prefix) ([]machi
 	}
 	out := []machineView{}
 	for _, id := range s.machineIDs() {
-		m := machineView{ID: id, Online: id == "", Doors: []doorView{}}
+		m := machineView{ID: id, Online: id == "", Doors: []doorView{}, Own: own[id]}
 		if id != "" {
 			m.Name, m.User = s.Machines.Name(id), s.Machines.User(id)
 			_, m.Online = s.Machines.Machine(id)
@@ -433,5 +442,13 @@ func (s *Service) setPeerServers(c *gin.Context, id string, may bool) (item peer
 	if in := s.inside.Load(); may && item.knows == "" && in.block.IsValid() {
 		steps = append(steps, widenStep([]string{item.Name}, allowedIPs(in.network, in.block)))
 	}
+	owns, err := s.owns(ctx, s.inside.Load().network)
+	if err != nil {
+		return item, nil, err
+	}
+	if needsCode(item, owns) {
+		steps = append(steps, newCodeStep(item.Name))
+	}
+	steps = append(steps, s.tellOwnSteps(ctx, true)...)
 	return item, steps, nil
 }

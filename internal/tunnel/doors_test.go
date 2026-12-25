@@ -25,6 +25,8 @@ type farAway struct {
 	ids   []string
 	calls atomic.Int32
 	away  error
+	guest bool // the panel is no administrator there
+	run   func(ctx context.Context, id, script string, out io.Writer) error
 }
 
 func (f *farAway) IDs() []string {
@@ -40,7 +42,6 @@ func (f *farAway) set(ids ...string) {
 }
 
 func (f *farAway) Name(id string) string                    { return "name of " + id }
-func (f *farAway) User(string) string                       { return "root" }
 func (f *farAway) Machine(string) (core.MachineState, bool) { return core.MachineState{}, true }
 
 func (f *farAway) Reach(_ context.Context, id, addr string) (net.Conn, error) {
@@ -54,6 +55,33 @@ func (f *farAway) Reach(_ context.Context, id, addr string) (net.Conn, error) {
 func (f *farAway) SSH(_ context.Context, id string) (net.Conn, error) {
 	f.calls.Add(1)
 	return talker(id + " ssh")
+}
+
+func (f *farAway) Host(string) (string, int) { return "203.0.113.7", 2222 }
+
+func (f *farAway) User(string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.guest {
+		return "ops"
+	}
+	return "root"
+}
+
+func (f *farAway) Account(string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return "Linux", !f.guest
+}
+
+func (f *farAway) Script(ctx context.Context, id, script string, out io.Writer) error {
+	f.mu.Lock()
+	run := f.run
+	f.mu.Unlock()
+	if run == nil {
+		return errors.New("no shell")
+	}
+	return run(ctx, id, script, out)
 }
 
 func talker(greeting string) (net.Conn, error) {

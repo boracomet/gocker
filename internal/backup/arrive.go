@@ -473,8 +473,10 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 			if err := do(`UPDATE tunnel_places SET server_id='' WHERE server_id=? AND NOT EXISTS (SELECT 1 FROM tunnel_places p WHERE p.server_id='')`, id); err != nil {
 				return err
 			}
-			if err := do(`DELETE FROM tunnel_places WHERE server_id=?`, id); err != nil {
-				return err
+			for _, table := range []string{"tunnel_places", "tunnel_own"} { // here is the tunnel of the panel now
+				if err := do(`DELETE FROM `+table+` WHERE server_id=?`, id); err != nil {
+					return err
+				}
 			}
 			if err := each(`SELECT key, value FROM settings WHERE key='`+core.SettingBuilds+`'`, func(key, v string) error {
 				var b core.BuildsOn

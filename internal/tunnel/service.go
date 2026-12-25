@@ -49,6 +49,9 @@ type Service struct {
 	doorsWake chan struct{}
 	lobby     lobby
 
+	caresMu sync.Mutex
+	cares   map[string]*ownCare // by server, for tunnels of their own
+
 	// Machines are the servers of the panel. Where tells at which address of this machine an app answers, "" when it
 	// does not, and HereSSH the port of the SSH server of this machine, 0 when there is none. Set them before Run.
 	Machines Machines
@@ -84,7 +87,7 @@ func New(o Options) (*Service, error) {
 		o.Person = refuse
 	}
 	s := &Service{
-		o: o, base: listenBase(host), listenPort: port, host: hostSystem(), changed: make(chan struct{}, 1), listenErr: map[string]error{},
+		o: o, base: listenBase(host), listenPort: port, host: hostSystem(), changed: make(chan struct{}, 1), listenErr: map[string]error{}, cares: map[string]*ownCare{},
 		doorsWake: make(chan struct{}, 1), listen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
 		interfaces: systemInterfaces, udpTaken: func(port int) bool { return udpTaken(":" + strconv.Itoa(port)) }, live: liveHandshakes,
 	}
@@ -128,6 +131,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	all.POST("/tunnel/doors", s.o.Person, s.openDoor)
 	all.DELETE("/tunnel/doors/:id", s.closeDoor)
 	all.PATCH("/tunnel/peers/:id", s.o.Person, s.changePeer)
+	all.POST("/tunnel/peers/:id/renew", s.o.Person, s.renewPeer)
+	all.POST("/tunnel/servers/:id/own", s.o.Person, s.startOwn)
+	all.DELETE("/tunnel/servers/:id/own", s.o.Person, s.endOwn)
 }
 
 // Changed tells the program to look at ExtraListen again.
