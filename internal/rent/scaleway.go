@@ -31,7 +31,7 @@ var scalewayKind = &kind{
 		core.T("Open “IAM & API keys” in the menu at the top right. On the tab “Applications”, click “Create application”, give it a name and create it.", "Sağ üstteki menüden “IAM & API keys” sayfasını açın. “Applications” sekmesinde “Create application” düğmesine tıklayın, bir ad verin ve oluşturun."),
 		core.T("On the tab “Policies”, click “Create policy” and choose the new application as its principal.", "“Policies” sekmesinde “Create policy” düğmesine tıklayın ve “principal” olarak yeni uygulamayı seçin."),
 		core.T("Add a rule: “Allow”, then the permission sets “InstancesFullAccess” and “BlockStorageFullAccess”, then “Specific projects” with your project. Click “Confirm rule” and “Create policy”.", "Bir kural ekleyin: “Allow”, ardından “InstancesFullAccess” ve “BlockStorageFullAccess” izinleri, ardından “Specific projects” ile projeniz. “Confirm rule” ve “Create policy” düğmelerine tıklayın."),
-		core.T("On the tab “API keys”, click “Generate API key”, choose the application as the bearer and “No, skip for now” for Object Storage. Copy the secret key.", "“API keys” sekmesinde “Generate API key” düğmesine tıklayın, “bearer” olarak uygulamayı, Object Storage için “No, skip for now” seçeneğini seçin. Gizli anahtarı (secret key) kopyalayın."),
+		core.T("On the tab “API keys”, click “Generate API key”, choose the application as the bearer, “Never” as the expiration and “No, skip for now” for Object Storage. Copy the secret key. With a key that has run out, Gocker could no longer delete your servers.", "“API keys” sekmesinde “Generate API key” düğmesine tıklayın, “bearer” olarak uygulamayı, “expiration” için “Never”, Object Storage için “No, skip for now” seçeneğini seçin. Gizli anahtarı (secret key) kopyalayın. Süresi dolan bir anahtarla Gocker sunucularınızı artık silemez."),
 	},
 	Note: core.T("The price holds the server, its disk and its public IPv4 address. Traffic costs nothing extra. Scaleway bills by the hour; a month is counted as 730 hours. Some larger sizes can only be opened after you proved your identity there. Scaleway blocks outgoing mail (ports 25, 465 and 587) until you allow it there.", "Fiyat; sunucuyu, diskini ve genel IPv4 adresini içerir. Trafik için ek ücret alınmaz. Scaleway saatlik ücret alır; bir ay 730 saat sayılır. Bazı büyük boyutlar ancak orada kimliğinizi doğruladıktan sonra açılabilir. Scaleway, siz orada izin verene kadar giden e-postayı (25, 465 ve 587 numaralı portlar) engeller."),
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -274,7 +274,7 @@ func (s *scaleway) sizes(ctx context.Context, zone string) (out []Size, err erro
 // labels returns what the company calls its systems, by our ID. The name begins with system and version, as in "Ubuntu
 // 24.04 Noble Numbat".
 func (s *scaleway) labels(ctx context.Context) (map[string]string, error) {
-	images, err := scalewayList[struct{ Label, Name string }](ctx, s, "/marketplace/v2/images", nil, "images")
+	images, err := scalewayList[struct{ Label, Name string }](ctx, s, "/marketplace/v2/images", url.Values{"include_eol": {"false"}}, "images")
 	out := map[string]string{}
 	for _, i := range images {
 		if f := strings.Fields(i.Name); len(f) > 1 && systemID(f[0], f[1]) != "" && !strings.Contains(i.Label, "gpu") {
@@ -286,6 +286,7 @@ func (s *scaleway) labels(ctx context.Context) (map[string]string, error) {
 
 type scalewayServer struct {
 	ID        string
+	Project   string
 	State     string
 	Tags      []string
 	PublicIPs []struct{ Address, Family string } `json:"public_ips"`
@@ -335,15 +336,26 @@ func (s *scaleway) create(ctx context.Context, w wish) (machine, error) {
 		order["security_group"] = group
 	}
 	var made struct{ Server scalewayServer }
-	if err := s.do(ctx, "POST", scalewayPath(w.Place, "servers"), nil, order, &made); err != nil {
-		if group != "" && refused(err).Status/100 == 4 {
-			_ = s.do(ctx, "DELETE", scalewayPath(w.Place, "security_groups/"+group), nil, nil, nil)
+	err = s.do(ctx, "POST", scalewayPath(w.Place, "servers"), nil, order, &made)
+	switch {
+	case err == nil:
+		return s.finish(ctx, w, made.Server)
+	case refused(err).Status/100 != 4:
+		// The server may exist. Without its address and its script it would never run, and somebody would wait for it.
+		if all, e := s.marked(ctx, w.Place, w.Mark); e == nil && len(all) == 1 {
+			_, _ = s.finish(ctx, w, all[0])
 		}
-		return machine{}, err
+	case group != "":
+		_ = s.do(ctx, "DELETE", scalewayPath(w.Place, "security_groups/"+group), nil, nil, nil)
 	}
-	m := made.Server.machine(w.Place, w.Mark)
-	_ = s.claim(ctx, w.Place, w.Mark, made.Server.Volumes["0"].ID) // remove does it again before the server goes
-	if m.Address, err = s.start(ctx, w, made.Server.ID); err != nil {
+	return machine{}, err
+}
+
+// finish gives a new server what it needs and starts it.
+func (s *scaleway) finish(ctx context.Context, w wish, v scalewayServer) (m machine, err error) {
+	m = v.machine(w.Place, w.Mark)
+	_ = s.claim(ctx, w.Place, w.Mark, v.Volumes["0"].ID) // remove does it again before the server goes
+	if m.Address, err = s.start(ctx, w, v.ID); err != nil {
 		// Half a server is of no use to anybody, and costs money. What cannot be deleted now is found by find.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		defer cancel()
@@ -381,12 +393,32 @@ type scalewayGroup struct {
 }
 
 // ports makes a security group with the three open ports when the one that new servers of this project get keeps
-// everybody out. Scaleway itself lets everybody in, so mostly there is nothing to do.
+// anybody out. Scaleway itself lets everybody in, so mostly there is nothing to do.
 func (s *scaleway) ports(ctx context.Context, w wish) (string, error) {
 	path := scalewayPath(w.Place, "security_groups")
 	groups, err := scalewayList[scalewayGroup](ctx, s, path, url.Values{"project": {s.project}}, "security_groups")
-	if err != nil || !slices.ContainsFunc(groups, func(g scalewayGroup) bool { return g.Default && g.Inbound == "drop" }) {
+	if err != nil {
 		return "", err
+	}
+	closed := false
+	for _, g := range groups {
+		if !g.Default {
+			continue
+		}
+		had, err := scalewayList[struct {
+			Direction, Action string
+			Editable          bool // false for the rules against mail, which every group has
+		}](ctx, s, path+"/"+g.ID+"/rules", nil, "rules")
+		if err != nil {
+			return "", err
+		}
+		closed = g.Inbound == "drop"
+		for _, r := range had {
+			closed = closed || r.Editable && r.Direction == "inbound" && r.Action == "drop"
+		}
+	}
+	if !closed {
+		return "", nil
 	}
 	var made struct {
 		Group scalewayGroup `json:"security_group"`
@@ -412,17 +444,12 @@ func (s *scaleway) ports(ctx context.Context, w wish) (string, error) {
 func (s *scaleway) find(ctx context.Context, mark string) ([]machine, error) {
 	found := make([][]machine, len(scalewayZones))
 	errs := s.everywhere(func(n int, zone string) error {
-		all, err := scalewayList[scalewayServer](ctx, s, scalewayPath(zone, "servers"), url.Values{"project": {s.project}, "tags": {mark}}, "servers")
-		if err != nil {
-			return err
-		}
+		all, err := s.marked(ctx, zone, mark)
 		for _, v := range all {
-			if slices.Contains(v.Tags, mark) {
-				found[n] = append(found[n], v.machine(zone, mark))
-			}
+			found[n] = append(found[n], v.machine(zone, mark))
 		}
-		if len(found[n]) > 0 {
-			return nil
+		if err != nil || len(all) > 0 {
+			return err
 		}
 		left, err := s.left(ctx, zone, mark, "")
 		if len(left) > 0 {
@@ -436,6 +463,12 @@ func (s *scaleway) find(ctx context.Context, mark string) ([]machine, error) {
 		}
 	}
 	return slices.Concat(found...), nil
+}
+
+// marked returns the servers of one zone that carry the mark.
+func (s *scaleway) marked(ctx context.Context, zone, mark string) ([]scalewayServer, error) {
+	all, err := scalewayList[scalewayServer](ctx, s, scalewayPath(zone, "servers"), url.Values{"project": {s.project}, "tags": {mark}}, "servers")
+	return slices.DeleteFunc(all, func(v scalewayServer) bool { return !slices.Contains(v.Tags, mark) }), err
 }
 
 // left returns the paths of what costs money without the server: its address and its disk, which carries the mark as its
@@ -456,7 +489,7 @@ func (s *scaleway) left(ctx context.Context, zone, mark, disk string) (paths []s
 	disks, err := scalewayList[scalewayDisk](ctx, s, scalewayDisks(zone), url.Values{"project_id": {s.project}, "include_deleted": {"false"}}, "volumes")
 	for _, d := range disks {
 		switch {
-		case d.Name != mark && d.ID != disk:
+		case d.Name != mark && d.ID != disk, d.Status == "deleted":
 		case d.Status == "available", d.Status == "error":
 			paths = append(paths, scalewayDisks(zone)+"/"+d.ID)
 		default:
@@ -488,6 +521,10 @@ func (s *scaleway) server(ctx context.Context, zone, id string) (scalewayServer,
 	if refused(err).Status == http.StatusNotFound {
 		err = errGone
 	}
+	if err == nil && v.Project != "" && !strings.EqualFold(v.Project, s.project) {
+		// Its disk and its address would be looked for in the wrong project, and be forgotten.
+		err = core.Conflict("other_project", core.T("This server is in another project at Scaleway than the one this key was connected with. Enter the ID of that project.", "Bu sunucu Scaleway’de bu anahtarla bağlanan projede değil, başka bir projede. O projenin kimliğini girin."))
+	}
 	return v, err
 }
 
@@ -510,21 +547,29 @@ func (s *scaleway) look(ctx context.Context, id string) (machine, error) {
 // it keeps the disk and the address.
 func (s *scaleway) remove(ctx context.Context, id string) error {
 	zone, server, mark := scalewayID(id)
+	// What was just let go may be busy for a moment. A refusal ends the removal only when it stays.
+	patience := 20
+	busy := func(err error) error {
+		if n := refused(err).Status; patience > 0 && (n == http.StatusBadRequest || n == http.StatusConflict || n == http.StatusPreconditionFailed) {
+			patience--
+			return nil
+		}
+		return scalewayGone(err)
+	}
 	var disk, asked string
 	if err := until(ctx, func() (bool, error) {
 		v, err := s.server(ctx, zone, server)
 		if err == errGone {
 			return true, nil
 		}
-		if err != nil {
+		if err != nil || v.State == asked {
 			return false, err
 		}
-		disk = v.Volumes["0"].ID
-		if v.State == asked {
-			return false, nil
+		if now := v.Volumes["0"].ID; now != "" { // the last answers may not name it any more
+			disk = now
 		}
 		if err := s.claim(ctx, zone, mark, disk); err != nil {
-			return false, err
+			return false, busy(err)
 		}
 		path := scalewayPath(zone, "servers/"+server)
 		switch v.State {
@@ -533,13 +578,18 @@ func (s *scaleway) remove(ctx context.Context, id string) error {
 		case "running", "stopped in place":
 			err = s.do(ctx, "POST", path+"/action", nil, map[string]any{"action": "terminate"}, nil)
 		}
-		asked = v.State
-		return false, scalewayGone(err)
+		if err == nil {
+			asked = v.State
+		}
+		return false, busy(err)
 	}); err != nil {
 		return err
 	}
-	if err := until(ctx, func() (bool, error) {
+	return until(ctx, func() (bool, error) {
 		paths, err := s.left(ctx, zone, mark, disk)
+		if err == nil && len(paths) == 0 {
+			paths, err = s.groups(ctx, zone, mark)
+		}
 		if err != nil {
 			return false, err
 		}
@@ -547,21 +597,23 @@ func (s *scaleway) remove(ctx context.Context, id string) error {
 			if path == "" {
 				continue
 			}
-			if err := scalewayGone(s.do(ctx, "DELETE", path, nil, nil, nil)); err != nil {
+			if err := busy(s.do(ctx, "DELETE", path, nil, nil, nil)); err != nil {
 				return false, err
 			}
 		}
 		return len(paths) == 0, nil
-	}); err != nil {
-		return err
-	}
-	groups, err := scalewayList[scalewayGroup](ctx, s, scalewayPath(zone, "security_groups"), url.Values{"project": {s.project}, "tags": {mark}}, "security_groups")
-	for _, g := range groups {
-		if err == nil && slices.Contains(g.Tags, mark) {
-			err = scalewayGone(s.do(ctx, "DELETE", scalewayPath(zone, "security_groups/"+g.ID), nil, nil, nil))
+	})
+}
+
+// groups returns the paths of the security groups that ports made. They cost nothing.
+func (s *scaleway) groups(ctx context.Context, zone, mark string) (paths []string, err error) {
+	all, err := scalewayList[scalewayGroup](ctx, s, scalewayPath(zone, "security_groups"), url.Values{"project": {s.project}, "tags": {mark}}, "security_groups")
+	for _, g := range all {
+		if slices.Contains(g.Tags, mark) {
+			paths = append(paths, scalewayPath(zone, "security_groups/"+g.ID))
 		}
 	}
-	return err
+	return paths, err
 }
 
 // scalewayGone forgives that something is gone already.

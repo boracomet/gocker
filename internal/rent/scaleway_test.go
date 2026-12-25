@@ -36,6 +36,7 @@ type scwCopy struct {
 	ips     map[string]*scwIP
 	groups  map[string]map[string]any
 	rules   map[string][]map[string]any
+	syncing map[string]int                         // refusals until a group has let go of its server
 	refuse  map[string]func(w http.ResponseWriter) // by the pattern of a request
 }
 
@@ -126,7 +127,7 @@ func scwZone(zone string) bool {
 func scwPage[T any](r *http.Request, size string, all []T) []T {
 	n, _ := strconv.Atoi(r.URL.Query().Get(size))
 	if n < 1 {
-		n = 20
+		n = 50
 	}
 	n = min(n, 100)
 	p, _ := strconv.Atoi(r.URL.Query().Get("page"))
@@ -153,7 +154,7 @@ func scwTagged(r *http.Request, tags []any) bool {
 
 func newScwCopy(t *testing.T) *scwCopy {
 	c := &scwCopy{ServeMux: http.NewServeMux(), t: t, servers: map[string]*scwServer{}, disks: map[string]*scwDisk{}, ips: map[string]*scwIP{},
-		groups: map[string]map[string]any{}, rules: map[string][]map[string]any{}, refuse: map[string]func(http.ResponseWriter){}}
+		groups: map[string]map[string]any{}, rules: map[string][]map[string]any{}, syncing: map[string]int{}, refuse: map[string]func(http.ResponseWriter){}}
 	open := func(pattern string, f http.HandlerFunc) {
 		c.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			c.Lock()
@@ -200,6 +201,10 @@ func newScwCopy(t *testing.T) *scwCopy {
 	const in = "/instance/v1/zones/{zone}/"
 
 	open("GET /marketplace/v2/images", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("include_eol") != "false" {
+			scwNo(w, 400, "invalid_arguments", "include_eol is required")
+			return
+		}
 		var all []any
 		for _, i := range [][2]string{{"almalinux_10", "AlmaLinux 10"}, {"debian_bullseye", "Debian 11 (Bullseye)"}, {"debian_bookworm", "Debian 12 (Bookworm)"}, {"debian_trixie", "Debian 13 (Trixie)"},
 			{"ubuntu_focal", "Ubuntu 20.04 Focal Fossa"}, {"ubuntu_noble", "Ubuntu 24.04 Noble Numbat"}, {"ubuntu_resolute", "Ubuntu 26.04 Resolute Raccoon"}, {"ubuntu_noble_gpu_os_12", "Ubuntu Noble GPU OS 12"}} {
@@ -278,6 +283,9 @@ func newScwCopy(t *testing.T) *scwCopy {
 		}
 	}
 	end := func(id string) {
+		if g, ok := c.servers[id].asked["security_group"].(string); ok {
+			c.syncing[g] = 2
+		}
 		delete(c.servers, id)
 		for _, d := range c.disks { // it is detached, and needs a moment for that
 			if d.server == id {
@@ -444,6 +452,13 @@ func newScwCopy(t *testing.T) *scwCopy {
 		c.groups[id] = q
 		scwSay(w, 201, map[string]any{"security_group": q})
 	})
+	locked("GET "+in+"security_groups/{id}/rules", func(w http.ResponseWriter, r *http.Request) {
+		all := []any{map[string]any{"direction": "outbound", "action": "drop", "protocol": "TCP", "dest_port_from": 25, "editable": false}}
+		for _, rule := range c.rules[r.PathValue("id")] {
+			all = append(all, rule)
+		}
+		scwSay(w, 200, map[string]any{"rules": scwPage(r, "per_page", all)})
+	})
 	locked("PUT "+in+"security_groups/{id}/rules", func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ Rules []map[string]any }
 		if json.NewDecoder(r.Body).Decode(&q) != nil || c.groups[r.PathValue("id")] == nil {
@@ -460,6 +475,11 @@ func newScwCopy(t *testing.T) *scwCopy {
 				scwNo(w, 400, "invalid_request_error", "group is in use")
 				return
 			}
+		}
+		if c.syncing[id] > 0 {
+			c.syncing[id]--
+			scwNo(w, 400, "invalid_request_error", "group is in use")
+			return
 		}
 		delete(c.groups, id)
 		w.WriteHeader(204)
@@ -481,11 +501,11 @@ func (c *scwCopy) show(id string) map[string]any {
 		}
 	}
 	for disk, d := range c.disks {
-		if d.server == id {
+		if d.server == id && s.state != "stopping" {
 			volumes["0"] = map[string]any{"id": disk, "volume_type": "sbs_volume", "boot": true}
 		}
 	}
-	return map[string]any{"id": id, "name": s.asked["name"], "state": s.state, "tags": s.asked["tags"], "public_ips": ips, "volumes": volumes, "zone": s.zone}
+	return map[string]any{"id": id, "name": s.asked["name"], "project": s.asked["project"], "state": s.state, "tags": s.asked["tags"], "public_ips": ips, "volumes": volumes, "zone": s.zone}
 }
 
 func (c *scwCopy) orders(r *http.Request) bool {
@@ -798,5 +818,99 @@ func TestScalewayPorts(t *testing.T) {
 	}
 	if err := c.remove(t.Context(), m.ID); err != nil || len(r.groups) != 1 || len(r.costs()) > 0 {
 		t.Errorf("%v %v %v", err, r.groups, r.costs())
+	}
+}
+
+// A default group that lets everybody in may still hold a rule that closes one of the ports.
+func TestScalewayPortsClosedByRule(t *testing.T) {
+	c, r, w := scwOpen(t)
+	r.groups["default"] = map[string]any{"id": "default", "zone": w.Place, "project_default": true, "inbound_default_policy": "accept"}
+	r.rules["default"] = []map[string]any{{"direction": "inbound", "action": "drop", "protocol": "TCP", "dest_port_from": 22, "editable": true}}
+	if _, err := c.create(t.Context(), w); err != nil || len(r.groups) != 2 {
+		t.Errorf("%v %v", r.groups, err)
+	}
+}
+
+// What is busy for a moment does not end the removal: nobody would delete the rest.
+func TestScalewayBusy(t *testing.T) {
+	for _, step := range []string{"PATCH /block/v1/zones/{zone}/volumes/{id}", "DELETE /block/v1/zones/{zone}/volumes/{id}", "DELETE /instance/v1/zones/{zone}/ips/{id}", "POST /instance/v1/zones/{zone}/servers/{id}/action"} {
+		t.Run(step, func(t *testing.T) {
+			c, r, w := scwOpen(t)
+			m, err := c.create(t.Context(), w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range r.disks {
+				d.name = "somebody named it anew"
+			}
+			n := 0
+			r.refuse[step] = func(w http.ResponseWriter) {
+				if n++; n == 3 {
+					delete(r.refuse, step)
+				}
+				scwNo(w, 409, "transient_state", "busy")
+			}
+			if err := c.remove(t.Context(), m.ID); err != nil || n != 3 || len(r.costs()) > 0 {
+				t.Errorf("%v after %d refusals, left: %v", err, n, r.costs())
+			}
+		})
+	}
+}
+
+// The disk list may show the old name for a while. The disk is known by its ID then, also when the last answers about
+// the server do not name it any more.
+func TestScalewayDiskByID(t *testing.T) {
+	c, r, w := scwOpen(t)
+	m, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.refuse["PATCH /block/v1/zones/{zone}/volumes/{id}"] = func(w http.ResponseWriter) { scwSay(w, 200, map[string]any{}) }
+	for _, d := range r.disks {
+		d.name = "old"
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, left: %v", err, r.costs())
+	}
+}
+
+// A key for another project may see the server and still not find its disk and its address.
+func TestScalewayOtherProject(t *testing.T) {
+	c, r, w := scwOpen(t)
+	m, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range r.servers {
+		s.asked["project"] = "00000000-b389-11ed-afa1-0242ac120002"
+	}
+	if _, err := c.look(t.Context(), m.ID); scwCode(err) != "other_project" {
+		t.Errorf("look: %v", err)
+	}
+	if err := c.remove(t.Context(), m.ID); scwCode(err) != "other_project" || len(r.costs()) != 3 {
+		t.Errorf("remove: %v, left: %v", err, r.costs())
+	}
+}
+
+// The answer to the order is lost. The server gets its address and its script all the same: without them it would never
+// run, and somebody would wait for it.
+func TestScalewayLostOrder(t *testing.T) {
+	x := scwTrial()
+	c, r := x.open(t, x.good, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if next.(replica).orders(q) {
+				next.ServeHTTP(httptest.NewRecorder(), q)
+				panic(http.ErrAbortHandler)
+			}
+			next.ServeHTTP(w, q)
+		})
+	})
+	w := x.wish(t, c)
+	if _, err := c.create(t.Context(), w); err == nil {
+		t.Fatal("no error")
+	}
+	r.got(t, w)
+	if all, err := c.find(t.Context(), w.Mark); err != nil || len(all) != 1 || all[0].Address == "" {
+		t.Errorf("%+v %v", all, err)
 	}
 }
