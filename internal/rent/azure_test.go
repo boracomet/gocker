@@ -421,22 +421,25 @@ func (c *azureCopy) group(w http.ResponseWriter, r *http.Request, name string, r
 	case len(rest) == 0 && r.Method == http.MethodGet:
 		say(w, 200, azureMap{"name": name, "location": g.location, "tags": g.tags, "properties": azureMap{"provisioningState": g.state}})
 	case len(rest) == 1 && rest[0] == "resources" && r.Method == http.MethodGet:
-		names := slices.Clone(g.others)
+		all := []azureMap{}
+		for _, n := range g.others {
+			all = append(all, azureMap{"name": n, "type": "Microsoft.Compute/disks"})
+		}
 		for kind := range g.parts {
-			names = append(names, name)
+			all = append(all, azureMap{"name": name, "type": kind})
 			if kind == "Microsoft.Compute/virtualMachines" {
-				names = append(names, strings.ToUpper(name)+"/AzureMonitorLinuxAgent", dig(map[string]any(g.parts[kind]), "properties", "storageProfile", "osDisk", "name").(string))
+				all = append(all, azureMap{"name": strings.ToUpper(name) + "/AzureMonitorLinuxAgent", "type": kind + "/extensions"},
+					azureMap{"name": dig(map[string]any(g.parts[kind]), "properties", "storageProfile", "osDisk", "name"), "type": "Microsoft.Compute/disks"})
 			}
 		}
 		// Pages of two.
-		slices.Sort(names)
+		slices.SortFunc(all, func(a, b azureMap) int {
+			return strings.Compare(fmt.Sprint(a["name"], a["type"]), fmt.Sprint(b["name"], b["type"]))
+		})
 		from, _ := strconv.Atoi(r.URL.Query().Get("$skiptoken"))
-		list := []azureMap{}
-		for _, n := range names[min(from, len(names)):min(from+2, len(names))] {
-			list = append(list, azureMap{"name": n})
-		}
+		list := all[min(from, len(all)):min(from+2, len(all))]
 		out := azureMap{"value": list}
-		if from+2 < len(names) {
+		if from+2 < len(all) {
 			out["nextLink"] = "https://management.azure.com" + r.URL.Path + "?api-version=2025-04-01&$skiptoken=" + strconv.Itoa(from+2)
 		}
 		say(w, 200, out)
@@ -918,9 +921,12 @@ func TestAzureLeavesWhatOthersMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.groups[ordered.Mark].others = []string{"a-shop-database"}
-	if err := a.remove(t.Context(), m.ID); azCode(err) != "group_shared" || !strings.Contains(err.Error(), "a-shop-database") || c.groups[ordered.Mark] == nil || c.groups[ordered.Mark].state == "Deleting" {
-		t.Errorf("%v", err)
+	// The portal proposes the second name for a new disk.
+	for _, name := range []string{"a-shop-database", ordered.Mark + "_DataDisk_0", ordered.Mark + "-snapshot"} {
+		c.groups[ordered.Mark].others = []string{name}
+		if err := a.remove(t.Context(), m.ID); azCode(err) != "group_shared" || !strings.Contains(err.Error(), name) || c.groups[ordered.Mark] == nil || c.groups[ordered.Mark].state == "Deleting" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	c.groups[ordered.Mark].others = nil
 	if err := a.remove(t.Context(), m.ID); err != nil || len(c.groups) > 0 {

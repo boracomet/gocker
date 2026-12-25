@@ -33,6 +33,7 @@ type linodeCopy struct {
 	sent       []map[string]any // what was sent to make each server
 	volumes    []map[string]any
 	ips        []map[string]any
+	snapshots  map[string]any  // current and in_progress
 	soldOut    map[string]bool // "region size"
 	refuse     map[string]string
 	restricted bool // the user behind the key may not see servers
@@ -217,6 +218,8 @@ func (c *linodeCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.server(w, r, parts[2])
 	case r.Method == "GET" && len(parts) == 4 && parts[1] == "instances" && c.has(parts[2]) && parts[3] == "volumes":
 		c.list(w, r, slices.DeleteFunc(slices.Clone(c.volumes), func(v map[string]any) bool { return fmt.Sprint(v["linode_id"]) != parts[2] }))
+	case r.Method == "GET" && len(parts) == 4 && parts[1] == "instances" && c.has(parts[2]) && parts[3] == "backups":
+		c.answer(w, 200, map[string]any{"automatic": []any{map[string]any{"id": 1, "label": nil, "status": "successful", "type": "auto"}}, "snapshot": c.snapshots})
 	case r.Method == "GET" && len(parts) == 4 && parts[1] == "instances" && c.has(parts[2]) && parts[3] == "ips":
 		public := []map[string]any{{"address": "203.0.113.9", "reserved": false, "type": "ipv4"}}
 		for _, a := range c.ips {
@@ -617,6 +620,29 @@ func TestLinodeTouchesNothingOfOthers(t *testing.T) {
 	}
 	if left := strings.Join(r.costs(), " "); left != "volume 1 volume 2 address 192.0.2.142" {
 		t.Errorf("left: %s", left)
+	}
+}
+
+// A snapshot taken by hand lies among the backups, which the company deletes together with the server.
+func TestLinodeKeepsASnapshot(t *testing.T) {
+	for _, state := range []string{"current", "in_progress"} {
+		c, r := openLinode(t)
+		r.backups = true
+		m, err := c.create(t.Context(), linodeWish())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.snapshots = map[string]any{"current": nil, "in_progress": nil}
+		r.snapshots[state] = map[string]any{"id": 2, "label": "before-update", "status": "successful", "type": "snapshot"}
+		err = c.remove(t.Context(), m.ID)
+		wantCode(t, err, "server_has_snapshot")
+		if len(r.servers) != 1 || !strings.Contains(fmt.Sprint(err), "before-update") {
+			t.Errorf("%s: %d servers, %v", state, len(r.servers), err)
+		}
+		r.snapshots[state] = nil
+		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+			t.Errorf("%s: %v, still costs money: %v", state, err, r.costs())
+		}
 	}
 }
 

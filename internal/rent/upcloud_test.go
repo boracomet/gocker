@@ -307,7 +307,7 @@ func (c *upcloudCopy) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *upcloudCopy) backup(d *upcloudDisk) {
-	c.disks = append(c.disks, &upcloudDisk{uuid: c.id("01"), kind: "backup", origin: d.uuid})
+	c.disks = append(c.disks, &upcloudDisk{uuid: c.id("01"), kind: "backup", origin: d.uuid, labels: d.labels})
 }
 
 func (c *upcloudCopy) view(s *upcloudServer) map[string]any {
@@ -544,7 +544,7 @@ func TestUpCloudWords(t *testing.T) {
 	}
 }
 
-func TestUpCloudRemovesEverything(t *testing.T) {
+func TestUpCloudRemovesOnlyItsOwn(t *testing.T) {
 	x := upcloudTrial(nil)
 	c, r := x.open(t, x.good, nil)
 	u := r.(*upcloudCopy)
@@ -554,13 +554,13 @@ func TestUpCloudRemovesEverything(t *testing.T) {
 	}
 	u.backup(u.servers[0].disk) // somebody made one there by hand
 	u.disks = append(u.disks, &upcloudDisk{uuid: u.id("01"), kind: "normal"})
-	other := "normal " + u.disks[2].uuid
+	theirs := []string{"backup " + u.disks[1].uuid, "normal " + u.disks[2].uuid}
 	// It is still being made: remove has to wait, stop it, wait again and only then delete it.
 	if err := c.remove(t.Context(), m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if left := r.costs(); !slices.Equal(left, []string{other}) {
-		t.Errorf("left %v, want only the disk that is not ours, %s", left, other)
+	if left := r.costs(); !slices.Equal(left, theirs) {
+		t.Errorf("left %v, want only what is not ours, %v", left, theirs)
 	}
 }
 
@@ -574,6 +574,7 @@ func TestUpCloudRemovesTheDiskAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.backup(u.servers[0].disk)
+	theirs := []string{"backup " + u.disks[1].uuid}
 	u.servers[0].disk.server = ""
 	u.servers = nil
 	if _, err := c.look(t.Context(), m.ID); !errors.Is(err, errGone) {
@@ -582,8 +583,8 @@ func TestUpCloudRemovesTheDiskAlone(t *testing.T) {
 	if err := c.remove(t.Context(), m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if left := r.costs(); len(left) > 0 {
-		t.Errorf("still costs money: %v", left)
+	if left := r.costs(); !slices.Equal(left, theirs) {
+		t.Errorf("left %v, want %v", left, theirs)
 	}
 }
 

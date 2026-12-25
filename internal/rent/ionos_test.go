@@ -614,6 +614,9 @@ func TestIonosSparesOthers(t *testing.T) {
 		"instead of ours": func(d *ionosCopyCenter) { d.servers = []*ionosCopyServer{theirs} },
 		"a disk":          func(d *ionosCopyCenter) { d.volumes = append(d.volumes, map[string]any{"id": "theirs"}) },
 		"a load balancer": func(d *ionosCopyCenter) { d.balancer = true },
+		"a disk on ours": func(d *ionosCopyCenter) {
+			d.servers[0].volumes = append(d.servers[0].volumes, map[string]any{"id": "theirs", "properties": map[string]any{"name": "data"}})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, c, m := ionosOrdered(t)

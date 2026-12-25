@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,19 +26,12 @@ var digitalOcean = &kind{
 		core.T("Sign in at DigitalOcean, open Account and then API in the menu, and press Generate New Token.", "DigitalOcean'da oturum açın, menüden önce Account, sonra API sayfasını açın ve Generate New Token düğmesine basın."),
 		core.T("Type a name, such as Gocker. Under Expiration choose how long the token works. After that day Gocker can neither open nor delete servers there until you give it a new one.", "Gocker gibi bir ad yazın. Expiration altında anahtarın ne kadar süre çalışacağını seçin. O günden sonra siz yeni bir anahtar verene kadar Gocker orada sunucu açamaz ve silemez."),
 		core.T("Under Scopes choose Custom Scopes. Tick create, read and delete for droplet, and create and read for ssh_key and tag.", "Scopes altında Custom Scopes seçeneğini seçin. droplet için create, read ve delete; ssh_key ve tag için create ve read kutularını işaretleyin."),
-		core.T("Tick read and delete for block_storage, block_storage_snapshot, image, snapshot and reserved_ip. Gocker needs them so that nothing that costs money stays behind when you delete a server.", "block_storage, block_storage_snapshot, image, snapshot ve reserved_ip için read ve delete kutularını işaretleyin. Bir sunucuyu sildiğinizde geride ücretli bir şey kalmaması için Gocker'ın bunlara ihtiyacı var."),
-		core.T("When DigitalOcean says that a choice needs others, tick those too: update for block_storage, and read for actions, regions, sizes and vpc.", "DigitalOcean bir seçimin başkalarını da gerektirdiğini söylerse onları da işaretleyin: block_storage için update; actions, regions, sizes ve vpc için read."),
+		core.T("Tick read for image too. When DigitalOcean says that a choice needs others, tick those as well: read for actions, regions, sizes, snapshot and vpc.", "image için de read kutusunu işaretleyin. DigitalOcean bir seçimin başkalarını da gerektirdiğini söylerse onları da işaretleyin: actions, regions, sizes, snapshot ve vpc için read."),
 		core.T("Press Generate Token and copy the token. DigitalOcean shows it only once.", "Generate Token düğmesine basın ve anahtarı kopyalayın. DigitalOcean onu yalnızca bir kez gösterir."),
 	},
-	Note: core.T("A server that is only switched off costs the same. Traffic beyond what your servers include costs extra. When you delete a server here, its volumes, snapshots and reserved IPs at DigitalOcean are deleted too. Backups that you switched on there cost extra, and DigitalOcean keeps them until the day it shows next to them.", "Yalnızca kapatılmış bir sunucu da aynı ücrete tabidir. Sunucularınıza dahil olandan fazla trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde DigitalOcean'daki volume, snapshot ve reserved IP'leri de silinir. Orada açtığınız yedekler ayrıca ücretlidir ve DigitalOcean onları yanlarında gösterdiği güne kadar saklar."),
+	Note: core.T("A server that is only switched off costs the same. Traffic beyond what your servers include costs extra. Volumes, snapshots and reserved IPs that you add at DigitalOcean yourself stay there when the server is deleted, and go on costing money. Backups that you switch on there cost extra, and DigitalOcean keeps them until the day it shows next to them.", "Yalnızca kapatılmış bir sunucu da aynı ücrete tabidir. Sunucularınıza dahil olandan fazla trafik ayrıca ücretlidir. DigitalOcean'da kendiniz eklediğiniz diskler (volume), anlık görüntüler (snapshot) ve ayrılmış adresler (reserved IP) sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder. Orada açtığınız yedekler ayrıca ücretlidir ve DigitalOcean onları yanlarında gösterdiği güne kadar saklar."),
 	open: func(k key, base string, c *http.Client) (company, error) {
-		put := bearer(strings.TrimSpace(k["token"]))
-		return &ocean{wire{name: "DigitalOcean", base: base, http: c, words: oceanWords, means: oceanMeans, sign: func(r *http.Request, body []byte) error {
-			if strings.HasSuffix(r.URL.Path, "/dangerous") {
-				r.Header.Set("X-Dangerous", "true")
-			}
-			return put(r, body)
-		}}}, nil
+		return &ocean{wire{name: "DigitalOcean", base: base, http: c, words: oceanWords, means: oceanMeans, sign: bearer(strings.TrimSpace(k["token"]))}}, nil
 	},
 }
 
@@ -69,18 +61,21 @@ func oceanMeans(status int, _, said string) *core.Error {
 
 func missing(err error) bool { return refused(err).Status == http.StatusNotFound }
 
-// check reads one of everything remove has to see, and then asks for a server, a tag and an SSH key without any of the
-// fields they need. DigitalOcean cannot make anything of that, but it says when the token may not even ask. The last
-// question needs every right to delete that remove needs. It only repeats a deletion that failed before, and no server
-// has that number.
+// check reads the lists it needs, asks for a server, a tag and an SSH key without any of the fields they need, and
+// deletes a server with a number that none has. DigitalOcean can do nothing with that, but it says when the token may not
+// even ask.
 func (o *ocean) check(ctx context.Context) error {
-	for _, path := range []string{"/droplets", "/tags", "/account/keys", "/volumes", "/snapshots", "/reserved_ips"} {
+	for _, path := range []string{"/droplets", "/tags", "/account/keys"} {
 		if err := o.do(ctx, "GET", path, url.Values{"per_page": {"1"}}, nil, nil); err != nil {
 			return err
 		}
 	}
-	for _, path := range []string{"/tags", "/account/keys", "/droplets", "/droplets/2147483647/destroy_with_associated_resources/retry"} {
-		err := o.do(ctx, "POST", path, nil, struct{}{}, nil)
+	for _, try := range [][2]string{{"POST", "/tags"}, {"POST", "/account/keys"}, {"POST", "/droplets"}, {"DELETE", "/droplets/2147483647"}} {
+		var in any
+		if try[0] == "POST" {
+			in = struct{}{}
+		}
+		err := o.do(ctx, try[0], try[1], nil, in, nil)
 		var told *core.Error
 		if errors.As(err, &told) && (told.Code == "bad_key" || told.Code == "key_rights" || told.Code == "company_away") {
 			return err
@@ -306,77 +301,24 @@ func (o *ocean) look(ctx context.Context, id string) (machine, error) {
 	return a.Droplet.machine(), nil
 }
 
-// oceanEnd tells how far DigitalOcean is with deleting a server and what belongs to it.
-type oceanEnd struct {
-	Droplet     oceanLeft
-	Resources   map[string][]oceanLeft
-	CompletedAt string `json:"completed_at"`
-	Failures    int
-}
-
-type oceanLeft struct {
-	ID, Name string
-	Error    string `json:"error_message"`
-}
-
-// left says what could not be deleted, "" when all of it went.
-func (e oceanEnd) left() string {
-	all := []oceanLeft{e.Droplet}
-	for _, kind := range slices.Sorted(maps.Keys(e.Resources)) {
-		all = append(all, e.Resources[kind]...)
-	}
-	for _, x := range all {
-		if said := strings.TrimSpace(x.Error); said != "" {
-			return x.Name + ": " + said
-		}
-	}
-	if e.Failures > 0 {
-		return strconv.Itoa(e.Failures) + " resources could not be destroyed"
-	}
-	return ""
-}
-
-// remove deletes the server together with its volumes, snapshots and reserved addresses. DigitalOcean does that by
-// itself after one request and remembers what it could not delete, also when the server is gone: so the first question
-// is whether an earlier try left something behind.
+// remove deletes the server alone, whose disk and own address are a part of it. DigitalOcean detaches what people added
+// there and keeps it: volumes, snapshots and reserved IPs are deleted only by requests of their own.
 func (o *ocean) remove(ctx context.Context, id string) error {
-	path := "/droplets/" + url.PathEscape(id) + "/destroy_with_associated_resources"
-	var end oceanEnd
-	err := o.do(ctx, "GET", path+"/status", nil, nil, &end)
-	if err != nil && !missing(err) {
-		return err
+	if id == "" {
+		return errors.New("rent: remove without a server") // the same address without a number is for many servers
 	}
-	before := end.CompletedAt
-	switch {
-	case before != "" && end.left() != "":
-		err = o.do(ctx, "POST", path+"/retry", nil, nil, nil)
-		if refused(err).Status == http.StatusConflict { // it is at it already
-			err = nil
-		}
-	case before == "" && end.Droplet.ID != "":
-		err = nil
-	default:
-		if err = o.do(ctx, "DELETE", path+"/dangerous", nil, nil, nil); missing(err) {
-			return nil
-		}
-	}
-	if err != nil {
-		return err
-	}
+	asked := false
 	return until(ctx, func() (bool, error) {
-		var end oceanEnd
-		err := o.do(ctx, "GET", path+"/status", nil, nil, &end)
-		left := end.left()
-		switch {
-		case missing(err): // the server goes last, so look below tells enough
-		case err != nil:
-			return false, err
-		case end.CompletedAt == "", left != "" && end.CompletedAt == before:
-			return false, nil
-		case left != "":
-			return false, errRefused(o.name, left)
+		if !asked {
+			err := o.do(ctx, "DELETE", "/droplets/"+url.PathEscape(id), nil, nil, nil)
+			// Something else may be under way with it, such as a snapshot that somebody is just taking.
+			busy := strings.Contains(strings.ToLower(refused(err).Said), "pending event")
+			if err != nil && !busy && !missing(err) {
+				return false, err
+			}
+			asked = !busy
 		}
-		_, err = o.look(ctx, id)
+		_, err := o.look(ctx, id)
 		if errors.Is(err, errGone) {
 			return true, nil
 		}

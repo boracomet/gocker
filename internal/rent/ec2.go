@@ -3,10 +3,7 @@ package rent
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -156,35 +153,9 @@ func (c *ec2API) wire(service, region string) *wire {
 			r.Header.Set("Content-Type", "application/x-amz-json-1.1")
 			r.Header.Set("X-Amz-Target", "AWSPriceListService.GetProducts")
 		}
-		ec2Sign(r, body, service, region, c.id, c.secret, time.Now())
+		awsSign(r, body, service, region, c.id, c.secret, time.Now())
 		return nil
 	}}
-}
-
-// ec2Sign adds the signature of version 4 (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
-func ec2Sign(r *http.Request, body []byte, service, region, id, secret string, now time.Time) {
-	day, at := now.UTC().Format("20060102"), now.UTC().Format("20060102T150405Z")
-	r.Header.Set("X-Amz-Date", at)
-	names, headers := []string{}, ""
-	for _, k := range []string{"content-type", "host", "x-amz-date", "x-amz-target"} {
-		v := r.Header.Get(k)
-		if k == "host" {
-			v = r.URL.Host
-		}
-		if v != "" {
-			names, headers = append(names, k), headers+k+":"+v+"\n"
-		}
-	}
-	hash := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
-	signed, scope := strings.Join(names, ";"), day+"/"+region+"/"+service+"/aws4_request"
-	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, headers, signed, hash(body)}, "\n")
-	k := []byte("AWS4" + secret)
-	for _, part := range []string{day, region, service, "aws4_request", "AWS4-HMAC-SHA256\n" + at + "\n" + scope + "\n" + hash([]byte(canonical))} {
-		m := hmac.New(sha256.New, k)
-		m.Write([]byte(part))
-		k = m.Sum(nil)
-	}
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+id+"/"+scope+", SignedHeaders="+signed+", Signature="+hex.EncodeToString(k))
 }
 
 // ec2Words reads the refusals of EC2, which are XML, and those of the price list, which are JSON.

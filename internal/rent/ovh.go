@@ -36,9 +36,7 @@ var ovh = &kind{
 			Help: core.T("Type eu for Europe, ca for Canada and Asia, or us for the United States.", "Avrupa için eu, Kanada ve Asya için ca, Amerika Birleşik Devletleri için us yazın.")},
 	},
 	Make: "https://api.eu.ovhcloud.com/createToken/?GET=/me&GET=/cloud/project/*&GET=/cloud/project/*/*" +
-		"&POST=/cloud/project/*/instance&POST=/cloud/project/*/sshkey&PUT=/cloud/project/*/volume/*" +
-		"&DELETE=/cloud/project/*/instance/*&DELETE=/cloud/project/*/volume/*&DELETE=/cloud/project/*/snapshot/*" +
-		"&DELETE=/cloud/project/*/region/*/floatingip/*&DELETE=/cloud/project/*/region/*/volumeBackup/*&DELETE=/cloud/project/*/region/*/workflow/backup/*",
+		"&POST=/cloud/project/*/instance&POST=/cloud/project/*/sshkey&DELETE=/cloud/project/*/instance/*",
 	Steps: []core.Text{
 		core.T("In the OVHcloud Console, open “Public Cloud” and a project that has a way to pay. A new project just for this is best. Click the project selector at the top of the menu on the left, then the copy icon in the row of your project: that is the project ID.",
 			"OVHcloud Console'da “Public Cloud” bölümünü ve ödeme yöntemi olan bir projeyi açın. En iyisi yalnızca bunun için yeni bir projedir. Soldaki menünün üstündeki proje seçiciye, sonra projenizin satırındaki kopyalama simgesine tıklayın: proje kimliği budur."),
@@ -50,17 +48,14 @@ var ovh = &kind{
 			"Gocker gibi bir ad yazın ve anahtarların ne kadar süre çalışacağını seçin. Bu süre dolunca Gocker artık sunucularınızı da silemez. Ardından “Create keys” düğmesine tıklayın."),
 		core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("OVHcloud bills by the second until the server is deleted, also while it is stopped. The price of a month is that of 730 hours. At places in Asia and Australia, outgoing traffic beyond a limit costs extra. When you delete a server here, its volumes, backups, snapshots and Floating IPs at OVHcloud are deleted with it. A Gateway and an Additional IP do not belong to one server alone: they stay, and cost money, until you end them there.",
-		"OVHcloud sunucu silinene kadar saniye başına ücret alır, sunucu durdurulmuşken de. Aylık fiyat 730 saatin fiyatıdır. Asya ve Avustralya'daki yerlerde sınırı aşan giden trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde OVHcloud'daki diskleri (volume), yedekleri, anlık görüntüleri (snapshot) ve Floating IP'leri de onunla birlikte silinir. Gateway ve Additional IP tek bir sunucuya ait değildir: orada sonlandırana kadar kalır ve ücretli olmaya devam eder."),
+	Note: core.T("OVHcloud bills by the second until the server is deleted, also while it is stopped. The price of a month is that of 730 hours. At places in Asia and Australia, outgoing traffic beyond a limit costs extra. Volumes, snapshots, backups, Floating IPs, Additional IPs and a Gateway that you add at OVHcloud yourself stay there when the server is deleted, and go on costing money.",
+		"OVHcloud sunucu silinene kadar saniye başına ücret alır, sunucu durdurulmuşken de. Aylık fiyat 730 saatin fiyatıdır. Asya ve Avustralya'daki yerlerde sınırı aşan giden trafik ayrıca ücretlidir. OVHcloud'da kendiniz eklediğiniz diskler (volume), anlık görüntüler (snapshot), yedekler, Floating IP'ler, Additional IP'ler ve Gateway sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
 	Base: "https://api.eu.ovhcloud.com/1.0",
 	open: openOVH,
 }
 
-const (
-	ovhOwner  = "gocker-server " // and the ID of a server: the description of a volume that has to go with it
-	ovhNobody = "00000000-0000-0000-0000-000000000000"
-)
+const ovhNobody = "00000000-0000-0000-0000-000000000000"
 
 type ovhAPI struct {
 	*wire
@@ -529,135 +524,24 @@ func (o ovhAPI) look(ctx context.Context, id string) (machine, error) {
 	return s.machine(), nil
 }
 
-type ovhVolume struct {
-	ID, Region, Description string
-	AttachedTo              []string
-}
-
-// remove deletes the server and then what the company leaves behind: volumes, their backups and snapshots, and the
-// images of the server itself. Its disk and its own address go with it. Without the server nobody could tell any more
-// whose a volume was, so each gets a description before, and a second try finds it after an interruption.
+// remove deletes the server alone, with which its disk and its own address go. The company detaches what people added
+// there and keeps it: volumes, Floating IPs, snapshots and backups.
 func (o ovhAPI) remove(ctx context.Context, id string) error {
 	if id == "" {
-		return errors.New("rent: remove without a server") // the list of snapshots would be that of everybody
+		return errors.New("rent: remove without a server")
 	}
 	s, err := o.server(ctx, id)
+	if err == nil && s.Status != "DELETING" {
+		err = o.do(ctx, "DELETE", o.project+"/instance/"+url.PathEscape(id), nil, nil, nil)
+		if refused(err).Status == http.StatusNotFound {
+			err = nil
+		}
+	}
 	if err == nil {
-		err = o.removeServer(ctx, s)
+		err = until(ctx, func() (bool, error) { _, err := o.server(ctx, id); return false, err }) // errGone in the end
 	}
-	if err != nil && err != errGone {
-		return err
+	if err == errGone {
+		return nil
 	}
-	var mine []ovhVolume
-	if err := until(ctx, func() (bool, error) {
-		mine, err = o.volumes(ctx, func(v ovhVolume) bool {
-			return v.Description == ovhOwner+id && (len(v.AttachedTo) == 0 || slices.Equal(v.AttachedTo, []string{id}))
-		})
-		return !slices.ContainsFunc(mine, func(v ovhVolume) bool { return len(v.AttachedTo) > 0 }), err
-	}); err != nil {
-		return err
-	}
-	for _, v := range mine {
-		of := func(t ovhThing) bool { return t.VolumeID == v.ID }
-		for _, list := range []string{"/region/" + url.PathEscape(v.Region) + "/volumeBackup", "/volume/snapshot"} {
-			if err := o.clear(ctx, list, nil, of); err != nil {
-				return err
-			}
-		}
-		if err := o.clear(ctx, "/volume", nil, func(t ovhThing) bool { return t.ID == v.ID }); err != nil {
-			return err
-		}
-	}
-	return o.clearSnapshots(ctx, id)
-}
-
-// clearSnapshots goes by what the company answers when it is asked for those of one server, because the snapshots
-// themselves do not say whose they are. So it first asks for those of a server that cannot exist: were there any, the
-// answer would hold what belongs to others.
-func (o ovhAPI) clearSnapshots(ctx context.Context, id string) error {
-	var nobodys []ovhThing
-	if err := o.do(ctx, "GET", o.project+"/snapshot", url.Values{"instanceId": {ovhNobody}}, nil, &nobodys); err != nil {
-		return err
-	}
-	if len(nobodys) > 0 {
-		return core.Conflict("whose_snapshots", core.T("The server is deleted, but OVHcloud does not say which snapshots were made of it. Look there under “Instance Snapshot” and delete those you no longer need, because they cost money.",
-			"Sunucu silindi ama OVHcloud hangi anlık görüntülerin (snapshot) ondan alındığını söylemiyor. Orada “Instance Snapshot” bölümüne bakın ve artık gerekmeyenleri silin, çünkü ücretlidirler."))
-	}
-	return o.clear(ctx, "/snapshot", url.Values{"instanceId": {id}}, func(ovhThing) bool { return true })
-}
-
-func (o ovhAPI) removeServer(ctx context.Context, s ovhServer) error {
-	id := url.PathEscape(s.ID)
-	volumes, err := o.volumes(ctx, func(v ovhVolume) bool { return slices.Equal(v.AttachedTo, []string{s.ID}) })
-	if err != nil {
-		return err
-	}
-	for _, v := range volumes {
-		if err := o.do(ctx, "PUT", o.project+"/volume/"+url.PathEscape(v.ID), nil, map[string]string{"description": ovhOwner + s.ID}, nil); err != nil {
-			return err
-		}
-	}
-	region := "/region/" + url.PathEscape(s.Region)
-	if err := o.clear(ctx, region+"/workflow/backup", nil, func(t ovhThing) bool { return t.InstanceID == s.ID }); err != nil {
-		return err
-	}
-	var ports []struct{ ID string }
-	if err := o.do(ctx, "GET", o.project+"/instance/"+id+"/interface", nil, nil, &ports); err != nil {
-		return err
-	}
-	if err := o.clear(ctx, region+"/floatingip", nil, func(t ovhThing) bool {
-		return slices.ContainsFunc(ports, func(p struct{ ID string }) bool { return p.ID != "" && p.ID == t.AssociatedEntity.ID })
-	}); err != nil {
-		return err
-	}
-	if s.Status != "DELETING" {
-		if err := o.do(ctx, "DELETE", o.project+"/instance/"+id, nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
-			return err
-		}
-	}
-	return until(ctx, func() (bool, error) {
-		_, err := o.server(ctx, s.ID)
-		return false, err // errGone in the end
-	})
-}
-
-func (o ovhAPI) volumes(ctx context.Context, which func(ovhVolume) bool) (all []ovhVolume, err error) {
-	err = o.do(ctx, "GET", o.project+"/volume", nil, nil, &all)
-	return slices.DeleteFunc(all, func(v ovhVolume) bool { return !which(v) }), err
-}
-
-// ovhThing is anything that costs money and belongs to a server or a volume.
-type ovhThing struct {
-	ID, InstanceID, VolumeID, Status string
-	AssociatedEntity                 struct{ ID string }
-}
-
-// clear deletes what a list holds of a server, and waits until the list no longer has it.
-func (o ovhAPI) clear(ctx context.Context, list string, q url.Values, mine func(ovhThing) bool) error {
-	asked := map[string]bool{}
-	return until(ctx, func() (bool, error) {
-		var all []ovhThing
-		// Not every region has all of these, and where the company has no such list there is nothing in it. The question
-		// itself is always the same, so a refusal of it speaks of the region. The lists of the whole project always exist.
-		err := o.do(ctx, "GET", o.project+list, q, nil, &all)
-		missing := strings.HasPrefix(list, "/region/") && slices.Contains([]int{http.StatusNotFound, http.StatusBadRequest, http.StatusNotImplemented}, refused(err).Status)
-		if err != nil && !missing {
-			return false, err
-		}
-		done := true
-		for _, t := range all {
-			if !mine(t) {
-				continue
-			}
-			done = false
-			if asked[t.ID] || strings.EqualFold(t.Status, "deleting") {
-				continue
-			}
-			if err := o.do(ctx, "DELETE", o.project+list+"/"+url.PathEscape(t.ID), nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
-				return false, err
-			}
-			asked[t.ID] = true
-		}
-		return done, nil
-	})
+	return err
 }
