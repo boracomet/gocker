@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -24,10 +25,10 @@ type oceanCopy struct {
 	tags     map[string]bool
 	keys     map[int]map[string]any
 	next     int
-	refuse   *oceanNo // the answer to a complete order
-	blind    bool     // the list of servers takes no notice of tag_name
-	busy     int      // how often a server cannot be deleted yet
-	lost     bool     // the answers to deletions never arrive
+	refuse   *oceanNo    // the answer to a complete order
+	blind    bool        // the list of servers takes no notice of tag_name
+	busy     int         // how often a server cannot be deleted yet
+	lost     atomic.Bool // the answers to deletions never arrive
 	paths    []string
 }
 
@@ -103,7 +104,7 @@ func newOceanCopy() *oceanCopy {
 				o.extras[x] = 0
 			}
 		}
-		if o.lost {
+		if o.lost.Load() {
 			panic(http.ErrAbortHandler)
 		}
 		w.WriteHeader(204)
@@ -490,11 +491,12 @@ func TestDigitalOceanRemovesAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Somebody takes a snapshot at that moment, and then the answer to the deletion gets lost.
-	o.busy, o.lost = 2, true
+	o.busy = 2
+	o.lost.Store(true)
 	if err := c.remove(t.Context(), m.ID); oceanCode(err) != "company_away" {
 		t.Fatalf("%v", err)
 	}
-	o.lost = false
+	o.lost.Store(false)
 	for range 2 { // the second time there is nothing left to delete
 		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
 			t.Errorf("%v, still costs money: %v", err, r.costs())

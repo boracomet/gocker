@@ -437,7 +437,7 @@ func (d *desk) open() {
 	for s.resume(ctx) != nil {
 		time.Sleep(time.Millisecond)
 	}
-	go func() { defer close(done); defer s.Close(); <-ctx.Done() }()
+	go func() { defer close(done); defer s.Close(); s.names.Run(ctx) }()
 	d.end = func() { cancel(); <-done }
 }
 
