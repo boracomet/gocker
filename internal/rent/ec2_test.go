@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,16 +43,18 @@ type ec2Replica struct {
 	young     int             // times a new group is still unknown where servers are made
 	late      int             // times a new server is still missing in the lists
 	sharedBy  string          // somebody else's server uses the group
+	snapshots []string        // made by people of this account
 }
 
 type ec2ReplicaServer struct {
-	id, region, zone, kind, image, state, token, data, group string
-	tags                                                     map[string]string
-	hidden                                                   int // questions until its ID is known everywhere
+	id, region, zone, kind, image, state, token, data, group, sent string
+	tags                                                           map[string]string
+	hidden                                                         int // questions until its ID is known everywhere
 }
 
 type ec2ReplicaDisk struct {
 	id, region, server, state, kind, size string
+	snapshot, source                      string
 	goes                                  bool
 	tags                                  map[string]string
 }
@@ -130,11 +133,12 @@ func (x *ec2Replica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !right:
 		ec2No(w, 403, "SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided.")
 		return
-	case x.closed[m[3]]:
+	}
+	q, err := url.ParseQuery(string(body))
+	if x.closed[m[3]] && q.Get("Action") != "DescribeRegions" {
 		ec2No(w, 403, "UnauthorizedOperation", "You are not authorized to perform this operation.")
 		return
 	}
-	q, err := url.ParseQuery(string(body))
 	if err != nil || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded; charset=utf-8" || q.Get("Version") != "2016-11-15" {
 		ec2No(w, 400, "InvalidParameter", "bad request")
 		return
@@ -171,13 +175,14 @@ var ec2Params = map[string]*regexp.Regexp{
 	"DescribeSubnets":               regexp.MustCompile(`^(DryRun|` + ec2FilterParam + `|SubnetId\.\d+|MaxResults|NextToken)$`),
 	"DescribeSecurityGroups":        regexp.MustCompile(`^(DryRun|` + ec2FilterParam + `|GroupId\.\d+|MaxResults|NextToken)$`),
 	"DescribeInstances":             regexp.MustCompile(`^(DryRun|` + ec2FilterParam + `|InstanceId\.\d+|MaxResults|NextToken)$`),
+	"DescribeSnapshots":             regexp.MustCompile(`^(DryRun|` + ec2FilterParam + `|SnapshotId\.\d+|Owner\.\d+|RestorableBy\.\d+|MaxResults|NextToken)$`),
 	"DescribeVolumes":               regexp.MustCompile(`^(DryRun|` + ec2FilterParam + `|VolumeId\.\d+|MaxResults|NextToken)$`),
 	"CreateSecurityGroup":           regexp.MustCompile(`^(DryRun|GroupName|GroupDescription|VpcId|TagSpecification\.\d+\.(ResourceType|Tag\.\d+\.(Key|Value)))$`),
 	"AuthorizeSecurityGroupIngress": regexp.MustCompile(`^(DryRun|GroupId|IpPermissions\.\d+\.(IpProtocol|FromPort|ToPort|IpRanges\.\d+\.CidrIp))$`),
 	"DeleteSecurityGroup":           regexp.MustCompile(`^(DryRun|GroupId)$`),
 	"DeleteVolume":                  regexp.MustCompile(`^(DryRun|VolumeId)$`),
 	"TerminateInstances":            regexp.MustCompile(`^(DryRun|InstanceId\.\d+)$`),
-	"RunInstances": regexp.MustCompile(`^(DryRun|ImageId|InstanceType|MinCount|MaxCount|UserData|ClientToken|CreditSpecification\.CpuCredits|MetadataOptions\.HttpTokens` +
+	"RunInstances": regexp.MustCompile(`^(DryRun|ImageId|InstanceType|MinCount|MaxCount|UserData|ClientToken|CreditSpecification\.CpuCredits|MetadataOptions\.(HttpTokens|HttpPutResponseHopLimit)` +
 		`|NetworkInterface\.1\.(DeviceIndex|SubnetId|SecurityGroupId\.1|AssociatePublicIpAddress|DeleteOnTermination)` +
 		`|BlockDeviceMapping\.1\.(DeviceName|Ebs\.(VolumeType|VolumeSize|DeleteOnTermination))|TagSpecification\.\d+\.(ResourceType|Tag\.\d+\.(Key|Value)))$`),
 }
@@ -419,6 +424,10 @@ func (x *ec2Replica) act(w http.ResponseWriter, action, region string, q url.Val
 	case "RunInstances":
 		x.launch(w, region, q)
 	case "DescribeInstances":
+		if q.Has("MaxResults") && q.Has("InstanceId.1") {
+			ec2No(w, 400, "InvalidParameterCombination", "The parameter instancesSet cannot be used with the parameter maxResults")
+			return
+		}
 		for _, i := range x.instances {
 			if i.region == region && x.late > 0 && !q.Has("InstanceId.1") {
 				x.late--
@@ -435,7 +444,7 @@ func (x *ec2Replica) act(w http.ResponseWriter, action, region string, q url.Val
 			if i.state == "running" {
 				address = "<ipAddress>54.194.252.215</ipAddress>"
 			}
-			if !add(ec2TagsAs(i.tags, map[string]string{"instance-state-name": i.state}), `<reservationId>r-1</reservationId><groupSet/><instancesSet><item><instanceId>%s</instanceId><instanceState><code>0</code><name>%s</name></instanceState>%s</item></instancesSet>`, i.id, i.state, address) {
+			if !add(ec2TagsAs(i.tags, map[string]string{"instance-state-name": i.state, "client-token": i.token}), `<reservationId>r-1</reservationId><groupSet/><instancesSet><item><instanceId>%s</instanceId><instanceState><code>0</code><name>%s</name></instanceState>%s</item></instancesSet>`, i.id, i.state, address) {
 				return
 			}
 			switch i.state {
@@ -470,11 +479,32 @@ func (x *ec2Replica) act(w http.ResponseWriter, action, region string, q url.Val
 		ec2No(w, 400, "InvalidInstanceID.NotFound", "The instance ID does not exist")
 	case "DescribeVolumes":
 		for _, v := range x.volumes {
-			if v.region == region && v.state != "deleted" && !add(ec2TagsAs(v.tags, map[string]string{"status": v.state}), `<volumeId>%s</volumeId><size>%s</size><status>%s</status>`, v.id, v.size, v.state) {
+			if v.region != region || v.state == "deleted" || slices.ContainsFunc(x.instances, func(i *ec2ReplicaServer) bool { return i.id == v.server && i.hidden > 0 }) {
+				continue
+			}
+			source, at := "", ""
+			if v.source != "" {
+				source = "<sourceVolumeId>" + v.source + "</sourceVolumeId>"
+			}
+			if v.state == "in-use" {
+				at = "<item><volumeId>" + v.id + "</volumeId><instanceId>" + v.server + "</instanceId><status>attached</status></item>"
+			}
+			if !add(ec2TagsAs(v.tags, map[string]string{"status": v.state}), `<volumeId>%s</volumeId><size>%s</size><snapshotId>%s</snapshotId>%s<status>%s</status><attachmentSet>%s</attachmentSet>`, v.id, v.size, v.snapshot, source, v.state, at) {
 				return
 			}
 		}
 		list("volumeSet", 1)
+	case "DescribeSnapshots":
+		if q.Get("Owner.1") != "self" {
+			ec2No(w, 400, "InvalidParameterValue", "this copy knows the snapshots of this account only")
+			return
+		}
+		for _, id := range x.snapshots {
+			if !add(map[string]string{"snapshot-id": id}, `<snapshotId>%s</snapshotId><ownerId>123456789012</ownerId>`, id) {
+				return
+			}
+		}
+		list("snapshotSet", 100)
 	case "DeleteVolume":
 		for _, v := range x.volumes {
 			if v.region == region && v.id == q.Get("VolumeId") && v.state != "deleted" {
@@ -502,6 +532,13 @@ func (x *ec2Replica) group(region, id string) *ec2ReplicaGroup {
 	return nil
 }
 
+// ec2Sent is what has to be the same when a token is used again: everything except the zone.
+func ec2Sent(q url.Values) string {
+	q = maps.Clone(q)
+	q.Del("NetworkInterface.1.SubnetId")
+	return q.Encode()
+}
+
 func (x *ec2Replica) launch(w http.ResponseWriter, region string, q url.Values) {
 	for _, k := range []string{"ImageId", "MinCount", "MaxCount"} {
 		if q.Get(k) == "" {
@@ -521,7 +558,7 @@ func (x *ec2Replica) launch(w http.ResponseWriter, region string, q url.Values) 
 	}
 	for _, i := range x.instances {
 		if i.region == region && i.zone == zone && i.token != "" && i.token == q.Get("ClientToken") {
-			if i.data != q.Get("UserData") || i.kind != q.Get("InstanceType") {
+			if i.sent != ec2Sent(q) {
 				bad("IdempotentParameterMismatch", "Arguments on this idempotent request are inconsistent with arguments used in previous request(s).")
 				return
 			}
@@ -561,7 +598,7 @@ func (x *ec2Replica) launch(w http.ResponseWriter, region string, q url.Values) 
 		ec2No(w, 500, "InsufficientInstanceCapacity", "We currently do not have sufficient capacity in the Availability Zone you requested.")
 	default:
 		i := &ec2ReplicaServer{id: x.id("i"), region: region, zone: zone, kind: q.Get("InstanceType"), image: q.Get("ImageId"), state: "pending", token: q.Get("ClientToken"),
-			data: q.Get("UserData"), group: q.Get("NetworkInterface.1.SecurityGroupId.1"), tags: ec2SentTags(q, "instance"), hidden: 2}
+			data: q.Get("UserData"), group: q.Get("NetworkInterface.1.SecurityGroupId.1"), sent: ec2Sent(q), tags: ec2SentTags(q, "instance"), hidden: 2}
 		x.instances = append(x.instances, i)
 		if q.Get("BlockDeviceMapping.1.DeviceName") != ec2ReplicaImages[image].root {
 			x.t.Errorf("the disk is not the one the system is on: %v", q)
@@ -569,10 +606,13 @@ func (x *ec2Replica) launch(w http.ResponseWriter, region string, q url.Values) 
 		if ec2ReplicaTypes[size].burst && q.Get("CreditSpecification.CpuCredits") != "standard" {
 			x.t.Error("a burstable server may cost more than its price")
 		}
+		if q.Get("MetadataOptions.HttpTokens") != "required" || q.Get("MetadataOptions.HttpPutResponseHopLimit") != "1" {
+			x.t.Error("apps in containers can read the script of the first start")
+		}
 		if q.Get("NetworkInterface.1.AssociatePublicIpAddress") != "true" {
 			x.t.Error("no public address")
 		}
-		x.volumes = append(x.volumes, &ec2ReplicaDisk{id: x.id("vol"), region: region, server: i.id, state: "in-use", kind: q.Get("BlockDeviceMapping.1.Ebs.VolumeType"),
+		x.volumes = append(x.volumes, &ec2ReplicaDisk{id: x.id("vol"), region: region, server: i.id, snapshot: "snap-of-" + i.image, state: "in-use", kind: q.Get("BlockDeviceMapping.1.Ebs.VolumeType"),
 			size: q.Get("BlockDeviceMapping.1.Ebs.VolumeSize"), goes: q.Get("BlockDeviceMapping.1.Ebs.DeleteOnTermination") == "true" && !x.keepDisks, tags: ec2SentTags(q, "volume")})
 		x.started(w, i)
 	}
@@ -730,6 +770,7 @@ func (x *ec2Replica) pricing(w http.ResponseWriter, r *http.Request, region stri
 				continue
 			}
 			for _, d := range []struct{ usage, usd, system, tenancy, state string }{
+				{"BoxUsage:", "0.0001000000", "Linux", "Shared", "Used"}, // two prices for the same thing: the higher one counts
 				{"BoxUsage:", "0.0212000000", "Windows", "Shared", "Used"}, {"DedicatedUsage:", "0.0999000000", "Linux", "Dedicated", "Used"},
 				{"Reservation:", "0.0000000000", "Linux", "Shared", "AllocatedCapacityReservation"}, {"BoxUsage:", usd, "Linux", "Shared", "Used"},
 			} {
@@ -857,6 +898,13 @@ func TestEC2Key(t *testing.T) {
 	r.refuse["GetProducts"] = "AccessDeniedException"
 	if err := c.check(t.Context()); ec2Code(err) != "key_rights" {
 		t.Error(err)
+	}
+	for code, want := range map[string]string{"OptInRequired": "account_payment", "PendingVerification": "company_refused", "InternalError": "company_away", "VPCIdNotSpecified": "<nil>"} {
+		c, r := ec2Open(t)
+		r.refuse["RunInstances"] = code
+		if err := c.check(t.Context()); ec2Code(err) != want {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 	if !json.Valid([]byte(ec2Policy)) {
 		t.Error("the policy is no JSON")
@@ -1042,5 +1090,99 @@ func TestEC2RemoveProblems(t *testing.T) {
 	r.sharedBy = "i-other"
 	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
 		t.Errorf("a group that somebody else uses is in the way: %v %v", err, r.costs())
+	}
+}
+
+// AWS closes every region but one to a new account, also the one that answers for all of them.
+func TestEC2NewAccount(t *testing.T) {
+	c, r := ec2Open(t)
+	r.closed["us-east-1"], r.closed["mx-central-1"] = true, true
+	if err := c.check(t.Context()); err != nil {
+		t.Error(err)
+	}
+	o, err := c.offers(t.Context())
+	if err != nil || len(o.Systems) != 3 || len(o.Places) != 1 || o.Places[0].ID != "eu-central-1" {
+		t.Errorf("%+v %v", o, err)
+	}
+	r.closed["eu-central-1"] = true
+	if err := c.check(t.Context()); ec2Code(err) != "key_rights" {
+		t.Error(err)
+	}
+}
+
+// The first zone was full and has room again when the order is repeated.
+func TestEC2OneInAllZones(t *testing.T) {
+	c, r := ec2Open(t)
+	w := ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04")
+	r.full["eu-central-1b"] = true
+	a, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.full["eu-central-1b"] = false
+	if b, err := c.create(t.Context(), w); err != nil || a.ID != b.ID || len(r.instances) != 1 {
+		t.Errorf("%+v %+v %v, %d servers", a, b, err, len(r.instances))
+	}
+}
+
+// What people make from our server at AWS has its tags. It is neither taken for ours nor deleted.
+func TestEC2Copies(t *testing.T) {
+	c, r := ec2Open(t)
+	w := ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04")
+	m, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := *r.instances[0]
+	like := &first
+	like.id, like.token, like.hidden = "i-like", "of-the-console", 0
+	r.instances = append(r.instances, like)
+	r.groups = append(r.groups, &ec2ReplicaGroup{id: "sg-copy", region: w.Place, name: "copy", tags: r.groups[0].tags})
+	r.snapshots = []string{"snap-mine"}
+	tags := r.volumes[0].tags
+	r.volumes = append(r.volumes, &ec2ReplicaDisk{id: "vol-restored", region: w.Place, state: "available", snapshot: "snap-mine", tags: tags},
+		&ec2ReplicaDisk{id: "vol-copy", region: w.Place, state: "available", source: r.volumes[0].id, tags: tags},
+		&ec2ReplicaDisk{id: "vol-used", region: w.Place, state: "in-use", server: "i-like", snapshot: "snap-mine", tags: tags})
+	if all, err := c.find(t.Context(), w.Mark); err != nil || len(all) != 1 || all[0].ID != m.ID {
+		t.Errorf("%+v %v", all, err)
+	}
+	like.group = "sg-copy"
+	if err := c.remove(t.Context(), m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, want := r.costs(), []string{"server i-like", "address of i-like", "disk vol-restored", "disk vol-copy", "disk vol-used"}; !slices.Equal(left, want) || len(r.groups) != 1 || r.groups[0].id != "sg-copy" {
+		t.Errorf("left: %v, %d groups", left, len(r.groups))
+	}
+}
+
+// A server that was just opened may be unknown for minutes. It is not taken for one that is gone.
+func TestEC2RemoveYoung(t *testing.T) {
+	c, r := ec2Open(t)
+	m, err := c.create(t.Context(), ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.instances[0].hidden = 30
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, left: %v", err, r.costs())
+	}
+}
+
+// The disk hangs on another server by now: people hear at once why it stays.
+func TestEC2RemoveLent(t *testing.T) {
+	c, r := ec2Open(t)
+	r.keepDisks = true
+	m, err := c.create(t.Context(), ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.instances = nil
+	r.volumes[0].server = "i-other"
+	if err := c.remove(t.Context(), m.ID); ec2Code(err) != "disk_in_use" {
+		t.Error(err)
+	}
+	r.volumes[0].state = "available"
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 || len(r.groups) > 0 {
+		t.Errorf("%v, left: %v, %d groups", err, r.costs(), len(r.groups))
 	}
 }

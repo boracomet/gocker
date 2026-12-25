@@ -27,7 +27,7 @@ import (
 
 const (
 	ec2Name = "Amazon EC2"
-	ec2Home = "us-east-1" // answers what is the same everywhere: the list of regions, the systems and all prices
+	ec2Home = "us-east-1" // answers what is the same everywhere: the list of regions and all prices. Nothing else, because it may be closed
 	ec2Mark = "gocker"    // the tag with the mark of an order
 	ec2Disk = 40          // GB of the system disk. EC2 rents it apart from the server, so we have to choose
 )
@@ -59,7 +59,7 @@ var ec2 = &kind{
 			"“Users”, ardından “Create user” seçin. Bir ad yazın, “Next” düğmesine tıklayın, “Attach policies directly” seçin, gocker kutusunu işaretleyin, “Next” ve ardından “Create user” düğmesine tıklayın."),
 		core.T("Open the new user, then “Security credentials”, and click “Create access key”. Choose “Other”, click “Next” and then “Create access key”.",
 			"Yeni kullanıcıyı, ardından “Security credentials” sekmesini açın ve “Create access key” düğmesine tıklayın. “Other” seçin, “Next” ve ardından “Create access key” düğmesine tıklayın."),
-		core.T("Copy both parts right away and paste them here.", "İki parçayı da hemen kopyalayıp buraya yapıştırın."),
+		core.T("Click “Show”, copy both parts right away and paste them here. AWS does not show the second one again.", "“Show” düğmesine tıklayın, iki parçayı da hemen kopyalayıp buraya yapıştırın. AWS ikincisini bir daha göstermez."),
 	},
 	Note: core.Tf("The price holds the server, a system disk of %d GB and the public IPv4 address, for a month in which the server runs all the time. Traffic to the internet beyond 100 GB a month costs extra. Sizes that begin with “t” are slowed down when they work hard for a long time; that way they never cost more than shown. A server that is stopped at AWS gets another address when it starts again. Disks, addresses and snapshots that you add at AWS yourself stay when the server is deleted here, and go on costing money.",
 		"Fiyat; sunucuyu, %d GB sistem diskini ve genel IPv4 adresini, sunucunun aralıksız çalıştığı bir ay için içerir. İnternete giden trafiğin ayda 100 GB'ı aşan kısmı ayrıca ücretlidir. “t” ile başlayan boyutlar uzun süre yoğun çalışınca yavaşlatılır; böylece hiçbir zaman gösterilenden fazlaya mal olmazlar. AWS'de durdurulan bir sunucu yeniden başlayınca başka bir adres alır. AWS'de kendiniz eklediğiniz diskler, adresler ve anlık görüntüler (snapshot), sunucu buradan silinince kalır ve ücretlendirilmeye devam eder.", ec2Disk),
@@ -90,10 +90,10 @@ type ec2Answer struct {
 	Groups  []struct {
 		ID string `xml:"groupId"`
 	} `xml:"securityGroupInfo>item"`
-	Volumes []struct {
-		ID    string `xml:"volumeId"`
-		State string `xml:"status"`
-	} `xml:"volumeSet>item"`
+	Volumes   []ec2Volume `xml:"volumeSet>item"`
+	Snapshots []struct {
+		ID string `xml:"snapshotId"`
+	} `xml:"snapshotSet>item"`
 	Made  []ec2Instance `xml:"instancesSet>item"`
 	Found []ec2Instance `xml:"reservationSet>item>instancesSet>item"`
 }
@@ -122,6 +122,14 @@ type ec2Image struct {
 	Root   string `xml:"rootDeviceName"`
 	system string
 	arch   string
+}
+
+type ec2Volume struct {
+	ID       string `xml:"volumeId"`
+	State    string `xml:"status"`
+	Snapshot string `xml:"snapshotId"`     // it was made from this
+	Source   string `xml:"sourceVolumeId"` // or is a copy of this disk
+	Server   string `xml:"attachmentSet>item>instanceId"`
 }
 
 type ec2Instance struct {
@@ -299,7 +307,7 @@ func (c *ec2API) regions(ctx context.Context, do func(region, land string) error
 	wg.Wait()
 	closed := 0
 	for _, e := range errs {
-		if code := refused(e).Code; code == "UnauthorizedOperation" || code == "AuthFailure" || code == "OptInRequired" {
+		if ec2Closed(e) {
 			closed, err = closed+1, e
 		} else if e != nil {
 			return e
@@ -311,21 +319,35 @@ func (c *ec2API) regions(ctx context.Context, do func(region, land string) error
 	return err
 }
 
-func (c *ec2API) check(ctx context.Context) error {
-	if _, err := c.all(ctx, ec2Home, "DescribeRegions"); err != nil {
-		return err
+func ec2Closed(err error) bool {
+	return slices.Contains([]string{"UnauthorizedOperation", "AuthFailure", "OptInRequired"}, refused(err).Code)
+}
+
+// somewhere lists the systems of the first region that is open to this key. AWS closes all but one to a new account
+// (https://docs.aws.amazon.com/accounts/latest/reference/project-regions.html), and that one is never ec2Home.
+func (c *ec2API) somewhere(ctx context.Context, arch string) (region string, images []ec2Image, err error) {
+	list, err := c.all(ctx, ec2Home, "DescribeRegions")
+	for _, r := range list.Regions {
+		if images, err = c.images(ctx, r.Name, "", arch); !ec2Closed(err) {
+			return r.Name, images, err
+		}
 	}
+	return "", nil, err
+}
+
+func (c *ec2API) check(ctx context.Context) error {
 	if _, err := c.prices(ctx, "AmazonVPC", ec2Address...); err != nil {
 		return err
 	}
-	images, err := c.images(ctx, ec2Home, "", "amd64")
+	region, images, err := c.somewhere(ctx, "amd64")
 	if err != nil || len(images) == 0 {
 		return err
 	}
-	// With DryRun the answer is always a refusal. It names the rights when they are missing.
-	err = c.call(ctx, ec2Home, &ec2Answer{}, "RunInstances", "DryRun", "true", "ImageId", images[0].ID, "InstanceType", "t3.micro", "MinCount", "1", "MaxCount", "1",
+	// With DryRun the answer is always a refusal. It names the rights when they are missing. Others, such as that there
+	// is no default network at this place, say nothing against the key.
+	err = c.call(ctx, region, &ec2Answer{}, "RunInstances", "DryRun", "true", "ImageId", images[0].ID, "InstanceType", "t3.micro", "MinCount", "1", "MaxCount", "1",
 		"TagSpecification.1.ResourceType", "instance", "TagSpecification.1.Tag.1.Key", ec2Mark, "TagSpecification.1.Tag.1.Value", "check")
-	if code := refused(err).Code; code == "UnauthorizedOperation" || code == "" {
+	if no := refused(err); no.Status/100 != 4 || ec2Closed(err) || no.Code == "PendingVerification" || no.Code == "Blocked" {
 		return err
 	}
 	return nil
@@ -429,7 +451,7 @@ type ec2Price struct {
 
 var (
 	ec2Address = []string{"group", "EQUALS", "VPCPublicIPv4Address", "usagetype", "CONTAINS", "PublicIPv4:InUseAddress"}
-	ec2Volume  = []string{"volumeApiName", "EQUALS", "gp3", "usagetype", "CONTAINS", "EBS:VolumeUsage.gp3"}
+	ec2Storage = []string{"usagetype", "CONTAINS", "EBS:VolumeUsage.gp3"}
 )
 
 type ec2Rate struct {
@@ -493,7 +515,7 @@ var ec2Lands = map[string]string{"Australia": "AU", "Bahrain": "BH", "Brazil": "
 
 func (c *ec2API) offers(ctx context.Context) (Offers, error) {
 	out := Offers{Currency: "USD"}
-	images, err := c.images(ctx, ec2Home, "", "")
+	_, images, err := c.somewhere(ctx, "")
 	if err != nil {
 		return out, err
 	}
@@ -504,7 +526,7 @@ func (c *ec2API) offers(ctx context.Context) (Offers, error) {
 			out.Systems = append(out.Systems, System{ID: i.system, Name: systemName(i.system)})
 		}
 	}
-	disks, err := c.prices(ctx, "AmazonEC2", ec2Volume...)
+	disks, err := c.prices(ctx, "AmazonEC2", ec2Storage...)
 	if err != nil {
 		return out, err
 	}
@@ -512,14 +534,15 @@ func (c *ec2API) offers(ctx context.Context) (Offers, error) {
 	if err != nil {
 		return out, err
 	}
-	// The usage type has the short name of the region in front, except in the oldest one.
-	rate := func(list []ec2Rate, region, usage, unit string) *ec2Rate {
+	// The usage type has the short name of the region in front, except in the oldest one. Should there be several prices,
+	// the highest counts: nobody may pay more than was shown.
+	rate := func(list []ec2Rate, region, usage, unit string) (out *ec2Rate) {
 		for i, p := range list {
-			if p.region == region && p.unit == unit && (p.usage == usage || strings.HasSuffix(p.usage, "-"+usage)) {
-				return &list[i]
+			if p.region == region && p.unit == unit && (p.usage == usage || strings.HasSuffix(p.usage, "-"+usage)) && (out == nil || p.usd.Cmp(out.usd) > 0) {
+				out = &list[i]
 			}
 		}
-		return nil
+		return out
 	}
 	sizes := map[string]*Size{}
 	var lock sync.Mutex
@@ -579,6 +602,13 @@ var ec2Full = []string{"InsufficientInstanceCapacity", "InsufficientVolumeCapaci
 
 func (c *ec2API) create(ctx context.Context, w wish) (machine, error) {
 	region := w.Place
+	// The same mark opens only one server in each zone, but may open another in the next one.
+	if had, err := c.marked(ctx, region, w.Mark); err != nil || len(had) > 0 {
+		if err != nil {
+			return machine{}, err
+		}
+		return had[0].machine(region, w.Mark), nil
+	}
 	types, err := c.all(ctx, region, "DescribeInstanceTypes", "InstanceType.1", w.Size)
 	if err != nil {
 		return machine{}, err
@@ -611,7 +641,7 @@ func (c *ec2API) create(ctx context.Context, w wish) (machine, error) {
 		return machine{}, err
 	}
 	pairs := []string{"ImageId", images[0].ID, "InstanceType", w.Size, "MinCount", "1", "MaxCount", "1", "UserData", base64.StdEncoding.EncodeToString(ec2FirstStart(w)),
-		"MetadataOptions.HttpTokens", "required", // the script in there is not for the apps
+		"MetadataOptions.HttpTokens", "required", "MetadataOptions.HttpPutResponseHopLimit", "1", // the script in there is not for the apps
 		"NetworkInterface.1.DeviceIndex", "0", "NetworkInterface.1.SecurityGroupId.1", group,
 		"NetworkInterface.1.AssociatePublicIpAddress", "true", "NetworkInterface.1.DeleteOnTermination", "true",
 		"BlockDeviceMapping.1.DeviceName", images[0].Root, "BlockDeviceMapping.1.Ebs.VolumeType", "gp3",
@@ -621,12 +651,11 @@ func (c *ec2API) create(ctx context.Context, w wish) (machine, error) {
 	if size.Burst {
 		pairs = append(pairs, "CreditSpecification.CpuCredits", "standard") // "unlimited" would cost more than the price people saw
 	}
-	// The same mark opens only one server in each zone, so the order of the zones has to be the same every time. The next
-	// one is only tried after a clear no.
+	// The next zone is only tried after a clear no, and always in the same order.
 	slices.SortFunc(subnets, func(a, b ec2Subnet) int { return strings.Compare(a.Zone, b.Zone) })
 	for _, s := range subnets {
 		var out ec2Answer
-		err = c.settled(ctx, "InvalidGroup.NotFound", func() error {
+		err = c.settled(ctx, 5, "InvalidGroup.NotFound", func() error {
 			return c.call(ctx, region, &out, "RunInstances", append(slices.Clone(pairs), "ClientToken", w.Mark, "NetworkInterface.1.SubnetId", s.ID)...)
 		})
 		if err == nil && len(out.Made) == 1 {
@@ -650,10 +679,15 @@ func ec2Tags(n int, what string, w wish) []string {
 	return []string{at + ".ResourceType", what, at + ".Tag.1.Key", ec2Mark, at + ".Tag.1.Value", w.Mark, at + ".Tag.2.Key", "Name", at + ".Tag.2.Value", w.Name}
 }
 
+// groups finds the security group of a server. One that somebody copied has another name.
+func (c *ec2API) groups(ctx context.Context, region, mark string) (ec2Answer, error) {
+	return c.all(ctx, region, "DescribeSecurityGroups", append(ec2Filter(1, "tag:"+ec2Mark, mark), ec2Filter(2, "group-name", mark)...)...)
+}
+
 // group makes the security group of a server: the ports 22, 80 and 443 for everybody. A second try takes the one that
 // is there.
 func (c *ec2API) group(ctx context.Context, region, net string, w wish) (string, error) {
-	out, err := c.all(ctx, region, "DescribeSecurityGroups", ec2Filter(1, "tag:"+ec2Mark, w.Mark)...)
+	out, err := c.groups(ctx, region, w.Mark)
 	if err != nil {
 		return "", err
 	}
@@ -668,7 +702,7 @@ func (c *ec2API) group(ctx context.Context, region, net string, w wish) (string,
 		at := "IpPermissions." + strconv.Itoa(i+1)
 		pairs = append(pairs, at+".IpProtocol", "tcp", at+".FromPort", port, at+".ToPort", port, at+".IpRanges.1.CidrIp", "0.0.0.0/0")
 	}
-	err = c.settled(ctx, "InvalidGroup.NotFound", func() error {
+	err = c.settled(ctx, 5, "InvalidGroup.NotFound", func() error {
 		return c.call(ctx, region, &ec2Answer{}, "AuthorizeSecurityGroupIngress", pairs...)
 	})
 	if err != nil && refused(err).Code != "InvalidPermission.Duplicate" {
@@ -680,15 +714,14 @@ func (c *ec2API) group(ctx context.Context, region, net string, w wish) (string,
 	return out.Group, nil
 }
 
-// settled asks again for a moment while EC2 answers with this code: what is new or gone is not known everywhere there
+// settled asks again, so many times, while EC2 answers with this code: what is new or gone is not known everywhere there
 // at once.
-func (c *ec2API) settled(ctx context.Context, code string, do func() error) error {
+func (c *ec2API) settled(ctx context.Context, tries int, code string, do func() error) error {
 	var err error
-	tries := 0
 	if e := until(ctx, func() (bool, error) {
 		err = do()
-		tries++
-		return refused(err).Code != code || tries == 5, nil
+		tries--
+		return refused(err).Code != code || tries < 1, nil
 	}); e != nil {
 		return e
 	}
@@ -717,6 +750,14 @@ func ec2FirstStart(w wish) []byte {
 	return out
 }
 
+// marked lists the servers of an order in one region. Somebody who opens another server like this one at AWS copies its
+// tags, but never the token with which we ordered it.
+func (c *ec2API) marked(ctx context.Context, region, mark string) ([]ec2Instance, error) {
+	list, err := c.all(ctx, region, "DescribeInstances", slices.Concat([]string{"MaxResults", "1000"}, ec2Filter(1, "tag:"+ec2Mark, mark), ec2Filter(2, "client-token", mark),
+		ec2Filter(3, "instance-state-name", "pending", "running", "shutting-down", "stopping", "stopped"))...)
+	return list.Found, err
+}
+
 func (c *ec2API) find(ctx context.Context, mark string) ([]machine, error) {
 	var out []machine
 	var lock sync.Mutex
@@ -725,11 +766,10 @@ func (c *ec2API) find(ctx context.Context, mark string) ([]machine, error) {
 	err := until(ctx, func() (bool, error) {
 		tries++
 		err := c.regions(ctx, func(region, _ string) error {
-			list, err := c.all(ctx, region, "DescribeInstances", append(ec2Filter(1, "tag:"+ec2Mark, mark),
-				ec2Filter(2, "instance-state-name", "pending", "running", "shutting-down", "stopping", "stopped")...)...)
+			list, err := c.marked(ctx, region, mark)
 			lock.Lock()
 			defer lock.Unlock()
-			for _, i := range list.Found {
+			for _, i := range list {
 				out = append(out, i.machine(region, mark))
 			}
 			return err
@@ -746,10 +786,13 @@ func ec2Split(id string) (region, mark, instance string) {
 	return region, mark, instance
 }
 
-func (c *ec2API) look(ctx context.Context, id string) (machine, error) {
+func (c *ec2API) look(ctx context.Context, id string) (machine, error) { return c.known(ctx, id, 5) }
+
+// known is look with some patience for a server EC2 has not heard of.
+func (c *ec2API) known(ctx context.Context, id string, tries int) (machine, error) {
 	region, mark, instance := ec2Split(id)
 	var out ec2Answer
-	err := c.settled(ctx, "InvalidInstanceID.NotFound", func() (err error) {
+	err := c.settled(ctx, tries, "InvalidInstanceID.NotFound", func() (err error) {
 		out, err = c.all(ctx, region, "DescribeInstances", "InstanceId.1", instance)
 		return err
 	})
@@ -764,9 +807,14 @@ func (c *ec2API) look(ctx context.Context, id string) (machine, error) {
 
 func (c *ec2API) remove(ctx context.Context, id string) error {
 	region, mark, instance := ec2Split(id)
-	_, err := c.look(ctx, id)
+	// EC2 may need minutes until it knows a new server everywhere. So we ask for two of them before we believe that it
+	// forgot this one, else a server that was just opened would go on costing money.
+	_, err := c.known(ctx, id, 40)
 	if err == nil {
-		if err = c.call(ctx, region, &ec2Answer{}, "TerminateInstances", "InstanceId.1", instance); err == nil {
+		err = c.settled(ctx, 5, "InvalidInstanceID.NotFound", func() error {
+			return c.call(ctx, region, &ec2Answer{}, "TerminateInstances", "InstanceId.1", instance)
+		})
+		if err == nil {
 			err = until(ctx, func() (bool, error) {
 				_, err := c.look(ctx, id)
 				return err != nil, err
@@ -784,8 +832,16 @@ func (c *ec2API) remove(ctx context.Context, id string) error {
 			if v.State == "deleting" || v.State == "deleted" {
 				continue
 			}
+			if theirs, err := c.copied(ctx, region, v); err != nil {
+				return false, err
+			} else if theirs {
+				continue
+			}
 			left++
-			if v.State != "available" && v.State != "error" {
+			switch {
+			case v.Server != "" && v.Server != instance:
+				return false, ec2Lent(v.ID)
+			case v.State != "available" && v.State != "error":
 				continue
 			}
 			if err := c.call(ctx, region, &ec2Answer{}, "DeleteVolume", "VolumeId", v.ID); err != nil && !slices.Contains([]string{"InvalidVolume.NotFound", "VolumeInUse"}, refused(err).Code) {
@@ -800,11 +856,26 @@ func (c *ec2API) remove(ctx context.Context, id string) error {
 	return c.ungroup(ctx, region, mark)
 }
 
+// copied tells whether somebody made this disk from the one of our server, or from a snapshot of it. The tags may have
+// come along, but it is not ours to delete.
+func (c *ec2API) copied(ctx context.Context, region string, v ec2Volume) (bool, error) {
+	if v.Source != "" || v.Snapshot == "" {
+		return v.Source != "", nil
+	}
+	list, err := c.all(ctx, region, "DescribeSnapshots", append([]string{"Owner.1", "self"}, ec2Filter(1, "snapshot-id", v.Snapshot)...)...)
+	return len(list.Snapshots) > 0, err
+}
+
+func ec2Lent(disk string) *core.Error {
+	return core.Conflict("disk_in_use", core.Tf("The server is gone, but somebody attached its disk %s to another server at AWS, and it goes on costing money. Detach it there and try again, and it is deleted. If you want to keep it, take the tag “%s” off it there first.",
+		"Sunucu silindi, ama biri AWS'de onun %s diskini başka bir sunucuya bağlamış ve disk ücretlendirilmeye devam ediyor. Diskin bağlantısını orada kesip yeniden deneyin, disk silinir. Diski tutmak istiyorsanız önce oradaki “%s” etiketini kaldırın.", disk, ec2Mark))
+}
+
 // ungroup deletes the security group of a server that is gone. When something else uses it by now, it stays: it is free.
 func (c *ec2API) ungroup(ctx context.Context, region, mark string) error {
-	list, err := c.all(ctx, region, "DescribeSecurityGroups", ec2Filter(1, "tag:"+ec2Mark, mark)...)
+	list, err := c.groups(ctx, region, mark)
 	for _, g := range list.Groups {
-		err = c.settled(ctx, "DependencyViolation", func() error {
+		err = c.settled(ctx, 5, "DependencyViolation", func() error {
 			return c.call(ctx, region, &ec2Answer{}, "DeleteSecurityGroup", "GroupId", g.ID)
 		})
 		if code := refused(err).Code; err != nil && code != "DependencyViolation" && code != "InvalidGroup.InUse" && code != "InvalidGroup.NotFound" {
