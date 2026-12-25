@@ -101,6 +101,8 @@ type wall struct {
 	before  Wall  // during the trial of new rules
 	until   time.Time
 	timer   *time.Timer
+
+	opened []core.Opening // ports that people opened for apps
 }
 
 func (w *wall) needsGeo() bool {
@@ -199,6 +201,20 @@ func (s *Service) keepWall(ctx context.Context) {
 		if s.wall.problem = s.put(ctx, s.wall.set); s.wall.problem == nil {
 			slog.Warn("the rules of the firewall were not in force, they are back")
 		}
+	}
+}
+
+// Opened tells which ports are open for apps from now on. The rules let people through to them, unless one of the rules
+// somebody wrote says otherwise. It does not wait for the kernel.
+func (s *Service) Opened(all []core.Opening) {
+	s.wall.mu.Lock()
+	defer s.wall.mu.Unlock()
+	same := slices.EqualFunc(s.wall.opened, all, func(a, b core.Opening) bool {
+		return a.Port == b.Port && a.Proto == b.Proto && slices.Equal(a.From, b.From)
+	})
+	s.wall.opened = all
+	if !same && s.wall.set.On {
+		go s.applyAgain(context.Background())
 	}
 }
 
@@ -341,7 +357,8 @@ func element(b ban, now time.Time) string {
 // inside are networks that never lead over the internet.
 var inside = networks("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")
 
-// script writes the whole table. Everything in it was checked before, nothing a person typed gets here as it was.
+// script writes the whole table. Everything in it was checked before, nothing a person typed gets here as it was. The
+// lock of the wall is held.
 func (s *Service) script(w Wall) (string, error) {
 	now := s.now()
 	s.mu.Lock()
@@ -440,8 +457,14 @@ func (s *Service) script(w Wall) (string, error) {
 			line("\t\ttcp dport { %s } ct state new add @%s4 { ip saddr limit rate over %s } counter name flood drop", ports, set, rate)
 			line("\t\ttcp dport { %s } ct state new add @%s6 { ip6 saddr & ffff:ffff:ffff:ffff:: limit rate over %s } counter name flood drop", ports, set, rate)
 		}
-		if len(s.o.Machine.Web) > 0 {
-			slow("rush", numbers(s.o.Machine.Web), "100/second burst 400 packets")
+		busy := slices.Clone(s.o.Machine.Web)
+		for _, o := range s.wall.opened {
+			if o.Proto == core.TCP {
+				busy = append(busy, o.Port)
+			}
+		}
+		if len(busy) > 0 {
+			slow("rush", numbers(busy), "100/second burst 400 packets")
 		}
 		slow("knock", numbers(s.o.Machine.ssh(context.Background())), "10/minute burst 15 packets")
 	}
@@ -460,6 +483,13 @@ func (s *Service) script(w Wall) (string, error) {
 		for _, c := range r.Countries {
 			line("\t\tip saddr @land_%s_4 %s%s\n\t\tip6 saddr @land_%s_6 %s%s", c, port, what, c, port, what)
 		}
+	}
+	for _, o := range s.wall.opened {
+		port := fmt.Sprintf("%s dport %d accept", o.Proto, o.Port)
+		if len(o.From) == 0 {
+			line("\t\t%s", port)
+		}
+		both(o.From, func(family, list string) { line("\t\t%s saddr { %s } %s", family, list, port) })
 	}
 	if w.Rest == restClosed {
 		line("\t\tcounter name closed drop")

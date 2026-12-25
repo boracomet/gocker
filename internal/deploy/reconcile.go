@@ -326,7 +326,7 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 		r.news = l.w.observe(now, inst, s.tm.steady)
 		r.exitCode = l.w.exitCode
 		if inst.Running {
-			target = inst.Addr
+			target, ports = inst.Addr, inst.Ports
 			if inst.ID != at.instanceID || inst.Addr != at.addr {
 				r.moved = &inst
 			}
@@ -499,7 +499,7 @@ func (s *Service) mendLive(ctx context.Context, r *repair) {
 // target is where the traffic of an app goes.
 type target struct {
 	addr  string
-	ports map[string]string // of a compose app, by "service:port"
+	ports map[string]string // as Instance.Ports
 	seen  bool              // looked at since Gocker started
 
 	second string // the same as addr for the version on trial

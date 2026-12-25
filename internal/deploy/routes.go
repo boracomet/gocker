@@ -36,6 +36,10 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		return
 	}
 	s.o.Router.Apply(routes)
+	if err := s.openGates(ctx); err != nil {
+		s.routeStale = true
+		slog.Error("open ports not updated", "err", err)
+	}
 	if s.o.Fronts != nil {
 		s.o.Fronts.Apply(far)
 	}

@@ -319,6 +319,14 @@ CREATE TABLE domain_paths ( -- parts of a name that lead to another app than the
   path TEXT NOT NULL, strip INTEGER NOT NULL, -- strip: the app does not get to see the path
   service TEXT NOT NULL, port INTEGER NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE (domain_id, path)
+) STRICT;
+CREATE TABLE app_ports ( -- ports of the panel's machine that lead to an app, for programs that do not speak HTTP
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  port INTEGER NOT NULL, proto TEXT NOT NULL CHECK (proto IN ('tcp','udp')), -- what people outside use
+  service TEXT NOT NULL, inside INTEGER NOT NULL, -- where the app listens, 0 = at its own port
+  sources TEXT NOT NULL, -- a list of networks as JSON, [] = everybody
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (port, proto)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

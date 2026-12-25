@@ -119,6 +119,9 @@ func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.In
 		return spec, err
 	}
 	spec.Env = f.WithEnv(spec.Env)
+	if spec.Open, err = s.morePorts(ctx, spec.App); err != nil {
+		return spec, err
+	}
 	if spec.DeploymentID != "" {
 		d, err := s.st.Deployment(ctx, spec.DeploymentID)
 		if err != nil {

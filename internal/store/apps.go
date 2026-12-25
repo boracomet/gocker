@@ -432,6 +432,41 @@ func (s *Store) DeletePath(ctx context.Context, appID, id string) error {
 	return nil
 }
 
+// Openings returns the ports that lead to an app, or to every app when appID is "".
+func (s *Store) Openings(ctx context.Context, appID string) ([]core.AppPort, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, app_id, port, proto, service, inside, sources, created_by, created_at FROM app_ports WHERE ?1 = '' OR app_id = ?1 ORDER BY port, proto`, appID)
+	return collect(rows, err, func(r scanner) (o core.AppPort, err error) {
+		var from string
+		if err = r.Scan(&o.ID, &o.AppID, &o.Port, &o.Proto, &o.Service, &o.Inside, &from, &o.CreatedBy, &o.CreatedAt); err == nil {
+			err = json.Unmarshal([]byte(from), &o.From)
+		}
+		return o, err
+	})
+}
+
+// AddOpening inserts one. A port that is already used gives an error IsUnique recognises.
+func (s *Store) AddOpening(ctx context.Context, o core.AppPort) error {
+	from, err := json.Marshal(o.From)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO app_ports (id, app_id, port, proto, service, inside, sources, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		o.ID, o.AppID, o.Port, o.Proto, o.Service, o.Inside, string(from), o.CreatedBy, o.CreatedAt)
+	return err
+}
+
+// DeleteOpening removes one of an app.
+func (s *Store) DeleteOpening(ctx context.Context, appID, id string) error {
+	r, err := s.DB.ExecContext(ctx, `DELETE FROM app_ports WHERE id=? AND app_id=?`, id, appID)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 0 {
+		return NotFound(sql.ErrNoRows)
+	}
+	return nil
+}
+
 // AddDomain inserts a domain. A host that is already used gives an error IsUnique recognises.
 func (s *Store) AddDomain(ctx context.Context, d core.Domain) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt, d.Service, d.Port, d.Via)

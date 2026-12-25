@@ -38,6 +38,8 @@ type Options struct {
 	Changes   core.ChangeLister
 	Marks     core.CommitMarker // nil when nobody is told
 	Router    core.Router
+	Gates     core.Gates // ports for apps that do not speak HTTP; nil when none can be opened
+	OwnPorts  []int      // of the panel and its web server; no app may have one
 	Proxy     ProxyInfo
 	Bus       *events.Bus
 	Notify    core.Notifier
@@ -335,6 +337,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/domains/ip", s.addIPName)
 	api.DELETE("/apps/:id/domains/:domainId", s.deleteDomain)
 	api.POST("/apps/:id/domains/:domainId/check", s.checkDomain)
+	api.GET("/apps/:id/ports", s.listOpenings)
+	api.POST("/apps/:id/ports", httpx.Need(core.CapNetwork), s.o.Confirm, s.addOpening)
+	api.DELETE("/apps/:id/ports/:portId", s.deleteOpening)
 	api.POST("/apps/:id/share", s.openShare)
 	api.DELETE("/apps/:id/share", s.closeShare)
 	api.GET("/deployments", s.recentDeployments)

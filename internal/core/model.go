@@ -245,6 +245,19 @@ type Domain struct {
 	Of    string `json:"of"`    // with a Path: the app that the name itself leads to. Everything about the name comes from there
 }
 
+// AppPort is a port of the panel's machine that leads to an app, for programs that do not speak HTTP.
+type AppPort struct {
+	ID        string   `json:"id"`
+	AppID     string   `json:"appId"`
+	Port      int      `json:"port"`    // that people outside use
+	Proto     string   `json:"proto"`   // TCP or UDP
+	Service   string   `json:"service"` // of a compose app
+	Inside    int      `json:"inside"`  // where the app listens, 0 = App.Port, also when that changes
+	From      []string `json:"from"`    // addresses and networks that may use it, empty = everybody
+	CreatedBy string   `json:"createdBy"`
+	CreatedAt int64    `json:"createdAt"`
+}
+
 // Ways in which Gocker itself makes a name lead here.
 const (
 	ViaRecord = "record" // a DNS record it made

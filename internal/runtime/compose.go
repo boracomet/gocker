@@ -32,6 +32,7 @@ type ComposeOptions struct {
 		App(ctx context.Context, id string) (core.App, error)
 		Domains(ctx context.Context, appID string) ([]core.Domain, error)
 		Paths(ctx context.Context, appID string) ([]core.Domain, error)
+		Openings(ctx context.Context, appID string) ([]core.AppPort, error)
 	}
 }
 
@@ -215,6 +216,13 @@ func (c *Compose) serve(ctx context.Context, app core.App) (map[string][]int, er
 	domains, err := c.o.Store.Domains(ctx, app.ID)
 	if err != nil {
 		return nil, err
+	}
+	open, err := c.o.Store.Openings(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range open {
+		domains = append(domains, core.Domain{AppID: app.ID, Service: o.Service, Port: o.Inside})
 	}
 	paths, err := c.o.Store.Paths(ctx, app.ID)
 	if err != nil {

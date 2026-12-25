@@ -78,6 +78,8 @@ type InstanceSpec struct {
 	Volumes      []Volume
 	Files        []ConfigFile
 	Apart        bool // it must not reach the other apps
+
+	Open []string // ports besides App.Port that this machine has to reach, such as 22/tcp or 19132/udp
 }
 
 // Instance is one running (or stopped) copy of an app.
@@ -90,7 +92,7 @@ type Instance struct {
 	ExitCode     int
 	StartedAt    int64
 	Restarts     int               // -1 = not known this time
-	Ports        map[string]string // of a compose app: addresses by "service:port", as far as somebody needs them
+	Ports        map[string]string // further addresses, as far as somebody needs them: by InstanceSpec.Open, of a compose app by "service:port"
 }
 
 // LogOptions narrows Driver.Logs.
