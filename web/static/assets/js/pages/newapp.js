@@ -32,14 +32,26 @@ export default async function newapp({ query, signal, refresh }) {
   }
 
   // Where it runs is only a question when there is more than one machine.
-  const machine = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
+  let place = '', onPanel = false, showAddress = () => {};
+  const machine = (value, process) => {
+    place = value || (here?.available || process || !far.length ? '' : far[0].id); onPanel = false;
+    return machineField(value, process);
+  };
+  const machineField = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, onchange: (e) => { place = e.target.value; showAddress(); }, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
   let into = query.get('in') || '', named = true;
   const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; } }), address.host && web && addressField()];
   const addressField = () => {
     const box = check('named', t('Give it an address under {0}', '{0} altında bir adres ver', address.host), named, t('Everybody who knows the address can then open the app. A database or a worker gets none.', 'Adresi bilen herkes uygulamayı açabilir. Veritabanına ya da arka plan işine adres verilmez.'));
     box.querySelector('input').onchange = (e) => { named = e.target.checked; };
-    return box;
+    const why = h('p', { class: 'small muted' });
+    showAddress = () => { // a record made by hand leads to the panel's machine
+      const at = !address.via && !onPanel && far.find((p) => p.id === place && p.direct);
+      box.hidden = !!at; why.hidden = !at;
+      why.textContent = at ? t('It gets no address by itself: visitors go straight to {0}, and the record for {1} leads to the panel’s machine. Add a domain to the app afterwards.', 'Kendiliğinden adres almaz: ziyaretçiler doğrudan {0} sunucusuna gider, {1} kaydı ise panelin makinesine götürür. Uygulamaya sonradan bir alan adı ekleyin.', at.name, '*.' + address.host) : '';
+    };
+    showAddress();
+    return h('div', null, box, why);
   };
   const publish = (app) => post('/apps', { ...app, environmentId: into, address: named });
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
@@ -189,14 +201,16 @@ export default async function newapp({ query, signal, refresh }) {
       field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: o.folderHelp, onchange: (e) => again(e.target.value.trim()) }),
       field('driver', t('How it runs', 'Nasıl çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', from.process ? t('In a container (safer)', 'Konteynerde (daha güvenli)') : t('In a container', 'Konteynerde')], ['compose', t('In several containers, as its compose file says', 'Birkaç konteynerde, compose dosyasında yazdığı gibi')]] : []), ...(from.process ? [['process', t('Directly on this machine', 'Doğrudan bu makinede')]] : [])], onchange: (e) => tell(e.target.value) }),
       how, commands, file));
-    const place = machine(old.serverId, process);
-    const tell = (where) => {
-      const multi = where === 'compose';
-      how.hidden = where !== 'docker';
+    const where = machine(old.serverId, process);
+    const tell = (driver) => {
+      const multi = driver === 'compose';
+      how.hidden = driver !== 'docker';
       commands.hidden = single.hidden = single.disabled = multi;
       file.hidden = many.hidden = many.disabled = !multi;
-      if (place) place.hidden = where === 'process'; // without a container it runs where the panel is
-      const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
+      onPanel = driver === 'process'; // without a container it runs where the panel is
+      if (where) where.hidden = onPanel;
+      showAddress();
+      const unused = found.dockerfile && onPanel; // a Dockerfile only works in a container
       if (unused) more.open = true;
       fill(told, problem ? note('warn', problem)
         : multi ? (several ? note('ok', h('strong', null, t('Found a compose file, we will use it.', 'Bir compose dosyası bulundu, onu kullanacağız.')), h('p', { class: 'small' }, several.services.map((s) => s.name).join(', ')), several.variables.length > 0 && h('p', { class: 'small' }, t('It asks for these variables: {0}', 'Şu değişkenleri istiyor: {0}', several.variables.join(', ')))) : note('warn', t('There is no compose file with a usual name in this folder. Type its name below, under Advanced.', 'Bu klasörde alışılmış adla bir compose dosyası yok. Adını aşağıda, Gelişmiş bölümüne yazın.')))
@@ -211,7 +225,7 @@ export default async function newapp({ query, signal, refresh }) {
         if (v.driver === 'compose') return created(await publish({ ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
         created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
       } },
-      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, projectField(), o.place, single, many, o.auto,
+      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), where, projectField(), o.place, single, many, o.auto,
       h('details', { open: env.get().length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     return now;
   }

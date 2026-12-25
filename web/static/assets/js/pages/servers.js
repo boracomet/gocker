@@ -128,6 +128,7 @@ async function one({ id, tab }, signal, refresh) {
           h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, `${s.user}@${s.host}` + (s.port === 22 ? '' : ':' + s.port)),
           s.os && [h('dt', null, t('System', 'Sistem')), h('dd', null, [s.os, s.arch, s.cores && t('{0} cores', '{0} çekirdek', s.cores)].filter(Boolean).join(' · '))],
           s.version && [h('dt', null, t('Containers', 'Konteynerler')), h('dd', null, `${s.engine} ${s.version}`)],
+          s.front.on && s.front.version && [h('dt', null, t('Web server', 'Web sunucusu')), h('dd', null, 'Caddy ' + s.front.version.replace(/^v/, ''), tx(s.front.stale) && h('div', { class: 'small muted' }, tx(s.front.stale)))],
           s.uptime > 0 && [h('dt', null, t('On for', 'Açık kalma süresi')), h('dd', null, duration(s.uptime * 1000))],
           h('dt', null, t('Apps', 'Uygulamalar')), h('dd', null, s.apps ? h('a', { href: '#/apps' }, num(s.apps)) : '0'),
           h('dt', null, t('Visitors', 'Ziyaretçiler')), h('dd', null, s.direct ? t('come directly to this server', 'doğrudan bu sunucuya gelir') : t('come through the panel\'s machine', 'panelin makinesinden geçer'), s.direct && s.addrs.length > 0 && h('div', { class: 'small muted break' }, s.addrs.join(', '))),

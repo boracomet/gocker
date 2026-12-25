@@ -88,10 +88,15 @@ func (s *Service) certified(host string) bool {
 	return host != "" && slices.ContainsFunc(s.proxyStatus().Certificates, func(c Certificate) bool { return c.Host == host && c.ExpiresAt > core.Now() })
 }
 
+// unreached tells that the name for new apps leads here, but visitors of this app go straight to its server.
+func (s *Service) unreached(b baseName, app core.App) bool {
+	return b.Host != "" && b.Via == "" && s.direct(app)
+}
+
 // welcome gives a new app its address. The app works without one, so a problem only goes to the log.
 func (s *Service) welcome(ctx context.Context, p *core.Principal, app core.App) (host string) {
 	b, err := s.baseName(ctx)
-	if err != nil || b.Host == "" || !app.Web || app.Port == 0 || b.Via == "" && s.direct(app) { // the record leads here, not to the server
+	if err != nil || b.Host == "" || !app.Web || app.Port == 0 || s.unreached(b, app) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -132,14 +137,15 @@ func (s *Service) putAddress(c *gin.Context) {
 	}
 	s.o.Audit.Record(ctx, p, "address.update", "settings", SettingAddress, map[string]any{"host": b.Host, "via": b.Via})
 	s.applyRoutes(ctx) // names under it share a certificate from now on, or no longer
-	added, out := []string{}, gin.H{"host": b.Host, "via": b.Via}
+	added, left, out := []string{}, []string{}, gin.H{"host": b.Host, "via": b.Via}
 	if b.Host != "" && b.Existing {
 		var err error
-		if added, err = s.welcomeAll(ctx, p); err != nil {
+		if added, left, err = s.welcomeAll(ctx, p, b.baseName); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
 	}
+	out["left"] = left
 	if out["added"] = added; b.Host != "" && b.Via == "" {
 		out["check"] = s.checkDNSOf(ctx, core.App{}, core.Domain{Host: "*." + b.Host})
 	}
@@ -175,16 +181,17 @@ func (s *Service) checkBase(b *baseName) error {
 	return nil
 }
 
-// welcomeAll gives an address to every app that people could visit but that has no name yet.
-func (s *Service) welcomeAll(ctx context.Context, p *core.Principal) ([]string, error) {
-	added := []string{}
+// welcomeAll gives an address to every app that people could visit but that has no name yet. left are the apps that cannot
+// have one, because their visitors go straight to a server.
+func (s *Service) welcomeAll(ctx context.Context, p *core.Principal, b baseName) (added, left []string, err error) {
+	added, left = []string{}, []string{}
 	apps, err := s.st.Apps(ctx)
 	if err != nil {
-		return added, err
+		return added, left, err
 	}
 	names, err := s.st.Domains(ctx, "")
 	if err != nil {
-		return added, err
+		return added, left, err
 	}
 	for _, app := range apps {
 		if p.LevelOn(app) < core.LevelManage || slices.ContainsFunc(names, func(d core.Domain) bool { return d.AppID == app.ID }) {
@@ -192,7 +199,9 @@ func (s *Service) welcomeAll(ctx context.Context, p *core.Principal) ([]string, 
 		}
 		if host := s.welcome(ctx, p, app); host != "" {
 			added = append(added, host)
+		} else if app.Web && s.unreached(b, app) {
+			left = append(left, app.Name)
 		}
 	}
-	return added, nil
+	return added, left, nil
 }

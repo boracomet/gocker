@@ -27,7 +27,28 @@ The page **Firewall** has three parts.
 sudo gocker firewall off
 ```
 
-> An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider. The protection does not yet cover apps on other servers.
+> An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider.
+
+### Apps on other servers
+
+Visitors who come through the panel's machine are protected like all others, wherever the app runs. A server that [receives its visitors itself](servers.md) has a small web server of its own there. This is what it can do:
+
+| | Panel's machine | Server with visitors of its own |
+|---|---|---|
+| Blocked addresses stay out | yes | yes, a few seconds later; up to 10,000 at once |
+| Whoever looks for holes, guesses passwords or floods a site is blocked | yes | yes, everywhere at once |
+| Countries | yes | yes, up to 50,000 networks for each server |
+| A rush of visitors is told from an attack, and browsers are checked | yes | no |
+| Requests per minute from one visitor | yes | no |
+| Visitors who are too fast get a page that says so | yes | no, they are blocked when they go on |
+
+- A few countries fit easily. Very large ones, or many at once, can have more networks than fit. The site then stays open there, and the page **Firewall** names it.
+- To notice attackers, the web server there writes the last minute of visits into memory: where the visitor comes from, the address of the page with everything behind its question mark, time and result, but no cookies and no passwords people sign in with. The panel reads at most 300 lines in a second. During a flood the rest is left out, so somebody with few requests may be missed until it is over.
+- When Docker on that server hides where visitors come from, nobody can be blocked there. This happens with Docker without root rights and often with visitors over IPv6.
+- When the protection cannot be set up, the sites go on without it, and the page says so.
+- Visitors who come through Cloudflare's proxy are not blocked there: the web server sees the addresses of Cloudflare instead of theirs.
+- Nobody is blocked for what he does there when he comes from the same internet connection as the panel. Otherwise your own visits from home could shut out the panel, which looks from there whether your sites work.
+- While the panel is away, blocks of single addresses still end on time. A whole network that you blocked for some hours stays out until the panel is back.
 
 ## Security scan
 

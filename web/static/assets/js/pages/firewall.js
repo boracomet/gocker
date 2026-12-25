@@ -81,10 +81,27 @@ export default async function firewall({ params, signal, refresh }) {
       h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Blocked addresses', 'Engelli adresler')), f.banned > 0 && h('span', { class: 'small muted' }, many(f.banned))),
         f.bans.length ? h('div', { class: 'list' }, f.bans.map((b) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, b.address), h('div', { class: 'small muted break' }, [reason(b), country(b.country), b.until ? t('until {0}', 'bitiş: {0}', dateTime(b.until)) : t('until you unblock it', 'siz kaldırana kadar'), b.note].filter(Boolean).join(' · '))), btn(t('Unblock', 'Engeli kaldır'), () => free(b), { kind: 's quiet' }))))
           : h('p', { class: 'muted', style: 'padding:0 1.25rem 1.25rem' }, t('Nobody is blocked at the moment.', 'Şu anda kimse engelli değil.'))),
+      farBox('attacks'),
       over.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Earlier rushes', 'Geçmiş yoğunluklar'))), h('div', { class: 'list' }, over.map((a) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, a.app), h('div', { class: 'small muted' }, [dateTime(a.startedAt), t('up to {0} requests per minute', 'dakikada en çok {0} istek', many(a.peak))].join(' · '))), a.verdict && h('span', { class: 'tag ' + (a.verdict === 'attack' ? 'warn' : 'ok') }, a.verdict === 'attack' ? t('Attack', 'Saldırı') : t('Real visitors', 'Gerçek ziyaretçi')))))),
       h('details', { open: s.always.length > 0 }, h('summary', null, t('Addresses that are always let in', 'Her zaman içeri alınan adresler')), form({ class: 'narrow', onsubmit: async (v) => { await save({ always: lines(v.always) }); toast(t('Saved', 'Kaydedildi')); refresh(); } },
         field('always', t('One per line', 'Her satıra bir tane'), { rows: 3, mono: true, value: s.always.join('\n'), placeholder: '203.0.113.10', help: t('For example a service that checks your sites very often. You yourself are never blocked while you are signed in.', 'Örneğin sitelerinizi çok sık yoklayan bir servis. Panelde oturumunuz açıkken siz zaten engellenmezsiniz.') }))),
     ];
+  }
+
+  // Servers that receive their visitors themselves have a web server of their own, which can do a part of this.
+  function farBox(kind, items = []) {
+    if (!f.elsewhere.length) return null;
+    const attacks = kind === 'attacks', name = (id) => items.find((a) => a.id === id)?.name || id;
+    const tell = (x) => [
+      !x.on && tx(x.problem),
+      attacks && x.on && (x.watching ? t('Blocked addresses stay out, and new attackers are noticed.', 'Engelli adresler giremez ve yeni saldırganlar fark edilir.') : tx(x.blind) || t('Blocked addresses stay out. New attackers are not noticed at the moment.', 'Engelli adresler giremez. Yeni saldırganlar şu anda fark edilmiyor.')),
+      attacks && x.on && x.left > 0 && t('{0} older bans did not fit.', '{0} eski engel sığmadı.', many(x.left)),
+      !attacks && x.on && (x.open.length ? t('These apps are open to every country there, because the list of networks is too long: {0}. Choose fewer countries, or let visitors come through the panel’s machine.', 'Şu uygulamalar orada her ülkeye açık, çünkü ağ listesi çok uzun: {0}. Daha az ülke seçin ya da ziyaretçiler panelin makinesinden geçsin.', x.open.map(name).join(', ')) : t('Closed countries stay out here too.', 'Kapalı ülkeler buraya da giremez.')),
+    ].filter(Boolean).join(' ');
+    const fine = (x) => x.on && (attacks ? (x.watching || !s.auto) && !x.left : !x.open.length);
+    return h('section', { class: 'card flush' }, h('div', { style: 'margin-bottom:.6rem' }, h('h2', null, t('Servers that visitors reach directly', 'Ziyaretçilerin doğrudan ulaştığı sunucular')),
+      attacks && h('p', { class: 'small muted' }, t('A rush of visitors is not told from an attack there and browsers are not checked. What is stopped there is not in the numbers above.', 'Orada ziyaretçi yoğunluğu saldırıdan ayırt edilmez ve tarayıcılar denetlenmez. Orada durdurulanlar yukarıdaki sayılarda yer almaz.'))),
+    h('div', { class: 'list' }, f.elsewhere.map((x) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, x.name), h('div', { class: 'small muted' }, tell(x))), h('span', { class: 'tag ' + (fine(x) ? 'ok' : 'warn') }, fine(x) ? t('Protected', 'Korunuyor') : t('Look here', 'Buna bakın'))))));
   }
 
   async function countries() {
@@ -101,7 +118,7 @@ export default async function firewall({ params, signal, refresh }) {
       card(t('For all sites', 'Bütün siteler için'), form({ names: { countries: 'mode' }, onsubmit: async (v) => { const next = all.get(v); await save({ countries: next }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, all.nodes),
         h('p', { class: 'small muted', style: 'margin-top:1rem' }, f.you.country ? t('You are in {0} right now. ', 'Şu anda bağlandığınız ülke: {0}. ', country(f.you.country)) : '', t('Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.', 'VPN kullananlar bunu aşabilir. Panelin kendisi her yerden erişilebilir kalır.'))),
       web.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('Single sites', 'Tek tek siteler'))), h('div', { class: 'list' }, web.map((a) => { const own = s.apps[a.id]; return h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, [own?.countries ? rule(own.countries) : t('The same as for all sites', 'Bütün sitelerle aynı'), own?.check === 'always' && t('checks every browser', 'her tarayıcıyı denetler'), own?.check === 'never' && t('never checks browsers', 'tarayıcı denetlemez')].filter(Boolean).join(' · '))), btn(t('Change', 'Değiştir'), () => change(a), { kind: 's' })); }))),
-      f.elsewhere > 0 && note('', t('This does not yet apply to apps that run on another server.', 'Bu ayarlar başka bir sunucuda çalışan uygulamalara henüz uygulanmaz.')),
+      farBox('countries', items),
       h('div', { class: 'row small muted' }, c.at ? t('List of countries from {0}, renewed every day.', 'Ülke listesinin tarihi: {0}. Her gün yenilenir.', dateTime(c.at)) : t('The list of countries is downloaded as soon as you close something.', 'Ülke listesi, bir şeyi kapattığınız anda indirilir.'), btn(t('Renew now', 'Şimdi yenile'), fetchList, { kind: 's quiet', icon: 'restart' })),
     ];
   }

@@ -15,7 +15,7 @@ import (
 // factsScript describes a machine as key=value lines, with nothing but a plain shell.
 const factsScript = `export LC_ALL=C
 say() { printf '%s=%s\n' "$1" "$2"; }
-say kernel "$(uname -s)"; say arch "$(uname -m)"; say user "$(id -un)"; say uid "$(id -u)"
+say kernel "$(uname -s)"; say arch "$(uname -m)"; say user "$(id -un)"; say uid "$(id -u)"; say caller "${SSH_CONNECTION%% *}"
 [ -r /etc/os-release ] && say os "$(. /etc/os-release; printf '%s' "$PRETTY_NAME")"
 [ "$(uname -s)" = Darwin ] && say os "macOS $(sw_vers -productVersion 2>/dev/null)"
 say cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)"
@@ -51,7 +51,8 @@ type facts struct {
 	docker, root           bool
 	socket, locked         string
 	addrs                  []string
-	turn                   int // see core.SettingTurn
+	turn                   int    // see core.SettingTurn
+	caller                 string // the address from which the panel comes, as the server sees it
 }
 
 func (l *link) probe(ctx context.Context) (facts, error) {
@@ -155,6 +156,8 @@ func parseFacts(s string) facts {
 			}
 		case "root":
 			f.root = true
+		case "caller":
+			f.caller = v
 		case "turn":
 			f.turn = int(num(v) & 0xffffff)
 		case "addr":

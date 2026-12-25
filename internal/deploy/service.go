@@ -86,6 +86,7 @@ type Service struct {
 	tm       timing
 	memTotal uint64 // bytes, 0 = unknown
 	now      func() time.Time
+	readLock func(ctx context.Context, host string) (lock, error)
 
 	base  context.Context // ends when Run does; everything in the background hangs on it
 	stop  context.CancelFunc
@@ -128,7 +129,7 @@ var (
 // New builds the service. Nothing runs before Run is called.
 func New(o Options) *Service {
 	s := &Service{
-		o: o, st: o.Store, now: time.Now,
+		o: o, st: o.Store, now: time.Now, readLock: readLock,
 		tm: timing{
 			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
@@ -186,7 +187,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	var thawed time.Time
+	thawed, locks := time.Time{}, s.now().Add(locksFirst-locksEvery)
 	for {
 		select {
 		case <-ctx.Done():
@@ -196,6 +197,10 @@ func (s *Service) Run(ctx context.Context) {
 			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
 				thawed = now
 				s.thaw(ctx)
+				if now.Sub(locks).Abs() >= locksEvery {
+					locks = now
+					s.spawn(s.checkLocks)
+				}
 			}
 		case <-s.soon:
 			s.reconcile(ctx)

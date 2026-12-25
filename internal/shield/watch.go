@@ -105,7 +105,7 @@ func (s *Service) Admit(c proxy.Caller) proxy.Stop {
 		s.count("country")
 		return proxy.Abroad
 	}
-	rule, lim := set.Apps[c.AppID].Check, strengths[set.Strength]
+	rule := set.Apps[c.AppID].Check
 	if known || !set.Auto && rule != checkAlways {
 		return proxy.Pass
 	}
@@ -113,10 +113,7 @@ func (s *Service) Admit(c proxy.Caller) proxy.Stop {
 	if o == nil {
 		return proxy.Pass
 	}
-	if set.Auto && o.n > lim.fast {
-		if o.n > 5*lim.fast || o.n == lim.fast+1 && o.over >= 2 {
-			s.ban(c.Home, "flood", c.AppID, now)
-		}
+	if set.Auto && s.tooFast(o, c, now) {
 		s.count("fast")
 		return proxy.TooFast
 	}
@@ -148,21 +145,41 @@ func (s *Service) Admit(c proxy.Caller) proxy.Stop {
 	return proxy.Prove
 }
 
+// tooFast tells whether somebody sends more than any person does, and shuts him out when he does not stop.
+func (s *Service) tooFast(o *one, c proxy.Caller, now time.Time) bool {
+	fast := strengths[s.set.Strength].fast
+	if o.n <= fast {
+		return false
+	}
+	if o.n > 5*fast || o.n == fast+1 && o.over >= 2 {
+		s.ban(c.Home, "flood", c.AppID, now)
+	}
+	return true
+}
+
+// unwatched is somebody whose behaviour does not matter.
+func (s *Service) unwatched(c proxy.Caller) bool {
+	return !s.set.Auto || !c.Addr.IsValid() || s.harmless(c) || holds(s.set.always, c.Addr)
+}
+
 // Seen implements proxy.Shield.
 func (s *Service) Seen(c proxy.Caller, status int) {
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.set.Auto || !c.Addr.IsValid() || s.harmless(c) || holds(s.set.always, c.Addr) {
+	if s.unwatched(c) {
 		return
 	}
 	if c.AppID == "" { // nobody asked Admit
 		s.meet(c.Home, now)
 	}
-	o := s.known[c.Home]
-	if o == nil {
-		return
+	if o := s.known[c.Home]; o != nil {
+		s.judge(o, c, status, now)
 	}
+}
+
+// judge counts what an answer says about a visitor.
+func (s *Service) judge(o *one, c proxy.Caller, status int, now time.Time) {
 	if at := now.Unix(); at-o.since >= int64(span/time.Second) {
 		o.since, o.all, o.probes, o.misses, o.logins = at, 0, 0, 0, 0
 	}

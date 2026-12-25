@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,29 +23,59 @@ type object = map[string]any
 
 // Apply implements core.Fronts.
 func (s *Service) Apply(byServer map[string][]core.Route) {
-	email := ""
-	if s.o.Email != nil {
-		email = s.o.Email()
-	}
 	for _, v := range s.list() {
 		v.mu.Lock()
-		config := frontConfig(byServer[v.row.ID], email)
-		changed := v.want == nil || !bytes.Equal(v.want, config)
-		if changed {
-			v.want, v.retryAt = config, time.Time{}
-		}
+		v.routes, v.routed = byServer[v.row.ID], true
 		v.mu.Unlock()
-		if changed {
+		if s.design(v) {
 			v.poke()
 		}
 	}
 }
 
+// design writes the configuration of a server anew and tells whether it is another one than before.
+func (s *Service) design(v *server) bool {
+	v.designing.Lock()
+	defer v.designing.Unlock()
+	email := ""
+	if s.o.Email != nil {
+		email = s.o.Email()
+	}
+	v.mu.Lock()
+	routes, routed := v.routes, v.routed
+	v.mu.Unlock()
+	if !routed {
+		return false
+	}
+	bare := frontConfig(routes, email, nil)
+	config, watch := bare, false
+	var open []string
+	if s.Shelter != nil && len(bare) > 0 {
+		var apps []string
+		for _, r := range routes {
+			if r.Redirect == nil && !slices.Contains(apps, r.AppID) {
+				apps = append(apps, r.AppID)
+			}
+		}
+		shut := s.Shelter.Shelter(apps)
+		shut.Lands, open = fitting(shut.Lands)
+		config, watch = frontConfig(routes, email, &shut), shut.Watch
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.shelter.open, v.shelter.watch, v.shelter.places = open, watch, places(routes)
+	if v.want != nil && bytes.Equal(v.want, config) {
+		return false
+	}
+	v.want, v.plain, v.retryAt = config, bare, time.Time{}
+	return true
+}
+
 // publish hands a server its table when that has changed. Without names there is nothing to receive, and no container.
 func (s *Service) publish(ctx context.Context, v *server) {
 	v.mu.Lock()
-	want, ready := v.want, v.online && v.engine.Available
-	due := want != nil && ready && (!v.applied || !bytes.Equal(v.have, want)) && !time.Now().Before(v.retryAt)
+	want, plain, ready := v.want, v.plain, v.online && v.engine.Available
+	due := want != nil && ready && (!v.applied || v.bare || !bytes.Equal(v.have, want)) && !time.Now().Before(v.retryAt)
 	v.mu.Unlock()
 	if !due {
 		return
@@ -52,24 +83,43 @@ func (s *Service) publish(ctx context.Context, v *server) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute) // the first time it is downloaded
 	defer cancel()
 	var err error
+	bare := false
 	if len(want) == 0 {
-		err = v.drv.RemoveFront(ctx)
-	} else {
-		err = v.drv.Front(ctx, want)
+		err = v.front.RemoveFront(ctx)
+	} else if err = v.front.Front(ctx, want); err != nil && !bytes.Equal(plain, want) && ctx.Err() == nil {
+		if v.front.Front(ctx, plain) == nil { // the sites are worth more than their protection
+			slog.Warn("a server does not take the protection against attacks", "server", v.name(), "err", err)
+			err, bare = nil, true
+		}
 	}
 	v.mu.Lock()
-	defer v.mu.Unlock()
+	why := core.Text{}
 	if err != nil {
 		slog.Warn("sites of a server not published", "server", v.row.Name, "err", err)
-		v.frontErr, v.retryAt = message(err), time.Now().Add(time.Minute)
-		return
+		why = message(err)
+		v.retryAt = time.Now().Add(time.Minute)
+	} else {
+		v.have, v.applied, v.bare = want, true, bare
+		if bare {
+			v.retryAt = time.Now().Add(shelterRetry)
+		}
+		if len(want) == 0 {
+			v.shelter.files = nil // they went with it
+		}
 	}
-	v.have, v.applied, v.frontErr = want, true, core.Text{}
+	v.frontErr = why
+	event := v.missedFront(why)
+	v.mu.Unlock()
+	if event != nil && s.o.Notify != nil {
+		s.o.Notify.Notify(ctx, *event)
+	}
 }
 
-// frontConfig writes the table as a configuration for Caddy, empty when there is no name in it.
-func frontConfig(routes []core.Route, email string) []byte {
+// frontConfig writes the table as a configuration for Caddy, empty when there is no name in it. shut is who does not get
+// through, nil without any protection.
+func frontConfig(routes []core.Route, email string, shut *core.Shut) []byte {
 	var plain, secure []object
+	watch := shut != nil && shut.Watch
 	for _, r := range routes {
 		var p, sec []string
 		for _, h := range r.Hosts {
@@ -79,7 +129,7 @@ func frontConfig(routes []core.Route, email string) []byte {
 				p = append(p, h.Host)
 			}
 		}
-		handle := guarded(r.Guard, noticed(r, handler(r)))
+		handle := guarded(r.Guard, noticed(r, handler(r)), watch)
 		if len(p) > 0 {
 			plain = append(plain, object{"match": []object{{"host": p}}, "handle": handle, "terminal": true})
 		}
@@ -92,6 +142,12 @@ func frontConfig(routes []core.Route, email string) []byte {
 	}
 	// Caddy puts its own redirects from http to https before the last route, which has no name.
 	plain = append(plain, object{"handle": []object{{"handler": "static_response", "status_code": http.StatusNotFound, "body": "There is no site with this name here.\n"}}})
+	if shut != nil {
+		plain = append([]object{sheltered(*shut, routes, false)}, plain...)
+		if len(secure) > 0 {
+			secure = append([]object{sheltered(*shut, routes, true)}, secure...)
+		}
+	}
 	servers := object{"plain": object{"listen": []string{":80"}, "routes": plain}}
 	if len(secure) > 0 {
 		servers["secure"] = object{"listen": []string{":443"}, "routes": secure}
@@ -100,7 +156,14 @@ func frontConfig(routes []core.Route, email string) []byte {
 	if email != "" {
 		apps["tls"] = object{"automation": object{"policies": []object{{"issuers": []object{{"module": "acme", "email": email}}}}}}
 	}
-	raw, _ := json.Marshal(object{"apps": apps}) // strings and maps always work
+	config := object{"apps": apps}
+	if watch {
+		for name, x := range servers {
+			x.(object)["logs"] = object{"default_logger_name": name}
+		}
+		config["logging"] = object{"logs": visitLog}
+	}
+	raw, _ := json.Marshal(config) // strings and maps always work
 	return raw
 }
 
@@ -180,10 +243,12 @@ func waitingPage(title, text string) string {
 type frontView struct {
 	On      bool      `json:"on"`
 	Problem core.Text `json:"problem"`
+	Version string    `json:"version"` // of the web server there
+	Stale   core.Text `json:"stale"`   // why it was not renewed
 }
 
 func (v *server) frontLocked() frontView {
-	return frontView{On: v.applied && len(v.have) > 0, Problem: v.frontErr}
+	return frontView{On: v.applied && len(v.have) > 0, Problem: v.frontErr, Version: v.state.Version, Stale: v.stale}
 }
 
 // splitHost brings what a person typed as an address into one form: a name, an IP address, or one of them with a port.
