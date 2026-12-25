@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/security"
 )
 
@@ -89,6 +90,7 @@ type Wall struct {
 	LAN   bool   `json:"lan"`   // the local network may reach everything
 	Ping  bool   `json:"ping"`  // answer to ping
 	Flood bool   `json:"flood"` // stop addresses that open connections far too fast
+	Keys  bool   `json:"keys"`  // containers do not get the keys that a cloud company hands out to this machine
 	Rules []Rule `json:"rules"`
 }
 
@@ -206,6 +208,13 @@ func (s *Service) applyAgain(ctx context.Context) {
 	if s.followOff(ctx); s.wall.set.On {
 		s.wall.problem = s.put(ctx, s.wall.set)
 	}
+}
+
+// KeepsKeys tells whether the rules in force keep containers away from the keys of this machine.
+func (s *Service) KeepsKeys() bool {
+	s.wall.mu.Lock()
+	defer s.wall.mu.Unlock()
+	return s.wall.set.On && s.wall.set.Keys && s.wall.problem == nil
 }
 
 // put replaces the table. The lock of the wall is held.
@@ -398,7 +407,14 @@ func (s *Service) script(w Wall) (string, error) {
 
 	line("\tchain in {\n\t\ttype filter hook prerouting priority mangle; policy accept;")
 	// What passes through to somewhere else, and what containers and private networks send, is none of our business.
-	line("\t\tiifname \"lo\" accept\n\t\tfib daddr type != { local, broadcast, multicast } accept")
+	line("\t\tiifname \"lo\" accept")
+	if w.Keys {
+		// Only TCP, and not DNS: at some companies the same address also answers for names.
+		both(httpx.CloudData, func(family, list string) {
+			line("\t\t%s daddr { %s } fib daddr type != local tcp dport != 53 drop", family, list)
+		})
+	}
+	line("\t\tfib daddr type != { local, broadcast, multicast } accept")
 	for _, name := range []string{"docker*", "br-*", "veth*", "podman*", "cni*", "virbr*", "wg*", "tailscale*", table} {
 		line("\t\tiifname %q accept", name)
 	}
@@ -544,7 +560,7 @@ func (s *Service) presets(ctx context.Context) []preset {
 	if len(m.Web) > 0 {
 		web = append(web, rule(m.Web, "tcp", "Web"))
 	}
-	base := Wall{On: true, Rest: restClosed, LAN: true, Ping: true, Flood: true}
+	base := Wall{On: true, Rest: restClosed, LAN: true, Ping: true, Flood: true, Keys: true}
 	server, front, open := base, base, base
 	server.Rules = slices.Concat(own, web)
 	open.Rest, open.Rules = restOpen, []Rule{}

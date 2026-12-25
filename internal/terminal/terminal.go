@@ -81,6 +81,27 @@ type ticket struct {
 }
 
 // Busy reports whether somebody works in a terminal.
+func mayOpen(p *core.Principal, a core.App) error {
+	switch l := p.LevelOn(a); {
+	case l < core.LevelView:
+		return core.ErrNotFound
+	case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
+		return core.ErrForbidden
+	case a.OnMachine() && !p.Can(core.CapHostRun): // from such a container the way to the machine is short
+		return core.ErrForbidden
+	}
+	return nil
+}
+
+// stillMay looks at the app again: it may have moved to a project that this person does not see.
+func (s *Service) stillMay(ctx context.Context, p *core.Principal, id string) bool {
+	a, err := s.o.Store.App(ctx, id)
+	if err != nil {
+		return !errors.Is(err, core.ErrNotFound)
+	}
+	return mayOpen(p, a) == nil
+}
+
 func (s *Service) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -175,14 +196,8 @@ func (s *Service) ticket(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		switch l := p.LevelOn(a); {
-		case l < core.LevelView:
-			return core.ErrNotFound
-		case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
-			return core.ErrForbidden
-		}
-		if a.OnMachine() && !p.Can(core.CapHostRun) { // from such a container the way to the machine is short
-			return core.ErrForbidden
+		if err := mayOpen(p, a); err != nil {
+			return err
 		}
 		if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
 			return errNoContainer
@@ -357,7 +372,7 @@ func (s *Service) serve(c *gin.Context) {
 			case <-tick.C:
 			}
 			switch {
-			case !httpx.Still(c):
+			case !httpx.Still(c) || t.app != nil && !s.stillMay(ctx, p, t.app.ID):
 				cancel(errRights)
 			case time.Since(time.Unix(0, last.Load())) > s.idle:
 				cancel(errIdle)

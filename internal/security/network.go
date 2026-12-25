@@ -17,6 +17,7 @@ func networkChecks() []check {
 		{"network.ssh-root", groupNetwork, 5, sshRootTitle, sshRoot},
 		{"network.ports", groupNetwork, 8, core.T("Open ports", "Açık portlar"), openPorts},
 		{"network.ssh-guard", groupNetwork, 2, guardTitle, sshGuard},
+		{"network.cloud-keys", groupNetwork, 3, keysTitle, cloudKeys},
 	}
 }
 

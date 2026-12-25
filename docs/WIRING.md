@@ -26,7 +26,7 @@ deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.Sou
 
 metrics.New(metrics.Options{Store, Drivers map[string]core.Driver, DataDir string}) *metrics.Service        // httpx.Module; Run(ctx); Latest() metrics.Sample
 alerts.New(alerts.Options{Store, Metrics *metrics.Service, Notify core.Notifier, Audit}) *alerts.Service     // httpx.Module; Run(ctx)
-security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Doors func() string /* tunnel.Doors */, Audit}) *security.Service   // httpx.Module
+security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Doors func() string /* tunnel.Doors */, Audit, KeysKept func() bool /* shield.KeepsKeys */, Servers func() []security.Far /* servers.Far */}) *security.Service   // httpx.Module
 
 mail.New(mail.Options{Store, Audit, PanelURL func() string}) *mail.Service       // httpx.Module, core.Mailer; Run(ctx)
 notify.New(notify.Options{Store, Mail core.Mailer, Audit, PanelURL func() string}) *notify.Service    // httpx.Module, core.Notifier; Run(ctx)

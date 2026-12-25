@@ -20,6 +20,9 @@ var (
 	errOwnVersion = &core.Error{Status: 403, Code: "own_version", Message: core.T(
 		"You asked for this version yourself, so somebody else who manages the app has to agree to it.",
 		"Bu sürümü siz istediniz, bu yüzden uygulamayı yöneten başka birinin onaylaması gerekiyor.")}
+	errStaysTwo = &core.Error{Status: 403, Code: "needs_admin", Field: "approval", Message: core.T(
+		"This app always needs a second person. Only an owner or an administrator can change that.",
+		"Bu uygulama her zaman ikinci bir kişi ister. Bunu yalnızca bir sahip ya da yönetici değiştirebilir.")}
 	errNotYours = &core.Error{Status: 403, Code: "needs_approval", Message: core.T(
 		"Somebody who manages this app has to decide this.",
 		"Buna bu uygulamayı yöneten birinin karar vermesi gerekiyor.")}
@@ -370,6 +373,7 @@ func (s *Service) patchRelease(c *gin.Context) {
 		return
 	}
 	r := all[app.ID]
+	was := r.Approval
 	set(&r.Approval, b.Approval)
 	set(&r.Days, b.Days)
 	set(&r.From, b.From)
@@ -379,6 +383,15 @@ func (s *Service) patchRelease(c *gin.Context) {
 	if r, err = goodRelease(r); err != nil {
 		httpx.Fail(c, err)
 		return
+	}
+	if was == core.ApproveTwo && r.Approval != was { // or one person could switch it off, publish and switch it on again
+		if !p.Can(core.CapAll) {
+			httpx.Fail(c, errStaysTwo)
+			return
+		}
+		if s.o.Confirm(c); c.IsAborted() {
+			return
+		}
 	}
 	if err := s.st.SetRelease(ctx, app.ID, r); err != nil {
 		httpx.Fail(c, err)

@@ -40,6 +40,9 @@ func newFresh(t *testing.T) *fresh {
 	pauses, ready, lock := meetPauses, readyPause, lockPause
 	meetPauses, readyPause, lockPause = []time.Duration{10 * time.Millisecond}, 10*time.Millisecond, 10*time.Millisecond
 	installScript = "echo no test installs anything; exit 1"
+	keys := keysScript
+	keysScript = `echo x >>"$HOME/keys"`
+	t.Cleanup(func() { keysScript = keys })
 	t.Cleanup(func() { meetPauses, readyPause, lockPause, installScript = pauses, ready, lock, engine.Prepare })
 	base := shortDir(t)
 	f := &fresh{T: t, sshd: newSSHD(t), base: base}
@@ -459,6 +462,24 @@ echo "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 7 (ap
 	must(t, w.s.Prepare(t.Context(), "srv_1"))
 	if got := w.s.get("srv_1").view(0); got.State != "ready" || !got.Job.OK || !strings.Contains(got.Job.Output, "busy with an update") || strings.Count(f.read("root/tries"), "x") != 3 {
 		t.Errorf("%+v %+v", got, got.Job)
+	}
+	if got := f.read("root/keys"); strings.Trim(got, "x\n") != "" || got == "" {
+		t.Errorf("apps may ask for the keys of the machine: %q", got)
+	}
+
+	// The security check reaches it, and one that is away only has a name.
+	far := w.s.Far()
+	if len(far) != 1 || far[0].ID != "srv_1" || far[0].Run == nil {
+		t.Fatalf("%+v", far)
+	}
+	var said strings.Builder
+	must(t, far[0].Run(t.Context(), "echo here", &said))
+	v = w.s.get("srv_1")
+	v.mu.Lock()
+	v.online = false
+	v.mu.Unlock()
+	if far = w.s.Far(); said.String() != "here\n" || far[0].Name == "" || far[0].Run != nil {
+		t.Errorf("%q %+v", said.String(), far)
 	}
 }
 

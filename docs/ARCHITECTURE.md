@@ -45,7 +45,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/drain` | sends logs to a service elsewhere (Loki, JSON over https, syslog) |
 | `internal/terminal`, `internal/files`, `internal/tasks` | a command line, the files and scheduled commands inside an app's container; a command line and the files of this machine and of the servers, for people only, no keys |
 | `internal/sftp` | the files of a server through its SSH connection. What the server answers is not trusted: a name with `/` in it is refused |
-| `internal/security` | checks the machine and explains what to fix |
+| `internal/security` | checks the machine and explains what to fix; reads the same from the other servers with one script over SSH (`far.go`), when somebody opens the page |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard; doors through which devices in the tunnel reach the servers; a WireGuard tunnel of its own for a server |
 | `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage or in a folder over SFTP (`box.go`); opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |

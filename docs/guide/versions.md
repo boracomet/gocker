@@ -48,7 +48,9 @@ Under **Settings → Approval and quiet times** you decide what has to happen be
 
 - **Nobody** has to agree. This is the default.
 - **Somebody who manages the app** agrees to new code.
-- **Always a second person:** nobody approves a version they asked for themselves.
+- **Always a second person:** nobody approves a version they asked for themselves. Everybody who manages the app can switch this on. Only an owner or an administrator can switch it off, with their password.
+
+When code comes from a push, Gocker does not know who sent it. It shows the author of the newest commit beside the button, but it does not stop that person from approving. If nobody may do both, protect the branch on your Git server, so that code only gets there after somebody else looked at it.
 
 You can also keep evenings, weekends or holidays quiet. New code is built during that time and goes live at the end. Going back is always possible.
 

@@ -22,7 +22,7 @@ var capOptions = []capOption{
 	{core.CapMonitoring, core.T("See resource use", "Kaynak kullanımını görme"),
 		core.T("See how busy the server is: processor, memory, disk and network.", "Sunucunun ne kadar yoğun olduğunu görür: işlemci, bellek, disk ve ağ."), false},
 	{core.CapAlerts, core.T("Manage alerts", "Uyarıları yönetme"),
-		core.T("Decide when the panel warns and where the messages go. The messages name every app, also those this role cannot see.", "Panelin ne zaman uyaracağını ve iletilerin nereye gideceğini belirler. İletilerde, bu rolün göremediği uygulamalar dahil tüm uygulamaların adı geçer."), false},
+		core.T("Decide when the panel warns and where the messages go. The messages name every app, also those this role cannot see. Checks of addresses can also ask machines inside your network whether they answer.", "Panelin ne zaman uyaracağını ve iletilerin nereye gideceğini belirler. İletilerde, bu rolün göremediği uygulamalar dahil tüm uygulamaların adı geçer. Adres denetimleri, ağınızın içindeki makinelere yanıt verip vermediklerini de sorabilir."), false},
 	{core.CapSecurity, core.T("See the security check", "Güvenlik denetimini görme"),
 		core.T("See what is safe on this server and what should be fixed.", "Bu sunucuda nelerin güvenli olduğunu ve nelerin düzeltilmesi gerektiğini görür."), false},
 	{core.CapMail, core.T("Manage e-mail", "E-postayı yönetme"),
@@ -34,7 +34,7 @@ var capOptions = []capOption{
 	{core.CapServers, core.T("Manage servers", "Sunucuları yönetme"),
 		core.T("Add and remove the machines apps run on, and install Docker there. The panel can do everything on such a machine. Only owners and administrators can open a command line there.", "Uygulamaların çalıştığı makineleri ekler, çıkarır ve oraya Docker kurar. Panel böyle bir makinede her şeyi yapabilir. Komut satırını yalnızca sahipler ve yöneticiler açabilir."), true},
 	{core.CapSettings, core.T("Change panel settings", "Panel ayarlarını değiştirme"),
-		core.T("Change settings that apply to everybody, such as who needs two-step sign-in.", "İki adımlı girişin kimler için zorunlu olduğu gibi, herkesi etkileyen ayarları değiştirir."), true},
+		core.T("Change what applies to everybody: who needs two-step sign-in, sign-ins for private images, shared variables, where logs are sent, Cloudflare and redirects.", "Herkesi etkileyen ayarları değiştirir: iki adımlı girişin kimler için zorunlu olduğu, özel imajlar için giriş bilgileri, ortak değişkenler, günlüklerin gönderildiği yerler, Cloudflare ve yönlendirmeler."), true},
 	{core.CapAudit, core.T("See the activity list", "İşlem geçmişini görme"),
 		core.T("See who did what and when, for the whole panel.", "Panelin tamamında kimin neyi ne zaman yaptığını görür."), false},
 }

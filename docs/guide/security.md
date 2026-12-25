@@ -11,6 +11,16 @@ Open **Security check**. Gocker looks for open ports, password sign-in over SSH,
 
 Gocker never changes your machine by itself.
 
+**Your other servers** have a part of their own below. There Gocker looks at what it can read over SSH: open ports, sign-in with passwords, waiting and automatic updates, and the keys of the cloud company. It does not look at the firewall, the disk and the clock there. A server that is away, or that does not run Linux, is named as not checked and does not count in the number at the top. Gocker asks the servers when somebody opens the page, at most once an hour. **Check again** asks right away.
+
+### The keys of a cloud machine
+
+At many cloud companies a machine can ask an address inside itself, 169.254.169.254, for its own keys and its start script. An app with a hole, or the code of a preview, could do that too. Gocker closes this address for containers:
+
+- on the panel's machine, when you choose one of the three presets under **Firewall → Ports**. If you had chosen one before version 0.4, choose it again or turn on **Keep apps away from the keys of this machine** under **More**. The switch is also there for the rare app that needs the role of the machine, for example to reach storage at AWS.
+- on servers that Gocker opens for you at a company, when it prepares them.
+- on all others, the security check shows the command.
+
 ![The security check: one finding is open and shows the two commands that fix it](security.webp)
 
 ## Firewall

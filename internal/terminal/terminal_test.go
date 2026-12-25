@@ -231,6 +231,7 @@ func TestWhoMayOpenWhat(t *testing.T) {
 	want("a", 403, "")
 	w.who.Grants[0].Level = core.LevelManage
 	want("a", 200, "")
+
 	if code, _ := w.post("PUT", "/terminal", `{"machine":true}`); code != 403 {
 		t.Error("somebody without the right switched on the terminal of the machine")
 	}
@@ -244,6 +245,31 @@ func TestWhoMayOpenWhat(t *testing.T) {
 	if c, _, err := websocket.Dial(t.Context(), w.srv.URL+"/terminal/ws", &websocket.DialOptions{HTTPHeader: h}); err == nil {
 		_ = c.CloseNow()
 		t.Error("a page of another site may connect")
+	}
+}
+
+// An open terminal ends when its app goes to a place that the person does not see.
+func TestAppThatMovesAway(t *testing.T) {
+	w := setup(t)
+	st := w.s.o.Store
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.CreateProject(t.Context(), core.Project{ID: "prj", Name: "Shop", Environments: []core.Environment{{ID: "env", ProjectID: "prj", Name: "Live"}, {ID: "env2", ProjectID: "prj", Name: "Test"}}}))
+	must(st.SetAppEnvironment(t.Context(), "a", "env"))
+	p := &core.Principal{UserID: "u", Grants: []core.Grant{{Kind: core.GrantEnvironment, TargetID: "env", Level: core.LevelManage}}}
+	if !w.s.stillMay(t.Context(), p, "a") {
+		t.Error("nothing changed, and it ends")
+	}
+	must(st.SetAppEnvironment(t.Context(), "a", "env2"))
+	if w.s.stillMay(t.Context(), p, "a") {
+		t.Error("it goes on")
+	}
+	if w.s.stillMay(t.Context(), p, "gone") {
+		t.Error("it goes on after the app was deleted")
 	}
 }
 

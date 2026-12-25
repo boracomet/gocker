@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 // The panels that can be read.
@@ -147,8 +149,10 @@ func Read(ctx context.Context, panel, address, key string, want func(id string) 
 	if want == nil {
 		want = func(string) bool { return true }
 	}
+	way := http.DefaultTransport.(*http.Transport).Clone()
+	way.DialContext = (&net.Dialer{Timeout: 15 * time.Second, Control: httpx.NotHidden}).DialContext
 	c := &client{base: base, http: &http.Client{
-		Timeout: 40 * time.Second,
+		Timeout: 40 * time.Second, Transport: way,
 		// Another address must not get the key.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

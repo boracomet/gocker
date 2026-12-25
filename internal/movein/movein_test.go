@@ -370,3 +370,16 @@ func TestKeysAndServers(t *testing.T) {
 		t.Errorf("servers %q %q", all["far"].Server, all["closed"].Server)
 	}
 }
+
+func TestKeysOfACloudMachineAreNoPanel(t *testing.T) {
+	_, err := Read(t.Context(), Coolify, "http://169.254.169.254", "key", nil)
+	if err == nil {
+		t.Fatal("asked")
+	}
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if strings.Contains(e.Error(), "not allowed") {
+			return
+		}
+	}
+	t.Errorf("%v", err)
+}

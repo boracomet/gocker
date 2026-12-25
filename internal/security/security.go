@@ -35,6 +35,10 @@ type Options struct {
 	Doors func() string
 	// MailReady reports whether outgoing mail is set up. Without it that check says "unknown".
 	MailReady func() bool
+	// KeysKept reports whether Gocker's firewall keeps containers away from the keys of this machine.
+	KeysKept func() bool
+	// Servers lists the other machines apps run on.
+	Servers func() []Far
 }
 
 // Service runs the checks and answers the /security routes.
@@ -50,6 +54,9 @@ type Service struct {
 	cached  []Check
 	checked time.Time
 
+	farRun  sync.Mutex // like run, for the other servers
+	farLast map[string]farServer
+
 	ignore sync.Mutex // the ignore list is read, changed and written
 }
 
@@ -60,6 +67,9 @@ func New(o Options) *Service {
 		return c.PanelAddr, c.HTTPSAddr != "off", err
 	}}
 	s.env.private = s.private
+	if o.KeysKept != nil {
+		s.env.keysKept = o.KeysKept
+	}
 	s.checks = slices.Concat(s.panelChecks(), s.dockerChecks(), machineChecks(o.DataDir), networkChecks())
 	return s
 }
@@ -73,9 +83,10 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 }
 
 type report struct {
-	Score     int     `json:"score"`
-	CheckedAt int64   `json:"checkedAt"`
-	Items     []Check `json:"items"`
+	Score     int         `json:"score"`
+	CheckedAt int64       `json:"checkedAt"`
+	Items     []Check     `json:"items"`
+	Servers   []farServer `json:"servers"`
 }
 
 func (s *Service) answer(c *gin.Context, again bool) {
@@ -103,7 +114,14 @@ func (s *Service) results(ctx context.Context, again bool) ([]Check, time.Time) 
 }
 
 func (s *Service) report(ctx context.Context, p *core.Principal, again bool) (report, error) {
+	var servers []farServer
+	var both sync.WaitGroup
+	both.Go(func() { servers = s.farResults(ctx, again) })
 	items, at := s.results(ctx, again)
+	both.Wait()
+	for _, f := range servers {
+		items = append(items, f.items...)
+	}
 	// The app checks name apps, so they are made for each person from what they may see.
 	apps, err := s.appChecks(ctx, p)
 	if err != nil {
@@ -119,7 +137,7 @@ func (s *Service) report(ctx context.Context, p *core.Principal, again bool) (re
 			items[i].Status = statusIgnored
 		}
 	}
-	return report{Score: score(items), CheckedAt: at.UnixMilli(), Items: items}, nil
+	return report{Score: score(items), CheckedAt: at.UnixMilli(), Items: items, Servers: servers}, nil
 }
 
 func (s *Service) ignored(ctx context.Context) ([]string, error) {
@@ -129,7 +147,7 @@ func (s *Service) ignored(ctx context.Context) ([]string, error) {
 }
 
 func (s *Service) known(id string) bool {
-	return id == idAppsMemory || id == idAppsHTTPS || slices.ContainsFunc(s.checks, func(c check) bool { return c.id == id })
+	return s.knownFar(id) || id == idAppsMemory || id == idAppsHTTPS || slices.ContainsFunc(s.checks, func(c check) bool { return c.id == id })
 }
 
 func (s *Service) setIgnored(c *gin.Context, on bool) {

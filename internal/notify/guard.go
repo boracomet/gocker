@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 const httpTimeout = 10 * time.Second
@@ -46,16 +48,14 @@ func publicAddr(ip netip.Addr) bool {
 	return true
 }
 
-// Where clouds hand out the keys of a machine. Nobody has a service for messages there.
-var cloudData = []netip.Addr{netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("fd20:ce::254")}
-
 var sharedRange = netip.MustParsePrefix("100.64.0.0/10") // Tailscale and others
 
 // insideAddr reports whether an address is this machine or lies in a private network. Link-local addresses are
 // left out: most clouds answer there with the keys of the machine.
 func insideAddr(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return ip.Zone() == "" && !slices.Contains(cloudData, ip) && (ip.IsPrivate() || ip.IsLoopback() || sharedRange.Contains(ip))
+	cloud := slices.ContainsFunc(httpx.CloudData, func(p netip.Prefix) bool { return p.Contains(ip) })
+	return ip.Zone() == "" && !cloud && (ip.IsPrivate() || ip.IsLoopback() || sharedRange.Contains(ip))
 }
 
 // reach returns what sends to the address of a channel. Only a channel that an owner opened for the own network
