@@ -122,6 +122,19 @@ func TestOutputOutlivesItsVersion(t *testing.T) {
 }
 
 // TestRemovalDoesNotWaitForOutput: a log that cannot be read is no reason to leave an old version running.
+// What becomes a secret later is hidden in older output too.
+func TestLateSecretInKeptOutput(t *testing.T) {
+	w := newWeb(t)
+	app := w.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2-hunter2"}}, nil)
+	first := w.live(app.ID)
+	w.wrote(first.InstanceID, stamped(0, "with hunter2-hunter2"))
+	w.live(app.ID)
+	w.gone(first.InstanceID)
+	w.must(w.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "TOKEN", Value: "hunter2-hunter2", Secret: true}}))
+	lines, _, _ := w.search(app.ID, "q=with")
+	same(t, lines, "1 with "+maskText)
+}
+
 func TestRemovalDoesNotWaitForOutput(t *testing.T) {
 	b := newBench(t)
 	app := b.addApp(nil, nil, nil)
@@ -173,7 +186,7 @@ func TestOutputStaysSmall(t *testing.T) {
 		t.Fatalf("%d bytes in %+v", size, all)
 	}
 	var lines []string
-	b.must(b.readKept(app.ID, all[len(all)-1], func(l outLine) { lines = append(lines, l.text) }))
+	b.must(b.readKept(app.ID, all[len(all)-1], nil, func(l outLine) { lines = append(lines, l.text) }))
 	if n := len(lines); n < 200 || n > 270 || !strings.HasPrefix(lines[n-1], "399 ") || len(lines[0]) != len(lines[n-1]) {
 		t.Errorf("%d lines, the last begins with %.5s", n, lines[n-1])
 	}
