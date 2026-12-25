@@ -28,6 +28,9 @@ var (
 	errStar = core.Unavailable("star_needs_dns", core.T(
 		"A certificate for a name with a star needs a DNS record that Gocker makes itself. Connect the account that looks after this domain in the settings, under Domains, or add the names one by one.",
 		"Yıldızlı bir adın sertifikası, Gocker'ın kendisinin oluşturacağı bir DNS kaydı ister. Ayarların Alan adları bölümünden bu alan adına bakan hesabı bağlayın ya da adları tek tek ekleyin."))
+	errRecord = core.Unavailable("record_not_confirmed", core.T(
+		"Let's Encrypt did not find the DNS record that Gocker made for this certificate. Perhaps another company looks after the DNS of this domain, or its DNSSEC has errors. See in the settings, under Domains, whether the right account is connected. We try again by ourselves.",
+		"Let's Encrypt, Gocker'ın bu sertifika için oluşturduğu DNS kaydını bulamadı. Bu alan adının DNS'ine başka bir şirket bakıyor ya da DNSSEC ayarında hata var olabilir. Ayarların Alan adları bölümünde doğru hesabın bağlı olduğunu kontrol edin. Kendiliğinden yeniden denenir."))
 	errCAA = core.Unavailable("caa_forbids", core.T(
 		"The settings of this domain only allow another authority to give it certificates. At your domain provider, delete the record of type CAA or add one for letsencrypt.org. We try again by ourselves.",
 		"Bu alan adının ayarları sertifikayı yalnızca başka bir kurumun vermesine izin veriyor. Alan adı sağlayıcınızda CAA türündeki kaydı silin ya da letsencrypt.org için bir kayıt ekleyin. Kendiliğinden yeniden denenir."))

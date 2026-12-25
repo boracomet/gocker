@@ -41,6 +41,7 @@ type authority struct {
 	refuse   string // problem type for new orders
 	detail   string // what it says about that
 	deny     string // problem type of every check; it does not visit then
+	only     string // the kind of check that is meant, "" = all
 	checks   []string
 	noMail   bool          // refuses accounts with a contact
 	shift    time.Duration // how far its clock is ahead of ours
@@ -132,7 +133,7 @@ func (a *authority) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/challenge/" + checkHTTP, "/challenge/" + checkTLS, "/challenge/" + checkDNS:
 		kind := strings.TrimPrefix(r.URL.Path, "/challenge/")
 		a.checks = append(a.checks, kind)
-		if a.state = "invalid"; a.deny == "" {
+		if a.state = "invalid"; a.deny == "" || a.only != "" && a.only != kind {
 			a.state = "valid"
 			if err := a.visit(name, kind); err != nil {
 				a.t.Errorf("the check of %s failed: %v", name, err)

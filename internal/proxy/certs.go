@@ -24,7 +24,8 @@ const (
 	longestPause = 8 * 24 * time.Hour // no authority asks for more
 	soonest      = 5 * time.Minute    // after a try that did not get as far as a check by the authority
 
-	// Let's Encrypt allows 5 failed checks of a name and forgives one every 12 minutes. A try can cost two.
+	// Let's Encrypt allows 5 failed checks of a name and forgives one every 12 minutes. A try can cost two,
+	// and one more when it begins with a DNS record; the authority then says itself how long to wait.
 	allowedChecks = 5
 	perTry        = 2
 	forgivenIn    = 12 * time.Minute

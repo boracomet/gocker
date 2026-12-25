@@ -122,3 +122,39 @@ func TestProvenByRecord(t *testing.T) {
 		t.Error("no certificate for the private name")
 	}
 }
+
+// This machine may not ask name servers, or two companies think they look after the domain: only the authority notices
+// that the record is not there. The ports still prove the name, or a certificate from before would end one day.
+func TestARecordTheAuthorityDoesNotSee(t *testing.T) {
+	for _, kind := range []string{"dns", "unauthorized"} {
+		ca := newAuthority(t, checkHTTP, checkTLS, checkDNS)
+		ca.deny, ca.only = "urn:ietf:params:acme:error:"+kind, checkDNS
+		i := newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), DNS: &fakeDNS{zone: ".example.com"}}, func(host string) []string {
+			if host == "*.example.com" {
+				return []string{checkDNS}
+			}
+			return []string{checkDNS, checkTLS, checkHTTP}
+		})
+		if _, err := i.issue(t.Context(), "a.example.com"); err != nil || !slices.Equal(ca.checks, []string{checkDNS, checkTLS}) {
+			t.Errorf("%s: %v after %v", kind, err, ca.checks)
+		}
+		_, err := i.issue(t.Context(), "*.example.com")
+		var no *checksFailed
+		if e, _ := explainCert(err); e.Code != "record_not_confirmed" || !errors.As(err, &no) || no.count != 1 || isCheap(e) || !strings.Contains(err.Error(), "the real reason") {
+			t.Errorf("%s: %v", kind, err)
+		}
+		// The ports are closed too: that is what the owner has to know.
+		ca.only = ""
+		if _, err = i.issue(t.Context(), "b.example.com"); kind == "unauthorized" {
+			if e, _ := explainCert(err); e.Code != "name_not_verified" || !errors.As(err, &no) || no.count != 3 {
+				t.Errorf("%s: %v", kind, err)
+			}
+		}
+	}
+	ca := newAuthority(t, checkTLS, checkDNS)
+	ca.deny = "urn:ietf:params:acme:error:caa"
+	i := newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), DNS: &fakeDNS{zone: ".example.com"}}, func(string) []string { return []string{checkDNS, checkTLS} })
+	if e, _ := explainCert(func() error { _, err := i.issue(t.Context(), "a.example.com"); return err }()); e.Code != "caa_forbids" || len(ca.checks) != 1 {
+		t.Error(e, ca.checks)
+	}
+}

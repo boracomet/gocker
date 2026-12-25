@@ -90,19 +90,29 @@ func (i *issuer) issue(ctx context.Context, host string) ([]byte, error) {
 	failed := &checksFailed{}
 	for kinds := i.kinds(host); len(kinds) > 0; { // a failed check ends the order, so the next kind gets a new one
 		order, err := i.client.AuthorizeOrder(ctx, acme.DomainIDs(host))
+		could := kinds
 		if err == nil {
 			order, kinds, err = i.prove(ctx, order, host, kinds)
 		}
 		if err == nil {
 			return i.fetch(ctx, order, host)
 		}
-		failed.err = errors.Join(failed.err, err)
 		var no *acme.AuthorizationError
 		if !errors.As(err, &no) {
+			failed.err = errors.Join(failed.err, err)
 			break
 		}
 		failed.count++
-		if e := explainCheck(no); e == errCAA || e == errDNS {
+		e := explainCheck(no)
+		if tried := could[len(could)-len(kinds)-1]; tried == checkDNS && e != errCAA {
+			if len(kinds) > 0 { // that says nothing about the ports, and the owner can do more about those
+				slog.Warn("the authority did not see a DNS record, proving the name in another way", "host", host, "err", err)
+				continue
+			}
+			err = errRecord.With(err)
+		}
+		failed.err = errors.Join(failed.err, err)
+		if e == errCAA || e == errDNS {
 			break // it would end the same way with every kind
 		}
 	}
