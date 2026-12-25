@@ -82,6 +82,25 @@ func (b patchBody) apply(a *core.App) {
 	}
 }
 
+// inCompose refuses what the compose file of an app says itself, instead of forgetting it silently.
+func (b patchBody) inCompose() error {
+	number := func(n *int) bool { return n != nil && *n != 0 }
+	if number(b.MemoryMB) || number(b.CPUMilli) {
+		return errComposeLimits
+	}
+	for name, v := range map[string]*string{"buildMethod": b.BuildMethod, "dockerfile": b.Dockerfile, "buildCmd": b.BuildCmd, "runCmd": b.RunCmd, "beforeCmd": b.BeforeCmd, "image": b.Image} {
+		if v != nil && *v != "" {
+			return core.Bad(name, "in_compose_file", core.T("This app has several containers. Its compose file says how they are built and started, so change that there.",
+				"Bu uygulamanın birkaç konteyneri var. Nasıl hazırlanıp başlatılacakları compose dosyasında yazar; bunu orada değiştirin."))
+		}
+	}
+	return nil
+}
+
+var errComposeLimits = core.Bad("memoryMb", "in_compose_file", core.T(
+	"The limits of an app with several containers belong in its compose file, under mem_limit and cpus.",
+	"Birkaç konteynerli bir uygulamanın sınırları compose dosyasına yazılır: mem_limit ve cpus."))
+
 // changes names the fields that differ and tells whether the running version has to be replaced to use them.
 func changes(old, now core.App) (fields []string, needsDeploy bool) {
 	for _, f := range []struct {
@@ -160,6 +179,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		return app, false, err
 	}
 	app = old
+	if old.Driver == core.DriverCompose {
+		if err := b.inCompose(); err != nil {
+			return app, false, err
+		}
+	}
 	b.apply(&app)
 	if b.Tags != nil {
 		if app.Tags, err = checkTags(*b.Tags); err != nil {

@@ -272,7 +272,14 @@ CREATE TABLE tunnel_doors ( -- openings to other machines. The place says at whi
   host TEXT NOT NULL DEFAULT '', target INTEGER NOT NULL DEFAULT 0, web INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE (place, port)
-) STRICT;`
+) STRICT;
+ALTER TABLE deployments ADD COLUMN again INTEGER NOT NULL DEFAULT 0; -- it was tried once more by itself
+CREATE TABLE names_due ( -- names whose DNS record still has to follow: to where the app is now, or away when nobody uses the name
+  host TEXT PRIMARY KEY,
+  turn INTEGER NOT NULL DEFAULT 1 -- higher each time it is noted anew
+) STRICT;
+ALTER TABLE left_behind ADD COLUMN driver TEXT NOT NULL DEFAULT 'docker'; -- what ran the app there, once the app itself is deleted
+ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the app was deleted with its data`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

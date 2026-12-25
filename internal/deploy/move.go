@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -265,13 +266,13 @@ func (r *rollout) carry(ctx context.Context) error {
 		}
 	}
 	// Written down first: whatever happens from here on, somebody has to know that data lies there.
-	if err := r.s.noteLeft(ctx, r.app.ID, r.d.ServerID); err != nil {
+	if err := noteLeft(ctx, r.s.st.DB, r.app.ID, r.d.ServerID); err != nil {
 		return err
 	}
 	r.wrote = true
 	for i, n := range names {
 		r.say(core.Tf("Copying the data, part %d of %d.", "Veriler kopyalanıyor, bölüm %d / %d.", i+1, len(names)))
-		size, err := copyVolume(ctx, r.from, r.drv, r.app.ID, n)
+		size, err := copyVolume(ctx, r.from, r.drv, r.app.ID, r.app.ID, n)
 		if errors.Is(err, core.ErrNotFound) {
 			continue // never used
 		}
@@ -295,13 +296,13 @@ func sizeText(n int64) string {
 }
 
 // copyVolume copies one storage and reads the copy back to compare every file. It returns the size of the files.
-func copyVolume(ctx context.Context, src, dst core.Driver, appID, name string) (int64, error) {
-	in, err := src.ReadVolume(ctx, appID, name)
+func copyVolume(ctx context.Context, src, dst core.Driver, from, to, name string) (int64, error) {
+	in, err := src.ReadVolume(ctx, from, name)
 	if err != nil {
 		return 0, err
 	}
 	defer in.Close()
-	return pourVolume(ctx, in, dst, appID, name)
+	return pourVolume(ctx, in, dst, to, name)
 }
 
 // pourVolume replaces a storage with an archive and reads it back.
@@ -395,7 +396,21 @@ func (r *rollout) clear(ctx context.Context) {
 	}
 }
 
-// leave notes what stays behind after a move and tidies up the old machine.
+// moved notes together with the switch what has to follow it, so that nothing is forgotten if Gocker ends right after.
+func (r *rollout) moved(ctx context.Context) []func(*sql.Tx) error {
+	if !r.moving() || r.old == nil {
+		return nil
+	}
+	return []func(*sql.Tx) error{func(tx *sql.Tx) error {
+		err := errors.Join(r.s.due(ctx, tx, r.app.ID), forgetLeft(ctx, tx, r.app.ID, r.d.ServerID))
+		if r.data {
+			err = errors.Join(err, noteLeft(ctx, tx, r.app.ID, r.old.ServerID))
+		}
+		return err
+	}}
+}
+
+// leave tidies up the old machine after a move.
 func (r *rollout) leave(ctx context.Context) {
 	if !r.moving() {
 		return
@@ -405,13 +420,7 @@ func (r *rollout) leave(ctx context.Context) {
 	if r.old != nil {
 		from = r.old.ServerID
 	}
-	if err := r.s.forgetLeft(ctx, app, r.d.ServerID); err != nil {
-		slog.Error("note about moved data not removed", "app", app, "err", err)
-	}
 	if r.data {
-		if err := r.s.noteLeft(ctx, app, from); err != nil {
-			slog.Error("data left behind not noted", "app", app, "server", from, "err", err)
-		}
 		r.say(join(core.T("The old data is still on:", "Eski veriler hâlâ şurada:"), r.s.whereText(from)))
 	}
 	r.app.ServerID = r.d.ServerID
@@ -458,13 +467,13 @@ func (s *Service) pruneAway(appID, server string) {
 	}
 }
 
-func (s *Service) noteLeft(ctx context.Context, appID, server string) error {
-	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO left_behind (app_id, server_id, at) VALUES (?,?,?) ON CONFLICT (app_id, server_id) DO UPDATE SET at=excluded.at`, appID, server, core.Now())
+func noteLeft(ctx context.Context, db execer, appID, server string) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO left_behind (app_id, server_id, at) VALUES (?,?,?) ON CONFLICT (app_id, server_id) DO UPDATE SET at=excluded.at`, appID, server, core.Now())
 	return err
 }
 
-func (s *Service) forgetLeft(ctx context.Context, appID, server string) error {
-	_, err := s.st.DB.ExecContext(ctx, `DELETE FROM left_behind WHERE app_id=? AND server_id=?`, appID, server)
+func forgetLeft(ctx context.Context, db execer, appID, server string) error {
+	_, err := db.ExecContext(ctx, `DELETE FROM left_behind WHERE app_id=? AND server_id=?`, appID, server)
 	return err
 }
 
@@ -483,18 +492,18 @@ func (s *Service) dropData(ctx context.Context, drv core.Driver, appID, server s
 			return err
 		}
 	}
-	return s.forgetLeft(ctx, appID, server)
+	return forgetLeft(ctx, s.st.DB, appID, server)
 }
 
-// dropLeft deletes what an app left on other machines. One that cannot be reached keeps it.
-func (s *Service) dropLeft(ctx context.Context, appID string) {
+// dropLeft deletes what an app left on other machines, and returns those where that did not work.
+func (s *Service) dropLeft(ctx context.Context, appID string) (failed []string) {
 	items, err := s.leftBehind(ctx, appID)
 	if err != nil {
 		slog.Warn("data on other machines not looked up", "app", appID, "err", err)
 	}
 	app, err := s.st.App(ctx, appID)
 	if err != nil {
-		return
+		return nil
 	}
 	for _, l := range items {
 		drv, err := s.driver(ctx, core.Place(app.Driver, l.ServerID))
@@ -502,9 +511,11 @@ func (s *Service) dropLeft(ctx context.Context, appID string) {
 			err = s.dropData(ctx, drv, appID, l.ServerID)
 		}
 		if err != nil {
-			slog.Warn("data of a deleted app stays on another machine", "app", appID, "server", s.serverName(l.ServerID), "err", err)
+			slog.Warn("data of a deleted app stays until its machine answers", "app", appID, "server", s.serverName(l.ServerID), "err", err)
+			failed = append(failed, l.ServerID)
 		}
 	}
+	return failed
 }
 
 // left is data of an app on a machine where it does not run any more.

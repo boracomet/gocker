@@ -182,7 +182,7 @@ func (s *Service) endTrial(ctx context.Context, drv core.Driver, d core.Deployme
 
 // makeLive writes down that a version is the live one from now on. It returns the version that was on trial and is
 // not any more, if there was another one; its instance still runs. The lane must be held.
-func (s *Service) makeLive(ctx context.Context, d core.Deployment) (left *core.Deployment, err error) {
+func (s *Service) makeLive(ctx context.Context, d core.Deployment, more ...func(*sql.Tx) error) (left *core.Deployment, err error) {
 	t, old, err := s.onTrial(ctx, d.AppID)
 	if err != nil {
 		return nil, err
@@ -208,6 +208,9 @@ func (s *Service) makeLive(ctx context.Context, d core.Deployment) (left *core.D
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=?, server_id=? WHERE id=?`, d.ID, core.StateRunning, core.Now(), d.ServerID, d.AppID)
+		for _, do := range more {
+			err = errors.Join(err, do(tx))
+		}
 		return err
 	})
 	if err == nil {

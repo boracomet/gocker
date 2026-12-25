@@ -479,7 +479,8 @@ func (s *Service) letGo(ctx context.Context, r Row) error {
 }
 
 func errInUse(apps int) error {
-	return core.Conflict("server_in_use", core.Tf("%d apps still run on this server. Move or delete them first.", "Bu sunucuda hâlâ %d uygulama var. Önce onları taşıyın ya da silin.", apps))
+	return core.Conflict("server_in_use", core.Tf("%d apps still run on this server. Move or delete them first. If the server is gone for good, delete them all the same: Gocker then asks whether to forget them.",
+		"Bu sunucuda hâlâ %d uygulama var. Önce onları taşıyın ya da silin. Sunucu artık hiç yoksa yine de silin: Gocker bu durumda onları unutup unutmayacağını sorar.", apps))
 }
 
 func (s *Service) recheck(c *gin.Context) {

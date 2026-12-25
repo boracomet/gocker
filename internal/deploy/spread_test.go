@@ -173,9 +173,7 @@ func TestSpreadMachineAway(t *testing.T) {
 	b.roamed = time.Time{}
 	b.mu.Unlock()
 	b.until("the lost one to be empty", func() bool { b.reconcile(bg); return len(here.ids()) == 0 })
-	if ids := there.ids(); !slices.Equal(ids, []string{"far-i3"}) {
-		t.Errorf("there run %v", ids)
-	}
+	b.until("only the live one to run there", func() bool { return slices.Equal(there.ids(), []string{"far-i3"}) })
 }
 
 func TestSpreadFollowsItsApp(t *testing.T) {

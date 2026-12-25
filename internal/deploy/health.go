@@ -29,8 +29,14 @@ func (s *Service) startTime(app core.App) time.Duration {
 
 // waitHealthy waits until a new instance works. It returns early when the instance has ended.
 func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App, host string, inst core.Instance) (core.Instance, error) {
-	limit := time.NewTimer(s.startTime(app))
-	defer limit.Stop()
+	return s.waitLonger(ctx, drv, app, host, inst, nil)
+}
+
+// waitLonger does the same, but gives one that runs and does not answer yet more time, and says so: it may be preparing
+// its data, and ending it in the middle of that could leave them half made.
+func (s *Service) waitLonger(ctx context.Context, drv core.Driver, app core.App, host string, inst core.Instance, say func(core.Text)) (core.Instance, error) {
+	limit := s.startTime(app)
+	trouble := max(s.tm.sortOut, limit)
 	tick := time.NewTicker(s.tm.healthTick)
 	defer tick.Stop()
 	begin := time.Now()
@@ -49,7 +55,7 @@ func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App
 			}
 			if !now.Running || now.Restarts > restarts {
 				last = diedError(now.ExitCode)
-				if !patient || time.Since(begin) > s.tm.sortOut {
+				if !patient || time.Since(begin) > trouble {
 					return inst, last
 				}
 				restarts, settled = now.Restarts, time.Now()
@@ -69,14 +75,49 @@ func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App
 		if last == nil {
 			return inst, nil
 		}
+		if waited := time.Since(begin); waited >= limit {
+			if say == nil || !notYet(last) || waited >= s.tm.slow {
+				return inst, waitedFor(waited, last)
+			}
+			say(stillWaiting(app, s.tm.slow))
+			limit = s.tm.slow
+			tick.Reset(4 * s.tm.healthTick)
+		}
 		select {
 		case <-ctx.Done():
 			return inst, context.Cause(ctx)
-		case <-limit.C:
-			return inst, last
 		case <-tick.C:
 		}
 	}
+}
+
+func stillWaiting(app core.App, most time.Duration) core.Text {
+	text := core.Tf("The app runs but does not answer yet. Some apps prepare a lot when they start, so Gocker goes on waiting, up to %d minutes in all.",
+		"Uygulama çalışıyor ama henüz yanıt vermiyor. Bazı uygulamalar açılırken uzun süre hazırlanır, bu yüzden Gocker toplam %d dakikaya kadar bekler.", int(most.Minutes()))
+	if app.Driver == core.DriverProcess {
+		return text
+	}
+	return join(text, core.Tf("If it does not listen on port %d, cancel this and correct the port in its settings.",
+		"%d numaralı portu dinlemiyorsa bunu iptal edip ayarlardan portu düzeltin.", app.Port))
+}
+
+var errStillStarting = errors.New("deploy: it says that it is not ready")
+
+// notYet tells whether an app that runs may only need more time.
+func notYet(err error) bool { return isCode(err, "no_answer") || errors.Is(err, errStillStarting) }
+
+// waitedFor adds to the reason how long the app had.
+func waitedFor(d time.Duration, err error) error {
+	var e *core.Error
+	if d < time.Second || !errors.As(err, &e) {
+		return err
+	}
+	with := *e
+	with.Message = join(core.Tf("Gocker waited %d seconds.", "Gocker %d saniye bekledi.", int(d.Seconds())), e.Message)
+	if d >= 2*time.Minute {
+		with.Message = join(core.Tf("Gocker waited %d minutes.", "Gocker %d dakika bekledi.", int(d.Minutes())), e.Message)
+	}
+	return &with
 }
 
 var errSettling = core.Unavailable("not_ready", core.T("The app did not stay up.", "Uygulama ayakta kalamadı."))
@@ -114,20 +155,24 @@ func probe(ctx context.Context, app core.App, host, addr string) error {
 		return noPortError(app).With(err)
 	}
 	_ = res.Body.Close()
+	var why error
+	if res.StatusCode >= 502 && res.StatusCode <= 504 {
+		why = errStillStarting
+	}
 	if app.HealthPath == "" {
 		if res.StatusCode < 500 {
 			return nil
 		}
 		return core.Unavailable("answers_error", core.Tf(
 			"The app started but answers with an error (%d). Often a variable is missing or it cannot reach its database.",
-			"Uygulama başladı ama hata ile yanıt veriyor (%d). Çoğu zaman bir değişken eksiktir ya da veritabanına ulaşamıyordur.", res.StatusCode))
+			"Uygulama başladı ama hata ile yanıt veriyor (%d). Çoğu zaman bir değişken eksiktir ya da veritabanına ulaşamıyordur.", res.StatusCode)).With(why)
 	}
 	if res.StatusCode >= 200 && res.StatusCode < 400 {
 		return nil
 	}
 	return core.Unavailable("health_error", core.Tf(
 		"The health check address %s answered with %d instead of OK. Check the address in the app's settings.",
-		"Sağlık kontrolü adresi %s, “tamam” yerine %d yanıtı verdi. Adresi uygulamanın ayarlarından kontrol edin.", app.HealthPath, res.StatusCode))
+		"Sağlık kontrolü adresi %s, “tamam” yerine %d yanıtı verdi. Adresi uygulamanın ayarlarından kontrol edin.", app.HealthPath, res.StatusCode)).With(why)
 }
 
 // portOpen reports whether an app is behind addr. Docker's own port forwarder accepts a connection

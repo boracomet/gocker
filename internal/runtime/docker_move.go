@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -71,6 +73,56 @@ func (d *Docker) StoredVolumes(ctx context.Context, appID string) ([]string, err
 		}
 	}
 	slices.Sort(out)
+	return out, nil
+}
+
+// Stored is one storage of an app on an engine.
+type Stored struct {
+	Name string
+	Size int64 // bytes, -1 = the engine does not say
+}
+
+// StoredOf lists the storage of every app that known does not know, by app.
+func (d *Docker) StoredOf(ctx context.Context, known func(appID string) bool) (map[string][]Stored, error) {
+	e, panel, err := d.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type volume struct {
+		Name      string
+		Labels    labels
+		UsageData *struct{ Size int64 }
+	}
+	var found, sized struct{ Volumes []volume }
+	if err := e.call(ctx, http.MethodGet, "/volumes", withLabels(panelLabels(panel, nil)), nil, &found); err != nil {
+		return nil, d.engineError(err)
+	}
+	mine := slices.DeleteFunc(found.Volumes, func(v volume) bool {
+		app := v.Labels[labelApp]
+		return !v.Labels.ours(panel) || !idPattern.MatchString(app) || v.Name != volumeName(app, v.Labels[labelVolume]) || known(app)
+	})
+	sizes := map[string]int64{}
+	if len(mine) > 0 { // the engine counts every file for this
+		if err := e.callWithin(ctx, 30*time.Second, http.MethodGet, "/system/df", url.Values{"type": {"volume"}}, nil, &sized); err != nil {
+			slog.Debug("docker: sizes of storage not known", "err", err)
+		}
+	}
+	for _, v := range sized.Volumes {
+		if v.UsageData != nil {
+			sizes[v.Name] = v.UsageData.Size
+		}
+	}
+	out := map[string][]Stored{}
+	for _, v := range mine {
+		size, ok := sizes[v.Name]
+		if !ok {
+			size = -1
+		}
+		out[v.Labels[labelApp]] = append(out[v.Labels[labelApp]], Stored{v.Labels[labelVolume], size})
+	}
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b Stored) int { return strings.Compare(a.Name, b.Name) })
+	}
 	return out, nil
 }
 

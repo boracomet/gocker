@@ -70,45 +70,30 @@ func (s *Service) recordIPs(ctx context.Context, app core.App, straight bool) []
 
 // leadAgain follows an app that moved to a machine with another address.
 func (s *Service) leadAgain(app core.App) {
-	s.spawn(func() {
-		ctx, cancel := context.WithTimeout(s.base, 2*time.Minute)
-		defer cancel()
-		names, err := s.st.Domains(ctx, app.ID)
-		if err != nil {
-			return
-		}
-		for _, d := range names {
-			if d.Via != core.ViaRecord {
-				continue
-			}
-			if err := s.lead(ctx, app, d, false); err != nil {
-				slog.Warn("a name still leads to the old machine", "host", d.Host, "err", err)
-				continue
-			}
-			s.awaitLock(app, d)
-		}
-	})
+	if err := s.due(s.base, s.st.DB, app.ID); err != nil {
+		slog.Error("names to be led again not noted", "app", app.ID, "err", err)
+	}
+	s.spawn(s.leadDue)
 }
 
 // LeadHere makes the names of an app lead to this machine that Gocker looks after. The app came here with the panel.
 func (s *Service) LeadHere(app core.App) { s.leadAgain(app) }
 
-// leadNoLonger removes what we made for names that are gone. That may fail: a record without an app harms nobody.
+// leadNoLonger removes what we made for names that are gone.
 func (s *Service) leadNoLonger(gone []core.Domain) {
 	if s.o.Names == nil {
 		return
 	}
-	s.spawn(func() {
-		ctx, cancel := context.WithTimeout(s.base, time.Minute)
-		defer cancel()
-		for _, d := range gone {
-			if d.Via == "" {
-				continue
-			}
-			if err := s.o.Names.Forget(ctx, d.Host); err != nil {
-				slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
-			}
+	for _, d := range gone {
+		if d.Via == "" {
+			continue
 		}
+		if _, err := s.st.DB.ExecContext(s.base, `INSERT INTO names_due (host) VALUES (?) `+dueAgain, d.Host); err != nil {
+			slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
+		}
+	}
+	s.spawn(func() {
+		s.leadDue()
 		s.o.Names.Wake()
 	})
 }
