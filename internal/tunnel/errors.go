@@ -96,6 +96,12 @@ func errNameUsed(field string) error {
 	return e
 }
 
+func errStatusName(field string) error {
+	e := core.Conflict("name_in_use", core.T("This name already belongs to your status page. Choose another name for the panel.", "Bu ad durum sayfanıza ait. Panel için başka bir ad seçin."))
+	e.Field = field
+	return e
+}
+
 // orSpelling explains the one mistake people cannot guess: names with letters such as ü.
 func orSpelling(value string, e *core.Error) error {
 	if !strings.ContainsFunc(value, func(r rune) bool { return r > unicode.MaxASCII }) {

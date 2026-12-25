@@ -132,6 +132,9 @@ func TestSaveAccess(t *testing.T) {
 	}
 	p.refused(409, "name_in_use", "panelHost", "PUT", "/access", put("public", "blog.example.com", nil, nil))
 	p.refused(409, "name_in_use", "hosts", "PUT", "/access", put("local", "", nil, []string{"blog.example.com"}))
+	p.s.o.StatusHost = func() string { return "status.example.com" }
+	p.refused(409, "name_in_use", "panelHost", "PUT", "/access", put("public", "status.example.com", nil, nil))
+	p.refused(409, "name_in_use", "hosts", "PUT", "/access", put("local", "", nil, []string{"status.example.com"}))
 	if p.s.Mode() != modeLocal || p.audit() != "" {
 		t.Fatal("a refused change must change nothing")
 	}

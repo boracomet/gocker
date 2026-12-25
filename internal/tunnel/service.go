@@ -28,7 +28,8 @@ type Options struct {
 	Confirm   gin.HandlerFunc // the *confirm* rule; without it nothing that needs it can be done
 	Person    gin.HandlerFunc // the same without keys, for the doors to other machines
 
-	SecureURL func(host string) string // the https address of a private name once it works, else ""; may be nil
+	SecureURL  func(host string) string // the https address of a private name once it works, else ""; may be nil
+	StatusHost func() string            // the name of the public status page, "" when there is none; may be nil
 }
 
 // Service is the panel's network policy and the private access wizard.

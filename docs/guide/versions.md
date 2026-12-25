@@ -88,7 +88,7 @@ Turn it on in the app under **Settings → Previews**. Secrets and the way to yo
 
 ## Show on GitHub or GitLab how it went
 
-People who review a pull request need no account in your panel. Open the repository under **Code** and turn on **Marks on commits**. Your Git server then shows beside every commit whether its version is on its way, live or failed, with a link to the app. A rule for a branch can wait for the mark: it is called `gocker/shop` for the app *shop*, and `gocker/shop/preview` for its previews.
+People who review a pull request need no account in your panel. Open the repository under **Code** and turn on **Marks on commits**. Your Git server then shows beside every commit whether its version is on its way, live or failed, with a link to the app. A rule for a branch can wait for the mark: it is called `gocker/shop` for the app *shop*, and `gocker/shop/preview` for its previews. A pull request that gets no preview, such as one from a fork, gets no mark either. So let a rule wait for `gocker/shop/preview` only when every request there gets a preview, or it waits forever.
 
 GitHub asks for one more permission the first time; the panel leads you there. A token for GitLab needs `api`, one for Gitea `write:repository`. Everybody who can see the repository also sees the addresses of its previews.
 

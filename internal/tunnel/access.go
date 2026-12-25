@@ -199,11 +199,20 @@ func (s *Service) checkPublic(ctx context.Context, a accessSettings, userID stri
 	return err
 }
 
-// checkNames refuses names that belong to an app. Browsers send a cookie to every port of a name,
+// checkNames refuses names that belong to an app or to the public status page. Browsers send a cookie to every port of a name,
 // so the app would receive the panel's session.
 func (s *Service) checkNames(ctx context.Context, a accessSettings) error {
 	if a.PanelHost == "" && len(a.Hosts) == 0 {
 		return nil
+	}
+	if s.o.StatusHost != nil {
+		switch host := s.o.StatusHost(); {
+		case host == "":
+		case strings.EqualFold(host, a.PanelHost):
+			return errStatusName("panelHost")
+		case slices.Contains(a.Hosts, strings.ToLower(host)):
+			return errStatusName("hosts")
+		}
 	}
 	domains, err := s.o.Store.Domains(ctx, "")
 	if err != nil {
