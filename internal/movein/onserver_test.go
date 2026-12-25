@@ -306,6 +306,7 @@ networks:
 `)
 		i.Env = []core.EnvVar{{Key: "SERVICE_PASSWORD_DB", Value: "", Secret: true}}
 		i.note(noteFiles)
+		i.note(noteProject)
 		return i
 	}(), s)
 	same(t, "adopt", h.Adopt["web"]+" "+h.Adopt["db"], "id-web-"+uuid+" id-db-"+uuid)
