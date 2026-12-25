@@ -424,16 +424,18 @@ func TestUpCloudOffers(t *testing.T) {
 func TestUpCloudFindsOnEveryPage(t *testing.T) {
 	x := upcloudTrial(nil)
 	c, r := x.open(t, x.good, nil)
-	for range 130 {
-		if _, err := c.create(t.Context(), x.wish(t, c)); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := c.create(t.Context(), x.wish(t, c)); err != nil {
+		t.Fatal(err)
+	}
+	u := r.(*upcloudCopy)
+	for range 129 {
+		u.servers = append(u.servers, &upcloudServer{uuid: u.id("00"), state: "started", in: map[string]any{"labels": u.servers[0].in["labels"]}})
 	}
 	all, err := c.find(t.Context(), ordered.Mark)
 	if err != nil || len(all) != 130 {
 		t.Errorf("%d of 130 %v", len(all), err)
 	}
-	r.(*upcloudCopy).servers[0].in["labels"] = map[string]any{"label": []any{}}
+	u.servers[0].in["labels"] = map[string]any{"label": []any{}}
 	if all, err := c.find(t.Context(), ordered.Mark); err != nil || len(all) != 129 {
 		t.Errorf("%d of 129 %v", len(all), err)
 	}
