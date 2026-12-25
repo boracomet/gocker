@@ -111,14 +111,15 @@ func scwProducts(zone string) (out []any) {
 	add("/instance/server/stardust1_s/", "hour", "Development", 600000, true)
 	add("/storage/block/volume-low-latency-5k/", "gigabyte", "", 129999, false)
 	add("/storage/block/volume-low-latency-15k/", "gigabyte", "", 177000, false)
-	if zone != "it-mil-2" && zone != "it-mil-3" { // these two had no price for an address
+	if zone != "it-mil-1" { // one place has no price for an address, as it was in Milan 2
 		add("/network/ipam/ipv4/", "ip", "", 5000000, false)
 	}
 	return out
 }
 
+// scwZone knows the zones in the description of the Instance API v1.
 func scwZone(zone string) bool {
-	return slices.ContainsFunc(scalewayZones, func(p Place) bool { return p.ID == zone })
+	return slices.Contains([]string{"fr-par-1", "fr-par-2", "fr-par-3", "nl-ams-1", "nl-ams-2", "nl-ams-3", "pl-waw-1", "pl-waw-2", "pl-waw-3", "it-mil-1"}, zone)
 }
 
 // page cuts a list as the two families of the API do: per_page there, page_size here, never more than 100.
@@ -259,7 +260,8 @@ func newScwCopy(t *testing.T) *scwCopy {
 		}
 		id := c.next("server")
 		c.servers[id] = &scwServer{zone: zone, state: "stopped", asked: q}
-		c.disks[c.next("disk")] = &scwDisk{zone: zone, name: root["name"].(string), server: id, status: "in_use", size: size}
+		// The description names volume_type, size and boot for a disk from an image, and not its name.
+		c.disks[c.next("disk")] = &scwDisk{zone: zone, name: "Ubuntu 26.04 Resolute Raccoon_sbs_volume_0", server: id, status: "in_use", size: size}
 		if q["dynamic_ip_required"] != false {
 			c.ips[c.next("ip")] = &scwIP{zone: zone, address: "51.15.0.9", server: id}
 		}
@@ -370,6 +372,10 @@ func newScwCopy(t *testing.T) *scwCopy {
 			scwNo(w, 403, "permissions_denied", "insufficient permissions")
 			return
 		}
+		if r.URL.Query().Get("include_deleted") != "false" {
+			scwNo(w, 400, "invalid_arguments", "include_deleted is required")
+			return
+		}
 		all := []any{}
 		for _, id := range slices.Sorted(maps.Keys(c.disks)) {
 			d := c.disks[id]
@@ -386,6 +392,24 @@ func newScwCopy(t *testing.T) *scwCopy {
 			all = append(all, map[string]any{"id": id, "name": d.name, "status": d.status, "size": d.size, "tags": []any{}})
 		}
 		scwSay(w, 200, map[string]any{"volumes": scwPage(r, "page_size", all), "total_count": len(all)})
+	})
+	locked("GET /block/v1/zones/{zone}/volumes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if d := c.disks[r.PathValue("id")]; d != nil {
+			scwSay(w, 200, map[string]any{"id": r.PathValue("id"), "name": d.name, "status": d.status, "size": d.size})
+			return
+		}
+		gone(w)
+	})
+	locked("PATCH /block/v1/zones/{zone}/volumes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		d, q := c.disks[r.PathValue("id")], read(w, r, "name")
+		switch {
+		case q == nil:
+		case d == nil:
+			gone(w)
+		default:
+			d.name = q["name"].(string)
+			scwSay(w, 200, map[string]any{"id": r.PathValue("id"), "name": d.name, "status": d.status, "size": d.size})
+		}
 	})
 	locked("DELETE /block/v1/zones/{zone}/volumes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		d := c.disks[r.PathValue("id")]
@@ -553,10 +577,10 @@ func TestScalewayOffers(t *testing.T) {
 		t.Errorf("%+v", o.Sizes[1])
 	}
 	pro := o.Sizes[3].Prices
-	if _, ok := pro["fr-par-1"]; ok || len(pro) != 9 {
-		t.Errorf("sold out in Paris 1 and without a price for the address in Milan 2 and 3: %v", pro)
+	if _, ok := pro["fr-par-1"]; ok || len(pro) != 8 {
+		t.Errorf("sold out in Paris 1 and without a price for the address in Milan: %v", pro)
 	}
-	if len(o.Places) != 10 || len(o.Systems) != 4 || o.Systems[0].ID != "ubuntu-26.04" {
+	if len(o.Places) != 9 || len(o.Systems) != 4 || o.Systems[0].ID != "ubuntu-26.04" {
 		t.Errorf("%v %v", o.Places, o.Systems)
 	}
 }
@@ -573,7 +597,7 @@ func TestScalewayZoneAway(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	})
-	if o, err := c.offers(t.Context()); err != nil || len(o.Places) != 9 {
+	if o, err := c.offers(t.Context()); err != nil || len(o.Places) != 8 {
 		t.Errorf("%v %v", o.Places, err)
 	}
 	if _, err := c.find(t.Context(), "gocker-x"); scwCode(err) != "company_away" {
@@ -674,6 +698,49 @@ func TestScalewayLeftBehind(t *testing.T) {
 	}
 	if err := c.remove(t.Context(), all[0].ID); err != nil || len(r.costs()) > 0 {
 		t.Errorf("%v %v", err, r.costs())
+	}
+}
+
+// The disk could not be named while it was made. It is named before the server goes, or the server stays.
+func TestScalewayDiskWithoutMark(t *testing.T) {
+	c, r, w := scwOpen(t)
+	const name, ips = "PATCH /block/v1/zones/{zone}/volumes/{id}", "GET /instance/v1/zones/{zone}/ips"
+	r.refuse[name] = func(w http.ResponseWriter) { scwNo(w, 409, "transient_state", "volume is creating") }
+	m, err := c.create(t.Context(), w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.remove(t.Context(), m.ID); err == nil || len(r.servers) != 1 {
+		t.Fatalf("%v, %d servers", err, len(r.servers))
+	}
+	delete(r.refuse, name)
+	r.refuse[ips] = func(w http.ResponseWriter) { http.Error(w, "", 502) }
+	if err := c.remove(t.Context(), m.ID); err == nil || len(r.servers) != 0 {
+		t.Fatalf("%v, %d servers", err, len(r.servers))
+	}
+	delete(r.refuse, ips)
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, left: %v", err, r.costs())
+	}
+}
+
+// Somebody deletes the server on the pages of the company, and its disk and its address stay there.
+func TestScalewayDeletedElsewhere(t *testing.T) {
+	c, r, w := scwOpen(t)
+	if _, err := c.create(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	clear(r.servers)
+	for _, d := range r.disks {
+		d.server, d.status = "", "available"
+	}
+	clear(r.ips) // so that only the name of the disk leads there
+	all, err := c.find(t.Context(), w.Mark)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if err := c.remove(t.Context(), all[0].ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, left: %v", err, r.costs())
 	}
 }
 

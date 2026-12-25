@@ -48,12 +48,12 @@ type scaleway struct {
 	project string
 }
 
-// The API has no list of its zones.
+// The API has no list of its zones. These are the ones its description names for servers.
 var scalewayZones = []Place{
 	{"fr-par-1", "Paris 1", "FR"}, {"fr-par-2", "Paris 2", "FR"}, {"fr-par-3", "Paris 3", "FR"},
 	{"nl-ams-1", "Amsterdam 1", "NL"}, {"nl-ams-2", "Amsterdam 2", "NL"}, {"nl-ams-3", "Amsterdam 3", "NL"},
 	{"pl-waw-1", "Warsaw 1", "PL"}, {"pl-waw-2", "Warsaw 2", "PL"}, {"pl-waw-3", "Warsaw 3", "PL"},
-	{"it-mil-1", "Milan 1", "IT"}, {"it-mil-2", "Milan 2", "IT"}, {"it-mil-3", "Milan 3", "IT"},
+	{"it-mil-1", "Milan 1", "IT"},
 }
 
 func scalewayWords(_ int, body []byte) (code, said string) {
@@ -78,6 +78,8 @@ func scalewayMeans(_ int, code, said string) *core.Error {
 }
 
 func scalewayPath(zone, what string) string { return "/instance/v1/zones/" + zone + "/" + what }
+
+func scalewayDisks(zone string) string { return "/block/v1/zones/" + zone + "/volumes" }
 
 // scalewayGet returns one field of an answer. An answer without it is an error and not an empty list: a disk nobody sees
 // would be paid for ever.
@@ -147,7 +149,7 @@ func (s *scaleway) check(ctx context.Context) error {
 	if _, err := scalewayGet[[]scalewayServer](ctx, s, scalewayPath(zone, "servers"), url.Values{"project": {s.project}, "per_page": {"1"}}, "servers"); err != nil {
 		return err
 	}
-	_, err := scalewayGet[[]scalewayDisk](ctx, s, "/block/v1/zones/"+zone+"/volumes", url.Values{"project_id": {s.project}, "page_size": {"1"}}, "volumes")
+	_, err := scalewayGet[[]scalewayDisk](ctx, s, scalewayDisks(zone), url.Values{"project_id": {s.project}, "include_deleted": {"false"}, "page_size": {"1"}}, "volumes")
 	return err
 }
 
@@ -340,6 +342,7 @@ func (s *scaleway) create(ctx context.Context, w wish) (machine, error) {
 		return machine{}, err
 	}
 	m := made.Server.machine(w.Place, w.Mark)
+	_ = s.claim(ctx, w.Place, w.Mark, made.Server.Volumes["0"].ID) // remove does it again before the server goes
 	if m.Address, err = s.start(ctx, w, made.Server.ID); err != nil {
 		// Half a server is of no use to anybody, and costs money. What cannot be deleted now is found by find.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
@@ -450,18 +453,31 @@ func (s *scaleway) left(ctx context.Context, zone, mark, disk string) (paths []s
 			paths = append(paths, scalewayPath(zone, "ips/"+ip.ID))
 		}
 	}
-	block := "/block/v1/zones/" + zone + "/volumes"
-	disks, err := scalewayList[scalewayDisk](ctx, s, block, url.Values{"project_id": {s.project}}, "volumes")
+	disks, err := scalewayList[scalewayDisk](ctx, s, scalewayDisks(zone), url.Values{"project_id": {s.project}, "include_deleted": {"false"}}, "volumes")
 	for _, d := range disks {
 		switch {
 		case d.Name != mark && d.ID != disk:
 		case d.Status == "available", d.Status == "error":
-			paths = append(paths, block+"/"+d.ID)
+			paths = append(paths, scalewayDisks(zone)+"/"+d.ID)
 		default:
 			paths = append(paths, "")
 		}
 	}
 	return paths, err
+}
+
+// claim gives a disk the mark as its name, unless the order did: the documentation does not promise that. A disk that
+// has lost its server is found by nothing else.
+func (s *scaleway) claim(ctx context.Context, zone, mark, disk string) error {
+	if disk == "" {
+		return nil
+	}
+	var d scalewayDisk
+	path := scalewayDisks(zone) + "/" + disk
+	if err := s.do(ctx, "GET", path, nil, nil, &d); err != nil || d.Name == mark {
+		return scalewayGone(err)
+	}
+	return scalewayGone(s.do(ctx, "PATCH", path, nil, map[string]any{"name": mark}, nil))
 }
 
 func (s *scaleway) server(ctx context.Context, zone, id string) (scalewayServer, error) {
@@ -506,6 +522,9 @@ func (s *scaleway) remove(ctx context.Context, id string) error {
 		disk = v.Volumes["0"].ID
 		if v.State == asked {
 			return false, nil
+		}
+		if err := s.claim(ctx, zone, mark, disk); err != nil {
+			return false, err
 		}
 		path := scalewayPath(zone, "servers/"+server)
 		switch v.State {
