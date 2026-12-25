@@ -205,7 +205,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if now := s.now(); now.Sub(named).Abs() >= roamTime {
 				named = now
-				s.spawn(func() { s.leadDue(); s.lookAgain() })
+				s.spawn(func() { s.leadDue(); s.lookAtNames() })
 			}
 		case <-s.soon:
 			s.reconcile(ctx)

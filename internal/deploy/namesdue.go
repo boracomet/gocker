@@ -98,9 +98,9 @@ func isCode(err error, code string) bool {
 	return errors.As(err, &e) && e.Code == code
 }
 
-// lookAgain asks for names that did not lead here yet, as long as they are new. Those with a certificate are told by
+// lookAtNames asks for names that did not lead here yet, as long as they are new. Those with a certificate are told by
 // that one.
-func (s *Service) lookAgain() {
+func (s *Service) lookAtNames() {
 	names, err := s.st.Domains(s.base, "")
 	if err != nil {
 		return

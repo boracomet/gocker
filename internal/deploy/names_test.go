@@ -217,7 +217,7 @@ func TestNameWithoutLockIsLookedUpAgain(t *testing.T) {
 		b.must(b.st.AddDomain(bg, d))
 	}
 	b.o.LookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
-	b.lookAgain()
+	b.lookAtNames()
 	all, err := b.st.Domains(bg, app.ID)
 	b.must(err)
 	for _, d := range all {

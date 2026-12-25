@@ -36,6 +36,8 @@ type fakeEngine struct {
 	volumes         map[string]labels
 	images          map[string]*image // by reference
 	networks        map[string]bool
+	grouped         map[string]labels // networks of compose projects
+	sizes           map[string]int64  // of volumes
 	user            string            // of every created container
 	archives        map[string][]byte // what GET archive returns, by path
 	pathStats       map[string]string // what HEAD archive tells, by path
@@ -178,6 +180,21 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.networks[n.Name], f.isolate = true, n.Options["isolate"]
 		reply(201, nil)
+	case path == "/networks":
+		out := []map[string]any{}
+		for id, l := range f.grouped {
+			out = append(out, map[string]any{"Id": id, "Labels": l})
+		}
+		reply(200, out)
+	case parts[0] == "networks" && r.Method == "DELETE":
+		delete(f.grouped, parts[1])
+		reply(204, nil)
+	case path == "/system/df":
+		var out []map[string]any
+		for name, n := range f.sizes {
+			out = append(out, map[string]any{"Name": name, "UsageData": map[string]int64{"Size": n}})
+		}
+		reply(200, map[string]any{"Volumes": out})
 	case parts[0] == "networks":
 		if !f.networks[parts[1]] {
 			missing()
