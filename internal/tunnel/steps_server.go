@@ -14,7 +14,7 @@ const installPage = "https://www.wireguard.com/install/"
 // says where the person finds the settings to copy.
 func (s *Service) serverSteps(os string, t tunnelSettings, settings core.Text) []Step {
 	steps := []Step{installServerStep(os), saveServerStep(os, settings), s.firewallStep(os, t)}
-	if in := s.inside.Load(); in.on {
+	if in := s.inside.Load(); in.On {
 		steps = append(steps, doorsFirewallStep(os, in)...)
 	}
 	if s.maybeAtHome(t) {
@@ -281,7 +281,7 @@ func (s *Service) undoServerStep(os string, t tunnelSettings) Step {
 	file, in := configPath(os), s.inside.Load()
 	closeUFW := root(os, fmt.Sprintf("ufw delete allow %d/udp; ", t.Port)) + root(os, fmt.Sprintf("ufw delete allow in on %s to any port %s proto tcp", tunnelName, s.listenPort))
 	rules, names := "--remove-rich-rule='"+richRule(t, s.listenPort)+"'", `"Gocker tunnel","Gocker panel in the tunnel"`
-	if in.block.IsValid() && (in.on || in.used) {
+	if in.block.IsValid() && (in.On || in.Used) {
 		closeUFW += "; " + root(os, "ufw delete "+in.ufwRule())
 		rules += " --remove-rich-rule='" + in.richRule() + "'"
 		names += `,"` + doorsRuleName + `"`
