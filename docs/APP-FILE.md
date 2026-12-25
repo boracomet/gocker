@@ -31,6 +31,75 @@ The panel can write this file for you from what the app is set to now: *Settings
 
 ## What does not belong there
 
-Secrets, because everybody who can read the code can read them: write them in the panel, under *Variables*. Limits for memory and processor, the number of copies, addresses and who may do what are also only in the panel: somebody who can change the code should not be able to change them.
+Secrets, because everybody who can read the code can read them: write them in the panel, under *Variables*. Limits for memory and processor, the number of copies, addresses and who may do what are not read from it either: somebody who can change the code should not be able to change them. Whoever manages the panel can keep those in a file of its own, see below.
 
 Without containers `dockerfile` has no effect. An app of several containers has a compose file, which says all of this already; there `gocker.yaml` is not read.
+
+# A file for the whole panel
+
+`gocker export` writes projects, apps and checks as one file. `gocker apply` compares such a file with a panel, shows the difference and changes the panel when you say yes. So the state of a panel can lie in Git, be reviewed, and be brought to a second panel. Both are commands on your computer: they use the API with your key and can do no more than the key may.
+
+```sh
+gocker export > panel.yaml         # everything you may manage
+gocker export Shop > shop.yaml     # one project with its apps
+gocker apply panel.yaml            # the difference, then a question
+gocker apply panel.yaml --yes      # without the question, for pipelines
+```
+
+```yaml
+projects:
+  Shop:
+    env:
+      REGION: eu
+    environments:
+      Live:
+        secrets: [STRIPE_KEY]
+      Test:
+apps:
+  shop:                       # the short name, it stays when the app gets another name
+    name: The shop
+    project: Shop
+    environment: Live
+    repo: acme/shop           # or image: nginx:1.29, or template: postgres
+    branch: main
+    port: 3000
+    memory: 512               # megabytes, 0 = no limit
+    cpu: 0.5                  # processor cores, 0 = no limit
+    copies: 2
+    domains:
+      - shop.example.com
+      - host: old.example.com
+        https: false
+    access:
+      password: true          # only that there is one
+      blocked: [192.0.2.44]
+    tasks:
+      - name: Clean up
+        schedule: 0 3 * * *
+        command: npm run clean
+    env:
+      LOG_LEVEL: info
+    secrets:                  # names, never values
+      - DATABASE_URL
+checks:
+  - name: Front page
+    url: https://shop.example.com
+```
+
+`build`, `before`, `start`, `port`, `web`, `health`, `dockerfile`, `volumes`, `watch` and `env` mean the same as in `gocker.yaml`. These are there too: `tag` (follow tags such as `v*`), `folder`, `auto` (new code goes live by itself), `server` and `also` (names of servers, `panel` for the panel's machine), `tags`, `noindex`, `container: false` (directly on the machine), `compose` with `file`, `service` and `trusted`, `build-secrets` (the build gets them too) and `shared` (name: the shared variable it comes from). `access` also knows `from`, `both`, `open` and `limit`.
+
+## What apply does and does not do
+
+- What the file does not name stays as it is. With `--delete` it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line `domains`, no domain is touched. An app, its data, a project or an environment is never deleted this way.
+- Secrets that the panel does not have yet are asked for, before anything is changed. In a pipeline nobody can answer, so it stops there and changes nothing. A ready-made app makes up its own passwords.
+- A variable that looks like a password but is not marked as a secret is written as a name only. When you apply the file, it becomes a secret and keeps its value.
+- Without `--yes` a pipeline only sees the difference. The exit code is 1 when there is one, and 0 when the panel is already as the file says.
+- A new app is published at once. Changes to one that is online count after its next deployment where they need one, and the command says so.
+- When something fails, it stops and says where. What was done stays, and the same command goes on from there.
+- It does not move an app to another server and does not give it another repository. It says so and changes nothing.
+- A ready-made app gets the version the panel comes with. Its version is not in the file, because a database must not go back to an older one by accident.
+- An app from a folder, or one with a compose file of its own, has to be on the panel first: its code is not in the file.
+
+Not in the file: the values of secrets, the code, files you wrote for an app, stored data, who has to approve a version, the maintenance page, the protection of a site, people and roles (no key may change those) and the settings of the panel itself.
+
+Look through commands and addresses before you share the file. They stand there as people wrote them.

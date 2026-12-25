@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -67,8 +69,8 @@ func (v *Value) UnmarshalYAML(n ast.Node) error {
 // MarshalYAML implements yaml.BytesMarshaler. A tab outside of quotes would get lost when the file is read, and the
 // lines of a longer text would lose their place.
 func (v Value) MarshalYAML() ([]byte, error) {
-	if strings.ContainsAny(string(v), "\t\r\n") {
-		return json.Marshal(string(v)) // such a string is YAML too
+	if strings.ContainsFunc(string(v), func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return []byte(strconv.Quote(string(v))), nil // such a string is YAML too
 	}
 	return yaml.Marshal(string(v))
 }

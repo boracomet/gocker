@@ -239,6 +239,28 @@ func commands() []command {
 			example: "gocker maintenance blog --on",
 		},
 		{
+			name: "export", max: 1, run: (*session).export,
+			usage: core.T("export [project]", "export [proje]"),
+			about: core.T("write projects, apps and checks as one file, for Git or a second panel", "projeleri, uygulamaları ve kontrolleri tek dosya olarak yazar; Git ya da ikinci bir panel için"),
+			more: core.T(
+				"Keep it with: gocker export > panel.yaml\nThe file has the settings, limits, domains, tasks and variables of everything you may manage. Of secrets it has only the names. Compare it or bring it to a panel with: gocker apply FILE",
+				"Saklamak için: gocker export > panel.yaml\nDosyada yönetebildiğiniz her şeyin ayarları, sınırları, alan adları, görevleri ve değişkenleri bulunur. Gizli değerlerin yalnızca adları yazılır. Karşılaştırmak ya da bir panele uygulamak için: gocker apply DOSYA"),
+			example: "gocker export",
+		},
+		{
+			name: "apply", min: 1, max: 1, run: (*session).apply,
+			usage: core.T("apply <file> [--yes] [--delete]", "apply <dosya> [--yes] [--delete]"),
+			about: core.T("show how the panel differs from such a file, then change the panel", "panelin böyle bir dosyadan farkını gösterir, sonra paneli değiştirir"),
+			more: core.T(
+				"First you see the difference, then you are asked. What the file does not name stays as it is. An app, its data and a project are never deleted this way, also not with --delete.\nSecrets the panel does not have yet are asked for and not shown while you type. In a script nothing is asked: without --yes nothing is changed, and the exit code is 1 when there is a difference.",
+				"Önce farkı görürsünüz, sonra size sorulur. Dosyada yazmayan her şey olduğu gibi kalır. Bir uygulama, verileri ve bir proje bu yolla asla silinmez, --delete ile de.\nPanelde henüz olmayan gizli değerler sorulur ve yazarken görünmez. Betiklerde soru sorulmaz: --yes yoksa hiçbir şey değişmez ve fark varsa çıkış kodu 1 olur."),
+			options: []option{
+				{"yes", "", core.T("do not ask, for scripts", "sormaz, betikler için")},
+				{"delete", "", core.T("take away domains, tasks, variables, storage and checks that the file does not name", "dosyada yazmayan alan adlarını, görevleri, değişkenleri, depolama alanlarını ve kontrolleri kaldırır")},
+			},
+			example: "gocker apply panel.yaml",
+		},
+		{
 			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,
 			about: core.T("connect an AI assistant with the panel (Model Context Protocol)", "bir yapay zekâ asistanını panele bağlar (Model Context Protocol)"),
 			more: core.T(
