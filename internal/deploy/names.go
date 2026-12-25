@@ -4,15 +4,18 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// Namer makes names lead to this machine. cloudflare.Service is the real one.
+// Namer makes names lead to this machine. The real one is in cmd/gocker: Cloudflare and the accounts at other companies
+// that look after domains.
 type Namer interface {
-	Zones() []string // the domains it can do that for
-	Everyone() bool  // whether people who are not administrators may use it for their apps
+	Zones() []string    // the domains it can do that for
+	Everyone() []string // those of them that people who are not administrators may use for their apps
+	Tunnels() []string  // those of them that a permanent tunnel can serve
 	Lead(ctx context.Context, host string, ips []string, replace bool) error
 	Through(ctx context.Context, host string, replace bool) error // the permanent tunnel
 	Forget(ctx context.Context, host string) error
@@ -20,25 +23,55 @@ type Namer interface {
 	Wake()
 }
 
-var errNoNames = &core.Error{Status: http.StatusForbidden, Code: "no_cloudflare", Message: core.T(
-	"No Cloudflare account is connected that you may use for your apps. An administrator does that under Settings → Cloudflare.",
-	"Uygulamalarınız için kullanabileceğiniz bağlı bir Cloudflare hesabı yok. Bunu bir yönetici Ayarlar → Cloudflare bölümünden yapar.")}
+var errNoNames = &core.Error{Status: http.StatusForbidden, Code: "no_domains", Message: core.T(
+	"No domain is connected that you may use for your apps. An administrator does that under Settings → Domains.",
+	"Uygulamalarınız için kullanabileceğiniz bağlı bir alan adı yok. Bunu bir yönetici Ayarlar → Alan adları bölümünden yapar.")}
+
+var errNotShared = &core.Error{Status: http.StatusForbidden, Code: "domain_not_shared", Field: "host", Message: core.T(
+	"You may not use this domain for your apps yet. An administrator can allow it under Settings → Domains.",
+	"Bu alan adını uygulamalarınız için henüz kullanamazsınız. Bir yönetici buna Ayarlar → Alan adları bölümünden izin verebilir.")}
 
 // zones are the domains a person may use without going to the domain provider. It is empty for everybody else.
 func (s *Service) zones(p *core.Principal) []string {
-	if s.o.Names == nil || !p.Can(core.CapSettings) && !s.o.Names.Everyone() {
+	switch {
+	case s.o.Names == nil:
 		return []string{}
+	case p.Can(core.CapSettings):
+		return s.o.Names.Zones()
 	}
-	return s.o.Names.Zones()
+	return append([]string{}, s.o.Names.Everyone()...)
 }
 
-func (s *Service) mayLead(p *core.Principal, via string) error {
+// tunnels are those of the zones that a permanent tunnel can serve.
+func (s *Service) tunnels(zones []string) []string {
+	out := []string{}
+	if len(zones) > 0 {
+		all := s.o.Names.Tunnels()
+		out = append(out, slices.DeleteFunc(slices.Clone(zones), func(z string) bool { return !slices.Contains(all, z) })...)
+	}
+	return out
+}
+
+func (s *Service) mayLead(p *core.Principal, via, host string) error {
 	switch via {
 	case "":
 		return nil
 	case core.ViaRecord, core.ViaTunnel:
-		if len(s.zones(p)) == 0 {
+		mine := s.zones(p)
+		if len(mine) == 0 {
 			return errNoNames
+		}
+		host, err := cleanName(host)
+		if err != nil {
+			return err
+		}
+		switch zone := core.DomainOf(host, s.o.Names.Zones()); {
+		case zone == "":
+			return core.ErrNoDomain
+		case !slices.Contains(mine, zone):
+			return errNotShared
+		case via == core.ViaTunnel && len(s.tunnels([]string{zone})) == 0:
+			return core.ErrNoTunnel
 		}
 		return nil
 	}

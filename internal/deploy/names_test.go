@@ -25,7 +25,13 @@ type fakeNamer struct {
 }
 
 func (f *fakeNamer) Zones() []string { return []string{"example.com"} }
-func (f *fakeNamer) Everyone() bool  { return f.everyone }
+func (f *fakeNamer) Everyone() []string {
+	if f.everyone {
+		return f.Zones()
+	}
+	return nil
+}
+func (f *fakeNamer) Tunnels() []string { return f.Zones() }
 func (f *fakeNamer) set(host, to string, replace bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -65,7 +71,7 @@ func TestNamesMadeHere(t *testing.T) {
 	app := w.addApp(nil, nil, nil)
 	w.live(app.ID)
 	a := "/apps/" + app.ID + "/domains"
-	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"tunnel"}`); status != 403 || code != "no_cloudflare" {
+	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"tunnel"}`); status != 403 || code != "no_domains" {
 		t.Errorf("without an account: %d %s", status, code)
 	}
 	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
@@ -145,11 +151,11 @@ func TestWhoMayMakeNames(t *testing.T) {
 	b := newBench(t)
 	b.o.Names = &fakeNamer{at: map[string]string{}}
 	admin, dev := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}, &core.Principal{UserID: "d"}
-	if len(b.zones(admin)) != 1 || len(b.zones(dev)) != 0 || b.mayLead(dev, core.ViaRecord) == nil || b.mayLead(dev, "") != nil {
+	if len(b.zones(admin)) != 1 || len(b.zones(dev)) != 0 || b.mayLead(dev, core.ViaRecord, "a.example.com") == nil || b.mayLead(dev, "", "a.example.com") != nil {
 		t.Error("only administrators at first")
 	}
 	b.o.Names.(*fakeNamer).everyone = true
-	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel) != nil {
+	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel, "a.example.com") != nil {
 		t.Error("the switch does nothing")
 	}
 }

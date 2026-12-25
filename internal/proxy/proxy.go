@@ -57,7 +57,7 @@ type Options struct {
 	ACME *acme.Client // directory address and HTTP client to use; nil = Let's Encrypt
 }
 
-// Prover shows the certificate authority that a name is ours with a DNS record. cloudflare.Service is the real one.
+// Prover shows the certificate authority that a name is ours with a DNS record. The real one is in cmd/gocker.
 type Prover interface {
 	Covers(host string) bool
 	Prove(ctx context.Context, host, text string) (undo func(), err error)

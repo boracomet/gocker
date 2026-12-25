@@ -19,7 +19,7 @@ func TestAddressForNewApps(t *testing.T) {
 	old := w.addApp(nil, nil, nil)
 	w.live(old.ID)
 	for body, want := range map[string]string{
-		`{"host":"localhost"}`: "localhost", `{"host":"apps.example.org","via":"record"}`: "not_at_cloudflare",
+		`{"host":"localhost"}`: "localhost", `{"host":"apps.example.org","via":"record"}`: "domain_not_connected",
 		`{"host":"apps.example.com","via":"tunnel"}`: "tunnel_one_level", `{"host":"example.com","via":"x"}`: "bad_choice",
 	} {
 		if _, code, _ := w.call("owner", "PUT", "/address", body); code != want {

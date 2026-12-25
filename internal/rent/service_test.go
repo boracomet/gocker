@@ -268,6 +268,8 @@ func (n acmeNames) try(context.Context) error {
 	return nil
 }
 
+func (n acmeNames) zones(context.Context) ([]string, error) { return []string{"example.com"}, nil }
+
 func TestCompanyWithoutServers(t *testing.T) {
 	d := newDesk(t)
 	var where string

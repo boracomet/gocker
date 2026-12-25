@@ -20,6 +20,7 @@ const (
 	patience     = 9 * time.Second    // how long a visitor waits for a new certificate; the server ends handshakes after 10
 	checkEvery   = time.Minute        // how often the certificates are looked at
 	tryTime      = 5 * time.Minute    // for one try
+	recordTime   = 30 * time.Minute   // the same when it needs a DNS record: some companies publish one only after many minutes
 	longestPause = 8 * 24 * time.Hour // no authority asks for more
 	soonest      = 5 * time.Minute    // after a try that did not get as far as a check by the authority
 
@@ -342,7 +343,11 @@ func (c *certs) ask(host string) ([]byte, *tls.Certificate, error) {
 			return nil, nil, errNoName.With(err)
 		}
 	}
-	ctx, cancel := context.WithTimeout(c.life, tryTime)
+	limit := tryTime
+	if c.byDNS != nil && c.byDNS(host) {
+		limit = recordTime
+	}
+	ctx, cancel := context.WithTimeout(c.life, limit)
 	defer cancel()
 	data, err := c.issue(ctx, host)
 	if err != nil {
@@ -414,7 +419,7 @@ func (c *certs) run(ctx context.Context) {
 	}
 }
 
-// round gets what is missing or about to end, one host after another.
+// round gets what is missing or about to end, one host after another. One that needs longer goes on beside the others.
 func (c *certs) round(ctx context.Context) {
 	for _, host := range c.hosts() {
 		if ctx.Err() != nil {
@@ -424,7 +429,7 @@ func (c *certs) round(ctx context.Context) {
 		c.mu.Lock()
 		s := c.of(host)
 		var running <-chan struct{}
-		if s.due(c.now()) {
+		if s.running == nil && s.due(c.now()) {
 			running = c.start(host, s)
 		}
 		tell := c.news(host, s)
@@ -433,6 +438,7 @@ func (c *certs) round(ctx context.Context) {
 		if running != nil {
 			select {
 			case <-running:
+			case <-time.After(tryTime):
 			case <-ctx.Done():
 				return
 			}

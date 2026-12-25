@@ -27,6 +27,10 @@ const (
 	checkDNS  = "dns-01"
 )
 
+// patientFor is how long a new DNS record may take when a name can be proven in another way too. It is a little more than
+// it takes Prover to find out that this machine may not ask name servers.
+const patientFor = 6 * time.Minute
+
 // issuer gets certificates from Let's Encrypt, or from another authority that speaks RFC 8555.
 type issuer struct {
 	files certFiles
@@ -167,7 +171,12 @@ func (i *issuer) prove(ctx context.Context, order *acme.Order, host string, kind
 			}
 			kinds = kinds[1:]
 		}
-		forget, err := i.prepare(ctx, check, host)
+		pctx, cancel := ctx, context.CancelFunc(func() {})
+		if check.Type == checkDNS && len(kinds) > 0 { // there is another way, which may be quicker by now
+			pctx, cancel = context.WithTimeout(ctx, patientFor)
+		}
+		forget, err := i.prepare(pctx, check, host)
+		cancel()
 		if err != nil && check.Type == checkDNS && len(kinds) > 0 {
 			slog.Warn("no DNS record for a certificate, proving the name in another way", "host", host, "err", err)
 			return i.prove(ctx, order, host, kinds)

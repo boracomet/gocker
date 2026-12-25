@@ -26,8 +26,8 @@ var (
 		"Let's Encrypt could not reach this server under this name. Check that the name leads to this server and that ports 80 and 443 are open in your firewall or router. We try again by ourselves.",
 		"Let's Encrypt bu ad üzerinden bu sunucuya ulaşamadı. Adın bu sunucuya götürdüğünü ve 80 ile 443 numaralı portların güvenlik duvarınızda ya da modeminizde açık olduğunu kontrol edin. Kendiliğinden yeniden denenir."))
 	errStar = core.Unavailable("star_needs_dns", core.T(
-		"A certificate for a name with a star needs a DNS record that Gocker makes itself. Connect the Cloudflare account of this domain in the settings, or add the names one by one.",
-		"Yıldızlı bir adın sertifikası, Gocker'ın kendisinin oluşturacağı bir DNS kaydı ister. Ayarlardan bu alan adının Cloudflare hesabını bağlayın ya da adları tek tek ekleyin."))
+		"A certificate for a name with a star needs a DNS record that Gocker makes itself. Connect the account that looks after this domain in the settings, under Domains, or add the names one by one.",
+		"Yıldızlı bir adın sertifikası, Gocker'ın kendisinin oluşturacağı bir DNS kaydı ister. Ayarların Alan adları bölümünden bu alan adına bakan hesabı bağlayın ya da adları tek tek ekleyin."))
 	errCAA = core.Unavailable("caa_forbids", core.T(
 		"The settings of this domain only allow another authority to give it certificates. At your domain provider, delete the record of type CAA or add one for letsencrypt.org. We try again by ourselves.",
 		"Bu alan adının ayarları sertifikayı yalnızca başka bir kurumun vermesine izin veriyor. Alan adı sağlayıcınızda CAA türündeki kaydı silin ya da letsencrypt.org için bir kayıt ekleyin. Kendiliğinden yeniden denenir."))

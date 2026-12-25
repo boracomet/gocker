@@ -95,8 +95,9 @@ func (s *Service) listDomains(c *gin.Context) {
 	for i := range ds {
 		ds[i] = domainFor(p, ds[i])
 	}
-	out := gin.H{"items": ds, "zones": s.zones(p), "recordIps": []string{}}
-	if len(s.zones(p)) > 0 {
+	zones := s.zones(p)
+	out := gin.H{"items": ds, "zones": zones, "tunnels": s.tunnels(zones), "recordIps": []string{}}
+	if len(zones) > 0 {
 		out["recordIps"] = append([]string{}, s.recordIPs(c.Request.Context(), app, s.direct(app))...)
 	}
 	httpx.OK(c, out)
@@ -128,7 +129,7 @@ func (s *Service) addDomain(c *gin.Context) {
 
 // attach gives an app a name, has Gocker make it lead here if that was asked for, and starts to look whether it does.
 func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, want core.Domain, replace bool) (core.Domain, error) {
-	if err := s.mayLead(p, want.Via); err != nil {
+	if err := s.mayLead(p, want.Via, want.Host); err != nil {
 		return core.Domain{}, err
 	}
 	return s.give(ctx, p, app, want, replace)
@@ -164,12 +165,12 @@ func (s *Service) give(ctx context.Context, p *core.Principal, app core.App, wan
 }
 
 var errStarSecure = &core.Error{Status: http.StatusConflict, Code: "star_needs_dns", Field: "host", Message: core.T(
-	"For a name with a star, the certificate needs a DNS record that Gocker makes itself. Connect the Cloudflare account of this domain first (Settings → Cloudflare). Without it, switch the secure connection off here, or add every name on its own.",
-	"Yıldızlı bir adın sertifikası, Gocker’ın kendisinin oluşturacağı bir DNS kaydı ister. Önce bu alan adının Cloudflare hesabını bağlayın (Ayarlar → Cloudflare). O olmadan burada güvenli bağlantıyı kapatın ya da her adı tek tek ekleyin.")}
+	"For a name with a star, the certificate needs a DNS record that Gocker makes itself. First connect the account that looks after this domain (Settings → Domains). Without it, switch the secure connection off here, or add every name on its own.",
+	"Yıldızlı bir adın sertifikası, Gocker’ın kendisinin oluşturacağı bir DNS kaydı ister. Önce bu alan adına bakan hesabı bağlayın (Ayarlar → Alan adları). O olmadan burada güvenli bağlantıyı kapatın ya da her adı tek tek ekleyin.")}
 
 // provable tells whether Gocker can make the records of a name.
 func (s *Service) provable(host string) bool {
-	return s.o.Names != nil && slices.ContainsFunc(s.o.Names.Zones(), func(z string) bool { return host == z || strings.HasSuffix(host, "."+z) })
+	return s.o.Names != nil && core.DomainOf(host, s.o.Names.Zones()) != ""
 }
 
 func errTaken() *core.Error {
@@ -272,7 +273,7 @@ func (s *Service) checkDomain(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if d.Via != "" { // somebody may have deleted the record or the tunnel at Cloudflare
+	if d.Via != "" { // somebody may have deleted the record or the tunnel
 		if err := s.lead(ctx, app, d, false); err != nil {
 			httpx.OK(c, dnsResult{Message: httpx.Message(err), Found: []string{}, Expected: []string{}})
 			return
@@ -320,8 +321,8 @@ func (s *Service) checkDNSOf(ctx context.Context, app core.App, d core.Domain) d
 			"%s altındaki adlar henüz bir yere götürmüyor. Alan adı sağlayıcınızda türü %s, adı %s, değeri %s olan bir kayıt oluşturun. Görünmesi birkaç saat sürebilir.", rest, recordType(r.Expected[0]), d.Host, r.Expected[0])
 	}
 	if d.Via == core.ViaRecord && !r.OK && !r.unknown { // the record is right, so nobody has to go to the domain provider
-		r.Message = core.T("Gocker has created the record at Cloudflare. It can take a few minutes until the name leads here everywhere.",
-			"Gocker kaydı Cloudflare’de oluşturdu. Adın her yerde buraya götürmesi birkaç dakika sürebilir.")
+		r.Message = core.T("Gocker has created the DNS record. It can take a few minutes until the name leads here everywhere.",
+			"Gocker DNS kaydını oluşturdu. Adın her yerde buraya götürmesi birkaç dakika sürebilir.")
 	}
 	return r
 }
