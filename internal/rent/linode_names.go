@@ -68,16 +68,25 @@ func linodeBookGone() *core.Error {
 		"Akamai hesabınızda değiştirilebilen böyle bir alan adı yok. Cloud Manager'da “Domains” altında hâlâ durup durmadığına ve etkin olup olmadığına bakın."))
 }
 
-// linodeBookList reads all pages of a list.
+// linodeBookList reads all pages of a list. When its length changes on the way, an entry may have slipped to a page
+// that was read already, so it begins again.
 func linodeBookList[T any](ctx context.Context, l linodeBook, path string) (all []T, err error) {
-	for page := 1; ; page++ {
+	for page, length, again := 1, 0, 0; ; page++ {
 		var a struct {
-			Data  []T
-			Pages int
+			Data           []T
+			Pages, Results int
 		}
 		if err := l.do(ctx, "GET", path, url.Values{"page": {strconv.Itoa(page)}, "page_size": {"500"}}, nil, &a); err != nil {
 			return nil, err
 		}
+		if page > 1 && a.Results != length {
+			if again++; again > 5 {
+				return nil, errAway(l.name)
+			}
+			all, page = nil, 0
+			continue
+		}
+		length = a.Results
 		if all = append(all, a.Data...); page >= a.Pages {
 			return all, nil
 		}
@@ -120,10 +129,10 @@ type linodeBookZone struct {
 	Domain, Type, Status string
 }
 
-// all leaves out what nobody can use: a copy of a domain that is kept elsewhere, and one that is switched off.
+// all leaves out copies of domains that are kept elsewhere.
 func (l linodeBook) all(ctx context.Context) ([]linodeBookZone, error) {
 	z, err := linodeBookList[linodeBookZone](ctx, l, "/domains")
-	return slices.DeleteFunc(z, func(z linodeBookZone) bool { return z.Type == "slave" || z.Status == "disabled" }), err
+	return slices.DeleteFunc(z, func(z linodeBookZone) bool { return z.Type == "slave" }), err
 }
 
 func (l linodeBook) zones(ctx context.Context) ([]string, error) {
@@ -137,13 +146,16 @@ func (l linodeBook) zones(ctx context.Context) ([]string, error) {
 			Permissions string
 		}
 	}
-	// Where the user may not even ask this, every domain is offered, and a refusal tells people later.
-	if err := l.do(ctx, "GET", "/profile/grants", nil, nil, &user); err != nil && refused(err).Status != http.StatusForbidden {
-		return nil, err
+	// Where the user may not even ask this, every domain is offered, and a refusal tells people later. The key itself is
+	// right, or there would be no list.
+	if err := l.do(ctx, "GET", "/profile/grants", nil, nil, &user); err != nil {
+		if s := refused(err).Status; s != http.StatusUnauthorized && s != http.StatusForbidden {
+			return nil, err
+		}
 	}
 	var out []string
 	for _, z := range all {
-		fixed := false
+		fixed := z.Status == "disabled"
 		for _, g := range user.Domain {
 			fixed = fixed || g.ID == z.ID && g.Permissions != "read_write"
 		}
@@ -154,14 +166,14 @@ func (l linodeBook) zones(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// path finds the number under which Akamai keeps a domain.
-func (l linodeBook) path(ctx context.Context, zone string) (string, error) {
+// path finds the number under which Akamai keeps a domain. One that is switched off counts only where off is true.
+func (l linodeBook) path(ctx context.Context, zone string, off bool) (string, error) {
 	all, err := l.all(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, z := range all {
-		if strings.EqualFold(z.Domain, zone) {
+		if strings.EqualFold(z.Domain, zone) && (off || z.Status != "disabled") {
 			return "/domains/" + strconv.FormatInt(z.ID, 10) + "/records", nil
 		}
 	}
@@ -173,11 +185,11 @@ type linodeBookLine struct {
 	Type   string `json:"type"`
 	Name   string `json:"name"` // "" is the domain itself
 	Target string `json:"target"`
-	TTL    int    `json:"ttl_sec"`
+	TTL    int    `json:"ttl_sec,omitempty"` // none is the default of the domain
 }
 
 func (l linodeBook) records(ctx context.Context, zone, name string) ([]record, error) {
-	path, err := l.path(ctx, zone)
+	path, err := l.path(ctx, zone, false)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +237,7 @@ func linodeBookLike(r record) func(record) bool {
 // add writes nothing when the line is there already: after an answer that got lost it would stand there twice, and one
 // of the two would stay for ever.
 func (l linodeBook) add(ctx context.Context, zone string, r record) error {
-	path, err := l.path(ctx, zone)
+	path, err := l.path(ctx, zone, false)
 	if err != nil {
 		return err
 	}
@@ -233,12 +245,15 @@ func (l linodeBook) add(ctx context.Context, zone string, r record) error {
 	if err != nil || slices.ContainsFunc(there, linodeBookLike(r)) {
 		return err
 	}
-	// 300 is their least; other values than theirs are rounded by them.
-	return l.do(ctx, "POST", path, nil, linodeBookLine{Type: r.Type, Name: under(zone, strings.ToLower(r.Name), ""), Target: r.Value, TTL: max(r.TTL, 300)}, nil)
+	if r.TTL > 0 {
+		r.TTL = max(r.TTL, 300) // their least; they round what lies between their values
+	}
+	return l.do(ctx, "POST", path, nil, linodeBookLine{Type: r.Type, Name: under(zone, strings.ToLower(r.Name), ""), Target: r.Value, TTL: r.TTL}, nil)
 }
 
+// drop also works in a domain that is switched off, or our line would lead somewhere again once it is back.
 func (l linodeBook) drop(ctx context.Context, zone string, r record) error {
-	path, err := l.path(ctx, zone)
+	path, err := l.path(ctx, zone, true)
 	if err != nil {
 		return err
 	}

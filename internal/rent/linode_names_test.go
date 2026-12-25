@@ -45,6 +45,8 @@ type linodeBookCopy struct {
 	all    []linodeBookCopyLine
 	grants map[int64]any // what a restricted user may do, nil = a user who may do everything
 	lost   bool          // the next answer to a POST does not arrive
+	shut   int           // the status with which it refuses to tell the grants, 0 = it tells them
+	listed func()        // somebody else at work, right after the next page of records was given out
 }
 
 func newLinodeBookCopy() *linodeBookCopy {
@@ -136,6 +138,10 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(200, map[string]any{"data": append([]map[string]any{}, all[from:min(from+2, len(all))]...), "page": page, "pages": pages, "results": len(all)})
 	}
 	if r.Method == "GET" && r.URL.Path == "/profile/grants" {
+		if c.shut != 0 {
+			no(c.shut, "", "Your OAuth token is not authorized to use this endpoint.")
+			return
+		}
 		if c.grants == nil {
 			w.WriteHeader(204)
 			return
@@ -147,7 +153,11 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(200, map[string]any{"global": map[string]any{}, "domain": out, "linode": []any{}})
 		return
 	}
-	if !strings.Contains(scopes, "domains:read_write") && (r.Method != "GET" || !strings.Contains(scopes, "domains:")) {
+	if !strings.Contains(scopes, "domains:") { // the documentation names 403 for this, too
+		no(403, "", "Forbidden")
+		return
+	}
+	if !strings.Contains(scopes, "domains:read_write") && r.Method != "GET" {
 		no(401, "", "Your OAuth token is not authorized to use this endpoint.")
 		return
 	}
@@ -183,6 +193,10 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		list(out)
+		if c.listed != nil {
+			c.listed()
+			c.listed = nil
+		}
 	case r.Method == "DELETE" && m[2] != "":
 		n := slices.IndexFunc(c.all, func(x linodeBookCopyLine) bool { return x.zone == id && strconv.FormatInt(x.id, 10) == m[2] })
 		if n < 0 {
@@ -195,7 +209,7 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Type         string
 			Name, Target *string
-			TTL          int `json:"ttl_sec"`
+			TTL          *int `json:"ttl_sec"`
 		}
 		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Target == nil {
 			no(400, "target", "target is required")
@@ -225,9 +239,13 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		ttl := in.TTL
-		if ttl != 0 {
-			far := func(v int) int { return max(v-in.TTL, in.TTL-v) }
+		ttl := 0 // the default of the domain
+		if in.TTL != nil {
+			if *in.TTL <= 0 { // no valid value; only leaving it out is described
+				no(400, "ttl_sec", "Invalid TTL")
+				return
+			}
+			far := func(v int) int { return max(v-*in.TTL, *in.TTL-v) }
 			ttl = slices.MinFunc(linodeBookTTLs, func(a, b int) int { return far(a) - far(b) })
 		}
 		x := c.put(id, in.Type, name, *in.Target, 0, ttl)
@@ -281,6 +299,10 @@ func TestLinodeNamesZones(t *testing.T) {
 	zones("example.com", "copied.example", "shop.example.com", "example.org")
 	c.grants = map[int64]any{1: "read_only", 2: nil, 3: "read_write", 6: "read_write"}
 	zones("shop.example.com", "example.org")
+	// A token that may not ask for its grants still has its domains.
+	for _, c.shut = range []int{401, 403} {
+		zones("example.com", "copied.example", "shop.example.com", "example.org")
+	}
 
 	r := record{Type: "A", Name: "a.example.com", Value: "198.51.100.7", TTL: 300}
 	linodeBookCode(t, b.add(t.Context(), "example.com", r), "key_rights")
@@ -323,6 +345,48 @@ func TestLinodeNamesLines(t *testing.T) {
 	err = b.add(ctx, "example.com", record{Type: "CNAME", Name: "www.example.com", Value: "shop.example.com"})
 	if linodeBookCode(t, err, "company_refused"); !strings.Contains(err.Error(), "Hostname is in use") {
 		t.Error(err)
+	}
+}
+
+// While somebody else deletes a line, all later ones move forward, and one slips from the second page to the first.
+func TestLinodeNamesLineSlips(t *testing.T) {
+	c := newLinodeBookCopy()
+	b, _ := linodeBookTrial(c).open(t, key{"token": linodeBookGood}, nil)
+	c.listed = func() { c.all = c.all[1:] }
+	if err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "www.example.com", Value: "203.0.113.9"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.lines("example.com"); !slices.Equal(got, []string{"example.com TXT v=spf1 mx -all"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// A line of ours in a domain that was switched off would lead somewhere again as soon as it is switched on.
+func TestLinodeNamesDropSwitchedOff(t *testing.T) {
+	c := newLinodeBookCopy()
+	b, _ := linodeBookTrial(c).open(t, key{"token": linodeBookGood}, nil)
+	c.put(5, "A", "a", "198.51.100.7", 0, 300)
+	if err := b.drop(t.Context(), "off.example", record{Type: "A", Name: "a.off.example", Value: "198.51.100.7"}); err != nil || len(c.lines("off.example")) != 0 {
+		t.Errorf("%v %q", err, c.lines("off.example"))
+	}
+}
+
+// Whoever puts back a line of somebody else puts back how long it is remembered, also when that is the default.
+func TestLinodeNamesPutBack(t *testing.T) {
+	c := newLinodeBookCopy()
+	b, _ := linodeBookTrial(c).open(t, key{"token": linodeBookGood}, nil)
+	for name, ttl := range map[string]int{"blog": 0, "docs": 3600} {
+		c.put(1, "CNAME", name, "pages.example", 0, ttl)
+		got, err := b.records(t.Context(), "example.com", name+".example.com")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if err := errors.Join(b.drop(t.Context(), "example.com", got[0]), b.add(t.Context(), "example.com", got[0])); err != nil {
+			t.Fatal(err)
+		}
+		if x := c.all[len(c.all)-1]; x.name != name || x.ttl != ttl {
+			t.Errorf("%+v, want %d seconds", x, ttl)
+		}
 	}
 }
 
