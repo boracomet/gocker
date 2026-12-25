@@ -1,6 +1,6 @@
 import { get, post, put, del, live } from '../api.js';
-import { t, bytes, percent, num, clock, dateTime, ago, duration } from '../i18n.js';
-import { h, fill, btn, card, head, note, meter, form, field, check, dialog, status, chart, skeleton, toast } from '../ui.js';
+import { t, tx, bytes, percent, num, clock, dateTime, ago, duration } from '../i18n.js';
+import { h, fill, btn, card, head, note, meter, form, field, check, dialog, confirm, status, chart, skeleton, toast } from '../ui.js';
 import { can } from '../main.js';
 import { traffic } from '../parts.js';
 import { clean } from './servers.js';
@@ -63,11 +63,32 @@ export default async function monitoring({ signal, refresh }) {
     field('metric', t('Watch', 'İzle'), { value: r?.metric || 'cpu', options: ['cpu', 'memory', 'disk', 'load', ...(web.length ? ['errors', 'slow'] : [])].map((m) => [m, metricName(m)]), onchange: (e) => { const limit = e.target.form.elements.threshold; limit.labels[0].textContent = limitLabel(e.target.value); limit.value = start[e.target.value] || 90; const of = e.target.form.elements.appId; of.disabled = wholeOnly(e.target.value); if (of.disabled) of.value = ''; else if (oneOnly(e.target.value) && !web.some((a) => a.id === of.value)) of.value = web[0].id; } }), field('appId', t('Of', 'Neyin'), { value: r?.appId || '', disabled: wholeOnly(r?.metric), options: [['', t('the whole machine', 'tüm makinenin')], ...apps.items.map((a) => [a.id, a.name])] }),
     h('div', { class: 'cols' }, field('threshold', limitLabel(r?.metric), { type: 'number', min: 0.1, step: 'any', value: r?.threshold ?? 90 }), field('minutes', t('For (minutes)', 'Süre (dakika)'), { type: 'number', min: 1, max: 1440, value: r ? r.forSeconds / 60 : 10 })), check('enabled', t('On', 'Açık'), r?.enabled ?? true)));
 
+  const kept = h('div');
+  if (can('*')) keptData();
+  // keptData shows what deleted apps left on the disks. Counting it takes a moment, so the page does not wait.
+  async function keptData() {
+    const { items, away } = await get('/kept', { signal }).catch(() => ({ items: [], away: [] }));
+    if (!items.length) return fill(kept);
+    const targets = apps.items.filter((a) => a.driver !== 'process');
+    const use = (k) => dialog(t('Use this data for another app', 'Bu verileri başka bir uygulamada kullan'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), label: t('Copy it there', 'Oraya kopyala'), onsubmit: async (v) => { await post(`/kept/${k.appId}/use`, { serverId: k.serverId, to: v.to }); close(); toast(t('Copied. You can start the app now.', 'Kopyalandı. Uygulamayı artık başlatabilirsiniz.')); } },
+      h('p', { class: 'muted' }, t('What the app has stored so far is replaced. It has to be stopped, and it needs storage with the same name: {0}. The kept data stays here until you delete it.', 'Uygulamanın şimdiye kadar sakladıkları değiştirilir. Uygulama durdurulmuş olmalı ve aynı adla depolaması bulunmalı: {0}. Buradaki veriler siz silene kadar kalır.', k.parts.join(', '))),
+      field('to', t('App', 'Uygulama'), { options: targets.map((a) => [a.id, a.name]) })));
+    const drop = async (k) => {
+      if (!await confirm(t('Delete this data for good?', 'Bu veriler kalıcı olarak silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) return;
+      await del(`/kept/${k.appId}?server=${encodeURIComponent(k.serverId)}`); toast(t('Deleted', 'Silindi')); keptData();
+    };
+    fill(kept, card(t('Data of apps that were deleted', 'Silinen uygulamaların verileri'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, t('Kept because nobody asked for it to be deleted too.', 'Uygulamayla birlikte silinmesi istenmediği için saklandı.')),
+      h('div', { class: 'list' }, items.map((k) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, k.app || k.appId), h('div', { class: 'small muted break' }, [k.parts.join(', '), tx(k.server), k.size >= 0 && bytes(k.size), k.at > 0 && t('deleted {0}', 'silindi: {0}', ago(k.at))].filter(Boolean).join(' · '))),
+        targets.length > 0 && btn(t('Use it', 'Kullan'), () => use(k), { kind: 's' }), btn(t('Delete', 'Sil'), () => drop(k), { kind: 's danger' })))),
+      away.length > 0 && h('p', { class: 'small muted' }, t('These machines did not answer: {0}', 'Şu makineler yanıt vermedi: {0}', away.map(tx).join(', ')))));
+  }
+
   return [
     head(t('Resources', 'Kaynaklar'), `${sys.hostname} · ${sys.platform || sys.os} · ${t('up for', 'açık kalma süresi:')} ${duration(sys.uptimeSeconds * 1000)}`),
     full, now, h('div', { class: 'between' }, h('h2', null, t('History', 'Geçmiş')), picker), charts,
     h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('What each app uses', 'Uygulamaların kullandığı'))), h('div', { class: 'table-wrap' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('App', 'Uygulama')), h('th', { class: 'end' }, t('Processor', 'İşlemci')), h('th', { class: 'end' }, t('Memory', 'Bellek')), h('th', { class: 'end' }, t('Network', 'Ağ')), h('th', { class: 'end' }, t('Disk', 'Disk')))), h('tbody', null, usage.items.map((u) => h('tr', null, h('td', null, h('a', { href: '#/apps/' + u.appId }, u.name)), h('td', { class: 'end num' }, percent(u.cpuPercent)), h('td', { class: 'end num' }, bytes(u.memoryBytes), u.memoryLimit > 0 && h('span', { class: 'muted' }, ' / ' + bytes(u.memoryLimit))), h('td', { class: 'end num nowrap' }, `↓ ${bytes(u.netRx)}/s ↑ ${bytes(u.netTx)}/s`), h('td', { class: 'end num nowrap' }, t('{0}/s read, {1}/s written', '{0}/s okuma, {1}/s yazma', bytes(u.diskRead), bytes(u.diskWrite))))), h('tr', null, h('td', { class: 'muted' }, t('Gocker itself', "Gocker'ın kendisi")), h('td', { class: 'end num muted' }, percent(sys.gockerCpu)), h('td', { class: 'end num muted' }, bytes(sys.gockerMemory)), h('td', null), h('td', null)))))),
     h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Warn me when', 'Şu durumda uyar')), manage && btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })), h('div', { class: 'list' }, alerts.rules.map((r) => h('div', null, h('div', { class: 'grow' }, sentence(r)), !r.enabled ? status('', t('Off', 'Kapalı')) : r.firing ? status('bad', t('Now', 'Şu an')) : status('ok', t('Fine', 'İyi')), manage && btn(t('Change', 'Değiştir'), () => edit(r), { kind: 's quiet' }), manage && btn('', async () => { await del('/alerts/' + r.id); refresh(); }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))), can('alerts.manage') && h('p', { class: 'small muted', style: 'padding:.2rem 1.25rem 1.1rem' }, h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')))),
     alerts.history.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Past warnings', 'Geçmiş uyarılar'))), h('div', { class: 'list' }, alerts.history.slice(0, 10).map((e) => h('div', null, h('span', { class: 'grow' }, metricName(e.metric) + (e.appId ? ' · ' + appName(e.appId) : '')), h('span', { class: 'small muted' }, ago(e.startedAt) + (e.resolvedAt ? ' · ' + duration(e.resolvedAt - e.startedAt) : '')))))),
+    kept,
   ];
 }

@@ -36,6 +36,7 @@ func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App
 // its data, and ending it in the middle of that could leave them half made.
 func (s *Service) waitLonger(ctx context.Context, drv core.Driver, app core.App, host string, inst core.Instance, say func(core.Text)) (core.Instance, error) {
 	limit := s.startTime(app)
+	trouble := max(s.tm.sortOut, limit)
 	tick := time.NewTicker(s.tm.healthTick)
 	defer tick.Stop()
 	begin := time.Now()
@@ -51,7 +52,7 @@ func (s *Service) waitLonger(ctx context.Context, drv core.Driver, app core.App,
 			}
 			if !now.Running || now.Restarts > restarts {
 				last = diedError(now.ExitCode)
-				if !patient || time.Since(begin) > max(s.tm.sortOut, limit) {
+				if !patient || time.Since(begin) > trouble {
 					return inst, last
 				}
 				restarts, settled = now.Restarts, time.Now()
@@ -75,9 +76,7 @@ func (s *Service) waitLonger(ctx context.Context, drv core.Driver, app core.App,
 			if say == nil || !notYet(last) || waited >= s.tm.slow {
 				return inst, waitedFor(waited, last)
 			}
-			say(core.Tf("The app runs, but nothing answers on port %d yet. Some apps prepare a lot at their first start, so Gocker goes on waiting, up to %d minutes. If it listens on another port, cancel this and correct the port in its settings.",
-				"Uygulama çalışıyor ama %d numaralı portta henüz yanıt veren yok. Bazı uygulamalar ilk açılışta uzun süre hazırlanır, bu yüzden Gocker en çok %d dakika daha bekler. Uygulama başka bir portu dinliyorsa bunu iptal edip ayarlardaki portu düzeltin.",
-				app.Port, int(s.tm.slow.Minutes())))
+			say(stillWaiting(app, s.tm.slow))
 			limit = s.tm.slow
 			tick.Reset(4 * s.tm.healthTick)
 		}
@@ -87,6 +86,16 @@ func (s *Service) waitLonger(ctx context.Context, drv core.Driver, app core.App,
 		case <-tick.C:
 		}
 	}
+}
+
+func stillWaiting(app core.App, most time.Duration) core.Text {
+	text := core.Tf("The app runs but does not answer yet. Some apps prepare a lot when they start, so Gocker goes on waiting, up to %d minutes in all.",
+		"Uygulama çalışıyor ama henüz yanıt vermiyor. Bazı uygulamalar açılırken uzun süre hazırlanır, bu yüzden Gocker toplam %d dakikaya kadar bekler.", int(most.Minutes()))
+	if app.Driver == core.DriverProcess {
+		return text
+	}
+	return join(text, core.Tf("If it does not listen on port %d, cancel this and correct the port in its settings.",
+		"%d numaralı portu dinlemiyorsa bunu iptal edip ayarlardan portu düzeltin.", app.Port))
 }
 
 var errStillStarting = errors.New("deploy: it says that it is not ready")

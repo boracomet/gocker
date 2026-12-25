@@ -553,6 +553,9 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	}
 	slices.Sort(later)
 	later = slices.Compact(later)
+	if _, err := s.st.DB.ExecContext(ctx, `UPDATE left_behind SET driver=? WHERE app_id=?`, app.Driver, app.ID); err != nil {
+		return nil, err
+	}
 	s.noteGone(ctx, app, later, withData) // first: nobody could tell any more afterwards
 	if err := s.st.DeleteApp(ctx, app.ID); err != nil {
 		return nil, err
