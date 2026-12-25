@@ -58,6 +58,12 @@ Gocker can give every open pull request its own app with its own address. It fol
 
 Turn it on in the app under **Settings → Previews**. Secrets and the way to your live database stay out unless you allow them, and pull requests from forks get no preview.
 
+## Show on GitHub or GitLab how it went
+
+People who review a pull request need no account in your panel. Open the repository under **Code** and turn on **Marks on commits**. Your Git server then shows beside every commit whether its version is on its way, live or failed, with a link to the app. A rule for a branch can wait for the mark: it is called `gocker/shop` for the app *shop*, and `gocker/shop/preview` for its previews.
+
+GitHub asks for one more permission the first time; the panel leads you there. A token for GitLab needs `api`, one for Gitea `write:repository`. Everybody who can see the repository also sees the addresses of its previews.
+
 ## A copy for tests
 
 **Make a copy** gives you a second app with the same settings. Change whatever you like there; the first one stays as it is.

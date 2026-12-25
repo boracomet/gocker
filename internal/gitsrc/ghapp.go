@@ -365,15 +365,20 @@ func (s *Service) removeApp(ctx context.Context, a ghApp, slug, manage string) s
 			logWarn("access left on GitHub", a.account, err)
 		}
 	}
+	return appSettings(slug, manage, "advanced")
+}
+
+// appSettings is a page on GitHub on which the owner of an app changes it.
+func appSettings(slug, manage, page string) string {
 	if rest, ok := strings.CutPrefix(manage, githubWeb+"/organizations/"); ok {
 		if org, _, ok := strings.Cut(rest, "/"); ok && organisationName.MatchString(org) {
-			return githubWeb + "/organizations/" + org + "/settings/apps/" + slug + "/advanced"
+			return githubWeb + "/organizations/" + org + "/settings/apps/" + slug + "/" + page
 		}
 	}
 	if manage == "" { // never installed, so we do not know whose it is; the app's own page leads its owner on
 		return githubWeb + "/apps/" + slug
 	}
-	return githubWeb + "/settings/apps/" + slug + "/advanced"
+	return githubWeb + "/settings/apps/" + slug + "/" + page
 }
 
 type ghNewApp struct {
@@ -406,7 +411,8 @@ type ghInstallation struct {
 	Account struct {
 		Login string `json:"login"`
 	} `json:"account"`
-	SuspendedAt *time.Time `json:"suspended_at"`
+	SuspendedAt *time.Time        `json:"suspended_at"`
+	Permissions map[string]string `json:"permissions"`
 }
 
 func (g *github) installations(ctx context.Context, jwt string) (list []ghInstallation, err error) {

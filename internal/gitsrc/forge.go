@@ -29,12 +29,13 @@ type forge struct {
 	list  string // the newest first, one page
 	need  string // what the token must be allowed to do
 	hooks string // and for webhooks
+	marks string // and to mark commits
 }
 
 var forges = map[string]forge{
-	providerGitLab: {"GitLab", "https://gitlab.com", "/api/v4", "/projects?membership=true&archived=false&order_by=last_activity_at&per_page=100&page=%d", "read_api, read_repository", "api"},
-	providerGitea:  {"Gitea", "", "/api/v1", "/user/repos?limit=50&page=%d", "read:user, read:repository", "write:repository"},
-	providerGHE:    {"GitHub Enterprise", "", "/api/v3", "/user/repos?sort=pushed&per_page=100&page=%d", "repo", "admin:repo_hook"},
+	providerGitLab: {"GitLab", "https://gitlab.com", "/api/v4", "/projects?membership=true&archived=false&order_by=last_activity_at&per_page=100&page=%d", "read_api, read_repository", "api", "api"},
+	providerGitea:  {"Gitea", "", "/api/v1", "/user/repos?limit=50&page=%d", "read:user, read:repository", "write:repository", "write:repository"},
+	providerGHE:    {"GitHub Enterprise", "", "/api/v3", "/user/repos?sort=pushed&per_page=100&page=%d", "repo", "admin:repo_hook", "repo:status"},
 }
 
 // siteName is how people call the place a repository comes from.

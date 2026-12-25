@@ -196,7 +196,7 @@ export default async function repos({ params, query, signal, refresh }) {
 }
 
 async function one(id, signal, refresh) {
-  const [{ item: r, webhook }, apps, all] = await Promise.all([get('/repos/' + id, { signal }), get('/apps', { signal }), get('/repos', { signal })]);
+  const [{ item: r, webhook, marks }, apps, all] = await Promise.all([get('/repos/' + id, { signal }), get('/apps', { signal }), get('/repos', { signal })]);
   const mine = apps.items.filter((a) => a.repoId === id), manage = r.level === 'manage';
   const look = async () => {
     const x = await post(`/repos/${id}/check`), names = x.moved.map((m) => m.branch).join(', ');
@@ -231,9 +231,30 @@ async function one(id, signal, refresh) {
       manage ? form({ class: 'narrow', onsubmit: async (v) => { await patch('/repos/' + id, { pollSeconds: Number(v.pollSeconds) }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, field('pollSeconds', t('Look every', 'Bakma aralığı'), { value: r.pollSeconds, options: [[30, t('30 seconds', '30 saniye')], [60, t('minute', '1 dakika')], [300, t('5 minutes', '5 dakika')], [900, t('15 minutes', '15 dakika')], [0, t('never', 'hiç bakma')]] })) : null,
       h('div', { class: 'stack-s' }, h('h3', null, t('Instant (webhook)', 'Anında (webhook)')), h('p', { class: 'muted' }, tx(webhook.help)), manage && (r.webhookOn ? h('div', { class: 'row' }, status('ok', t('On', 'Açık')), btn(t('Turn off', 'Kapat'), hookOff, { kind: 's' })) : webhook.reachable && h('div', { class: 'row' }, webhook.auto && btn(t('Turn on', 'Aç'), async () => { await post(`/repos/${id}/webhook`); refresh(); }, { kind: 's' }), btn(t('Set up by hand', 'Elle kur'), hookByHand, { kind: webhook.auto ? 's quiet' : 's' })))))),
     r.ready && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Apps from this code', 'Bu koddan çıkan uygulamalar'))), mine.length ? h('div', { class: 'list' }, mine.map((a) => h('a', { href: '#/apps/' + a.id }, h('strong', { class: 'grow' }, a.name), h('span', { class: 'muted small' }, a.branch), icon('next')))) : h('p', { class: 'muted', style: 'padding:.6rem 1.25rem 1.25rem' }, t('None yet.', 'Henüz yok.'))),
+    r.ready && manage && (marks.possible || marks.on) && marksCard(r, marks, refresh),
     r.ready && manage && partsCard(r, all.items.filter((x) => x.id !== id && x.ready && (x.level === 'manage' || (r.mayRead || []).includes(x.id))), refresh),
     manage && card(t('Remove this repository', 'Bu depoyu kaldır'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Nothing changes on the Git server.', 'Git sunucusunda hiçbir şey değişmez.')), btn(t('Remove', 'Kaldır'), async () => { if (!await confirm(t('Remove this repository?', 'Bu depo kaldırılsın mı?'), t('You can add it again at any time.', 'İstediğiniz zaman yeniden ekleyebilirsiniz.'), t('Remove', 'Kaldır'), { danger: true })) return; await del('/repos/' + id); location.hash = '#/repos'; }, { kind: 'danger', icon: 'trash' }))),
   ];
+}
+
+// marksCard shows on the Git server whether a commit went live.
+function marksCard(r, m, refresh) {
+  const turn = async (on) => {
+    try { await patch('/repos/' + r.id, { marks: on }); } catch (e) {
+      if (e.code !== 'github_status_right' || !m.allowUrl) throw e;
+      await dialog(t('GitHub has to allow this first', "Önce GitHub'da izin verin"), () => h('ol', { class: 'steps' },
+        h('li', null, h('div', { class: 'stack-s' }, h('h3', null, t('Give the permission', 'İzni verin')), h('p', { class: 'muted' }, t('Under Repository permissions, set “Commit statuses” to “Read and write” and save. It lets Gocker put marks on commits. Your code stays read-only.', 'Repository permissions altında “Commit statuses” iznini “Read and write” yapıp kaydedin. Bu izin Gocker’ın commit’lere işaret koymasını sağlar. Kodunuz yine yalnızca okunur.')), h('div', null, btn(t('Open the page', 'Sayfayı aç'), null, { href: m.allowUrl, target: '_blank', icon: 'open', kind: 's' })))),
+        h('li', null, h('div', { class: 'stack-s' }, h('h3', null, t('Confirm it', 'Onaylayın')), h('p', { class: 'muted' }, t('GitHub asks once more whether the new permission is fine. Accept it there.', 'GitHub yeni izin için bir kez daha onay ister. Orada kabul edin.')), h('div', null, btn(t('Open the page', 'Sayfayı aç'), null, { href: m.agreeUrl, target: '_blank', icon: 'open', kind: 's' })))),
+        h('li', null, h('p', null, t('Come back here and turn it on again.', 'Buraya dönüp yeniden açın.')))));
+      return;
+    }
+    refresh();
+  };
+  return card(t('Marks on commits', "Commit'lerde işaret"), h('div', { class: 'stack' },
+    h('p', { class: 'muted' }, t('Your Git server shows beside every commit and on its pull request whether the version went live, with a link to it. Reviewers need no account here, and a rule there can wait for it. Everybody who sees the repository sees this too, also the address of a preview.', "Git sunucunuz her commit'in yanında ve pull request'inde sürümün yayına girip girmediğini, bağlantısıyla birlikte gösterir. İnceleyenlerin burada hesabı olması gerekmez; oradaki bir kural bunu bekleyebilir. Depoyu gören herkes bunu da görür, önizlemenin adresi de buna dahildir.")),
+    !m.on && m.need && h('p', { class: 'small muted' }, t('The token needs this permission: {0}.', 'Anahtarın şu izni olmalı: {0}.', m.need)),
+    m.on && tx(m.problem) && note('warn', tx(m.problem)),
+    h('div', { class: 'row' }, m.on && status('ok', t('On', 'Açık')), btn(m.on ? t('Turn off', 'Kapat') : t('Turn on', 'Aç'), () => turn(!m.on), { kind: 's' }))));
 }
 
 // partsCard lets this repository read other private ones that are part of it.

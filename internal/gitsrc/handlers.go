@@ -36,7 +36,7 @@ func (s *Service) getRepo(c *gin.Context, r repoRow) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"item": v, "webhook": s.webhookInfo(r)})
+	httpx.OK(c, gin.H{"item": v, "webhook": s.webhookInfo(r), "marks": s.marksInfo(c.Request.Context(), r)})
 }
 
 func (s *Service) fullView(ctx context.Context, r repoRow, p *core.Principal) (repoView, error) {
@@ -167,11 +167,12 @@ func (s *Service) patchRepo(c *gin.Context, r repoRow) {
 	var in struct {
 		PollSeconds *int      `json:"pollSeconds"`
 		MayRead     *[]string `json:"mayRead"`
+		Marks       *bool     `json:"marks"`
 	}
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	if (in.PollSeconds == nil && in.MayRead == nil) || (in.PollSeconds != nil && !slices.Contains([]int{0, 30, 60, 300, 900}, *in.PollSeconds)) {
+	if (in.PollSeconds == nil && in.MayRead == nil && in.Marks == nil) || (in.PollSeconds != nil && !slices.Contains([]int{0, 30, 60, 300, 900}, *in.PollSeconds)) {
 		httpx.Fail(c, core.Bad("pollSeconds", "poll_invalid", core.T("Please choose one of the offered intervals.", "Lütfen sunulan aralıklardan birini seçin.")))
 		return
 	}
@@ -183,6 +184,13 @@ func (s *Service) patchRepo(c *gin.Context, r repoRow) {
 			return
 		}
 		noted["mayRead"] = *in.MayRead
+	}
+	if in.Marks != nil {
+		if err := s.setMarks(ctx, r, *in.Marks); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		noted["marks"] = *in.Marks
 	}
 	if in.PollSeconds != nil {
 		if _, err := s.store.DB.ExecContext(ctx, `UPDATE repos SET poll_seconds=? WHERE id=?`, *in.PollSeconds, r.ID); err != nil {

@@ -368,6 +368,7 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 	if err := r.step(ctx, core.DeployBuilding); err != nil {
 		return err
 	}
+	r.s.markCommit(ctx, r.app, r.d)
 	if r.app.Driver != core.DriverCompose { // its own file says all of that
 		text, err := appfile.Read(dir, r.app.RootDir)
 		if err != nil {

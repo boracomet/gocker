@@ -284,6 +284,15 @@ ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the 
 CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
   server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
   public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
+) STRICT;
+ALTER TABLE repos ADD COLUMN marks INTEGER NOT NULL DEFAULT 0; -- 1: its Git server hears how every version went
+ALTER TABLE repos ADD COLUMN marks_error TEXT NOT NULL DEFAULT ''; -- why it did not take that, core.Text as JSON
+CREATE TABLE commit_marks ( -- what a Git server has not heard yet about a commit. Only the newest word under each name counts
+  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE, sha TEXT NOT NULL, name TEXT NOT NULL,
+  state TEXT NOT NULL, note TEXT NOT NULL, url TEXT NOT NULL, at INTEGER NOT NULL,
+  turn INTEGER NOT NULL DEFAULT 1, -- higher with each newer word
+  tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, sha, name)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

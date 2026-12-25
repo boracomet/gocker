@@ -569,5 +569,6 @@ func (s *Service) announce(ctx context.Context, d core.Deployment) {
 		return // deleted in the meantime
 	}
 	s.tellNow(ctx, app, &d)
+	s.markCommit(ctx, app, d)
 	s.notifyDeployment(ctx, app, d)
 }

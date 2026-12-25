@@ -158,6 +158,29 @@ type SourceFetcher interface {
 	Checkout(ctx context.Context, repoID, branch, sha, dir string, log io.Writer) (Commit, error)
 }
 
+// CommitMark is what a Git server shows beside a commit, also to people without an account in the panel.
+type CommitMark struct {
+	SHA   string
+	Name  string // tells the marks of one commit apart; a rule there can wait for the one with this name
+	State string
+	Note  string
+	URL   string // where the version can be seen, "" = nowhere yet
+}
+
+// States of a CommitMark.
+const (
+	MarkPending  = "pending"
+	MarkGood     = "good"
+	MarkBad      = "bad"
+	MarkCanceled = "canceled"
+)
+
+// CommitMarker tells the Git server of a repository how a version went, when somebody wants that for it. It does not
+// wait for the server.
+type CommitMarker interface {
+	MarkCommit(ctx context.Context, repoID string, m CommitMark)
+}
+
 type codeOnly struct{}
 
 // CodeOnly marks a download for somebody who reads the code but does not need the large files of the project, which

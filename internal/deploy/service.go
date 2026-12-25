@@ -28,6 +28,7 @@ type Options struct {
 	Source    core.SourceFetcher
 	Code      core.CodeKeeper // code that people sent themselves
 	Changes   core.ChangeLister
+	Marks     core.CommitMarker // nil when nobody is told
 	Router    core.Router
 	Proxy     ProxyInfo
 	Bus       *events.Bus

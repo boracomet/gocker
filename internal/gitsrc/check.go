@@ -110,6 +110,7 @@ func (s *Service) Run(ctx context.Context) {
 		wg.Go(func() { s.hookWorker(ctx) })
 	}
 	wg.Go(func() { s.followLoop(ctx) })
+	wg.Go(func() { s.markLoop(ctx) })
 	slots := make(chan struct{}, checksAtOnce)
 	t := time.NewTicker(tick)
 	defer t.Stop()
