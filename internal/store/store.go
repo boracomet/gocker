@@ -312,6 +312,10 @@ CREATE TABLE certificates ( -- that people brought along for their names
   chain TEXT NOT NULL, key_enc TEXT NOT NULL,
   told INTEGER NOT NULL DEFAULT 0, -- what people heard about its end: 1 soon, 2 in the last week, 3 it has ended
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE check_days ( -- check_history added up by days in UTC, and kept longer, for the public status page
+  check_id TEXT NOT NULL REFERENCES checks(id) ON DELETE CASCADE, day INTEGER NOT NULL, -- when it began
+  total INTEGER NOT NULL, bad INTEGER NOT NULL, PRIMARY KEY (check_id, day)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

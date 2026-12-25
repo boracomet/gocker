@@ -43,6 +43,16 @@ Under **Sites** Gocker opens an address regularly, every minute if you like. You
 
 > Gocker cannot tell you that its own machine is off. For that, let a service outside look at one of your sites.
 
+## A status page for your visitors
+
+Under **Sites**, at **Public status page**, press **Set up**. Type a name of its own such as `status.example.com`, choose which checks the page shows and what each is called there. Then create the DNS record for the name, as for the domain of an app. Gocker gets the certificate by itself.
+
+Everybody can open the page. It shows for every check you chose whether it works now, how many looks of the last 90 days worked, and the outages. You can also write a message on top, for example when it will work again. Visitors never see addresses, error messages or checks you did not choose.
+
+After an update from an older Gocker the page begins with what is still known, at most 30 days, and grows from there.
+
+> The page comes from the same machine as Gocker. When that machine is off, the page is gone too. It does not work through a permanent tunnel, so ports 80 and 443 have to be open to the internet.
+
 ## New versions of Gocker
 
 Gocker installs new versions by itself unless you turn that off under **Settings, Panel**. You hear how it went. It waits while somebody uses a terminal, a temporary address is open or a backup runs. If a new version cannot be installed for more than a day, you get a message with the reason.

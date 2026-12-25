@@ -347,6 +347,9 @@ All *(alerts.manage)*. Gocker opens an address regularly and tells people throug
 | `GET /checks/:id/history?range=1h\|24h\|7d\|30d` | → `{stepSeconds, points: [{at, total, bad, ms}], up, incidents: [{id, startedAt, endedAt, error}]}` |
 | `GET /heartbeat` | the sign of life for a monitoring service elsewhere → `{host, lastAt, problem}`; `host` is `""` while it is off. The rest of the address is kept sealed and never returned |
 | `PUT /heartbeat` | `{url}`, `""` = off → the same, after trying it once. From then on Gocker opens the address every 5 minutes, but only while the database can be written and the web server for the apps listens |
+| `GET /status-page`, `PUT` *(alerts.manage and settings.manage)* | the public status page, off at first → `{item: {on, host, title, message, messageAt, items: [{id, name}]}, url, problem: Text}`. `items` are checks in the order of the page, at most 50, each with the name visitors read. `url` is `""` while the page has no https yet, and `problem` may say why; it begins with `http:` when https is switched off. PUT takes `{on, host, title, message, items}` and answers with `dns: {ok, message: Text}` as well while the page is on. 409 `domain_taken` for a name that an app, a redirect or the panel uses, 400 `no_items`, `no_check`, `bad_item_name` |
+
+The page itself is `GET /` under `host`, through the web server for the apps. It shows the names, the state, how many looks of the last 90 days worked, the outages in that time (at most the 50 newest) and the message; no address, no reason of an outage, no script and no file from elsewhere. It is made at most every 30 seconds, and only while somebody opens it. Addresses that are shut out of the apps do not see it either.
 
 ## Security check — `internal/security`
 

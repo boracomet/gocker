@@ -44,7 +44,11 @@ type Options struct {
 	Panel     http.Handler
 	HookHost  func() string // the name Git webhooks arrive at, "" when there is none
 	Hooks     http.Handler
-	OnCert    func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
+
+	StatusHost func() string // the name of the public status page, "" when there is none; may be nil
+	Status     http.Handler
+
+	OnCert func(host string, err error) // a host got its certificate, could not, or could not renew it; called once per change
 
 	Own func() []string // every name of the panel, also those that lead to it in another way; may be nil
 
@@ -221,6 +225,10 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.o.Status != nil && host != "" && host == p.statusHost() && !p.isPanel(host) && host != p.hookHost() {
+		p.status(w, r)
+		return
+	}
 	to := p.place(host)
 	if to != nil && to.local && !v.local {
 		to = nil // *.localhost is for this machine; a stranger can write any name into a request
@@ -228,7 +236,7 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	if to != nil && to.tunnel {
 		to = nil // Cloudflare may ask its visitors who they are; nobody gets around that by coming here directly
 	}
-	panel := host != "" && (host == p.panelHost() || host == p.privateHost())
+	panel := p.isPanel(host)
 	switch {
 	case p.o.Hooks != nil && host != "" && host == p.hookHost() && strings.HasPrefix(r.URL.Path, hooksPath):
 		p.o.Hooks.ServeHTTP(w, r)
@@ -252,6 +260,18 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	default:
 		p.lead(w, r, to.app)
 	}
+}
+
+// status shows the public status page. Whoever is shut out from the apps does not see it either.
+func (p *Proxy) status(w *answer, r *http.Request) {
+	if p.o.Shield != nil {
+		c := p.caller(r, "")
+		if p.held(w, c) {
+			return
+		}
+		defer func() { p.o.Shield.Seen(c, w.status) }()
+	}
+	p.o.Status.ServeHTTP(w, r)
 }
 
 // lead brings a visitor to an app, past everything that may keep him out. The shield comes first: it also has to see who
@@ -364,6 +384,11 @@ func (p *Proxy) toHTTPS(w http.ResponseWriter, r *http.Request, host string) {
 func (p *Proxy) panelHost() string   { return hostFrom(p.o.PanelHost) }
 func (p *Proxy) hookHost() string    { return hostFrom(p.o.HookHost) }
 func (p *Proxy) privateHost() string { return hostFrom(p.o.PrivateHost) }
+func (p *Proxy) statusHost() string  { return hostFrom(p.o.StatusHost) }
+
+func (p *Proxy) isPanel(host string) bool {
+	return host != "" && (host == p.panelHost() || host == p.privateHost())
+}
 
 func hostFrom(f func() string) string {
 	if f == nil {
