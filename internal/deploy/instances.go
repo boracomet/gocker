@@ -413,6 +413,7 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 	l.waiting = nil
 	s.mu.Unlock()
 	l.nudge()
+	s.endRuns(l)
 	done := false
 	defer func() {
 		if !done {

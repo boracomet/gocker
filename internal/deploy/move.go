@@ -250,6 +250,7 @@ func copyImage(ctx context.Context, src, dst mover, artifact string) error {
 func (r *rollout) carry(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, carryTime)
 	defer cancel()
+	r.s.endRuns(r.s.lane(r.app.ID)) // what they still write would stay behind
 	names, err := r.s.everyVolume(ctx, r.app.ID)
 	if err != nil {
 		return err

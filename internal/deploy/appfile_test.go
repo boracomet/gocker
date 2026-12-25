@@ -197,3 +197,20 @@ func TestAppFileOverHTTP(t *testing.T) {
 		t.Errorf("an image: %d %s", code, name)
 	}
 }
+
+func TestAVersionKnowsWhoItIs(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	d := b.wait(b.deploy(app.ID).ID)
+	if env := b.spec(d).Env; value(env, "GOCKER_VERSION") != "1" || d.CommitSHA == "" || value(env, "GOCKER_COMMIT") != d.CommitSHA || value(env, "GOCKER_REQUEST") != "missing" {
+		t.Errorf("%v", env)
+	}
+	b.must(b.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "GOCKER_COMMIT", Value: "mine"}}))
+	if env := b.spec(b.wait(b.deploy(app.ID).ID)).Env; value(env, "GOCKER_VERSION") != "2" || value(env, "GOCKER_COMMIT") != "mine" || len(env) != 2 {
+		t.Errorf("%v", env)
+	}
+	app.Preview.Number = 7
+	if env, err := b.introduce(bg, app, d.ID, nil); err != nil || value(env, "GOCKER_REQUEST") != "7" {
+		t.Errorf("%v %v", env, err)
+	}
+}

@@ -44,7 +44,7 @@ func TestProjectVariablesReachTheApps(t *testing.T) {
 
 	app := w.addApp(nil, []core.EnvVar{{Key: "OWN", Value: "1"}, {Key: "REGION", Value: "us"}}, nil)
 	first := w.live(app.ID)
-	if len(w.spec(first).Env) != 2 {
+	if len(w.spec(first).Env) != 3 { // and the number of the version
 		t.Errorf("an app in no project got %v", w.spec(first).Env)
 	}
 	out := w.put(app, test)
@@ -54,7 +54,7 @@ func TestProjectVariablesReachTheApps(t *testing.T) {
 	is := func(want map[string]string) {
 		t.Helper()
 		env := w.spec(w.live(app.ID)).Env
-		if len(env) != len(want) {
+		if len(env) != len(want)+1 { // and the number of the version
 			t.Errorf("%v", env)
 		}
 		for k, v := range want {

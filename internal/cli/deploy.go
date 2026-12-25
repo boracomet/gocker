@@ -32,16 +32,22 @@ func (s *session) deploy(ctx context.Context, in input) error {
 	if err != nil {
 		return err
 	}
+	extra := func(body map[string]any) map[string]any {
+		if in.has("trial") {
+			body["trial"] = true
+		}
+		return hurried(body, in.has("anyway"))
+	}
 	if commit != "" && app.Source != core.SourceGit {
 		return problem("no_commits", "%s does not come from a Git repository, so it has no commits. Nothing was started. Without --commit: gocker deploy %s", "%s bir Git deposundan gelmiyor, bu yüzden commit'i yok. Hiçbir şey başlatılmadı. --commit olmadan: gocker deploy %s", word(app.Name), word(app.Slug))
 	}
 	if len(in.words) == 2 {
-		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"), in.has("anyway"))
+		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"), extra)
 	}
 	if app.Source == core.SourceUpload {
 		s.note(core.Tf("Publishing the code you sent before once more. To send new code: gocker deploy %s .", "Daha önce gönderdiğiniz kod yeniden yayınlanıyor. Yeni kod göndermek için: gocker deploy %s .", word(app.Slug)))
 	}
-	return s.publish(ctx, app, "/deploy", hurried(map[string]any{"commitSha": commit}, in.has("anyway")), in.has("no-wait"))
+	return s.publish(ctx, app, "/deploy", extra(map[string]any{"commitSha": commit}), in.has("no-wait"))
 }
 
 // hurried asks for a version to go live although none does right now. Older panels do not know the word, so it is only
@@ -110,7 +116,7 @@ func (s *session) outcome(ctx context.Context, app appView, d core.Deployment) e
 		}
 		return nil
 	case core.DeployTrial:
-		s.good(core.Tf("Version %d of %s runs beside the live one. The panel shows who gets it.", "%[2]s uygulamasının %[1]d numaralı sürümü yayındakinin yanında çalışıyor. Kimlerin gördüğünü panel gösterir.", d.Number, name))
+		s.good(core.Tf("Version %d of %s runs beside the live one. Who gets it: gocker trial %s", "%[2]s uygulamasının %[1]d numaralı sürümü yayındakinin yanında çalışıyor. Kimlerin gördüğü: gocker trial %[3]s", d.Number, name, word(app.Slug)))
 		return nil
 	case core.DeployWaiting:
 		s.good(core.Tf("Version %d of %s is ready.", "%[2]s uygulamasının %[1]d numaralı sürümü hazır.", d.Number, name))

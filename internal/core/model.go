@@ -3,7 +3,9 @@ package core
 import (
 	"encoding/json"
 	"maps"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -188,6 +190,23 @@ func (c *Covered) UnmarshalJSON(b []byte) error {
 type Volume struct {
 	Name string `json:"name"` // e.g. "data"; the driver prefixes it with the app
 	Path string `json:"path"` // absolute path inside the container
+}
+
+// StorageName makes a short name from the end of a path that none of the others has.
+func StorageName(dir string, others []Volume) string {
+	name := strings.Trim(strings.Map(func(r rune) rune {
+		if 'a' <= r && r <= 'z' || '0' <= r && r <= '9' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(path.Base(dir))), "-")
+	if name = strings.Trim(name[:min(len(name), 28)], "-"); name == "" {
+		name = "data"
+	}
+	for i, one := 2, name; slices.ContainsFunc(others, func(v Volume) bool { return v.Name == name }); i++ {
+		name = one + "-" + strconv.Itoa(i)
+	}
+	return name
 }
 
 // Task is a command that runs inside an app at fixed times, as another panel tells about it.
