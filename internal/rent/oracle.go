@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -27,10 +28,11 @@ import (
 
 const (
 	oracleName  = "Oracle Cloud"
-	oracleTag   = "gocker"  // the freeform tag with the mark of an order
-	oracleNet   = "network" // what the same tag says on the network all our servers of a region share
-	oracleDisk  = 50        // GB of the system disk: the smallest there is. Oracle rents it apart from the server
-	oracleSpeed = 10        // performance units per GB of it, which Oracle calls balanced
+	oracleTag   = "gocker"      // the freeform tag with the mark of an order
+	oracleNet   = "network"     // what the same tag says on the network all our servers of a region share
+	oracleOwn   = "gocker-disk" // a second tag, only on disks: see claim
+	oracleDisk  = 50            // GB of the system disk: the smallest there is. Oracle rents it apart from the server
+	oracleSpeed = 10            // performance units per GB of it, which Oracle calls balanced
 	oracleMicro = "VM.Standard.E2.1.Micro"
 	oracleCosts = "https://apexapps.oracle.com" // the public price list, which wants no key
 )
@@ -58,19 +60,19 @@ var oracle = &kind{
 	},
 	Make: "https://cloud.oracle.com/identity/compartments",
 	Steps: []core.Text{
-		core.T("Sign in to Oracle Cloud, open “Identity & Security”, then “Compartments”, and click “Create compartment”. Type gocker as the name. Open the new compartment and copy its OCID.",
-			"Oracle Cloud'da oturum açın, “Identity & Security”, ardından “Compartments” sayfasını açıp “Create compartment” düğmesine tıklayın. Ad olarak gocker yazın. Yeni compartment'ı açıp OCID değerini kopyalayın."),
+		core.T("Sign in to Oracle Cloud, open “Identity & Security”, then “Compartments”, and click “Create compartment”. Type gocker as the name and anything as the description. Open the new compartment and copy its OCID.",
+			"Oracle Cloud'da oturum açın, “Identity & Security”, ardından “Compartments” sayfasını açıp “Create compartment” düğmesine tıklayın. Ad olarak gocker, açıklama olarak istediğinizi yazın. Yeni compartment'ı açıp OCID değerini kopyalayın."),
 		core.T("Open “Identity & Security”, then “Domains”, and choose the domain “Default”. Create a group with the name gocker there. Then create a user and tick the group gocker for it.",
 			"“Identity & Security”, ardından “Domains” sayfasını açın ve “Default” alanını seçin. Orada gocker adında bir grup oluşturun. Sonra bir kullanıcı oluşturup gocker grubunu işaretleyin."),
-		core.Tf("Open “Identity & Security”, then “Policies”, and click “Create Policy”. Choose the root compartment, switch on “Show manual editor” and paste this: %s",
-			"“Identity & Security”, ardından “Policies” sayfasını açın ve “Create Policy” düğmesine tıklayın. En üstteki (root) compartment'ı seçin, “Show manual editor” seçeneğini açın ve şunu yapıştırın: %s", oraclePolicy),
+		core.Tf("Open “Identity & Security”, then “Policies”, and click “Create Policy”. Type a name and a description, choose the root compartment, switch on “Show manual editor” and paste this: %s",
+			"“Identity & Security”, ardından “Policies” sayfasını açın ve “Create Policy” düğmesine tıklayın. Bir ad ve açıklama yazın, en üstteki (root) compartment'ı seçin, “Show manual editor” seçeneğini açın ve şunu yapıştırın: %s", oraclePolicy),
 		core.T("Open the new user, then “API keys”, and click “Add API key”. Choose “Generate API key pair”, click “Download private key” and then “Add”.",
 			"Yeni kullanıcıyı, ardından “API keys” bölümünü açın ve “Add API key” düğmesine tıklayın. “Generate API key pair” seçin, “Download private key” ve ardından “Add” düğmesine tıklayın."),
 		core.T("Copy the text under “Configuration file preview” and paste it here, together with the content of the downloaded file and the OCID.",
 			"“Configuration file preview” altındaki metni kopyalayın ve indirdiğiniz dosyanın içeriği ve OCID ile birlikte buraya yapıştırın."),
 	},
-	Note: core.Tf("The price is Oracle's list price in US dollars for a server that runs the whole month. It holds the system disk of %d GB and the public IPv4 address. Oracle gives a part of it to every account for free, but only in its home region: Arm servers of the kind A1 with 2 cores and 12 GB of memory together, two servers of the kind E2.1.Micro, and 200 GB of disks. The price shown here does not take that off, except for E2.1.Micro. Traffic to the internet beyond 10 TB a month costs extra. Oracle may take back free servers that do nothing for a week. Accounts without a paid plan often find the free sizes sold out. Disks, backups and reserved addresses that you add at Oracle yourself stay when the server is deleted here, and may go on costing money.",
-		"Fiyat, bütün ay çalışan bir sunucu için Oracle'ın ABD doları cinsinden liste fiyatıdır. %d GB sistem diskini ve genel IPv4 adresini içerir. Oracle her hesaba bunun bir bölümünü ücretsiz verir, ama yalnızca hesabın ana bölgesinde (home region): toplam 2 çekirdek ve 12 GB belleğe kadar A1 türü Arm sunucular, iki adet E2.1.Micro sunucu ve 200 GB disk. Burada gösterilen fiyattan bu, E2.1.Micro dışında düşülmez. İnternete giden trafiğin ayda 10 TB'ı aşan kısmı ayrıca ücretlidir. Oracle bir hafta boyunca boş duran ücretsiz sunucuları geri alabilir. Ücretli planı olmayan hesaplarda ücretsiz boyutlar sık sık tükenmiş olur. Oracle'da kendiniz eklediğiniz diskler, yedekler ve ayrılmış adresler sunucu buradan silinince kalır ve ücretlendirilmeye devam edebilir.", oracleDisk),
+	Note: core.Tf("The price is Oracle's list price in US dollars for a server that runs the whole month, counted as 730 hours. It holds the system disk of %d GB and the public IPv4 address. Oracle gives a part of it to every account for free, but only in its home region: Arm servers of the kind A1 with 2 cores and 12 GB of memory together, two servers of the kind E2.1.Micro, and 200 GB of disks. The price shown here does not take that off, except for E2.1.Micro. Traffic to the internet beyond 10 TB a month costs extra. Oracle may take back free servers that do nothing for a week. Accounts without a paid plan often find the free sizes sold out. If you delete a server at Oracle and keep its system disk there, deleting the server here deletes that disk too, unless another server uses it. Disks, backups and reserved addresses that you add at Oracle yourself stay when the server is deleted here, and may go on costing money.",
+		"Fiyat, bütün ay (730 saat) çalışan bir sunucu için Oracle'ın ABD doları cinsinden liste fiyatıdır. %d GB sistem diskini ve genel IPv4 adresini içerir. Oracle her hesaba bunun bir bölümünü ücretsiz verir, ama yalnızca hesabın ana bölgesinde (home region): toplam 2 çekirdek ve 12 GB belleğe kadar A1 türü Arm sunucular, iki adet E2.1.Micro sunucu ve 200 GB disk. Burada gösterilen fiyattan bu, E2.1.Micro dışında düşülmez. İnternete giden trafiğin ayda 10 TB'ı aşan kısmı ayrıca ücretlidir. Oracle bir hafta boyunca boş duran ücretsiz sunucuları geri alabilir. Ücretli planı olmayan hesaplarda ücretsiz boyutlar sık sık tükenmiş olur. Bir sunucuyu Oracle'da silip sistem diskini orada bırakırsanız, sunucuyu buradan sildiğinizde o disk de silinir; başka bir sunucu kullanıyorsa kalır. Oracle'da kendiniz eklediğiniz diskler, yedekler ve ayrılmış adresler sunucu buradan silinince kalır ve ücretlendirilmeye devam edebilir.", oracleDisk),
 	Net:  true,
 	Base: "https://iaas.us-ashburn-1.oraclecloud.com",
 	open: openOracle,
@@ -188,6 +190,9 @@ func oracleMeans(_ int, code, said string) *core.Error {
 	}
 	switch code {
 	case "LimitExceeded", "QuotaExceeded":
+		if strings.Contains(said, "vcn") {
+			return errRefused(oracleName, said) // no room for the network: deleting a server would not help
+		}
 		return errLimit(oracleName)
 	case "NotAuthorizedOrNotFound", "RelatedResourceNotAuthorizedOrNotFound", "NotAuthorizedOrResourceAlreadyExists":
 		return errRights(oracleName) // Oracle does not say which of the two it is
@@ -296,6 +301,7 @@ func (c *oracleAPI) domains(ctx context.Context, region string) ([]string, error
 	for i, d := range list {
 		names[i] = d.Name
 	}
+	slices.Sort(names) // people see them by number
 	return names, err
 }
 
@@ -752,9 +758,9 @@ func (c *oracleAPI) unnet(ctx context.Context, region, compartment string) {
 	}
 	for _, n := range nets {
 		in := []string{"compartmentId", compartment, "vcnId", n.ID}
-		subnets, err := c.inside(ctx, region, "/subnets", in...)
-		if err != nil {
-			return
+		subnets, err := oracleAll[oracleThing](ctx, c.wire("iaas", region, ""), "/subnets", in...)
+		if err != nil || slices.ContainsFunc(subnets, func(s oracleThing) bool { return s.Tags[oracleTag] != oracleNet && s.State != "TERMINATED" }) {
+			return // people built something of their own on it, which needs the way to the internet
 		}
 		for _, s := range subnets {
 			if c.drop(ctx, region, "/subnets/"+s.ID) != nil {
@@ -827,6 +833,9 @@ func (c *oracleAPI) find(ctx context.Context, mark string) (out []machine, err e
 // machine asks for the address too, which Oracle keeps at the connection to the network.
 func (c *oracleAPI) machine(ctx context.Context, region, compartment string, i oracleThing) (machine, error) {
 	m := machine{ID: oracleID(region, compartment, i.ID), Running: i.State == "RUNNING"}
+	if i.State == "TERMINATING" {
+		return m, nil // its connection may be gone already
+	}
 	w := c.wire("iaas", region, "")
 	links, err := oracleAll[oracleThing](ctx, w, "/vnicAttachments/", "compartmentId", compartment, "instanceId", i.ID)
 	if err != nil {
@@ -877,54 +886,88 @@ func (c *oracleAPI) look(ctx context.Context, id string) (machine, error) {
 	if i.State == "TERMINATED" { // it stays in the list for hours
 		return machine{}, errGone
 	}
+	c.claim(ctx, region, compartment, i)
 	return c.machine(ctx, region, compartment, i)
+}
+
+// claim writes on the system disk whose it is. When somebody deletes the server at Oracle, its disk stays there unless
+// they say otherwise, and Oracle soon forgets the server: nothing else would tell then that the disk was ours. Its own
+// ID stands there too, because a copy may take over the tags. No order fails for this, as remove asks Oracle to delete
+// the disk together with the server.
+func (c *oracleAPI) claim(ctx context.Context, region, compartment string, i oracleThing) {
+	w := c.wire("iaas", region, "")
+	links, _ := oracleAll[oracleThing](ctx, w, "/bootVolumeAttachments/", "compartmentId", compartment, "availabilityDomain", i.AvailabilityDomain, "instanceId", i.ID)
+	for _, l := range links {
+		var disk oracleThing
+		path := "/bootVolumes/" + l.BootVolumeID
+		if l.State != "ATTACHED" || w.do(ctx, http.MethodGet, path, nil, nil, &disk) != nil || disk.Tags[oracleOwn] == disk.ID {
+			continue
+		}
+		tags := map[string]string{}
+		maps.Copy(tags, disk.Tags)
+		tags[oracleTag], tags[oracleOwn] = i.ID, disk.ID
+		_ = w.do(ctx, http.MethodPut, path, nil, map[string]any{"freeformTags": tags}, nil)
+	}
 }
 
 func (c *oracleAPI) remove(ctx context.Context, id string) error {
 	region, compartment, server := oracleParts(id)
-	i, err := c.server(ctx, region, compartment, server)
-	if err == errGone {
-		c.unnet(ctx, region, compartment)
-		return nil
+	err := until(ctx, func() (bool, error) {
+		i, err := c.server(ctx, region, compartment, server)
+		if err == errGone || i.State == "TERMINATED" {
+			return true, nil
+		}
+		if err != nil || i.State == "TERMINATING" {
+			return false, err
+		}
+		err = c.wire("iaas", region, "").do(ctx, http.MethodDelete, "/instances/"+server, url.Values{"preserveBootVolume": {"false"}}, nil, nil)
+		if refused(err).Status == http.StatusConflict { // one that is just being made cannot be deleted for a moment
+			err = nil
+		}
+		return false, err
+	})
+	if err == nil {
+		err = c.disks(ctx, region, compartment, server)
 	}
+	if err == nil {
+		c.unnet(ctx, region, compartment)
+	}
+	return err
+}
+
+// disks deletes the system disk that outlived its server. It stays when another server uses it by now. When it is still
+// in its own, that one was only moved to where the key does not see it, and the refusal of Oracle says so.
+func (c *oracleAPI) disks(ctx context.Context, region, compartment, server string) error {
+	domains, err := c.domains(ctx, region)
 	if err != nil {
 		return err
 	}
 	w := c.wire("iaas", region, "")
-	links, err := oracleAll[oracleThing](ctx, w, "/bootVolumeAttachments/", "compartmentId", compartment, "availabilityDomain", i.AvailabilityDomain)
-	if err != nil {
-		return err
-	}
-	err = until(ctx, func() (bool, error) {
-		var no error
-		if i.State != "TERMINATED" && i.State != "TERMINATING" {
-			no = w.do(ctx, http.MethodDelete, "/instances/"+server, url.Values{"preserveBootVolume": {"false"}}, nil, nil)
+	for _, domain := range domains {
+		at := []string{"compartmentId", compartment, "availabilityDomain", domain}
+		disks, err := oracleAll[oracleThing](ctx, w, "/bootVolumes", at...)
+		if err != nil {
+			return err
 		}
-		now, err := c.server(ctx, region, compartment, server)
-		if err == errGone || now.State == "TERMINATED" {
-			return true, nil
-		}
-		i = now
-		// A server that is just being made cannot be deleted for a moment. Every other no stays one.
-		if err != nil || i.State == "TERMINATING" || refused(no).Status == http.StatusConflict {
-			return false, err
-		}
-		return false, no
-	})
-	if err != nil {
-		return err
-	}
-	// The disk goes with the server. It stays when somebody deleted the server at Oracle and kept it.
-	for _, l := range links {
-		used := slices.ContainsFunc(links, func(o oracleThing) bool {
-			return o.BootVolumeID == l.BootVolumeID && o.InstanceID != server && o.State != "DETACHED"
-		})
-		if l.InstanceID == server && !used {
-			if err := c.drop(ctx, region, "/bootVolumes/"+l.BootVolumeID); err != nil {
+		for _, d := range disks {
+			if d.Tags[oracleTag] != server || d.Tags[oracleOwn] != d.ID || d.State == "TERMINATED" {
+				continue
+			}
+			boots, err := oracleAll[oracleThing](ctx, w, "/bootVolumeAttachments/", append(at, "bootVolumeId", d.ID)...)
+			if err != nil {
+				return err
+			}
+			holds, err := oracleAll[oracleThing](ctx, w, "/volumeAttachments/", append(at, "volumeId", d.ID)...)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(append(boots, holds...), func(l oracleThing) bool { return l.InstanceID != server && l.State != "DETACHED" }) {
+				continue
+			}
+			if err := c.drop(ctx, region, "/bootVolumes/"+d.ID); err != nil {
 				return err
 			}
 		}
 	}
-	c.unnet(ctx, region, compartment)
 	return nil
 }

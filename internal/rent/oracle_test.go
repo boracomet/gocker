@@ -79,19 +79,21 @@ func (t *oraThing) str(name string) string { s, _ := t.fields[name].(string); re
 
 // oraReplica answers as https://docs.oracle.com/en-us/iaas/api/ describes Core Services and Identity.
 type oraReplica struct {
-	t      *testing.T
-	lock   sync.Mutex
-	things []*oraThing
-	n      int
-	full   bool   // no room for any server
-	limit  bool   // the account may have no more servers
-	fail   string // this request breaks off after it did its work
-	forbid string // the key may not do this
-	busy   int    // so many times a subnet cannot go yet
-	asked  []string
+	t           *testing.T
+	lock        sync.Mutex
+	things      []*oraThing
+	n           int
+	full        bool   // no room for any server
+	limit       bool   // the account may have no more servers
+	vcns        bool   // or no more networks
+	fail        string // this request breaks off after it did its work
+	forbid      string // the key may not do this
+	busy        int    // so many times a subnet cannot go yet
+	asked       []string
+	orderedOnce map[string][2]any // by the retry token: the request and the server it made
 }
 
-func newOra(t *testing.T) *oraReplica { return &oraReplica{t: t} }
+func newOra(t *testing.T) *oraReplica { return &oraReplica{t: t, orderedOnce: map[string][2]any{}} }
 
 var oraHomes = map[string][]string{"eu-frankfurt-1": {"Uocm:EU-FRANKFURT-1-AD-1", "Uocm:EU-FRANKFURT-1-AD-2"}, "us-phoenix-1": {"Uocm:PHX-AD-1"}}
 
@@ -289,6 +291,7 @@ var oraIn = map[string]string{
 	"computeCapacityReports": "compartmentId! availabilityDomain! shapeAvailabilities!",
 	"shapeAvailabilities":    "instanceShape! instanceShapeConfig",
 	"instanceShapeConfig":    "ocpus memoryInGBs",
+	"bootVolumes":            "freeformTags",
 }
 
 func oraShape(name string, v any) {
@@ -310,6 +313,13 @@ func oraShape(name string, v any) {
 		for f, sub := range v {
 			if !slices.Contains(strings.Fields(strings.ReplaceAll(oraIn[name], "!", "")), f) {
 				no(400, "InvalidParameter", "unknown: "+name+"."+f)
+			}
+			if tags, ok := sub.(map[string]any); ok && f == "freeformTags" {
+				for k, v := range tags {
+					if v, ok := v.(string); !ok || len(k) > 100 || len(v) > 256 {
+						no(400, "InvalidParameter", "tag "+k)
+					}
+				}
 			}
 			oraShape(f, sub)
 		}
@@ -379,8 +389,8 @@ func (o *oraReplica) iaas(r *http.Request, region, path string, body []byte) any
 			missing()
 		}
 	}
-	// In the API description three of the lists end with a slash and the others do not.
-	slash := slices.Contains([]string{"instances", "vnicAttachments", "bootVolumeAttachments"}, kind)
+	// In the API description four of the lists end with a slash and the others do not.
+	slash := slices.Contains([]string{"instances", "vnicAttachments", "bootVolumeAttachments", "volumeAttachments"}, kind)
 	if id == "" && strings.HasSuffix(path, "/") != slash {
 		no(404, "NotFound", "There is no operation supported at the URI path and HTTP method you specified in the request.")
 	}
@@ -413,7 +423,7 @@ func (o *oraReplica) iaas(r *http.Request, region, path string, body []byte) any
 		return map[string]any{"compartmentId": oraTenancy, "shapeAvailabilities": out}
 	case r.Method == "POST" && id == "":
 		return o.make(r, region, kind, in)
-	case r.Method == "PUT" && (kind == "routeTables" || kind == "securityLists"):
+	case r.Method == "PUT" && (kind == "routeTables" || kind == "securityLists" || kind == "bootVolumes"):
 		t := o.get(region, kind, id)
 		for k, v := range in {
 			t.fields[k] = v
@@ -422,12 +432,15 @@ func (o *oraReplica) iaas(r *http.Request, region, path string, body []byte) any
 	case r.Method == "GET" && id == "":
 		out := []map[string]any{}
 		for _, t := range o.things {
-			if t.kind == kind && t.region == region && (q.Get("vcnId") == "" || t.str("vcnId") == q.Get("vcnId")) &&
-				(q.Get("instanceId") == "" || t.str("instanceId") == q.Get("instanceId")) {
+			fits := t.kind == kind && t.region == region
+			for _, by := range []string{"vcnId", "instanceId", "bootVolumeId", "volumeId", "availabilityDomain"} {
+				fits = fits && (q.Get(by) == "" || t.str(by) == q.Get(by))
+			}
+			if fits {
 				out = append(out, t.fields)
 			}
 		}
-		if kind == "bootVolumeAttachments" && q.Get("availabilityDomain") == "" {
+		if strings.HasPrefix(kind, "bootVolume") && q.Get("availabilityDomain") == "" {
 			no(400, "MissingParameter", "availabilityDomain")
 		}
 		return out
@@ -451,6 +464,9 @@ func (o *oraReplica) make(r *http.Request, region, kind string, in map[string]an
 	}
 	switch kind {
 	case "vcns":
+		if o.vcns {
+			no(400, "LimitExceeded", "The following service limits were exceeded: vcn-count.")
+		}
 		in["defaultRouteTableId"] = o.add("routeTables", region, map[string]any{"routeRules": []any{}}, "AVAILABLE").fields["id"]
 		// Only SSH is open at first, https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securitylists.htm.
 		in["defaultSecurityListId"] = o.add("securityLists", region, map[string]any{}, "AVAILABLE").fields["id"]
@@ -463,6 +479,14 @@ func (o *oraReplica) make(r *http.Request, region, kind string, in map[string]an
 	}
 	if r.Header.Get("opc-retry-token") == "" {
 		o.t.Error("an order without a token that makes repeating it harmless")
+	}
+	// The same token means the same order, for 24 hours.
+	token, asked := r.Header.Get("opc-retry-token"), fmt.Sprint(in)
+	if had, ok := o.orderedOnce[token]; ok {
+		if had[0] != asked {
+			no(409, "InvalidatedRetryToken", "The provided retry token was used in an earlier request.")
+		}
+		return had[1]
 	}
 	src, net := in["sourceDetails"].(map[string]any), in["createVnicDetails"].(map[string]any)
 	if o.full {
@@ -481,10 +505,11 @@ func (o *oraReplica) make(r *http.Request, region, kind string, in map[string]an
 		no(409, "IncorrectState", "The subnet is not available.")
 	}
 	i := o.add("instances", region, in, "PROVISIONING", "PROVISIONING", "RUNNING")
-	disk := o.add("bootVolumes", region, map[string]any{"sizeInGBs": src["bootVolumeSizeInGBs"]}, "AVAILABLE")
+	disk := o.add("bootVolumes", region, map[string]any{"sizeInGBs": src["bootVolumeSizeInGBs"], "availabilityDomain": in["availabilityDomain"], "freeformTags": map[string]any{}}, "AVAILABLE")
 	o.add("bootVolumeAttachments", region, map[string]any{"instanceId": i.fields["id"], "bootVolumeId": disk.fields["id"], "availabilityDomain": in["availabilityDomain"]}, "ATTACHED")
 	vnic := o.add("vnics", region, map[string]any{"publicIp": "203.0.113.7", "isPrimary": true}, "AVAILABLE")
 	o.add("vnicAttachments", region, map[string]any{"instanceId": i.fields["id"], "vnicId": vnic.fields["id"], "subnetId": net["subnetId"]}, "ATTACHED")
+	o.orderedOnce[token] = [2]any{asked, i.fields}
 	return i.fields
 }
 
@@ -505,7 +530,7 @@ func (o *oraReplica) delete(region, kind, id string, keep bool) {
 			no(409, "IncorrectState", "The instance is being provisioned.")
 		}
 		for _, a := range o.things {
-			if (a.kind == "vnicAttachments" || a.kind == "bootVolumeAttachments") && a.str("instanceId") == id {
+			if (a.kind == "vnicAttachments" || a.kind == "bootVolumeAttachments") && a.str("instanceId") == id && a.str("lifecycleState") != "DETACHED" {
 				a.fields["lifecycleState"] = "DETACHED"
 				if a.kind == "bootVolumeAttachments" && !keep {
 					o.get(region, "bootVolumes", a.fields["bootVolumeId"]).fields["lifecycleState"] = "TERMINATED"
@@ -514,6 +539,7 @@ func (o *oraReplica) delete(region, kind, id string, keep bool) {
 		}
 	case "bootVolumes":
 		used("bootVolumeId", "bootVolumeAttachments")
+		used("volumeId", "volumeAttachments")
 	case "subnets":
 		if used("subnetId", "vnicAttachments"); o.busy > 0 {
 			o.busy--
@@ -692,7 +718,7 @@ func TestOracleOffers(t *testing.T) {
 
 func TestOracleRefusals(t *testing.T) {
 	for want, set := range map[string]func(*oraReplica){
-		"sold_out": func(o *oraReplica) { o.full = true }, "account_limit": func(o *oraReplica) { o.limit = true }, "key_rights": func(o *oraReplica) { o.forbid = "POST instances/" },
+		"sold_out": func(o *oraReplica) { o.full = true }, "account_limit": func(o *oraReplica) { o.limit = true }, "company_refused": func(o *oraReplica) { o.vcns = true }, "key_rights": func(o *oraReplica) { o.forbid = "POST instances/" },
 	} {
 		c, r := openOra(t)
 		set(r)
@@ -712,13 +738,13 @@ func TestOracleRefusals(t *testing.T) {
 
 // Whatever step of create breaks off, the next try goes on from there, makes nothing twice and remove clears it all.
 func TestOracleBreaksOff(t *testing.T) {
-	for _, step := range []string{"POST vcns", "POST internetGateways", "PUT routeTables/", "PUT securityLists/", "POST subnets", "GET subnets/"} {
+	for _, step := range []string{"POST vcns", "POST internetGateways", "PUT routeTables/", "PUT securityLists/", "POST subnets", "GET subnets/", "POST instances/"} {
 		c, r := openOra(t)
 		r.fail = step
 		if _, err := c.create(t.Context(), oraWish("gocker-a")); oraCode(err) != "company_away" {
 			t.Errorf("%s: %v", step, err)
 		}
-		if left := r.costs(); len(left) > 0 {
+		if left := r.costs(); len(left) > 0 && step != "POST instances/" {
 			t.Errorf("%s: %v", step, left)
 		}
 		m, err := c.create(t.Context(), oraWish("gocker-a"))
@@ -770,40 +796,114 @@ func TestOracleSharesItsNetwork(t *testing.T) {
 	}
 }
 
-func TestOracleRemove(t *testing.T) {
-	for _, used := range []bool{false, true} { // whether somebody started another server from the disk that was kept
-		c, r := openOra(t)
-		m, err := c.create(t.Context(), oraWish("gocker-a"))
-		if err != nil {
-			t.Fatal(err)
+// oraRunning opens a server and waits for it as an order does.
+func oraRunning(t *testing.T, c company) (m machine, id string) {
+	t.Helper()
+	m, err := c.create(t.Context(), oraWish("gocker-a"))
+	for n := 0; err == nil && (!m.Running || m.Address == ""); n++ {
+		if n > 9 {
+			t.Fatal("it never runs")
 		}
-		_, _, id := oracleParts(m.ID)
-		i := r.get("eu-frankfurt-1", "instances", id)
-		i.fields["lifecycleState"], i.next = "RUNNING", nil
-		r.delete("eu-frankfurt-1", "instances", id, true)
-		i.fields["lifecycleState"], i.next = "TERMINATED", nil
-		if used {
-			r.add("bootVolumeAttachments", "eu-frankfurt-1", map[string]any{"instanceId": "ocid1.instance.oc1..other", "bootVolumeId": r.list("bootVolumes")[0].fields["id"], "availabilityDomain": i.fields["availabilityDomain"]}, "ATTACHED")
-		}
-		if len(r.costs()) != 1 {
-			t.Fatal(r.costs())
-		}
-		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) != map[bool]int{true: 1}[used] {
-			t.Errorf("a disk that was kept, used %v: %v %v", used, err, r.costs())
+		m, err = c.look(t.Context(), m.ID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, id = oracleParts(m.ID)
+	return m, id
+}
+
+// Whoever deletes a server at Oracle keeps its disk, unless they say otherwise.
+func TestOracleKeptDisk(t *testing.T) {
+	const at = "eu-frankfurt-1"
+	for name, x := range map[string]struct {
+		change func(r *oraReplica, disk *oraThing)
+		left   int
+		code   string
+	}{
+		"kept": {func(*oraReplica, *oraThing) {}, 0, "<nil>"},
+		"boots another server": {func(r *oraReplica, disk *oraThing) {
+			r.add("bootVolumeAttachments", at, map[string]any{"instanceId": "other", "bootVolumeId": disk.str("id"), "availabilityDomain": disk.str("availabilityDomain")}, "ATTACHED")
+		}, 1, "<nil>"},
+		"holds data of another server": {func(r *oraReplica, disk *oraThing) {
+			r.add("volumeAttachments", at, map[string]any{"instanceId": "other", "volumeId": disk.str("id"), "availabilityDomain": disk.str("availabilityDomain")}, "ATTACHED")
+		}, 1, "<nil>"},
+		"copied by somebody": {func(r *oraReplica, disk *oraThing) {
+			r.add("bootVolumes", at, map[string]any{"availabilityDomain": disk.str("availabilityDomain"), "freeformTags": disk.fields["freeformTags"]}, "AVAILABLE")
+		}, 1, "<nil>"},
+		"tagged by somebody": {func(r *oraReplica, disk *oraThing) { disk.fields["freeformTags"].(map[string]any)["cost"] = "7" }, 0, "<nil>"},
+	} {
+		for _, forgotten := range []bool{false, true} { // whether Oracle still knows the server
+			c, r := openOra(t)
+			m, id := oraRunning(t, c)
+			disk := r.list("bootVolumes")[0]
+			r.delete(at, "instances", id, true)
+			i := r.get(at, "instances", id)
+			i.fields["lifecycleState"], i.next = "TERMINATED", nil
+			if forgotten {
+				r.things = slices.DeleteFunc(r.things, func(t *oraThing) bool { return t.str("id") == id || t.str("instanceId") == id })
+			}
+			x.change(r, disk)
+			if err := c.remove(t.Context(), m.ID); oraCode(err) != x.code || len(r.costs()) != x.left {
+				t.Errorf("%s, forgotten %v: %v, left %v", name, forgotten, err, r.costs())
+			}
 		}
 	}
+}
+
+// Disks that were attached to our server for a while belong to somebody else.
+func TestOracleForeignDisk(t *testing.T) {
+	c, r := openOra(t)
+	m, id := oraRunning(t, c)
+	mine := r.list("bootVolumes")[0]
+	theirs := r.add("bootVolumes", "eu-frankfurt-1", map[string]any{"availabilityDomain": mine.str("availabilityDomain")}, "AVAILABLE")
+	r.add("bootVolumeAttachments", "eu-frankfurt-1", map[string]any{"instanceId": id, "bootVolumeId": theirs.str("id"), "availabilityDomain": mine.str("availabilityDomain")}, "DETACHED")
+	if err := c.remove(t.Context(), m.ID); err != nil || fmt.Sprint(r.costs()) != "[bootVolumes "+theirs.str("id")+"]" {
+		t.Errorf("%v, left %v", err, r.costs())
+	}
+}
+
+// A server that somebody moved to another compartment is out of sight for the key. It goes on costing money.
+func TestOracleMovedServer(t *testing.T) {
+	c, r := openOra(t)
+	m, id := oraRunning(t, c)
+	i := r.get("eu-frankfurt-1", "instances", id)
+	i.region = "elsewhere"
+	if err := c.remove(t.Context(), m.ID); oraCode(err) != "company_refused" || len(r.costs()) != 2 {
+		t.Errorf("%v, left %v", err, r.costs())
+	}
+}
+
+// What people build on our network needs its way to the internet, also when our last server goes.
+func TestOracleNetworkOfOthers(t *testing.T) {
+	c, r := openOra(t)
+	m, _ := oraRunning(t, c)
+	r.add("subnets", "eu-frankfurt-1", map[string]any{"vcnId": r.list("vcns")[0].str("id")}, "AVAILABLE")
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v %v", err, r.costs())
+	}
+	if rules, _ := r.list("routeTables")[0].fields["routeRules"].([]any); r.nets() != 4 || len(rules) != 1 {
+		t.Errorf("%d parts of the network, routes %v", r.nets(), rules)
+	}
+}
+
+// While a server goes, its connection may be gone before it.
+func TestOracleFindsWhatGoes(t *testing.T) {
+	c, r := openOra(t)
+	m, id := oraRunning(t, c)
+	i := r.get("eu-frankfurt-1", "instances", id)
+	i.fields["lifecycleState"], i.next = "TERMINATING", nil
+	r.things = slices.DeleteFunc(r.things, func(t *oraThing) bool { return t.kind == "vnics" })
+	if all, err := c.find(t.Context(), "gocker-a"); err != nil || len(all) != 1 || all[0].ID != m.ID || all[0].Running {
+		t.Errorf("%+v %v", all, err)
+	}
+}
+
+func TestOracleRemoveWithoutRights(t *testing.T) {
 	// Oracle says "not found" also when the key may not see or do something. That must never count as gone.
 	for _, forbid := range []string{"DELETE instances/", "GET instances/"} {
 		c, r := openOra(t)
-		m, err := c.create(t.Context(), oraWish("gocker-a"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for n := 0; !m.Running && n < 9; n++ {
-			if m, err = c.look(t.Context(), m.ID); err != nil {
-				t.Fatal(err)
-			}
-		}
+		m, _ := oraRunning(t, c)
 		r.forbid = forbid
 		if err := c.remove(t.Context(), m.ID); oraCode(err) != "key_rights" || len(r.costs()) == 0 {
 			t.Errorf("%s: %v %v", forbid, err, r.costs())
