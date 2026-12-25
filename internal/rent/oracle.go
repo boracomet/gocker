@@ -594,13 +594,13 @@ var oracleCities = map[string]string{
 	"us-ashburn-1": "US Ashburn", "us-chicago-1": "US Chicago", "us-phoenix-1": "US Phoenix", "us-sanjose-1": "US San Jose",
 }
 
-// oraclePorts opens the ports inside the server too: the images of Oracle let nobody in but SSH. UFW must not be used
-// there, says https://docs.oracle.com/en-us/iaas/Content/Compute/References/images.htm.
+// oraclePorts opens the ports inside the server too, also for after a restart: the images of Oracle let nobody in but
+// SSH. UFW must not be used there, says https://docs.oracle.com/en-us/iaas/Content/Compute/References/images.htm.
 const oraclePorts = `#!/bin/sh
 for port in 80 443; do
   iptables -C INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport $port -j ACCEPT
 done
-netfilter-persistent save
+netfilter-persistent save || iptables-save > /etc/iptables/rules.v4
 `
 
 // oracleStart puts our script and the given one side by side, as cloud-init wants several of them. The given one
