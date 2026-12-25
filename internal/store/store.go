@@ -247,6 +247,18 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
   server_id TEXT NOT NULL, -- its ID in servers, chosen with the order
   secret_enc TEXT NOT NULL DEFAULT '', host_key TEXT NOT NULL DEFAULT '', -- how the server proves itself the first time, and how it is known since
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
+) STRICT;
+ALTER TABLE tunnel_peers ADD COLUMN servers INTEGER NOT NULL DEFAULT 0; -- may use the doors
+ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '' or 'doors'
+CREATE TABLE tunnel_places ( -- the address of a machine inside the tunnel
+  server_id TEXT PRIMARY KEY, place INTEGER NOT NULL UNIQUE -- '' = the panel's machine
+) STRICT;
+CREATE TABLE tunnel_doors ( -- openings to other machines. The place says at which address people see one and never changes, server_id where it leads
+  id TEXT PRIMARY KEY, place INTEGER NOT NULL, port INTEGER NOT NULL, server_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('ssh','port','app')), app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  host TEXT NOT NULL DEFAULT '', target INTEGER NOT NULL DEFAULT 0, web INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (place, port)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

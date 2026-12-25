@@ -28,6 +28,7 @@ type sshd struct {
 	key      ssh.PublicKey
 	forbid   bool // forwarding
 	noFiles  bool
+	seen     string // SSH_CONNECTION, "" for a server that does not tell
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -226,7 +227,7 @@ func (d *sshd) session(n ssh.NewChannel) {
 		case "exec":
 			_ = r.Reply(true, nil)
 			cmd := exec.Command("sh", "-c", line)
-			cmd.Env = []string{"HOME=" + d.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + d.home}
+			cmd.Env = []string{"HOME=" + d.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + d.home, "SSH_CONNECTION=" + d.seen}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 			go func() {
 				var bad *exec.ExitError
