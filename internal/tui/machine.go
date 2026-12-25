@@ -42,8 +42,68 @@ func (m *model) loadMachine() tea.Cmd {
 			slices.SortStableFunc(m.usage, func(a, b usage) int { return cmp.Compare(b.MemoryBytes, a.MemoryBytes) })
 			return nil
 		}),
+		m.loadServers(),
 		tea.Tick(time.Minute, func(time.Time) tea.Msg { return turn }),
 	)
+}
+
+// server is another machine of the panel, as it was seen last.
+type server struct {
+	Name      string  `json:"name"`
+	State     string  `json:"state"`
+	CPU       float64 `json:"cpu"` // -1 = unknown
+	MemTotal  uint64  `json:"memTotal"`
+	MemUsed   uint64  `json:"memUsed"`
+	MemKnown  bool    `json:"memKnown"`
+	DiskTotal uint64  `json:"diskTotal"`
+	DiskUsed  uint64  `json:"diskUsed"`
+}
+
+func (m *model) loadServers() tea.Cmd {
+	if !m.can("servers.manage") {
+		return nil
+	}
+	return fetch(m, true, http.MethodGet, "/servers", nil, func(a struct {
+		Items []server `json:"items"`
+	}) tea.Cmd {
+		m.servers = a.Items
+		return nil
+	})
+}
+
+func (m *model) drawServers(p *pane) {
+	if len(m.servers) == 0 {
+		return
+	}
+	head := func(text string, w int) cell { return cell{text: text, c: m.th.faint, w: w} }
+	row := func(cells ...cell) {
+		if p.w < 76 { // no room for the disk
+			cells = cells[:3]
+		}
+		p.row(false, nil, cells...)
+	}
+	row(head(m.t("Server", "Sunucu"), 0), head(m.t("CPU", "İşlemci"), 9), head(m.t("Memory", "Bellek"), 20), head(m.t("Disk", "Disk"), 20))
+	for _, s := range m.servers {
+		cpu, memory, disk, c := "-", "-", "-", m.th.ink
+		if s.State == "away" || s.State == "new" { // what we know is old
+			memory, c = m.t("does not answer", "yanıt vermiyor"), m.th.bad
+			if s.State == "new" {
+				memory, c = m.t("not looked at yet", "henüz bakılmadı"), m.th.faint
+			}
+		} else {
+			if s.CPU >= 0 {
+				cpu = fmt.Sprintf("%.0f%%", s.CPU)
+			}
+			if s.MemKnown {
+				memory = size(float64(s.MemUsed)) + " / " + size(float64(s.MemTotal))
+			}
+			if s.DiskTotal > 0 {
+				disk = size(float64(s.DiskUsed)) + " / " + size(float64(s.DiskTotal))
+			}
+		}
+		row(cell{text: s.Name, bold: true}, cell{text: cpu, w: 9}, cell{text: memory, w: 20, c: c}, cell{text: disk, w: 20})
+	}
+	p.add("")
 }
 
 func (m *model) drawMachine(p *pane) {
@@ -66,6 +126,7 @@ func (m *model) drawMachine(p *pane) {
 	p.add(paint(m.th.soft, fit(m.t("Network", "Ağ"), 10)) + paint(m.th.ink, "↓ "+size(s.Now.NetRx)+"/s   ↑ "+size(s.Now.NetTx)+"/s"))
 	p.add("")
 
+	m.drawServers(p)
 	if h := min(6, p.left()-3-min(6, len(m.usage))); h >= 2 && len(m.history) > 1 {
 		w := (p.w - 4) / 2
 		cpu, mem := make([]float64, len(m.history)), make([]float64, len(m.history))

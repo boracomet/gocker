@@ -15,7 +15,8 @@ type command struct {
 	more     core.Text
 	example  string
 	options  []option
-	min, max int // words after the command; max < 0 = any number
+	min, max int  // words after the command; max < 0 = any number
+	verbatim bool // what follows the first word is another command: its options are not ours
 	run      func(*session, context.Context, input) error
 }
 
@@ -39,6 +40,13 @@ func (in input) has(option string) bool { _, ok := in.options[option]; return ok
 func parse(c command, args []string) (input, error) {
 	in := input{options: map[string]string{}}
 	for len(args) > 0 {
+		if c.verbatim && len(in.words) == 1 {
+			if args[0] == "--" {
+				args = args[1:]
+			}
+			in.words = append(in.words, args...)
+			break
+		}
 		a := args[0]
 		args = args[1:]
 		if a == "--" {

@@ -22,6 +22,16 @@ type appView struct {
 	Current *core.Deployment `json:"current"`
 	Share   *shareState      `json:"share"`
 	Waiting *waitingState    `json:"waiting"`
+	Trial   *trialState      `json:"trial"`
+
+	CopiesUp int       `json:"copiesUp"`
+	Machines []machine `json:"machines"` // when it runs on several, its own first
+}
+
+// machine is one of several on which an app runs.
+type machine struct {
+	ServerID string    `json:"serverId"`
+	Name     core.Text `json:"name"`
 }
 
 // waitingState is a version that is ready but not live yet.

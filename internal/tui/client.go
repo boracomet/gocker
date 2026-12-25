@@ -35,6 +35,11 @@ type app struct {
 // mayUse reports whether the person may publish, start and stop the app. The panel checks it again.
 func (a app) mayUse() bool { return a.Level != "" && a.Level != "view" }
 
+// mayApprove reports whether the person may let a waiting version go live. Whether somebody else has to, the panel says.
+func (a app) mayApprove(d core.Deployment) bool {
+	return a.Level == "manage" && d.Status == core.DeployWaiting
+}
+
 type version struct {
 	core.Deployment
 	CreatedByName string `json:"createdByName"`

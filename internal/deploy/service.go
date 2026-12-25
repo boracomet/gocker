@@ -269,6 +269,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.deleteVault)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
+	api.POST("/apps/:id/run", s.o.Confirm, s.runOnce)
 	api.PATCH("/apps/:id/trial", s.patchTrial)
 	api.POST("/apps/:id/trial/open", s.openTrial)
 	api.DELETE("/apps/:id/trial", s.decideTrial("app.trial.end", s.TakeBack))

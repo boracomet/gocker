@@ -110,6 +110,10 @@ func (s *Service) streamDeployment(c *gin.Context) {
 	})
 }
 
+var errNoCopy = core.Conflict("copy_not_running", core.T(
+	"This copy does not run right now, or its machine does not answer, so there is no output to show.",
+	"Bu kopya şu anda çalışmıyor ya da makinesi yanıt vermiyor, bu yüzden gösterilecek bir çıktı yok."))
+
 // appLogs shows what the live version writes.
 func (s *Service) appLogs(c *gin.Context) {
 	app, _, ok := s.app(c, core.LevelView)
@@ -147,15 +151,21 @@ func (s *Service) appLogs(c *gin.Context) {
 		if on == core.OnPanel {
 			on = ""
 		}
+		there := false
 		if on == app.ServerID {
 			n-- // the first one there is the instance itself
+			there = n == 0
 		}
 		for _, one := range s.besides(app) {
 			if one.server == on {
 				if n--; n == 0 {
-					id, place = one.ID, core.Place(app.Driver, on)
+					id, place, there = one.ID, core.Place(app.Driver, on), true
 				}
 			}
+		}
+		if !there { // the lines of another copy would be taken for its own
+			httpx.Fail(c, errNoCopy)
+			return
 		}
 		drv, err := s.driver(ctx, place)
 		if err != nil {

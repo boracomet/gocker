@@ -16,7 +16,7 @@ export function copyCard(a, projects) {
   field('name', t('Name', 'Ad'), { value: `${a.name} ${other?.name || t('test', 'test')}`.slice(0, 60), maxlength: 60 }),
   environmentField(projects, other?.id || ''),
   a.source === 'git' && field('branch', t('Branch', 'Dal'), { value: a.branch, mono: true, help: t('Another branch if you want to try newer code.', 'Daha yeni bir kodu denemek istiyorsanız başka bir dal yazın.') }),
-  h('p', { class: 'small muted' }, t('It gets the settings, variables, files and password of this app, but no domains and none of its data. Search engines are asked to leave it out. It does not start by itself.', 'Bu uygulamanın ayarlarını, değişkenlerini, dosyalarını ve parolasını alır; alan adlarını ve verilerini almaz. Arama motorlarından onu listelememeleri istenir. Kendiliğinden başlamaz.'))));
+  h('p', { class: 'small muted' }, t('It gets the settings, variables, files and password of this app, but no domains, no scheduled tasks and none of its data. Search engines are asked to leave it out. It does not start by itself.', 'Bu uygulamanın ayarlarını, değişkenlerini, dosyalarını ve parolasını alır; alan adlarını, zamanlanmış görevlerini ve verilerini almaz. Arama motorlarından onu listelememeleri istenir. Kendiliğinden başlamaz.'))));
   };
   return card(t('A copy for tests', 'Denemek için bir kopya'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('A second app with the same settings. Change whatever you like there; this one stays as it is.', 'Aynı ayarlarla ikinci bir uygulama. Orada istediğinizi değiştirin, bu uygulama olduğu gibi kalır.')), btn(t('Make a copy', 'Kopya oluştur'), make, { kind: 's' })));
 }

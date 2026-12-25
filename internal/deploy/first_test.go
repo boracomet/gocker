@@ -33,7 +33,7 @@ func TestCommandBeforeAVersion(t *testing.T) {
 	if h := b.drv.history(); h != "pull, first "+migrate+", start i1, start i2" { // once, however many copies there are
 		t.Fatalf("driver did: %s", h)
 	}
-	if got.Artifact != "nginx:1@pinned" || got.DeploymentID != one.ID || len(got.Env) != 1 {
+	if got.Artifact != "nginx:1@pinned" || got.DeploymentID != one.ID || len(got.Env) != 2 {
 		t.Errorf("the command got %+v", got)
 	}
 	log, err := os.ReadFile(b.logPath(one.ID))

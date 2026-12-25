@@ -36,6 +36,7 @@ type lane struct {
 	copies  copies // more of the live version beside its instance
 
 	away map[string]*copies // those on other machines, by server
+	runs []*once            // commands that people run beside the live version
 }
 
 // job is one deployment in memory.
@@ -237,12 +238,14 @@ var errHeld = core.Conflict("app_held", core.T(
 	"The stored data of this app is being backed up or restored right now. Please wait until that is done; it starts again by itself if it was running.",
 	"Şu anda bu uygulamanın saklanan verileri yedekleniyor ya da geri yükleniyor. Lütfen bitmesini bekleyin; çalışıyorduysa kendiliğinden yeniden başlar."))
 
-// Hold keeps an app from being started, also as a new version, until release is called. It may still be stopped.
+// Hold keeps an app from being started, also as a new version, until release is called. It may still be stopped. Commands
+// that people run beside it are ended.
 func (s *Service) Hold(appID string) (release func()) {
 	l := s.lane(appID)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	l.holds++
+	s.mu.Unlock()
+	s.endRuns(l)
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

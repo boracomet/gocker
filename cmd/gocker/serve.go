@@ -313,6 +313,8 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		switch {
 		case apps.Busy():
 			return core.T("A new version of an app is on its way.", "Bir uygulamanın yeni sürümü yayına alınıyor.")
+		case apps.Commands() > 0:
+			return core.T("Somebody runs a command in an app.", "Biri bir uygulamada komut çalıştırıyor.")
 		case copies.Busy():
 			return core.T("A backup is running.", "Bir yedekleme sürüyor.")
 		case jobs.Busy():

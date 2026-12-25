@@ -472,6 +472,15 @@ func (m *model) stopVersion(d core.Deployment) tea.Cmd {
 	return nil
 }
 
+func (m *model) approve(d core.Deployment) tea.Cmd {
+	m.ask(m.tf("Let version %d go live?", "%d numaralı sürüm yayına alınsın mı?", d.Number),
+		m.t("It takes the place of the version that is online now. At a time when no version may go live, it waits until that is over.", "Şu an yayında olan sürümün yerine geçer. Şu anda hiçbir sürüm yayına girmiyorsa o sürenin bitmesini bekler."),
+		m.t("Let it go live", "Yayına al"), false, func() tea.Cmd {
+			return fetch(m, false, http.MethodPost, "/deployments/"+url.PathEscape(d.ID)+"/approve", map[string]bool{"now": false}, func(s started) tea.Cmd { return m.openVersion(s.Deployment) })
+		})
+	return nil
+}
+
 func (m *model) act(a app, action, done string) tea.Cmd {
 	return fetch(m, false, http.MethodPost, "/apps/"+url.PathEscape(a.ID)+"/"+action, struct{}{}, func(struct{}) tea.Cmd {
 		return tea.Batch(m.say("ok", fmt.Sprintf(done, one(a.Name))), m.loadApps())
