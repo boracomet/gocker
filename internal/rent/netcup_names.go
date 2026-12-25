@@ -41,6 +41,9 @@ var (
 	errNetcupEmpty = core.Conflict("domain_not_ready", core.T(
 		"netcup does not show which records of this domain are in use. Open the tab “CloudDNS” of the domain there, save its records once and try again.",
 		"netcup bu alan adının hangi kayıtlarının kullanımda olduğunu göstermiyor. Orada alan adının “CloudDNS” sekmesini açın, kayıtları bir kez kaydedin ve yeniden deneyin."))
+	errNetcupPart = core.Unavailable("list_incomplete", core.T(
+		"netcup showed only a part of its list, so nothing was changed. Please try again in a moment.",
+		"netcup listesinin yalnızca bir bölümünü gösterdi, bu yüzden hiçbir şey değiştirilmedi. Lütfen birazdan yeniden deneyin."))
 )
 
 type netcupBook struct{ *wire }
@@ -78,10 +81,13 @@ func netcupAll[T any](ctx context.Context, n netcupBook, path string, q url.Valu
 		}
 		var a struct {
 			Result []T
-			Meta   struct{ Pagination struct{ LastPage int } }
+			Meta   struct{ Pagination struct{ Page, LastPage int } }
 		}
 		if err := n.do(ctx, "GET", path, q, nil, &a); err != nil {
 			return nil, err
+		}
+		if page > 1 && a.Meta.Pagination.Page != page { // the same part again
+			return nil, errNetcupPart
 		}
 		all = append(all, a.Result...)
 		if len(a.Result) == 0 || page >= a.Meta.Pagination.LastPage {
@@ -128,9 +134,17 @@ type netcupRecord struct {
 	Immutable bool   `json:"immutable,omitempty"`
 }
 
+// at is the full name. A name there is always meant inside the domain, even when it looks like a whole one.
+func (x netcupRecord) at(zone string) string {
+	if x.Name == "@" {
+		return zone
+	}
+	return strings.ToLower(x.Name) + "." + zone
+}
+
 // ours puts a record into our words. The id keeps the value as netcup wrote it.
 func (x netcupRecord) ours(zone string) record {
-	r := record{Type: x.Type, Name: full(zone, x.Name), Value: x.RData, id: x.RData}
+	r := record{Type: x.Type, Name: x.at(zone), Value: x.RData, id: x.RData}
 	if x.TTL != nil {
 		r.TTL = *x.TTL
 	}
@@ -159,7 +173,7 @@ func netcupWrite(r record) string {
 	case r.id != "":
 		return r.id
 	case r.Type == "CNAME":
-		return strings.TrimSuffix(r.Value, ".") + "."
+		return strings.ToLower(strings.TrimSuffix(r.Value, ".")) + "." // netcup asks for small letters
 	case r.Type == "TXT" && (r.Value == "" || strings.ContainsAny(r.Value, " \t\";()\\@$")):
 		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(r.Value) + `"`
 	}
@@ -197,7 +211,7 @@ func (n netcupBook) read(ctx context.Context, zone, name string) (path string, o
 	}
 	lines, err := netcupAll[netcupRecord](ctx, n, path+"/dns/revision/"+url.PathEscape(live.Identifier)+"/record", url.Values{})
 	for _, l := range lines {
-		if strings.EqualFold(full(zone, l.Name), name) && slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, l.Type) {
+		if strings.EqualFold(l.at(zone), name) && slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, l.Type) {
 			out = append(out, l)
 		}
 	}

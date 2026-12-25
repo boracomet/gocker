@@ -65,7 +65,7 @@ func (z *netcupReplicaZone) live() []netcupReplicaLine {
 }
 
 func newNetcup(*testing.T) *netcupReplica {
-	r := &netcupReplica{token: "nc-good-key", page: 2}
+	r := &netcupReplica{token: "ncGoodKey1", page: 2}
 	for i, name := range []string{"old.example", "example.net", "example.com", "shop.example.com", "example.org"} {
 		z := &netcupReplicaZone{id: 700 + i, name: name, managed: i > 0}
 		z.commit([]netcupReplicaLine{{Name: "@", Type: "A", RData: "192.0.2.1", TTL: 300}}) // how it once was
@@ -138,7 +138,7 @@ func (r *netcupReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if q.Header.Get("Authorization") != "Bearer "+r.token {
-		netcupAnswer(w, 400, "authenticationError", "Authentication failed.", nil, nil)
+		netcupAnswer(w, 400, "authenticationError", "Authentication token is not valid or has expired.", nil, nil)
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(q.URL.Path, "/v1/domain"), "/")
@@ -164,7 +164,7 @@ func (r *netcupReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	case len(parts) == 6 && strings.HasPrefix(what, "GET dns/revision/") && parts[5] == "record":
 		for _, v := range z.revisions {
 			if v.ID == parts[4] {
-				netcupList(w, q, 1000, v.records)
+				netcupList(w, q, r.page, v.records)
 				return
 			}
 		}
@@ -207,6 +207,9 @@ func (r *netcupReplica) changeset(z *netcupReplicaZone, q *http.Request) (int, s
 	for _, l := range slices.Concat(in.Create, in.Delete) {
 		if l.Name == nil || l.Type == nil || l.RData == nil || l.TTL == nil || *l.TTL < 1 {
 			return 400, "a record needs name, type, rdata and ttl"
+		}
+		if *l.Name != strings.ToLower(*l.Name) || *l.Type != "TXT" && *l.RData != strings.ToLower(*l.RData) {
+			return 422, "small letters only"
 		}
 		ip, err := netip.ParseAddr(*l.RData)
 		if *l.Type == "A" && (err != nil || !ip.Is4()) || *l.Type == "AAAA" && (err != nil || !ip.Is6()) {
@@ -251,7 +254,7 @@ func netcupPresent(kind, v string) string {
 	return v
 }
 
-var netcupTrial = namesTrial{kind: netcupKind, good: key{"token": "nc-good-key"}, wrong: key{"token": "nc-wrong-key"},
+var netcupTrial = namesTrial{kind: netcupKind, good: key{"token": "ncGoodKey1"}, wrong: key{"token": "ncWrongKey1"},
 	serve: func(t *testing.T) namesReplica { return newNetcup(t) }}
 
 func TestNetcupNames(t *testing.T) { netcupTrial.run(t) }
@@ -287,6 +290,7 @@ func TestNetcupSendsOneLine(t *testing.T) {
 		{Type: "A", Name: "www.example.com", Value: "198.51.100.7", TTL: 300}, // beside one that is remembered for longer
 		{Type: "A", Name: "*.a.b.example.com", Value: "198.51.100.7", TTL: 300},
 		{Type: "TXT", Name: "t.example.com", Value: `say "hi" twice`, TTL: 60},
+		{Type: "CNAME", Name: "blog.example.com", Value: "Shop.Example.org", TTL: 300},
 		{Type: "AAAA", Name: "six.example.com", Value: "2001:DB8:0::7", TTL: 300},
 	} {
 		for range 2 { // the second time there is nothing left to do
@@ -306,6 +310,7 @@ func TestNetcupSendsOneLine(t *testing.T) {
 	want = append(want, one("www A 198.51.100.7 7200")...)
 	want = append(want, one("*.a.b A 198.51.100.7 300")...)
 	want = append(want, one(`t TXT "say \"hi\" twice" 60`)...)
+	want = append(want, one("blog CNAME shop.example.org. 300")...)
 	want = append(want, "six AAAA 2001:db8::7 300", "six AAAA 2001:0db8:0000:0000:0000:0000:0000:0007 300")
 	if !slices.Equal(r.sent, want) {
 		t.Errorf("sent\n%s\nwant\n%s", strings.Join(r.sent, "\n"), strings.Join(want, "\n"))
@@ -346,6 +351,53 @@ func TestNetcupWithoutRecordsInUse(t *testing.T) {
 	err := b.add(t.Context(), "example.com", record{Type: "A", Name: "a.example.com", Value: "198.51.100.7", TTL: 300})
 	var told *core.Error
 	if !errors.As(err, &told) || told.Code != "domain_not_ready" || len(z.revisions) != 1 {
+		t.Errorf("%v", err)
+	}
+}
+
+// A name there is always meant inside the domain: who typed the whole name got shop.example.com.example.com, and that
+// is another record than shop.example.com.
+func TestNetcupWholeNameInsideTheDomain(t *testing.T) {
+	b, h := netcupTrial.open(t, netcupTrial.good, nil)
+	r, ctx, zone := h.(*netcupReplica), t.Context(), "example.com"
+	z := r.zone(zone)
+	z.commit(append(slices.Clone(z.live()), netcupReplicaLine{Name: "example.com", Type: "A", RData: "198.51.100.7", TTL: 300},
+		netcupReplicaLine{Name: "shop.example.com", Type: "A", RData: "198.51.100.7", TTL: 300}))
+	others := r.lines(zone)
+	for _, name := range []string{"example.com", "shop.example.com"} {
+		x := record{Type: "A", Name: name, Value: "198.51.100.7", TTL: 300}
+		if err := b.drop(ctx, zone, x); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.lines(zone); !slices.Equal(got, others) {
+			t.Fatalf("%s: a record of somebody else is gone: %v", name, got)
+		}
+		if err := b.add(ctx, zone, x); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.lines(zone); len(got) != len(others)+1 {
+			t.Errorf("%s was not made: %v", name, got)
+		}
+		if err := b.drop(ctx, zone, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The description names no page for the list of records. When netcup shows the first one again and again, a record must
+// not count as gone.
+func TestNetcupHalfAList(t *testing.T) {
+	b, h := netcupTrial.open(t, netcupTrial.good, func(real http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if strings.HasSuffix(q.URL.Path, "/record") {
+				q.URL.RawQuery = ""
+			}
+			real.ServeHTTP(w, q)
+		})
+	})
+	err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "www.example.com", Value: "203.0.113.9"})
+	var told *core.Error
+	if !errors.As(err, &told) || told.Code != "list_incomplete" || len(h.lines("example.com")) != len(before) {
 		t.Errorf("%v", err)
 	}
 }
