@@ -3,9 +3,6 @@ package rent
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -441,7 +438,7 @@ func (b *route53) once(ctx context.Context, method, path string, q url.Values, b
 	if body != "" {
 		r.Header.Set("Content-Type", "text/xml")
 	}
-	route53Sign(r, body, b.id, b.secret, "route53", time.Now())
+	awsSign(r, []byte(body), "route53", "us-east-1", b.id, b.secret, time.Now())
 	res, err := b.http.Do(r)
 	if err != nil {
 		return errAway(b.name).With(withoutAddress(err))
@@ -494,24 +491,4 @@ func route53Means(_ int, code, said string) *core.Error {
 		return errKey(route53Name)
 	}
 	return nil
-}
-
-// route53Sign adds the signature of version 4 (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
-func route53Sign(r *http.Request, body, id, secret, service string, now time.Time) {
-	at := now.UTC().Format("20060102T150405Z")
-	scope := at[:8] + "/us-east-1/" + service + "/aws4_request"
-	r.Header.Set("X-Amz-Date", at)
-	headers, signed := "host:"+r.URL.Host+"\nx-amz-date:"+at+"\n", "host;x-amz-date"
-	if t := r.Header.Get("Content-Type"); t != "" {
-		headers, signed = "content-type:"+t+"\n"+headers, "content-type;"+signed
-	}
-	hash := func(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
-	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, headers, signed, hash(body)}, "\n")
-	key := []byte("AWS4" + secret)
-	for _, part := range append(strings.Split(scope, "/"), "AWS4-HMAC-SHA256\n"+at+"\n"+scope+"\n"+hash(canonical)) {
-		m := hmac.New(sha256.New, key)
-		m.Write([]byte(part))
-		key = m.Sum(nil)
-	}
-	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+id+"/"+scope+", SignedHeaders="+signed+", Signature="+hex.EncodeToString(key))
 }

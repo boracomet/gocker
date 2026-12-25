@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -366,14 +365,6 @@ func TestRoute53Names(t *testing.T) {
 }
 
 // The first example of the test suite for signature version 4 that Amazon publishes ("get-vanilla").
-func TestRoute53Sign(t *testing.T) {
-	r, _ := http.NewRequest("GET", "https://example.amazonaws.com/", nil)
-	route53Sign(r, "", "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "service", time.Date(2015, 8, 30, 12, 36, 0, 0, time.UTC))
-	if got := r.Header.Get("Authorization"); !strings.HasSuffix(got, "Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31") {
-		t.Error(got)
-	}
-}
-
 func TestRoute53KeepsWhatOthersWrote(t *testing.T) {
 	theirs := route53Read(`<ResourceRecordSet><Name>api.example.com</Name><Type>A</Type><TTL>77</TTL><ResourceRecords><ResourceRecord><Value>192.0.2.1</Value></ResourceRecord><ResourceRecord><Value>192.0.2.2</Value></ResourceRecord></ResourceRecords><HealthCheckId>h-1</HealthCheckId><NewThing><A>1</A></NewThing></ResourceRecordSet>`)
 	texts := route53Plainly("_acme-challenge.example.com", "TXT", "900", `"one \"two\" \351" "three \\ &amp;"`)
