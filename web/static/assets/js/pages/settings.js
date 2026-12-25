@@ -7,7 +7,6 @@ import { state, can, reloadMe, roleName, signOut } from '../main.js';
 import { engineBox } from '../engine.js';
 import { portProblems } from '../parts.js';
 import { passwordField } from './gate.js';
-import cloudflare from './cloudflare.js';
 import { addressCard, newAddress } from './address.js';
 import logTargets from './logtargets.js';
 import assistants, { keyList, levels, lives, rights } from './assistants.js';
@@ -19,9 +18,9 @@ import { possible, elsewhere, create, use } from '../passkey.js';
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
 
 export default async function settings({ params, signal, refresh }) {
-  const tab = params.tab || 'profile', panel = can('settings.manage');
-  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], ['assistants', t('Connect Claude', "Claude'u bağla"), '#/settings/assistants'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['variables', t('Shared variables', 'Ortak değişkenler'), '#/settings/variables'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries'], panel && ['cloudflare', 'Cloudflare', '#/settings/cloudflare'], panel && ['logs', t('Logs and numbers', 'Günlükler ve ölçümler'), '#/settings/logs']], tab, t('Settings', 'Ayarlar')),
-    await ({ profile, sessions, assistants: () => assistants({ signal, refresh }), panel: panelTab, variables, registries, cloudflare: () => cloudflare({ signal, refresh }), logs: () => logTargets({ signal, refresh }) }[tab] || profile)()];
+  const tab = params.tab === 'cloudflare' ? 'domains' : params.tab || 'profile', panel = can('settings.manage');
+  return [head(t('Settings', 'Ayarlar')), tabs([['profile', t('My account', 'Hesabım'), '#/settings/profile'], ['sessions', t('Devices and keys', 'Oturumlar ve anahtarlar'), '#/settings/sessions'], ['assistants', t('Connect Claude', "Claude'u bağla"), '#/settings/assistants'], panel && ['panel', t('Panel', 'Panel'), '#/settings/panel'], panel && ['variables', t('Shared variables', 'Ortak değişkenler'), '#/settings/variables'], panel && ['registries', t('Private images', 'Özel imajlar'), '#/settings/registries'], panel && ['domains', t('Domains', 'Alan adları'), '#/settings/domains'], panel && ['logs', t('Logs and numbers', 'Günlükler ve ölçümler'), '#/settings/logs']], tab, t('Settings', 'Ayarlar')),
+    await ({ profile, sessions, assistants: () => assistants({ signal, refresh }), panel: panelTab, variables, registries, domains: async () => (await import('./domains.js')).default({ signal, refresh }), logs: () => logTargets({ signal, refresh }) }[tab] || profile)()];
 
   // Variables that several apps use, such as the address of a mail server.
   async function variables() {

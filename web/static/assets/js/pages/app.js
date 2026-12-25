@@ -17,6 +17,7 @@ import { appFileCard, fromFile, keepFromFile } from './appfile.js';
 import { allProjects, environmentField, givenList } from './projects.js';
 import { copyCard, copyNote } from './copy.js';
 import { lead } from './cloudflare.js';
+import { ways } from './address.js';
 import { guardCard, noticeCard } from './visitors.js';
 import { hurried, releaseCard, waitingNote } from './release.js';
 import { previewNote, previewsCard } from './previews.js';
@@ -286,25 +287,21 @@ export default async function app({ params, signal, refresh }) {
       to = h('div', { class: 'cols' }, field('service', t('Leads to the service', 'Götürdüğü servis'), { value: a.compose.service || items[0]?.service || '', ...(known ? { options: items.map((p) => [p.service, p.service]), onchange: (e) => choose(e.target.value) } : { mono: true }) }), port);
       if (known && !a.compose.service) choose(items[0].service);
     }
-    // With Cloudflare connected, a name under one of its domains needs no visit to the domain provider.
+    // A name under a domain whose account is connected needs no visit to the domain provider.
     async function adding() {
-      const { zones, recordIps } = await get(`/apps/${id}/domains`, { signal }).catch(() => ({ zones: [] })), reachable = recordIps?.length > 0;
+      const names = await get(`/apps/${id}/domains`, { signal }).catch(() => ({ zones: [] })), { zones, recordIps } = names, reachable = recordIps?.length > 0;
       const byHand = far ? t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the address of the server {0} ({1}). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına {0} sunucusunun adresini yazın ({1}). Sonra alan adını buraya yazın.', a.serverName, far) : t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the public IP address of this machine (numbers like 203.0.113.10, your server provider shows them). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin dış IP adresini yazın (203.0.113.10 gibi sayılar, sunucu sağlayıcınız gösterir). Sonra alan adını buraya yazın.');
       const own = check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, [t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet. ', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir. '), certTerms()]);
       const host = field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: zones.length ? 'blog.' + zones[0] : 'blog.example.com', help: zones.length ? ' ' : byHand, oninput: () => show() }), text = host.querySelector('.help');
-      const via = zones.length > 0 && h('fieldset', { class: 'bare', hidden: true }, choices('via', t('How visitors get here', 'Ziyaretçiler nasıl gelsin'), [
-        { value: 'record', icon: 'globe', title: t('Directly', 'Doğrudan'), disabled: !reachable, text: reachable ? t('Gocker creates the DNS record: {0}.', 'DNS kaydını Gocker oluşturur: {0}.', recordIps.join(', ')) : t('Not possible: this machine has no public address of its own.', 'Olmaz: bu makinenin kendine ait bir dış adresi yok.') },
-        { value: 'tunnel', icon: 'cloud', title: t('Through the permanent tunnel', 'Kalıcı tünelle'), text: t('Also from home, without an open port. Cloudflare passes the visitors on and can read what they send.', 'Evden de olur, açık port gerekmez. Ziyaretçileri Cloudflare iletir ve gönderdiklerini okuyabilir.') },
-        { value: '', icon: 'note', title: t('I set the record myself', 'Kaydı kendim ekleyeceğim') }], reachable ? 'record' : 'tunnel', (v) => show(v)));
-      const show = (v) => {
+      const via = ways(names, 'record', { disabled: !reachable, text: reachable ? t('Gocker creates the DNS record: {0}.', 'DNS kaydını Gocker oluşturur: {0}.', recordIps.join(', ')) : t('Not possible: this machine has no public address of its own.', 'Olmaz: bu makinenin kendine ait bir dış adresi yok.') }, () => show());
+      const show = () => {
         if (!via) return;
-        const name = host.querySelector('input').value.trim().toLowerCase(), covered = zones.some((z) => name === z || name.endsWith('.' + z)), way = v ?? via.querySelector('[name=via]').value;
-        via.hidden = via.disabled = !covered;
-        own.hidden = covered && way === 'tunnel';
-        text.textContent = covered && way ? '' : !name ? t('Under one of your domains at Cloudflare ({0}) Gocker does the rest by itself.', 'Cloudflare’deki alan adlarınızdan birinin altında ({0}) gerisini Gocker kendisi yapar.', zones.join(', ')) : byHand;
+        const name = host.querySelector('input').value.trim().toLowerCase(), way = via.under(name);
+        own.hidden = way === 'tunnel';
+        text.textContent = way ? '' : !name ? t('Under one of your connected domains ({0}) Gocker does the rest by itself.', 'Bağlı alan adlarınızdan birinin altında ({0}) gerisini Gocker kendisi yapar.', zones.slice(0, 5).join(', ') + (zones.length > 5 ? ', …' : '')) : byHand;
       };
       show();
-      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.')), via, own, to);
+      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.')), via?.box, own, to);
     }
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again

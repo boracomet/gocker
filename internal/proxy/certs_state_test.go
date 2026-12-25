@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -378,6 +379,40 @@ func TestDamagedFilesAreReplaced(t *testing.T) {
 	if b.files.cert("a.example.com", b.clock) != nil {
 		t.Error("the certificate of another name was accepted")
 	}
+}
+
+// Some companies publish a record only after many minutes. The other names do not wait for that.
+func TestASlowRecordHoldsUpNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t, "*.slow.example.com", "a.example.com")
+		b.byDNS = func(host string) bool { return host == "*.slow.example.com" }
+		quick := b.issue
+		b.issue = func(ctx context.Context, host string) ([]byte, error) {
+			if !b.byDNS(host) {
+				return quick(ctx, host)
+			}
+			b.tries.Add(1)
+			select {
+			case <-time.After(20 * time.Minute):
+				return quick(ctx, host)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		begin := time.Now()
+		b.round(t.Context())
+		if b.files.cert("a.example.com", b.clock) == nil || time.Since(begin) > 6*time.Minute {
+			t.Error("the other name waited", time.Since(begin))
+		}
+		begin = time.Now()
+		if b.round(t.Context()); time.Since(begin) != 0 || b.tries.Load() != 2 {
+			t.Error("the next round waits for it again", time.Since(begin), b.tries.Load())
+		}
+		b.busy.Wait()
+		if b.files.cert("*.slow.example.com", b.clock) == nil {
+			t.Error("the slow one was given up", b.news.String())
+		}
+	})
 }
 
 func TestStoppingIsNoFailure(t *testing.T) {

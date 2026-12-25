@@ -354,7 +354,7 @@ func (s *Service) watch(ctx context.Context, r *running) {
 			s.mu.Unlock()
 			if late {
 				s.o.Store.SetTold(ctx, "tunnel "+r.id, true)
-				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteDown, Severity: core.SeverityCritical, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
+				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteDown, Severity: core.SeverityCritical, Link: "/settings/domains", Key: "tunnel " + r.id,
 					Title: core.T("The Cloudflare tunnel is down", "Cloudflare tüneli kapalı"),
 					Body:  core.Join(" ", core.T("Visitors who come through it cannot reach your apps.", "Tünelden gelen ziyaretçiler uygulamalarınıza ulaşamıyor."), why)})
 			}
@@ -368,7 +368,7 @@ func (s *Service) watch(ctx context.Context, r *running) {
 			r.told = false
 			go func() {
 				s.o.Store.SetTold(ctx, "tunnel "+r.id, false)
-				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteUp, Severity: core.SeverityInfo, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
+				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteUp, Severity: core.SeverityInfo, Link: "/settings/domains", Key: "tunnel " + r.id,
 					Title: core.T("The Cloudflare tunnel is open again", "Cloudflare tüneli yeniden açık")})
 			}()
 		}

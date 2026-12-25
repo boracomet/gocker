@@ -71,10 +71,15 @@ type fakeDNS struct {
 	made  []string
 	gone  int
 	asked int
+	time  time.Duration // it gets, 0 = as long as the whole try
 }
 
 func (f *fakeDNS) Covers(host string) bool { return strings.HasSuffix(host, f.zone) }
-func (f *fakeDNS) Prove(_ context.Context, host, text string) (func(), error) {
+func (f *fakeDNS) Prove(ctx context.Context, host, text string) (func(), error) {
+	f.time = 0
+	if end, ok := ctx.Deadline(); ok {
+		f.time = time.Until(end)
+	}
 	if f.asked++; f.fail != nil {
 		return nil, f.fail
 	}
@@ -99,10 +104,16 @@ func TestProvenByRecord(t *testing.T) {
 	if _, err := i.issue(t.Context(), "b.example.com"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) {
 		t.Error(err, ca.checks)
 	}
+	if dns.time <= 5*time.Minute || dns.time > patientFor {
+		t.Error("a name with another way waits", dns.time)
+	}
 	// Nobody can reach a private name from outside, so nothing else is tried for it.
 	private, ca.checks = "panel.example.com", nil
 	if _, err := i.issue(t.Context(), private); err == nil || len(ca.checks) != 0 {
 		t.Error(err, ca.checks)
+	}
+	if dns.time != 0 {
+		t.Error("a name without another way waits only", dns.time)
 	}
 	if _, err := i.issue(t.Context(), "c.example.org"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) || dns.asked != 3 {
 		t.Error("a name of somebody else:", err, ca.checks, dns.asked)

@@ -17,6 +17,8 @@ import (
 type fakeNamer struct {
 	mu       sync.Mutex
 	everyone bool
+	more     []string // domains at a company without a tunnel
+	shared   []string // those of them that are for everybody
 	fail     error
 	at       map[string]string
 	open     bool
@@ -24,14 +26,14 @@ type fakeNamer struct {
 	woken    int
 }
 
-func (f *fakeNamer) Zones() []string { return []string{"example.com"} }
+func (f *fakeNamer) Zones() []string { return append([]string{"example.com"}, f.more...) }
 func (f *fakeNamer) Everyone() []string {
 	if f.everyone {
-		return f.Zones()
+		return append([]string{"example.com"}, f.shared...)
 	}
-	return nil
+	return f.shared
 }
-func (f *fakeNamer) Tunnels() []string { return f.Zones() }
+func (f *fakeNamer) Tunnels() []string { return []string{"example.com"} }
 func (f *fakeNamer) set(host, to string, replace bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -157,6 +159,50 @@ func TestWhoMayMakeNames(t *testing.T) {
 	b.o.Names.(*fakeNamer).everyone = true
 	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel, "a.example.com") != nil {
 		t.Error("the switch does nothing")
+	}
+}
+
+// Every account decides for itself who may use its domains, and a name belongs to the longest domain.
+func TestDomainsOfSeveralAccounts(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{}, more: []string{"example.org", "shop.example.org", "example.net"}, shared: []string{"example.org"}}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	admin, dev := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}, &core.Principal{UserID: "d"}
+	for _, c := range []struct {
+		who       *core.Principal
+		via, host string
+		want      string
+	}{
+		{dev, core.ViaRecord, "a.example.org", ""}, {dev, core.ViaRecord, " https://A.Example.org/ ", ""}, {dev, core.ViaRecord, "*.example.org", ""},
+		{dev, core.ViaRecord, "a.shop.example.org", "domain_not_shared"}, {dev, core.ViaRecord, "a.example.com", "domain_not_shared"},
+		{dev, core.ViaRecord, "a.example.edu", "domain_not_connected"}, {dev, core.ViaRecord, "", "missing_host"},
+		{dev, core.ViaTunnel, "a.example.org", "no_tunnel"}, {admin, core.ViaTunnel, "a.example.net", "no_tunnel"},
+		{admin, core.ViaRecord, "a.shop.example.org", ""}, {admin, core.ViaTunnel, "a.example.com", ""},
+	} {
+		code := ""
+		if e := (*core.Error)(nil); errors.As(w.mayLead(c.who, c.via, c.host), &e) {
+			code = e.Code
+		}
+		if code != c.want {
+			t.Errorf("%s %s %s: %q, want %q", c.who.UserID, c.via, c.host, code, c.want)
+		}
+	}
+	app := w.addApp(nil, nil, nil)
+	w.live(app.ID)
+	out := w.ok("owner", "GET", "/apps/"+app.ID+"/domains", "")
+	if got := fmt.Sprint(out["zones"], out["tunnels"], out["recordIps"]); got != "[example.com example.org shop.example.org example.net] [example.com] [203.0.113.7]" {
+		t.Error(got)
+	}
+	w.ok("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"a.example.org","via":"record"}`)
+	if n.all() != "map[a.example.org:203.0.113.7]" {
+		t.Error(n.all())
+	}
+	if _, code, _ := w.call("owner", "PUT", "/address", `{"host":"example.org","via":"tunnel"}`); code != "no_tunnel" {
+		t.Error(code)
+	}
+	w.ok("owner", "PUT", "/address", `{"host":"apps.example.org","via":"record"}`)
+	if got := fmt.Sprint(w.ok("owner", "GET", "/address", "")["tunnels"]); got != "[example.com]" {
+		t.Error(got)
 	}
 }
 
