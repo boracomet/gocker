@@ -432,7 +432,12 @@ func (d *desk) open() {
 	d.route()
 	ctx, cancel := context.WithCancel(context.Background())
 	done, s := make(chan struct{}), d.s
-	go func() { defer close(done); s.Run(ctx) }()
+	// As Run does it, but the look for orders from before is over when a test begins. Otherwise it can take a new order for
+	// one of them, and then the company is asked once more whether the server is there.
+	for s.resume(ctx) != nil {
+		time.Sleep(time.Millisecond)
+	}
+	go func() { defer close(done); defer s.Close(); <-ctx.Done() }()
 	d.end = func() { cancel(); <-done }
 }
 
