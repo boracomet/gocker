@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -19,29 +20,42 @@ func (s *Service) Aside(ctx context.Context, app core.App) (server string, all b
 		return "", false
 	}
 	ds, err := s.st.Domains(ctx, app.ID)
-	if err != nil {
+	paths, perr := s.st.Paths(ctx, app.ID)
+	if err != nil || perr != nil {
 		return "", false
 	}
-	straight := func(d core.Domain) bool { return s.straight(app, d) }
+	ds = append(ds, slices.DeleteFunc(paths, func(d core.Domain) bool { return d.AppID != app.ID })...)
+	straight := func(d core.Domain) bool { return s.goesAside(ctx, d) }
 	if !slices.ContainsFunc(ds, straight) {
 		return "", false
 	}
 	return s.serverName(app.ServerID), !slices.ContainsFunc(ds, func(d core.Domain) bool { return !straight(d) })
 }
 
+// goesAside tells whether visitors of a name or path go to a server. For a path that is up to the app with the name.
+func (s *Service) goesAside(ctx context.Context, d core.Domain) bool {
+	root, err := s.st.App(ctx, cmp.Or(d.Of, d.AppID))
+	return err == nil && s.straight(root, d)
+}
+
 // Refuses tells whether a server turns everybody away from a name with this status, because its owner wants that: the
 // app is guarded or closed for work. It is false for names whose visitors come here; there the panel has a pass.
-func (s *Service) Refuses(ctx context.Context, host string, status int) bool {
+func (s *Service) Refuses(ctx context.Context, host, path string, status int) bool {
 	ds, err := s.st.Domains(ctx, "")
-	if err != nil {
+	paths, perr := s.st.Paths(ctx, "")
+	if err != nil || perr != nil {
 		return false
 	}
-	i := slices.IndexFunc(ds, func(d core.Domain) bool { return strings.EqualFold(d.Host, host) })
+	slices.SortStableFunc(paths, func(a, b core.Domain) int { return len(b.Path) - len(a.Path) })
+	ds = append(paths, ds...) // the longest path wins, and the name itself comes last
+	i := slices.IndexFunc(ds, func(d core.Domain) bool {
+		return strings.EqualFold(d.Host, host) && (d.Path == "" || strings.HasPrefix(path+"/", d.Path+"/"))
+	})
 	if i < 0 {
 		return false
 	}
 	app, err := s.st.App(ctx, ds[i].AppID)
-	if err != nil || !s.straight(app, ds[i]) {
+	if err != nil || !s.goesAside(ctx, ds[i]) {
 		return false
 	}
 	switch status {

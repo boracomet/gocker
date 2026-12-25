@@ -318,7 +318,7 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
-		if isGRPC(r) {
+		if isGRPC(r) && r.ContentLength < 0 { // a call says no length
 			body.stall = quietCall
 		}
 		r.Body = body

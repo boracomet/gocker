@@ -60,6 +60,9 @@ func (s *Service) morePorts(ctx context.Context, app core.App) ([]string, error)
 // answersAt is where an app answers for an opening right now.
 func answersAt(app core.App, o core.AppPort, to target) []string {
 	key := extraPort(app, o)
+	if own := strconv.Itoa(insidePort(app, o)) + "/" + o.Proto; key == "" && to.ports[own] != "" {
+		key = own // the app's port was changed to this one after its container began
+	}
 	if key == "" {
 		return to.everywhere(app)
 	}
@@ -79,6 +82,12 @@ func (s *Service) openGates(ctx context.Context) error {
 		return err
 	}
 	out := make([]core.Opening, 0, len(all))
+	var guards map[string]core.Guard
+	if len(all) > 0 {
+		if guards, err = s.st.Guards(ctx, ""); err != nil {
+			return err
+		}
+	}
 	targets := s.snapshotTargets()
 	for _, o := range all {
 		app, err := s.st.App(ctx, o.AppID)
@@ -90,7 +99,7 @@ func (s *Service) openGates(ctx context.Context) error {
 			slog.Error("a port stays closed, its addresses cannot be read", "port", o.Port, "err", err)
 			continue
 		}
-		out = append(out, core.Opening{ID: o.ID, AppID: app.ID, AppName: app.Name, Port: o.Port, Proto: o.Proto, From: from, Targets: answersAt(app, o, targets[app.ID])})
+		out = append(out, core.Opening{ID: o.ID, AppID: app.ID, AppName: app.Name, Port: o.Port, Proto: o.Proto, From: from, Blocked: guards[app.ID].Blocked, Targets: answersAt(app, o, targets[app.ID])})
 	}
 	s.o.Gates.Open(out)
 	return nil
@@ -136,7 +145,11 @@ func (s *Service) listOpenings(c *gin.Context) {
 	}
 	to, items := s.snapshotTargets()[app.ID], make([]openingView, 0, len(all))
 	for _, o := range all {
-		items = append(items, s.openingView(app, o, to))
+		v := s.openingView(app, o, to)
+		if len(o.From) > 0 && p.LevelOn(app) < core.LevelManage { // as with the pages of the app
+			v.From, v.Who = []string{}, core.Tf("Only certain addresses can use port %d.", "%d numaralı portu yalnızca belirli adresler kullanabilir.", o.Port)
+		}
+		items = append(items, v)
 	}
 	out := gin.H{"items": items, "addresses": []string{}, "database": s.isDatabase(app), "mayOpen": p.Can(core.CapNetwork) && p.LevelOn(app) >= core.LevelManage && s.o.Gates != nil}
 	if len(items) > 0 && s.o.PublicIPs != nil {

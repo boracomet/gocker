@@ -3,6 +3,7 @@ package deploy
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -144,7 +145,9 @@ func (s *Service) pathsOf(ctx context.Context, p *core.Principal, app core.App) 
 	for _, d := range all {
 		if d.AppID == app.ID {
 			root, err := s.st.App(ctx, d.Of)
-			if err != nil {
+			if errors.Is(err, core.ErrNotFound) {
+				continue // deleted just now, and the path with it
+			} else if err != nil {
 				return nil, nil, err
 			}
 			own = append(own, s.pathFor(p, root, app, d))

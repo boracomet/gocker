@@ -77,7 +77,9 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 				continue
 			}
 			root, err := s.st.App(ctx, d.Of)
-			if err != nil {
+			if errors.Is(err, core.ErrNotFound) {
+				continue // deleted just now, and the path with it
+			} else if err != nil {
 				return nil, err
 			}
 			d = s.pathFor(p, root, a, d)

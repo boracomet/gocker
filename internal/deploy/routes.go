@@ -216,5 +216,12 @@ func (s *Service) hostOf(ctx context.Context, app core.App) string {
 			return star
 		}
 	}
+	if ds, err := s.st.Paths(ctx, app.ID); err == nil {
+		for _, d := range ds {
+			if d.AppID == app.ID && d.Service == "" && !core.IsStar(d.Host) {
+				return d.Host
+			}
+		}
+	}
 	return app.Slug + ".localhost"
 }

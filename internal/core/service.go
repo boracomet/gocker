@@ -263,6 +263,7 @@ type Opening struct {
 	Port    int
 	Proto   string         // TCP or UDP
 	From    []netip.Prefix // who may use it, empty = everybody
+	Blocked []netip.Prefix // who may not in any case, as for the pages of the app
 	Targets []string       // where the app answers, host:port; empty while it does not run
 }
 

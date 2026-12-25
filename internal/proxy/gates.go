@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -23,6 +24,7 @@ import (
 
 const (
 	quietTalk = 2 * time.Minute // UDP has no goodbye: after this long without a word it is over
+	lookAgain = time.Minute     // so often those who are in are asked about, while somebody is
 	largest   = 16 << 10        // bytes of one UDP message; what is longer gets lost, as it may on any way
 )
 
@@ -43,6 +45,7 @@ type gate struct {
 	udp      *net.UDPConn
 	trouble  core.Text
 	retry    *time.Timer
+	again    *time.Timer // nil while nobody is in
 	shut     bool
 	visitors map[net.Conn]netip.Addr
 	talks    map[netip.AddrPort]*talk
@@ -175,6 +178,9 @@ func (g *gate) close() {
 	if g.retry != nil {
 		g.retry.Stop()
 	}
+	if g.again != nil {
+		g.again.Stop()
+	}
 	if g.tcp != nil {
 		_ = g.tcp.Close()
 	}
@@ -208,7 +214,41 @@ func (g *gate) change(o core.Opening) {
 
 // named tells whether the opening is for this address. The lock is held.
 func (g *gate) named(a netip.Addr) bool {
-	return len(g.o.From) == 0 || core.Within(g.o.From, a)
+	return !core.Within(g.o.Blocked, a) && (len(g.o.From) == 0 || core.Within(g.o.From, a))
+}
+
+// welcome asks the firewall about somebody.
+func (g *gate) welcome(a netip.Addr, appID string) bool {
+	s := g.p.o.Shield
+	return s == nil || s.Knock(Caller{Addr: a.WithZone(""), Home: g.p.home(a), AppID: appID})
+}
+
+// watch asks about everybody who is in from time to time: a connection may last for days, and somebody shut out
+// meanwhile has to go. The lock is held.
+func (g *gate) watch() {
+	if g.again == nil && !g.shut && g.p.o.Shield != nil {
+		g.again = time.AfterFunc(lookAgain, g.lookAround)
+	}
+}
+
+func (g *gate) lookAround() {
+	g.mu.Lock()
+	appID, in := g.o.AppID, make(map[net.Conn]netip.Addr, len(g.visitors)+len(g.talks))
+	maps.Copy(in, g.visitors)
+	for from, t := range g.talks {
+		in[t.app] = from.Addr()
+	}
+	g.mu.Unlock()
+	for c, from := range in {
+		if !g.welcome(from, appID) {
+			_ = c.Close()
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.again = nil; len(in) > 0 {
+		g.watch()
+	}
 }
 
 // admits looks at somebody who arrives. The places where the app answers are none when he does not get in, else
@@ -221,10 +261,7 @@ func (g *gate) admits(a netip.Addr) (home netip.Addr, targets []string) {
 		return home, nil
 	}
 	home = g.p.home(a)
-	if s := g.p.o.Shield; s != nil && !s.Knock(Caller{Addr: a.WithZone(""), Home: home, AppID: o.AppID}) {
-		return home, nil
-	}
-	if !g.guests.enter(home) {
+	if !g.welcome(a, o.AppID) || !g.guests.enter(home) {
 		return home, nil
 	}
 	return home, order(o.Targets, home.String())
@@ -265,6 +302,7 @@ func (g *gate) lead(c *net.TCPConn) {
 		return
 	}
 	g.visitors[c] = from
+	g.watch()
 	g.mu.Unlock()
 	defer func() {
 		g.mu.Lock()
@@ -350,6 +388,7 @@ func (g *gate) talk(c *net.UDPConn, from netip.AddrPort) *talk {
 	}
 	t.last.Store(time.Now().UnixNano())
 	g.talks[from] = t
+	g.watch()
 	go func() {
 		g.answers(c, from, t)
 		_ = t.app.Close()

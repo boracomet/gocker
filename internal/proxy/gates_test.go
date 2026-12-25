@@ -115,9 +115,22 @@ func TestGateTCP(t *testing.T) {
 	o.From = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	p.Open([]core.Opening{o})
 	said(t, knock(t, "tcp", o.Port), "two:")
+	in = knock(t, "tcp", o.Port)
+	said(t, in, "two:")
+	p.gates.open["open_1"].lookAround()
+	_, _ = io.WriteString(in, "hello")
+	said(t, in, "hello") // nothing is wrong with him
 	g.away.Store(true)
 	shut("shut out by the firewall")
+	p.gates.open["open_1"].lookAround()
+	if _, err := io.ReadAll(in); isTimeout(err) {
+		t.Error("somebody who was shut out while he was in stays in")
+	}
 	g.away.Store(false)
+	o.Blocked = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	p.Open([]core.Opening{o})
+	shut("blocked for the app")
+	o.Blocked = nil
 	o.Targets = nil
 	p.Open([]core.Opening{o})
 	shut("the app does not run")

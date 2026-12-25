@@ -98,6 +98,16 @@ func TestOpenAPort(t *testing.T) {
 	if item(made, "item", "open") != false || !strings.Contains(item(made, "item", "problem", "en").(string), "Publish") || !strings.Contains(item(made, "item", "who", "en").(string), "Everybody") {
 		t.Errorf("%v", made)
 	}
+	w.ok("owner", "PATCH", "/apps/"+app.ID+"/guard", `{"blocked":["198.51.100.9"]}`)
+	if o := g.open[0]; len(o.Blocked) != 1 || o.Blocked[0].String() != "198.51.100.9/32" {
+		t.Errorf("whoever is blocked for the app: %v", o.Blocked)
+	}
+	w.people["guest"] = &core.Principal{UserID: "user_g", Grants: grants(core.GrantApp, app.ID, core.LevelView)}
+	for who, sees := range map[string]bool{"guest": false, "manager": true} {
+		if got := fmt.Sprint(w.ok(who, "GET", path, "")); strings.Contains(got, "10.0.0.0/8") != sees {
+			t.Errorf("%s sees who may use a port: %s", who, got)
+		}
+	}
 	w.live(app.ID)
 	if got := g.all(); !slices.Equal(got, []string{"2222/tcp [] [127.0.0.1:50000]", "5000/tcp [203.0.113.7/32 10.0.0.0/8] [" + w.good + "]", "5000/udp [] [127.0.0.1:50001]"}) {
 		t.Fatalf("after a new version: %v", got)
