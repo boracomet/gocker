@@ -26,6 +26,12 @@ func detectGo(s source) (Plan, bool) {
 	}
 	mod := s.read("go.mod")
 	pkg, others := goMainPackage(s)
+	if pkg == "" {
+		// go.mod alone is not a program: a Next.js project can carry Go handlers
+		// (package route under src/app/api) with nothing for "go build" to build.
+		// Let the other detectors have their turn.
+		return Plan{}, false
+	}
 	p := Plan{Lang: "go", Label: "Go", Port: 8080, BuildCmd: "go build -o bin/app " + pkg, RunCmd: "./bin/app"}
 	if len(others) > 0 {
 		p.Notes = append(p.Notes, severalNote(pkg, others))
@@ -66,6 +72,7 @@ func severalNote(chosen string, others []string) core.Text {
 }
 
 // goMainPackage finds the program: the top folder, or one under cmd/. others are programs it passed over.
+// pkg is "" when there is no program to build.
 func goMainPackage(s source) (pkg string, others []string) {
 	if s.hasMain(".") {
 		return ".", nil
@@ -81,7 +88,7 @@ func goMainPackage(s source) (pkg string, others []string) {
 		found = append([]string{"./cmd"}, found...)
 	}
 	if len(found) == 0 {
-		return ".", nil
+		return "", nil
 	}
 	best := 0
 	for _, want := range []string{"./cmd/server", "./cmd/web", "./cmd/api", "./cmd/app"} {

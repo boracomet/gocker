@@ -48,6 +48,8 @@ var projects = []struct {
 		docker: []string{`COPY ["go.mod","go.sum","./"]`, "RUN go mod download", "ENV CGO_ENABLED=0"}, host: "./bin/app"},
 	{name: "go in cmd, PORT wins over a literal", files: files{"go.mod": "module x\nrequire github.com/mattn/go-sqlite3 v1\n", "cmd/tool/main.go": "package main", "cmd/server/main.go": "package main\nvar p = os.Getenv(\"PORT\")\nvar _ = http.ListenAndServe(\":3333\", nil)"},
 		lang: "go", label: "Go", port: 8080, build: "go build -o bin/app ./cmd/server", run: "./bin/app", docker: []string{"ENV CGO_ENABLED=1"}, host: "./bin/app"},
+	{name: "next with go handlers but no go program", files: files{"go.mod": "module x\n", "go.sum": "", "internal/shared/shared.go": "package shared", "src/app/api/hello/route.go": "package route", "package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
+		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start", host: "npx next start -H 127.0.0.1"},
 	{name: "next", files: files{"package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
 		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start",
 		docker: []string{`COPY ["package.json","package-lock.json","./"]`, "RUN npm ci", "FROM node:24-slim"}, host: "npx next start -H 127.0.0.1"},
