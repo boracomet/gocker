@@ -215,7 +215,8 @@ func (i *Item) addDomain(host, path, service string, port int, secure bool) {
 		return
 	}
 	if path != "" && path != "/" {
-		i.note(core.Tf("%s led here only for the path %s. Here the whole name leads to the app.", "%s yalnızca %s yolu için buraya geliyordu. Burada adın tamamı uygulamaya gelir.", host, path))
+		i.note(core.Tf("%s led here only for the path %s. For now the whole name leads to the app. To change that, give the name to the other app and add it here again together with the path, under Addresses.",
+			"%s yalnızca %s yolu için buraya geliyordu. Şimdilik adın tamamı uygulamaya gelir. Değiştirmek için adı öteki uygulamaya verin, sonra burada Adresler sayfasından yoluyla birlikte yeniden ekleyin.", host, path))
 	}
 	if slices.ContainsFunc(i.Domains, func(d core.Domain) bool { return d.Host == host }) {
 		return

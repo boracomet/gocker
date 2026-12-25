@@ -47,6 +47,8 @@ func (o *oneApp) Domains(_ context.Context, id string) (out []core.Domain, _ err
 	return out, nil
 }
 
+func (o *oneApp) Paths(context.Context, string) ([]core.Domain, error) { return nil, nil }
+
 func (o *oneApp) put(a core.App) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

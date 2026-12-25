@@ -239,6 +239,10 @@ type Domain struct {
 	Status    string `json:"status"`  // pending, active, error
 	LastError string `json:"lastError"`
 	CreatedAt int64  `json:"createdAt"`
+
+	Path  string `json:"path"`  // only what lies below it, such as /api, leads to this app; "" = the whole name
+	Strip bool   `json:"strip"` // the app does not get to see Path
+	Of    string `json:"of"`    // with a Path: the app that the name itself leads to. Everything about the name comes from there
 }
 
 // Ways in which Gocker itself makes a name lead here.

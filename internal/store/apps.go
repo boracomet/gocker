@@ -403,6 +403,35 @@ func (s *Store) Domains(ctx context.Context, appID string) ([]core.Domain, error
 	return collect(rows, err, scanDomain)
 }
 
+// Paths returns the paths of names that lead to an app, and those of its own names that lead to others; all with "".
+func (s *Store) Paths(ctx context.Context, appID string) ([]core.Domain, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.app_id, d.host, d.https, d.status, d.last_error, p.created_at, p.service, p.port, d.via, p.path, p.strip, d.app_id
+		FROM domain_paths p JOIN domains d ON d.id = p.domain_id WHERE ?1 = '' OR p.app_id = ?1 OR d.app_id = ?1 ORDER BY p.created_at, p.id`, appID)
+	return collect(rows, err, func(r scanner) (d core.Domain, err error) {
+		err = r.Scan(&d.ID, &d.AppID, &d.Host, &d.HTTPS, &d.Status, &d.LastError, &d.CreatedAt, &d.Service, &d.Port, &d.Via, &d.Path, &d.Strip, &d.Of)
+		return d, err
+	})
+}
+
+// AddPath inserts one below the name domainID. A path that is already used gives an error IsUnique recognises.
+func (s *Store) AddPath(ctx context.Context, domainID string, d core.Domain) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO domain_paths (id, domain_id, app_id, path, strip, service, port, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+		d.ID, domainID, d.AppID, d.Path, d.Strip, d.Service, d.Port, d.CreatedAt)
+	return err
+}
+
+// DeletePath removes one. The app it leads to can do that, and the one that has the name.
+func (s *Store) DeletePath(ctx context.Context, appID, id string) error {
+	r, err := s.DB.ExecContext(ctx, `DELETE FROM domain_paths WHERE id=?1 AND (app_id=?2 OR domain_id IN (SELECT id FROM domains WHERE app_id=?2))`, id, appID)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 0 {
+		return NotFound(sql.ErrNoRows)
+	}
+	return nil
+}
+
 // AddDomain inserts a domain. A host that is already used gives an error IsUnique recognises.
 func (s *Store) AddDomain(ctx context.Context, d core.Domain) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO domains (`+domainCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`, d.ID, d.AppID, d.Host, d.HTTPS, d.Status, d.LastError, d.CreatedAt, d.Service, d.Port, d.Via)

@@ -312,6 +312,13 @@ CREATE TABLE certificates ( -- that people brought along for their names
   chain TEXT NOT NULL, key_enc TEXT NOT NULL,
   told INTEGER NOT NULL DEFAULT 0, -- what people heard about its end: 1 soon, 2 in the last week, 3 it has ended
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE domain_paths ( -- parts of a name that lead to another app than the name itself
+  id TEXT PRIMARY KEY, domain_id TEXT NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, strip INTEGER NOT NULL, -- strip: the app does not get to see the path
+  service TEXT NOT NULL, port INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (domain_id, path)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
