@@ -46,7 +46,13 @@ func inBlocks(network netip.Prefix, ip netip.Addr) bool {
 	return doors.Contains(ip) || own.Contains(ip)
 }
 
-func placeAddr(block netip.Prefix, place int) netip.Addr { return plus(block.Addr(), place) }
+// placeAddr is not valid without a block.
+func placeAddr(block netip.Prefix, place int) netip.Addr {
+	if !block.IsValid() {
+		return netip.Addr{}
+	}
+	return plus(block.Addr(), place)
+}
 
 func blockAddrs(block netip.Prefix) []netip.Addr {
 	out := make([]netip.Addr, maxPlaces)

@@ -54,6 +54,7 @@ type doorsSettings struct {
 // inside is an immutable snapshot of who may use the doors.
 type inside struct {
 	doorsSettings
+	ever    bool // the doors were switched on at some time
 	network netip.Prefix
 	block   netip.Prefix // not valid when there is no room for doors
 	devices map[netip.Addr]device
@@ -73,7 +74,7 @@ func (s *Service) savedDoors(ctx context.Context, t tunnelSettings, enabled bool
 	if in.network, err = netip.ParsePrefix(t.Network); err != nil {
 		return nil, nil, err
 	}
-	if found, err := s.o.Store.Setting(ctx, doorsKey, &in.doorsSettings); err != nil && !found {
+	if in.ever, err = s.o.Store.Setting(ctx, doorsKey, &in.doorsSettings); err != nil && !in.ever {
 		return nil, nil, err
 	} else if err != nil {
 		in.doorsSettings, damage = doorsSettings{}, err
@@ -598,12 +599,13 @@ func (s *Service) passed(ctx context.Context, o *opening, d device) {
 		}
 		b.noted[key] = now
 	}
+	addr := o.addr
 	b.mu.Unlock()
 	if known {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	s.o.Audit.Record(ctx, nil, "tunnel.door.use", "tunnel_door", o.id, map[string]any{"name": o.name, "device": d.name, "address": o.addr})
+	s.o.Audit.Record(ctx, nil, "tunnel.door.use", "tunnel_door", o.id, map[string]any{"name": o.name, "device": d.name, "address": addr})
 	if in := s.inside.Load(); d.knows == "" || !in.Used {
 		if err := s.learnUse(ctx, d); err != nil {
 			slog.Error("the first use of a door was not written down", "err", err)

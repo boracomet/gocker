@@ -60,11 +60,11 @@ func serverAddr(network netip.Prefix) netip.Addr { return network.Masked().Addr(
 
 // freeAddress returns the next address behind the last one given out, and begins again at the end. The address of a
 // removed device rests as long as possible: the running tunnel may still know its key. The network and broadcast
-// addresses, the server's own and those of machines are never given out.
-func freeAddress(network netip.Prefix, used map[netip.Addr]bool, last netip.Addr) (netip.Addr, bool) {
+// addresses and the server's own are never given out, and with doors neither are those of machines.
+func freeAddress(network netip.Prefix, used map[netip.Addr]bool, last netip.Addr, doors bool) (netip.Addr, bool) {
 	var lowest netip.Addr
 	for a := serverAddr(network).Next(); network.Contains(a) && network.Contains(a.Next()); a = a.Next() {
-		if used[a] || inBlocks(network, a) {
+		if used[a] || doors && inBlocks(network, a) {
 			continue
 		}
 		if last.Less(a) {

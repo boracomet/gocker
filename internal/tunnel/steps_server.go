@@ -281,7 +281,7 @@ func (s *Service) undoServerStep(os string, t tunnelSettings) Step {
 	file, in := configPath(os), s.inside.Load()
 	closeUFW := root(os, fmt.Sprintf("ufw delete allow %d/udp; ", t.Port)) + root(os, fmt.Sprintf("ufw delete allow in on %s to any port %s proto tcp", tunnelName, s.listenPort))
 	rules, names := "--remove-rich-rule='"+richRule(t, s.listenPort)+"'", `"Gocker tunnel","Gocker panel in the tunnel"`
-	if in.block.IsValid() && (in.On || in.Used) {
+	if in.block.IsValid() && in.ever {
 		closeUFW += "; " + root(os, "ufw delete "+in.ufwRule())
 		rules += " --remove-rich-rule='" + in.richRule() + "'"
 		names += `,"` + doorsRuleName + `"`

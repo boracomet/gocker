@@ -232,7 +232,8 @@ func reserveAddress(ctx context.Context, tx *sql.Tx, t tunnelSettings, name stri
 	if err := rows.Err(); err != nil {
 		return fail(err)
 	}
-	addr, ok := freeAddress(network, used, last)
+	doors, room := roomForDoors(network, slices.Collect(maps.Keys(used)))
+	addr, ok := freeAddress(network, used, last, room)
 	if !ok || len(used) >= maxPeers {
 		return fail(errNoAddress)
 	}
@@ -243,8 +244,27 @@ func reserveAddress(ctx context.Context, tx *sql.Tx, t tunnelSettings, name stri
 	if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, lastAddressKey, string(raw)); err != nil {
 		return fail(err)
 	}
-	doors, _ = roomForDoors(network, slices.Collect(maps.Keys(used)))
 	return addr, network, doors, nil
+}
+
+// markLast is for a tunnel from before the last address was written down: the highest one stands for it. Otherwise the
+// next device would get the address of one that is removed now.
+func (s *Service) markLast(ctx context.Context) error {
+	var last netip.Addr
+	for ip := range s.inside.Load().devices {
+		if last.Less(ip) {
+			last = ip
+		}
+	}
+	if !last.IsValid() {
+		return nil
+	}
+	raw, err := json.Marshal(last)
+	if err != nil {
+		return err
+	}
+	_, err = s.o.Store.DB.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING`, lastAddressKey, string(raw))
+	return err
 }
 
 func qrDataURI(text string) (string, error) {
@@ -256,7 +276,7 @@ func qrDataURI(text string) (string, error) {
 }
 
 func (s *Service) removePeer(c *gin.Context) {
-	ctx, id := c.Request.Context(), c.Param("id")
+	ctx, id := context.WithoutCancel(c.Request.Context()), c.Param("id") // whoever hangs up now has removed it nevertheless
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var name string
@@ -266,7 +286,7 @@ func (s *Service) removePeer(c *gin.Context) {
 		return
 	}
 	s.o.Audit.Record(ctx, httpx.User(c), "tunnel.peer.delete", "tunnel_peer", id, map[string]any{"name": name})
-	if err := s.reload(context.WithoutCancel(ctx)); err != nil { // shuts it out of the doors at once
+	if err := s.reload(ctx); err != nil { // shuts it out of the doors at once
 		httpx.Fail(c, err)
 		return
 	}

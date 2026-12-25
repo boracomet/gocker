@@ -136,7 +136,7 @@ Devices in the tunnel can reach the servers too, without a tunnel on the servers
 - **All 30 addresses stand in the settings of WireGuard from the start**, also in those of the devices. A server or a door that comes later therefore changes neither the tunnel nor a device. A tunnel from before needs one restart, and a device from before one changed line; the panel says so.
 - **Who gets in:** WireGuard proves the address of a device, and Gocker looks up whether this device has the right. Everybody else is cut off before anything is dialled. Taking the right away, removing the device or closing the door ends open connections.
 - **The panel does not answer there.** Browsers send a cookie to every port of an address, so the panel refuses these addresses as its name and never listens at them, also not with a wide list of networks.
-- Address and port are fixed. They stay when the panel moves to another computer and when a standby takes over; there they lead to the same machines as before.
+- Address and port are fixed. They stay when a standby takes over and when the panel moves to another computer. After a move the doors of the panel's own machine lead to the new computer, all others to the same machines as before.
 
 The /27 before the last one is kept free for tunnels that servers may get of their own.
 

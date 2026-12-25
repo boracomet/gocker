@@ -88,7 +88,11 @@ func New(o Options) (*Service, error) {
 		doorsWake: make(chan struct{}, 1), listen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
 		interfaces: systemInterfaces, udpTaken: func(port int) bool { return udpTaken(":" + strconv.Itoa(port)) }, live: liveHandshakes,
 	}
-	if err := s.load(context.Background()); err != nil {
+	err = s.load(context.Background())
+	if err == nil {
+		err = s.markLast(context.Background())
+	}
+	if err != nil {
 		return nil, fmt.Errorf("private access settings: %w", err)
 	}
 	return s, nil

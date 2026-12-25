@@ -410,7 +410,7 @@ func (s *Service) changePeer(c *gin.Context) {
 }
 
 func (s *Service) setPeerServers(c *gin.Context, id string, may bool) (item peer, steps []Step, err error) {
-	ctx := c.Request.Context()
+	ctx := context.WithoutCancel(c.Request.Context()) // the doors must follow what is stored
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	peers, err := s.peers(ctx)
@@ -427,7 +427,7 @@ func (s *Service) setPeerServers(c *gin.Context, id string, may bool) (item peer
 		return item, nil, err
 	}
 	s.o.Audit.Record(ctx, httpx.User(c), "tunnel.peer.servers", "tunnel_peer", id, map[string]any{"name": item.Name, "servers": may})
-	if err := s.reload(context.WithoutCancel(ctx)); err != nil {
+	if err := s.reload(ctx); err != nil {
 		return item, nil, err
 	}
 	if in := s.inside.Load(); may && item.knows == "" && in.block.IsValid() {

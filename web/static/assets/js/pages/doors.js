@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 export const mayReach = (on) => check('servers', t('May also reach my servers', 'Sunucularıma da ulaşabilsin'), on, t('Turn this off for people who only need the panel.', 'Yalnızca panele ihtiyacı olanlar için bunu kapatın.'));
 
 // line is what people paste or open to use a door.
-const line = (d, m) => d.kind === 'ssh' ? `ssh -p ${d.port} ${m.user ? m.user + '@' : ''}${d.address}` : d.web ? `http://${d.address}:${d.port}` : `${d.address}:${d.port}`;
+const line = (d, m) => d.kind === 'ssh' ? `ssh -p ${d.port} ${m.user ? m.user + '@' : ''}${d.address}` : d.web ? `http${[443, 8443].includes(d.target) ? 's' : ''}://${d.address}:${d.port}` : `${d.address}:${d.port}`;
 const machine = (m) => m.name || t('This machine', 'Bu makine');
 
 export async function doors(signal, refresh) {
@@ -41,7 +41,7 @@ function place(m, s, refresh) {
     h('strong', null, d.name), h('div', null, h('code', { class: 'break' }, line(d, m))),
     d.kind === 'ssh' && !m.user && h('p', { class: 'small muted' }, t('Put the name of your account and an @ in front of the address.', 'Adresin önüne hesabınızın adını ve @ işaretini yazın.')),
     d.kind === 'app' && h('p', { class: 'small muted' }, t('The door stays the same when the app moves to another machine.', 'Uygulama başka bir makineye taşınsa da kapı aynı kalır.')),
-    tx(d.problem) && h('p', { class: 'small' }, status(d.state === 'busy' ? 'bad' : 'warn', tx(d.problem))),
+    tx(d.problem) && h('p', { class: 'small' }, status(d.state === 'busy' ? 'bad' : 'warn', d.state === 'open' ? t('At the last try: {0}', 'Son denemede: {0}', tx(d.problem)) : tx(d.problem))),
     h('div', { class: 'small muted' }, d.lastAt ? t('Last used {0} by {1}', 'Son kullanım: {0}, {1}', ago(d.lastAt), d.lastDevice) : t('Not used yet', 'Henüz kullanılmadı'))),
   h('div', { class: 'row' }, d.web && d.state === 'open' && btn(t('Open', 'Aç'), null, { href: line(d, m), target: '_blank', rel: 'noopener', kind: 's' }), btn(t('Copy', 'Kopyala'), () => copy(line(d, m)), { icon: 'copy', kind: 's' }), btn(t('Close', 'Kapat'), () => shut(d), { kind: 's quiet' })));
   return h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('div', null, h('h2', null, machine(m)), h('div', { class: 'small muted' }, m.address ? h('code', null, m.address) : t('Up to 29 servers can have an address in the tunnel.', 'Tünelde en fazla 29 sunucunun adresi olabilir.'), !m.online && [' · ', t('cannot be reached at the moment', 'şu anda ulaşılamıyor')])),

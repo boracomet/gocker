@@ -313,7 +313,7 @@ func TestBlocks(t *testing.T) {
 		}
 		used := map[netip.Addr]bool{}
 		for range 200 {
-			a, ok := freeAddress(n, used, netip.Addr{})
+			a, ok := freeAddress(n, used, netip.Addr{}, true)
 			if !ok {
 				break
 			}
@@ -333,6 +333,9 @@ func TestBlocks(t *testing.T) {
 		if _, ok := doorsBlock(n); ok || inBlocks(n, n.Addr().Next()) {
 			t.Errorf("%s has blocks", network)
 		}
+	}
+	if a := placeAddr(netip.Prefix{}, 1); a.IsValid() { // the tunnel was set up anew a moment ago
+		t.Error(a)
 	}
 	if _, ok := roomForDoors(netip.MustParsePrefix("10.77.5.0/24"), []netip.Addr{netip.MustParseAddr("10.77.5.200")}); ok {
 		t.Error("a device from before sits in a block")
@@ -357,6 +360,40 @@ func TestAddressesInTurn(t *testing.T) {
 	p.open(p.s.o)
 	if next := add("d"); next.Address != "10.77.0.5" {
 		t.Errorf("after a restart: %s", next.Address)
+	}
+}
+
+// Before, nobody wrote down which address was given out last, and the first thing people do may be to replace a lost phone.
+func TestLostPhoneFromBefore(t *testing.T) {
+	p := newPanel(t, "127.0.0.1:7878")
+	p.ok("POST", "/tunnel", obj{"endpoint": "8.8.8.8", "network": "10.77.0.0/24"}, nil)
+	var lost, next peerAnswer
+	p.ok("POST", "/tunnel/peers", obj{"name": "laptop", "os": "macos"}, nil)
+	p.ok("POST", "/tunnel/peers", obj{"name": "phone", "os": "ios"}, &lost)
+	if _, err := p.s.o.Store.DB.Exec(`DELETE FROM settings WHERE key = ?`, lastAddressKey); err != nil {
+		t.Fatal(err)
+	}
+	p.open(p.s.o)
+	p.ok("DELETE", "/tunnel/peers/"+lost.Item.ID, nil, nil)
+	if p.ok("POST", "/tunnel/peers", obj{"name": "phone", "os": "ios", "servers": true}, &next); next.Item.Address != "10.77.0.4" {
+		t.Errorf("the lost phone had %s, the new one gets %s", lost.Item.Address, next.Item.Address)
+	}
+}
+
+// A company whose devices fill the last addresses already goes on as before: there is no room for doors, so nothing is kept free.
+func TestFullTunnelFromBefore(t *testing.T) {
+	p := newPanel(t, "127.0.0.1:7878")
+	p.ok("POST", "/tunnel", obj{"endpoint": "8.8.8.8", "network": "10.77.0.0/24"}, nil)
+	for n := 2; n <= 200; n++ {
+		if _, err := p.s.o.Store.DB.Exec(`INSERT INTO tunnel_peers (id, name, public_key, preshared_enc, address, created_by, created_at) VALUES (?, ?, ?, '', ?, 'u', 1)`,
+			fmt.Sprint("peer_", n), fmt.Sprint("d", n), fmt.Sprint("k", n), fmt.Sprint("10.77.0.", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.open(p.s.o)
+	var a peerAnswer
+	if p.ok("POST", "/tunnel/peers", obj{"name": "one-more", "os": "ios"}, &a); a.Item.Address != "10.77.0.201" || field(t, a.Config, "AllowedIPs") != "10.77.0.1/32" {
+		t.Errorf("%s\n%s", a.Item.Address, a.Config)
 	}
 }
 
@@ -401,7 +438,7 @@ func TestOldInterface(t *testing.T) {
 	}
 	p.ok("PUT", "/tunnel/servers", obj{"on": false}, nil)
 	p.s.interfaces = ifs("127.0.0.1/8", "10.77.0.1/24")
-	if text, _ := setup(); !strings.Contains(text, refresh) || strings.Contains(text, restart) {
+	if text, _ := setup(); !strings.Contains(text, refresh) || strings.Contains(text, restart) || !strings.Contains(text, strings.Replace(firewall, "allow", "delete allow", 1)) {
 		t.Errorf("switched off again: %s", text)
 	}
 }

@@ -31,6 +31,8 @@ Good to know:
 - **It hangs on this machine.** The doors work as long as this machine and Gocker are running. Keep another way to SSH of your servers, for example the console of your provider.
 - **Always type the port.** At these addresses it is this machine that answers. Without the port you would reach this machine and not the server.
 - **A lost phone:** remove it under **My devices**. Its way to the servers ends at once. Then follow the shown steps, so that the tunnel forgets it too.
+- **Somebody leaves:** remove their devices under **My devices** too. A device belongs to no account, so it can still use the doors after the account is gone.
+- Large copies share the one SSH connection that Gocker has to a server, also with the visitors of the apps there. They can become slower meanwhile.
 - It is for connections of the kind TCP: SSH, databases, web pages. There is room for 29 servers and 100 doors, and one device can have 48 connections open at once.
 - The network of the tunnel has to be /25 or larger. The one Gocker suggests is.
 

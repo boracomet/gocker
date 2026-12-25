@@ -443,7 +443,7 @@ Nothing is deleted for good: what is deleted or replaced goes to `.gocker-trash`
 
 `Step`: `{title: Text, body: Text, commands: [{label: Text, command, os}], link}`. "Split tunnel" = `AllowedIPs` holds only the panel's address and the addresses of the servers in the tunnel, so the rest of the device's traffic does not go through the server.
 
-`Door`: `{id, kind, name, appId, host, target, address, port, web, state: "open"\|"waiting"\|"busy", problem: Text, lastAt, lastDevice}`. `address` and `port` are where devices in the tunnel connect; they never change. `lastAt` is 0 when nobody came through since Gocker started. *person*: the password again, and never with a key.
+`Door`: `{id, kind, name, appId, host, target, address, port, web, state: "open"\|"waiting"\|"busy", problem: Text, lastAt, lastDevice}`. `address` and `port` are where devices in the tunnel connect; they never change. `problem` of an open door is what the last try met. `lastAt` is 0 when nobody came through since Gocker started. *person*: the password again, and never with a key.
 
 ## Firewall — `internal/shield`
 
