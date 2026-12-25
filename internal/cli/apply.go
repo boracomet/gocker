@@ -33,7 +33,9 @@ type planner struct {
 	open  bool      // a new app still lacks a value
 
 	hosts map[string]string // every domain in the file, and its app there
-	goes  map[string]string // the domains to take away, and their paths
+	goes  map[string]string // the domains to take away, and where to ask for that
+	gone  map[string]bool   // those that were taken away
+	below *section          // paths of names. They come after all apps: another one may only get the name on the way
 }
 
 // section is one app, one project or the checks.
@@ -73,7 +75,7 @@ func (s *session) apply(ctx context.Context, in input) error {
 	if err != nil {
 		return err
 	}
-	p := &planner{s: s, w: w, file: file, remove: in.has("delete"), hosts: map[string]string{}, goes: map[string]string{}}
+	p := &planner{s: s, w: w, file: file, remove: in.has("delete"), hosts: map[string]string{}, goes: map[string]string{}, gone: map[string]bool{}, below: &section{name: s.text("Paths of domains", "Alan adlarının yolları")}}
 	if err := p.plan(ctx); err != nil {
 		return err
 	}
@@ -242,12 +244,22 @@ func (p *planner) plan(ctx context.Context) error {
 	}
 	for _, a := range p.w.apps {
 		for _, d := range a.Domains {
-			if app, there := p.hosts[host(d.Host)]; there && app != a.Slug && p.goes[host(d.Host)] == "" {
+			key := host(d.Host + d.Path)
+			if app, there := p.hosts[key]; there && app != a.Slug && p.goes[key] == "" {
 				return problem("domain_taken", "%s: %s leads to %s on the panel. Write that app with its domains in the file too and add --delete, so that the name can move. Nothing was changed.",
-					"%s: %s panelde %s uygulamasına götürüyor. Adın taşınabilmesi için o uygulamayı da alan adlarıyla dosyaya yazın ve --delete ekleyin. Hiçbir şey değiştirilmedi.", app, d.Host, a.Slug)
+					"%s: %s panelde %s uygulamasına götürüyor. Adın taşınabilmesi için o uygulamayı da alan adlarıyla dosyaya yazın ve --delete ekleyin. Hiçbir şey değiştirilmedi.", app, key, a.Slug)
+			}
+			if _, stays := p.hosts[host(d.Host)]; d.Path != "" && stays && p.goes[key] == "" {
+				p.below.do(func(ctx context.Context) error { // the paths go with a name that moves
+					if !p.gone[host(d.Host)] {
+						return nil
+					}
+					return p.send(ctx, nil, http.MethodPost, appPath(a.appView)+"/domains", map[string]any{"host": key, "strip": d.Strip, "service": d.Service, "port": d.Port})
+				})
 			}
 		}
 	}
+	p.parts = append(p.parts, p.below)
 	if p.file.Checks != nil {
 		return p.checks(ctx)
 	}
@@ -1087,10 +1099,20 @@ func (l settings) tell(x *section, what string) {
 	}
 }
 
-func host(h string) string { return strings.TrimSuffix(fold(h), ".") }
+// host is a name as the panel writes it, with its path when it has one.
+func host(h string) string {
+	h, path, _ := strings.Cut(h, "/")
+	if h = strings.TrimSuffix(fold(h), "."); strings.Trim(path, "/") != "" {
+		h += "/" + strings.Trim(path, "/")
+	}
+	return h
+}
 
 func shownDomain(d appfile.Domain) string {
 	text := "domains " + d.Host
+	if d.Strip {
+		text += ", strip true"
+	}
 	if !d.Secure() {
 		text += ", https false"
 	}
@@ -1110,20 +1132,35 @@ func (p *planner) letGo(ctx context.Context, host string) error {
 		return nil
 	}
 	delete(p.goes, host)
+	p.gone[host] = true
+	if name, _, below := strings.Cut(host, "/"); below && p.gone[name] {
+		return nil // it went with the name
+	}
 	return p.send(ctx, nil, http.MethodDelete, path, nil)
 }
 
 func (p *planner) domains(x *section, a *appRow, want []appfile.Domain) error {
 	base := appPath(a.appView) + "/domains"
-	found, left := pairs(want, a.Domains, func(w appfile.Domain, h core.Domain) bool { return host(w.Host) == host(h.Host) })
+	found, left := pairs(want, a.Domains, func(w appfile.Domain, h core.Domain) bool { return host(w.Host) == host(h.Host+h.Path) })
 	for _, i := range left {
-		if d := a.Domains[i]; p.extra(x, "domains "+d.Host) {
-			p.goes[host(d.Host)] = base + "/" + url.PathEscape(d.ID)
-			x.do(func(ctx context.Context) error { return p.letGo(ctx, host(d.Host)) })
+		if d := a.Domains[i]; p.extra(x, "domains "+d.Host+d.Path) {
+			p.goes[host(d.Host+d.Path)] = base + "/" + url.PathEscape(d.ID)
+			x.do(func(ctx context.Context) error { return p.letGo(ctx, host(d.Host+d.Path)) })
 		}
 	}
 	for i, d := range want {
-		if at := found[i]; at >= 0 {
+		when := x
+		if strings.Contains(host(d.Host), "/") {
+			when = p.below
+			if at := found[i]; at >= 0 {
+				was := a.Domains[at]
+				if was.Strip == d.Strip && was.Service == d.Service && was.Port == d.Port {
+					continue
+				}
+				x.add('-', shownDomain(domainOf(was)))
+				p.goes[host(d.Host)] = base + "/" + url.PathEscape(was.ID)
+			}
+		} else if at := found[i]; at >= 0 {
 			if was := a.Domains[at]; was.HTTPS != d.Secure() || was.Service != d.Service || was.Port != d.Port || d.Via != "" && was.Via != d.Via {
 				return problem("domain_differs",
 					"%s: %s leads to the app in another way than the file says (https, service, port or via). That cannot be changed while it is in use: take it away with gocker domain %s --remove %s, then run this command again. Nothing was changed.",
@@ -1133,8 +1170,8 @@ func (p *planner) domains(x *section, a *appRow, want []appfile.Domain) error {
 			continue
 		}
 		x.add('+', shownDomain(d))
-		body := map[string]any{"host": d.Host, "https": d.Secure(), "service": d.Service, "port": d.Port, "via": d.Via}
-		x.do(func(ctx context.Context) error {
+		body := map[string]any{"host": d.Host, "https": d.Secure(), "service": d.Service, "port": d.Port, "via": d.Via, "strip": d.Strip}
+		when.do(func(ctx context.Context) error {
 			if err := p.letGo(ctx, host(d.Host)); err != nil {
 				return err
 			}
@@ -1321,7 +1358,7 @@ func (p *planner) create(ctx context.Context, name string, want appfile.PanelApp
 	if err != nil {
 		return err
 	}
-	rest := &planner{s: p.s, w: p.w, file: p.file, created: true, goes: p.goes}
+	rest := &planner{s: p.s, w: p.w, file: p.file, created: true, goes: p.goes, gone: p.gone, below: p.below}
 	x := &section{}
 	if err := rest.differences(ctx, x, a, d, want); err != nil {
 		return err

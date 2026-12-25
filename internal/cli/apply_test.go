@@ -336,3 +336,47 @@ func TestExportTellsOfPasswordsInCommands(t *testing.T) {
 		t.Errorf("a password in the log of a pipeline: %s", r.out)
 	}
 }
+
+// A path of a name is a line of its own in the file. It comes after the name, and stays when the name moves.
+func TestApplyPaths(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	f.json("GET /projects", `{"items":[]}`)
+	f.json("GET /checks", `{"items":[]}`)
+	f.json("GET /apps", `{"items":[
+		{"id":"app_a","slug":"a","name":"a","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[{"id":"dom_2","host":"www.example.com","path":"/Api","strip":true,"https":false,"of":"app_b"}]},
+		{"id":"app_b","slug":"b","name":"b","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[{"id":"dom_1","host":"www.example.com","https":true}]},
+		{"id":"app_c","slug":"c","name":"c","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[]}]}`)
+	for _, a := range []string{"app_a", "app_b", "app_c"} {
+		f.json("GET /apps/"+a, `{"item":{},"volumes":[]}`)
+		f.json("GET /apps/"+a+"/env", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/tasks", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/guard", `{"item":{}}`)
+		f.json("POST /apps/"+a+"/domains", `{}`)
+	}
+	f.json("DELETE /apps/app_b/domains/dom_1", `{}`)
+	f.json("DELETE /apps/app_a/domains/dom_2", `{}`)
+	out := gocker(t, "export")
+	out.want(t, 0, "host: www.example.com/Api", "strip: true", "- www.example.com\n")
+	gocker(t, "apply", writeFile(t, out.out), "--yes", "--delete").want(t, 0, "already as the file says")
+	if got := changesOf(f); len(got) > 0 {
+		t.Fatalf("changed all the same: %v", got)
+	}
+	for _, x := range []struct {
+		file, line string
+		want       []string
+	}{
+		{"{a: {domains: [www.example.com/Api/, www.example.com/new]}, b: {domains: [www.example.com]}}", "- domains www.example.com/Api, strip true",
+			[]string{"DELETE /apps/app_a/domains/dom_2", "POST /apps/app_a/domains", "POST /apps/app_a/domains"}},
+		{"{b: {domains: []}, c: {domains: [www.example.com]}}", "+ domains www.example.com",
+			[]string{"DELETE /apps/app_b/domains/dom_1", "POST /apps/app_c/domains", "POST /apps/app_a/domains"}},
+		{"{a: {domains: []}, b: {domains: []}}", "- domains www.example.com/Api",
+			[]string{"DELETE /apps/app_a/domains/dom_2", "DELETE /apps/app_b/domains/dom_1"}},
+	} {
+		n := len(changesOf(f))
+		gocker(t, "apply", writeFile(t, "apps: "+x.file), "--yes", "--delete").want(t, 0, x.line)
+		if got := changesOf(f)[n:]; !slices.Equal(got, x.want) {
+			t.Errorf("%s: %v", x.file, got)
+		}
+	}
+}

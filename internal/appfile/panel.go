@@ -98,7 +98,8 @@ type Access struct {
 
 // Domain is written as its name alone when there is nothing else to say.
 type Domain struct {
-	Host    string `yaml:"host"`
+	Host    string `yaml:"host"`            // with a path when only that part of a name leads to the app
+	Strip   bool   `yaml:"strip,omitempty"` // the app does not get to see that path
 	HTTPS   *bool  `yaml:"https,omitempty"` // true without it
 	Service string `yaml:"service,omitempty"`
 	Port    int    `yaml:"port,omitempty"`
