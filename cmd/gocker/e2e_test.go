@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -209,6 +210,23 @@ func must(b []byte, err error) []byte {
 	return b
 }
 
+// nulls names everything in an answer that is null.
+func nulls(v any, at string) (out []string) {
+	switch v := v.(type) {
+	case nil:
+		return []string{strings.TrimPrefix(at, ".")}
+	case []any:
+		for _, x := range v {
+			out = append(out, nulls(x, at+"[]")...)
+		}
+	case map[string]any:
+		for k, x := range v {
+			out = append(out, nulls(x, at+"."+k)...)
+		}
+	}
+	return out
+}
+
 func TestPanelStarts(t *testing.T) {
 	cfg, b := startGocker(t)
 	var me struct {
@@ -220,11 +238,21 @@ func TestPanelStarts(t *testing.T) {
 	if me.User.Email != "owner@example.com" || me.Version == "" || me.OS == "" || !me.CanCreateFrom["git"] {
 		t.Fatalf("GET /me: %+v", me)
 	}
-	// Every page a new owner can open must have its data.
+	// Every page a new owner can open must have its data. The pages count what is in a list, so one that is null keeps
+	// the whole page from opening.
+	mayBeNull := []string{"/takeover state", "/update last", "/update latest", "/alerts rules[].value", "/catalog/list problem"}
 	for _, p := range []string{"/apps", "/deployments", "/repos", "/git/accounts", "/drivers", "/catalog", "/proxy", "/certificates", "/system", "/metrics?range=1h", "/metrics/apps", "/alerts", "/security",
 		"/users", "/invites", "/roles", "/roles/options", "/audit", "/settings/security", "/me/sessions", "/me/tokens", "/mail/settings", "/mail/presets", "/mail/outbox", "/channels",
-		"/access", "/tunnel", "/tunnel/guide?method=ssh&os=macos", "/backups", "/scans", "/scan/settings"} {
-		b.call("GET", p, nil, nil, 200)
+		"/access", "/tunnel", "/tunnel/servers", "/tunnel/guide?method=ssh&os=macos", "/backups", "/backups/moments", "/backups/remote", "/backups/move", "/backups/standby", "/scans", "/scan/settings",
+		"/address", "/rent", "/cloudflare", "/servers", "/projects", "/variables", "/registries", "/vault", "/log-targets", "/checks", "/status-page", "/redirects", "/heartbeat", "/firewall", "/firewall/ports",
+		"/settings/oidc", "/me/oidc", "/me/passkeys", "/auth/oidc", "/catalog/list", "/builds", "/terminal", "/files/machine", "/takeover", "/startup", "/update"} {
+		var got any
+		b.call("GET", p, nil, &got, 200)
+		for _, at := range nulls(got, "") {
+			if !slices.Contains(mayBeNull, p+" "+at) {
+				t.Errorf("GET %s: %s is null", p, at)
+			}
+		}
 	}
 	if err := serve(t.Context(), cfg); err == nil {
 		t.Fatal("a second Gocker must not start on the same data folder")
