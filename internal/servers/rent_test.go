@@ -73,7 +73,11 @@ func (f *fresh) start(s *Service, before string) {
 	must(f.T, err)
 	script, err := startScript(f.base, key, secret16)
 	must(f.T, err)
-	cmd := exec.Command("sh")
+	shell := "sh"
+	if _, err := exec.LookPath("dash"); err == nil { // what sh is on Debian and Ubuntu
+		shell = "dash"
+	}
+	cmd := exec.Command(shell)
 	cmd.Env, cmd.Stdin = []string{"PATH=" + f.path()}, strings.NewReader(before+script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		f.Fatalf("%v: %s", err, out)
@@ -389,7 +393,9 @@ func TestPrepareTwiceAtOnce(t *testing.T) {
 	if err := w.s.Prepare(ctx, "srv_1"); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
+	f.start(w.s, "") // a proof again: whoever only waits takes it away too
 	go func() { over <- w.s.Prepare(t.Context(), "srv_1") }()
+	eventually(t, "no proof", func() bool { return f.read("root/.gocker-proof") == "" })
 	f.write("root/go", "")
 	must(t, <-over)
 	must(t, <-over)

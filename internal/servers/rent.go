@@ -270,8 +270,8 @@ func (s *Service) Prepare(ctx context.Context, id string) error {
 		return errGone
 	}
 	j, mine := v.newJob()
+	s.dropProof(ctx, v)
 	if mine {
-		s.dropProof(ctx, v)
 		s.install(ctx, v, j)
 	}
 	select {
