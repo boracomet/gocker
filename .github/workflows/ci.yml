@@ -156,7 +156,7 @@ jobs:
           # What the image of a company brings along. cloud-init gets our key and our script from a folder instead of the company.
           docker build -q -t rented - <<EOF
           FROM $SYSTEM
-          RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus openssh-server cloud-init curl ca-certificates iproute2 iptables kmod && rm -f /etc/ssh/ssh_host_* && printf 'network: {config: disabled}\n' > /etc/cloud/cloud.cfg.d/99-network.cfg
+          RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus openssh-server lsb-release cloud-init curl ca-certificates iproute2 iptables kmod && rm -f /etc/ssh/ssh_host_* && printf 'network: {config: disabled}\n' > /etc/cloud/cloud.cfg.d/99-network.cfg
           CMD ["/sbin/init"]
           EOF
           GOCKER_FIRST_TEST=rented go test -count=1 -timeout 17m -v -run TestRealFirstStart ./internal/servers
