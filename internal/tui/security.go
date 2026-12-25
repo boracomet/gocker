@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 var urgency = map[string]int{"bad": 0, "warn": 1, "unknown": 2, "ok": 3, "ignored": 4}
@@ -16,6 +18,13 @@ var urgency = map[string]int{"bad": 0, "warn": 1, "unknown": 2, "ok": 3, "ignore
 func (m *model) openSecurity(method, path string) tea.Cmd {
 	m.watch("")
 	return fetch(m, true, method, path, nil, func(r report) tea.Cmd {
+		for _, s := range r.Servers { // or people would run a command on the wrong machine
+			for i, c := range r.Items {
+				if c.Group == s.ID {
+					r.Items[i].Title = core.Join(": ", core.T(s.Name, s.Name), c.Title)
+				}
+			}
+		}
 		slices.SortStableFunc(r.Items, func(a, b check) int { return cmp.Compare(urgency[a.Status], urgency[b.Status]) })
 		m.report, m.copied = &r, 0
 		m.check = max(0, min(m.check, len(r.Items)-1))
@@ -54,6 +63,15 @@ func (m *model) drawSecurity(p *pane) {
 		c = m.th.warn
 	}
 	p.add(strong(c, fmt.Sprintf("%d / 100", r.Score)) + "   " + paint(m.th.soft, m.tf("%d to fix, %d better to fix, %d good", "%d düzeltilmeli, %d düzeltilse iyi olur, %d iyi", count["bad"], count["warn"], count["ok"])) + paint(m.th.faint, "   "+m.ago(r.CheckedAt)))
+	var away []string
+	for _, s := range r.Servers {
+		if s.CheckedAt == 0 {
+			away = append(away, s.Name)
+		}
+	}
+	if len(away) > 0 {
+		p.text(m.th.soft, m.tf("Not checked: %s", "Kontrol edilmedi: %s", strings.Join(away, ", ")))
+	}
 	p.add("")
 	if len(r.Items) == 0 {
 		return

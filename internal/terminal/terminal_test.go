@@ -247,6 +247,38 @@ func TestWhoMayOpenWhat(t *testing.T) {
 	}
 }
 
+// An open terminal ends when its app goes to a place that the person does not see.
+func TestAppThatMovesAway(t *testing.T) {
+	w := setup(t)
+	st := w.s.o.Store
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.CreateProject(t.Context(), core.Project{ID: "prj", Name: "Shop", Environments: []core.Environment{{ID: "env", ProjectID: "prj", Name: "Live"}, {ID: "env2", ProjectID: "prj", Name: "Test"}}}))
+	must(st.SetAppEnvironment(t.Context(), "a", "env"))
+	w.who = &core.Principal{UserID: "u", SessionID: "s", Grants: []core.Grant{{Kind: core.GrantEnvironment, TargetID: "env", Level: core.LevelManage}}}
+	open := make(chan *gin.Context, 1)
+	r := gin.New()
+	r.GET("/terminal/ws", func(c *gin.Context) { httpx.SetUser(c, w.who); open <- c; w.s.serve(c) })
+	tk := w.ticket("a")
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	w.srv = srv
+	w.open(tk)
+	c := <-open
+	<-w.b.ids // the shell runs
+	if !httpx.Still(c) {
+		t.Error("nothing changed, and it ends")
+	}
+	must(st.SetAppEnvironment(t.Context(), "a", "env2"))
+	if httpx.Still(c) {
+		t.Error("it goes on")
+	}
+}
+
 func TestLimitAndIdle(t *testing.T) {
 	w := setup(t)
 	var all []*websocket.Conn

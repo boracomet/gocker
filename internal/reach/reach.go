@@ -65,15 +65,19 @@ func (s *Service) app(c *gin.Context) (a core.App, err error) {
 	if a, err = s.o.Store.App(c.Request.Context(), c.Param("id")); err != nil {
 		return a, err
 	}
-	switch l := p.LevelOn(a); {
-	case l < core.LevelView:
+	switch {
+	case p.LevelOn(a) < core.LevelView:
 		return a, core.ErrNotFound
-	case l < core.LevelManage || p.ReadOnly:
+	case !mayReach(p, a):
 		return a, core.ErrForbidden
 	case a.Port == 0:
 		return a, errNoPort
 	}
 	return a, nil
+}
+
+func mayReach(p *core.Principal, a core.App) bool {
+	return p.LevelOn(a) >= core.LevelManage && !p.ReadOnly
 }
 
 // address finds where an app answers; during a deployment the version that visitors see.
@@ -135,6 +139,7 @@ func (s *Service) connect(c *gin.Context) {
 	if s.first(p.UserID + " " + a.ID) {
 		s.o.Audit.Record(context.WithoutCancel(ctx), p, "app.connect", "app", a.ID, map[string]any{"name": a.Name})
 	}
+	httpx.StillOn(c, s.o.Store.App, a.ID, func(a core.App) bool { return mayReach(p, a) })
 	s.join(c, conn, to)
 }
 

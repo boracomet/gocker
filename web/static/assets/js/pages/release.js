@@ -34,7 +34,7 @@ export function waitingNote(a, refresh, link) {
     : mayApprove ? t('It goes live when you agree.', 'Siz onaylayınca yayına girer.')
       : own ? t('You asked for it, so somebody else who manages the app has to agree.', 'Bu sürümü siz istediniz, bu yüzden uygulamayı yöneten başka birinin onaylaması gerekiyor.')
         : t('It goes live when somebody who manages the app agrees.', 'Uygulamayı yöneten biri onaylayınca yayına girer.');
-  return note('info', h('strong', null, t('Version #{0} is ready.', '#{0} numaralı sürüm hazır.', d.number)), ' ', why, ' ', link && h('a', { href: link }, t('Look at it', 'Sürüme bak')),
+  return note('info', h('strong', null, t('Version #{0} is ready.', '#{0} numaralı sürüm hazır.', d.number)), ' ', why, ' ', asks && !d.createdBy && d.commitAuthor && t('Its newest commit is by {0}.', 'Son commit {0} tarafından yazılmış.', d.commitAuthor), ' ', link && h('a', { href: link }, t('Look at it', 'Sürüme bak')),
     a.level !== 'view' && h('div', { class: 'row', style: 'margin-top:.6rem' },
       mayApprove && asks && btn(until ? t('Approve for {0}', '{0} için onayla', dateTime(until)) : t('Approve and publish', 'Onayla ve yayınla'), approve(false), { kind: 's primary' }),
       mayApprove && until > 0 && btn(t('Publish now', 'Şimdi yayınla'), approve(true), { kind: 's' }),
@@ -60,7 +60,7 @@ export async function releaseCard(id, signal) {
       part(t('Who has to agree', 'Kim onaylasın'), choices('approval', t('Who has to agree', 'Kim onaylasın'), [
         { value: '', icon: 'rocket', title: t('Nobody', 'Kimse'), text: t('A version goes live as soon as it works.', 'Sürüm çalıştığı anda yayına girer.') },
         { value: 'one', icon: 'check', title: t('Somebody who manages the app', 'Uygulamayı yöneten biri'), text: t('New code waits for them. What they publish themselves goes live directly.', 'Yeni kod onları bekler. Kendi yayınladıkları doğrudan yayına girer.') },
-        { value: 'two', icon: 'people', title: t('Always a second person', 'Her zaman ikinci bir kişi'), text: t('Nobody approves a version they asked for themselves.', 'Kimse kendi istediği sürümü onaylayamaz.') }], r.approval)),
+        { value: 'two', icon: 'people', title: t('Always a second person', 'Her zaman ikinci bir kişi'), text: t('Nobody approves a version they asked for themselves. After a push Gocker does not know who sent the code, so look at its author. Only an owner or an administrator can switch this off again.', 'Kimse kendi istediği sürümü onaylayamaz. Kod depoya gönderildiğinde Gocker kimin gönderdiğini bilmez, bu yüzden yazarına bakın. Bunu yalnızca bir sahip ya da yönetici yeniden kapatabilir.') }], r.approval)),
       part(t('Quiet every week', 'Her hafta kapalı'),
         h('div', { class: 'row', style: 'gap:.4rem 1.2rem' }, [1, 2, 3, 4, 5, 6, 0].map((n) => check('day' + n, weekday(n), r.days.includes(n)))),
         h('div', { class: 'cols' }, field('from', t('From', 'Başlangıç'), { type: 'time', value: r.from, required: false }), field('to', t('Until', 'Bitiş'), { type: 'time', value: r.to, required: false })),

@@ -48,6 +48,11 @@ type env struct {
 	now       func() time.Time
 	// private is what a firewall must let in for private access to the panel; ok is false when that is not known.
 	private func(ctx context.Context) (p private, ok bool)
+	// cloud tells whether a cloud company hands out keys inside this machine, keysKept that Gocker's firewall keeps
+	// containers away from them.
+	cloud    func(ctx context.Context) bool
+	keysKept func() bool
+	far      bool // it is another server
 }
 
 func hostEnv() *env {
@@ -55,7 +60,7 @@ func hostEnv() *env {
 		goos: runtime.GOOS, admin: isAdmin(), run: runCommand, read: readLimited, stat: os.Stat,
 		has:    func(name string) bool { _, ok := findProgram(name, isAdmin()); return ok },
 		glob:   func(p string) []string { m, _ := filepath.Glob(p); return m },
-		getenv: os.Getenv, now: time.Now, listeners: listening,
+		getenv: os.Getenv, now: time.Now, listeners: listening, cloud: atCloud, keysKept: func() bool { return false },
 		diskSpace: func(ctx context.Context, path string) (uint64, uint64, error) {
 			u, err := disk.UsageWithContext(ctx, path)
 			if err != nil {

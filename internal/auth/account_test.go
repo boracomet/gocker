@@ -30,6 +30,8 @@ func TestSessionLife(t *testing.T) {
 		e.clock.add(10 * 24 * time.Hour)
 		c.want(200, "", "GET", "/me", nil)
 	}
+	c.want(403, "confirm_required", "PUT", "/settings/security", obj{"requireTwoFactor": "off", "checkBreaches": false, "sessionDays": 5})
+	c.want(200, "", "POST", "/auth/confirm", obj{"password": goodPassword})
 	c.want(400, "bad_value", "PUT", "/settings/security", obj{"requireTwoFactor": "off", "checkBreaches": false, "sessionDays": 0})
 	c.want(200, "", "PUT", "/settings/security", obj{"requireTwoFactor": "off", "checkBreaches": false, "sessionDays": 5})
 	if r := c.want(200, "", "GET", "/settings/security", nil); r.body["sessionDays"] != 5.0 || r.body["requireTwoFactor"] != "off" {

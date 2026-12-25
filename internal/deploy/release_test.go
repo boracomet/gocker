@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 func (b *bench) rule(appID string, r core.Release) {
@@ -373,4 +376,31 @@ func TestReleaseSettings(t *testing.T) {
 	if n != 0 {
 		t.Error("a rule that says nothing is kept")
 	}
+}
+
+// The rule of the second person must not end by the word of one person who manages the app.
+func TestSecondPersonIsNotSwitchedOffAlone(t *testing.T) {
+	w := newWeb(t)
+	app := w.addGitApp("one")
+	path := "/apps/" + app.ID + "/release"
+	w.people["manager"] = &core.Principal{UserID: "user_manager", Grants: grants(core.GrantApp, app.ID, core.LevelManage)}
+	w.ok("manager", "PATCH", path, `{"approval":"two"}`)
+	for _, body := range []string{`{"approval":""}`, `{"approval":"one"}`} {
+		if status, code, _ := w.call("manager", "PATCH", path, body); status != 403 || code != "needs_admin" {
+			t.Errorf("%s: %d %s", body, status, code)
+		}
+	}
+	w.ok("manager", "PATCH", path, `{"approval":"two","days":[0]}`) // the rest stays theirs
+
+	open := w.o.Confirm
+	w.o.Confirm = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
+	if status, code, _ := w.call("owner", "PATCH", path, `{"approval":""}`); status != 403 || code != "confirm_required" {
+		t.Errorf("without the password: %d %s", status, code)
+	}
+	if x := w.ok("owner", "GET", path, "")["item"].(map[string]any); x["approval"] != core.ApproveTwo {
+		t.Errorf("%v", x)
+	}
+	w.o.Confirm = open
+	w.ok("owner", "PATCH", path, `{"approval":"one"}`)
+	w.ok("manager", "PATCH", path, `{"approval":""}`) // this one they could always do without
 }

@@ -40,7 +40,7 @@ export default async function home({ signal, refresh }) {
     if (!s) { check.hidden = true; return; }
     const urgent = s.items.filter((c) => c.status === 'bad');
     if (urgent.length && items.length && !bad.length && !lost.length && !busy.length && !warned && !unsaved) fill(lead, t('The machine has something to fix, see the security check.', 'Makinede düzeltilmesi gereken bir şey var, güvenlik kontrolüne bakın.'));
-    check.lastChild.replaceWith(h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, s.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), tx(c.title))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))));
+    check.lastChild.replaceWith(h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, s.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), [(s.servers || []).find((x) => x.id === c.group)?.name, tx(c.title)].filter(Boolean).join(': '))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))));
   }).catch(() => {}); // the page was left
   const convert = h('div', { style: 'display:contents' });
   if (panel) panel.then((r) => fill(convert, takeoverCard(r, !items.length))).catch(() => {});

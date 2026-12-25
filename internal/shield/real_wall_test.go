@@ -24,6 +24,7 @@ func TestRealWall(t *testing.T) {
 		home, home6         = "203.0.113.1", "2001:db8:7::1"
 		stranger, stranger6 = "203.0.113.2", "2001:db8:7::2"
 		cdn                 = "173.245.48.10" // of Cloudflare
+		cloud               = "169.254.42.42" // where a cloud company would hand out keys
 
 		ssh, web, data, docker = 2222, 18080, 9000, 18081
 	)
@@ -55,7 +56,9 @@ ip -n outside addr add ` + cdn + `/32 dev near0
 ip -n outside -6 addr add ` + stranger6 + `/64 dev near0 nodad
 ip -n outside link set lo up
 ip -n outside link set near0 up
-ip route add ` + cdn + `/32 dev far0`)
+ip route add ` + cdn + `/32 dev far0
+ip -n outside addr add ` + cloud + `/32 dev near0
+ip route add ` + cloud + `/32 dev far0`)
 	for _, port := range []int{ssh, web, data} {
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 		if err != nil {
@@ -66,11 +69,13 @@ ip route add ` + cdn + `/32 dev far0`)
 		t.Cleanup(func() { srv.Close() })
 	}
 	sh(fmt.Sprintf("docker run -d --name wall-web --restart always -p %d:80 nginx:alpine", docker))
-	far := exec.Command("ip", "netns", "exec", "outside", "python3", "-m", "http.server", "8000", "--bind", stranger)
-	if err := far.Start(); err != nil {
-		t.Fatal(err)
+	for _, address := range []string{stranger, cloud} {
+		far := exec.Command("ip", "netns", "exec", "outside", "python3", "-m", "http.server", "8000", "--bind", address)
+		if err := far.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = far.Process.Kill(); _ = far.Wait() })
 	}
-	t.Cleanup(func() { _ = far.Process.Kill(); _ = far.Wait() })
 
 	reaches := func(from string, port int) bool {
 		to := home
@@ -120,7 +125,17 @@ ip route add ` + cdn + `/32 dev far0`)
 	check("without rules", stranger, ports{ssh, web, data, docker}, nil)
 	check("without rules", stranger6, ports{ssh, web, data}, nil)
 
+	const keys = " http://" + cloud + ":8000/"
+	if !soon(func() bool { return works("docker exec wall-web wget -q -T 5 -O /dev/null" + keys) }) {
+		t.Error("without rules: a container does not reach the keys, so the rest proves nothing")
+	}
 	put(server)
+	if works("docker exec wall-web wget -q -T 3 -O /dev/null" + keys) {
+		t.Error("web server: a container still reaches the keys of the machine")
+	}
+	if !soon(func() bool { return works("curl -s -o /dev/null --max-time 5" + keys) }) {
+		t.Error("web server: the machine itself does not reach its keys any more")
+	}
 	check("web server", stranger, ports{ssh, web}, ports{data, docker}) // Docker opens its ports past ufw, not past this
 	check("web server", stranger6, ports{ssh, web}, ports{data})
 	for what, line := range map[string]string{

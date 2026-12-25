@@ -94,4 +94,9 @@ type report struct {
 	Score     int     `json:"score"`
 	CheckedAt int64   `json:"checkedAt"`
 	Items     []check `json:"items"`
+	Servers   []struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		CheckedAt int64  `json:"checkedAt"` // 0 = not checked
+	} `json:"servers"`
 }

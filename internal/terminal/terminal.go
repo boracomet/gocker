@@ -80,6 +80,19 @@ type ticket struct {
 	until         time.Time
 }
 
+// mayOpen tells why p may not open a terminal in a, nil when they may.
+func mayOpen(p *core.Principal, a core.App) error {
+	switch l := p.LevelOn(a); {
+	case l < core.LevelView:
+		return core.ErrNotFound
+	case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
+		return core.ErrForbidden
+	case a.OnMachine() && !p.Can(core.CapHostRun): // from such a container the way to the machine is short
+		return core.ErrForbidden
+	}
+	return nil
+}
+
 // Busy reports whether somebody works in a terminal.
 func (s *Service) Busy() bool {
 	s.mu.Lock()
@@ -175,14 +188,8 @@ func (s *Service) ticket(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		switch l := p.LevelOn(a); {
-		case l < core.LevelView:
-			return core.ErrNotFound
-		case l < core.LevelManage: // who may change the app could run the same commands with a new version of it
-			return core.ErrForbidden
-		}
-		if a.OnMachine() && !p.Can(core.CapHostRun) { // from such a container the way to the machine is short
-			return core.ErrForbidden
+		if err := mayOpen(p, a); err != nil {
+			return err
 		}
 		if _, ok := s.o.Drivers.Get(a.Place()).(core.Execer); !ok {
 			return errNoContainer
@@ -315,6 +322,9 @@ func (s *Service) serve(c *gin.Context) {
 		return
 	}
 	defer s.leave(t.user)
+	if t.app != nil {
+		httpx.StillOn(c, s.o.Store.App, t.app.ID, func(a core.App) bool { return mayOpen(p, a) == nil })
+	}
 
 	var last atomic.Int64 // when something was typed or shown
 	touch := func() { last.Store(time.Now().UnixNano()) }

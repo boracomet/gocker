@@ -111,6 +111,10 @@ func TestRefused(t *testing.T) {
 	if err := b.put(t.Context(), "x", 500, 100, part); err == nil || fake.Open() != 0 {
 		t.Errorf("a broken upload: %v, %d left open", err, fake.Open())
 	}
+	b.Endpoint = "http://169.254.169.254"
+	if err := b.Put(t.Context(), "x", 1, part); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Errorf("the keys of a cloud machine: %v", err)
+	}
 	b.Endpoint = "ftp://x"
 	if err := b.Put(t.Context(), "x", 1, part); err == nil || errors.As(err, new(*Error)) {
 		t.Errorf("a wrong address: %v", err)

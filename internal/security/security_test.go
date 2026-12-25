@@ -36,6 +36,8 @@ type fake struct {
 	admin    bool
 	ages     map[string]time.Duration // how old a file is; the others are new
 	private  private
+	cloud    bool // a cloud company hands out keys here
+	kept     bool // and Gocker's firewall keeps containers away from them
 }
 
 // anySSH is an SSH server as a normal account sees it: a port without a program.
@@ -55,6 +57,7 @@ func (f fake) env() *env {
 	return &env{
 		goos: f.goos, admin: f.admin,
 		private: func(context.Context) (private, bool) { return f.private, true },
+		cloud:   func(context.Context) bool { return f.cloud }, keysKept: func() bool { return f.kept },
 		run: func(_ context.Context, name string, args ...string) (string, int, error) {
 			key := strings.Join(append([]string{name}, args...), " ")
 			out, ok := f.output[key]

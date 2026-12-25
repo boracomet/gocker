@@ -144,7 +144,7 @@ export default async function firewall({ params, signal, refresh }) {
     const drop = async (i) => { if (await confirm(t('Delete this rule?', 'Bu kural silinsin mi?'), t('It applies at once, and is taken back after a minute unless you keep it.', 'Hemen uygulanır; onaylamazsanız bir dakika sonra geri alınır.'), t('Delete', 'Sil'), { danger: true })) await apply({ ...w, rules: w.rules.filter((_, n) => n !== i) }); };
     const move = (i) => { const rules = [...w.rules]; [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; return apply({ ...w, rules }); };
     const off = async () => { if (await confirm(t('Open every port?', 'Bütün portlar açılsın mı?'), t('Every program on this machine can then be reached again, unless another firewall stands before it. Your rules are kept.', 'Bu makinedeki her programa yeniden erişilebilir, önünde başka bir güvenlik duvarı yoksa. Kurallarınız saklanır.'), t('Turn off', 'Kapat'), { danger: true })) await apply({ ...w, on: false }); };
-    const known = p.presets.find((x) => JSON.stringify(x.wall) === JSON.stringify(w));
+    const known = p.presets.find((x) => JSON.stringify(x.wall) === JSON.stringify({ ...w, keys: x.wall.keys }));
     const start = async (x) => {
       if (w.on && !known && w.rules.length && !await confirm(tx(x.name), t('Your own rules are replaced.', 'Kendi kurallarınızın yerine geçer.'), t('Replace', 'Değiştir'))) return;
       await apply(x.wall);
@@ -157,9 +157,10 @@ export default async function firewall({ params, signal, refresh }) {
       fill(bar, note('warn', h('div', { class: 'between' }, h('div', null, h('strong', null, t('Does everything still work?', 'Her şey hâlâ çalışıyor mu?')), h('p', null, t('Check that you still reach your server and your sites. Without your answer the earlier rules come back in this many seconds: ', 'Sunucunuza ve sitelerinize hâlâ ulaşabildiğinize bakın. Yanıt vermezseniz eski kuralların geri gelmesine kalan saniye: '), left)), btn(t('Yes, keep the rules', 'Evet, kurallar kalsın'), keep, { kind: 'primary' }))));
     }
     const inside = (n) => w.rules.some((r) => r.allow && r.proto === 'tcp' && r.ports.split(',').some((x) => { const [a, b] = x.split('-').map(Number); return n >= a && n <= (b || a); }));
-    const flags = form({ onsubmit: async (v) => apply({ ...w, rest: v.closed ? 'closed' : 'open', lan: v.lan, ping: v.ping, flood: v.flood }) },
+    const flags = form({ onsubmit: async (v) => apply({ ...w, rest: v.closed ? 'closed' : 'open', lan: v.lan, ping: v.ping, flood: v.flood, keys: v.keys }) },
       check('closed', t('Close every port without a rule', 'Kuralı olmayan bütün portları kapat'), w.rest === 'closed'), check('flood', t('Stop floods of connections', 'Bağlantı yağmurunu durdur'), w.flood, t('Also slows down whoever keeps guessing SSH passwords.', 'SSH parolası deneyip duranları da yavaşlatır.')),
-      check('lan', t('The local network may reach everything', 'Yerel ağ her şeye erişebilsin'), w.lan), check('ping', t('Answer to ping', "Ping'e yanıt ver"), w.ping));
+      check('lan', t('The local network may reach everything', 'Yerel ağ her şeye erişebilsin'), w.lan), check('ping', t('Answer to ping', "Ping'e yanıt ver"), w.ping),
+      check('keys', t('Keep apps away from the keys of this machine', 'Uygulamaları bu makinenin anahtarlarından uzak tut'), w.keys, t('Many cloud companies hand out keys and start scripts at an address inside the machine. Leave this off only when an app needs the role of the machine, for example to reach storage at AWS.', 'Birçok bulut şirketi, anahtarları ve başlangıç betiklerini makinenin içindeki bir adresten verir. Bunu yalnızca bir uygulama makinenin rolüne ihtiyaç duyuyorsa kapalı bırakın, örneğin AWS deposuna ulaşmak için.')));
     return [...top(w.on && btn(t('New rule', 'Yeni kural'), () => edit(), { icon: 'plus' })), bar,
       p.problem && note('bad', tx(p.problem)),
       h('section', { class: 'card stack' }, h('div', { class: 'between' }, h('div', { class: 'row' }, h('h2', null, t('Ports of this machine', 'Bu makinenin portları')), h('span', { class: 'tag ' + (w.on ? 'ok' : '') }, w.on ? t('On', 'Açık') : t('Off', 'Kapalı'))), w.on && btn(t('Turn off', 'Kapat'), off, { kind: 's quiet' })),

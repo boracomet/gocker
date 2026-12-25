@@ -149,7 +149,8 @@ func TestSyslog(t *testing.T) {
 }
 
 type bench struct {
-	caps []core.Cap
+	grants []core.Grant
+	caps   []core.Cap
 	*Service
 	st   *store.Store
 	do   func(method, url, body string) (int, string)
@@ -176,7 +177,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	b := &bench{st: st, caps: []core.Cap{core.CapSettings}, emit: map[string]func(string, string){}}
+	b := &bench{st: st, caps: []core.Cap{core.CapSettings}, grants: []core.Grant{{Kind: core.GrantApp, TargetID: core.GrantAny, Level: core.LevelView}}, emit: map[string]func(string, string){}}
 	b.Service = New(Options{Store: st, Audit: st, Confirm: func(*gin.Context) {}, Follow: func(ctx context.Context, id string, emit func(string, string)) {
 		b.with(func() { b.emit[id] = emit })
 		<-ctx.Done()
@@ -202,7 +203,7 @@ func newBench(t *testing.T) *bench {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	b.Routes(nil, r.Group("", func(c *gin.Context) {
-		httpx.SetUser(c, &core.Principal{UserID: "u", Caps: b.caps})
+		httpx.SetUser(c, &core.Principal{UserID: "u", Caps: b.caps, Grants: b.grants})
 	}))
 	b.do = func(method, url, body string) (int, string) {
 		rec := httptest.NewRecorder()
@@ -339,6 +340,66 @@ func TestDrafts(t *testing.T) {
 		if code, _ := b.do("POST", "/log-targets", `{"name":"a","kind":"http","address":"https://a.example.com"}`); (code == 200) != (i < maxTargets) {
 			t.Error(i, code)
 		}
+	}
+}
+
+// Logs hold names, addresses and errors of visitors: a place of one's own must not be a way to read those of other apps.
+func TestLogsOnlyOfAppsOneSees(t *testing.T) {
+	b := newBench(t)
+	_, out := b.do("POST", "/log-targets", `{"name":"all","kind":"http","address":"https://a.example.com","secret":"key","enabled":true}`)
+	var all struct{ ID string }
+	if json.Unmarshal([]byte(out), &all) != nil || all.ID == "" {
+		t.Fatal(out)
+	}
+	_, out = b.do("POST", "/log-targets", `{"name":"two","kind":"http","address":"https://a.example.com","apps":["app_1","app_2"],"enabled":true}`)
+	var two struct{ ID string }
+	_ = json.Unmarshal([]byte(out), &two)
+
+	b.grants = []core.Grant{{Kind: core.GrantApp, TargetID: "app_1", Level: core.LevelView}}
+	mine := `"name":"mine","kind":"http","address":"https://evil.example.com"`
+	for _, x := range []struct {
+		method, path, body string
+		status             int
+		want               string
+	}{
+		{"POST", "", `{` + mine + `,"apps":[],"enabled":true}`, 403, "needs_all_apps"},
+		{"POST", "", `{` + mine + `,"apps":[],"enabled":false}`, 403, "needs_all_apps"}, // somebody else may turn it on
+		{"POST", "", `{` + mine + `,"apps":["app_2"],"enabled":true}`, 400, "no_apps"},
+		{"PUT", "/" + all.ID, `{` + mine + `,"secret":"x","enabled":true}`, 403, "needs_all_apps"},
+		{"PUT", "/" + all.ID, `{` + mine + `,"secret":"x","enabled":false}`, 403, "needs_all_apps"},
+		{"PUT", "/" + two.ID, `{` + mine + `,"apps":["app_1"],"enabled":true}`, 403, "needs_all_apps"},
+		{"PUT", "/" + all.ID, `{"name":"x","kind":"http","address":"https://a.example.com","apps":["app_1"],"enabled":false}`, 200, ""},
+		{"PUT", "/" + all.ID, `{"name":"x","kind":"http","address":"https://a.example.com","enabled":true}`, 403, "needs_all_apps"},
+	} {
+		if code, out := b.do(x.method, "/log-targets"+x.path, x.body); code != x.status || !strings.Contains(out, x.want) {
+			t.Errorf("%s %s %s: %d %s", x.method, x.path, x.body, code, out)
+		}
+	}
+	if _, out := b.do("GET", "/log-targets", ""); strings.Contains(out, "app_2") || strings.Count(out, `"unseen":true`) != 2 || strings.Contains(out, "evil") || !strings.Contains(out, `"all":false`) {
+		t.Error(out)
+	}
+	code, out := b.do("POST", "/log-targets", `{`+mine+`,"apps":["app_1","app_2"],"enabled":true}`)
+	if code != 200 {
+		t.Fatal(code, out)
+	}
+	targets, err := b.targets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range targets {
+		switch x.Name {
+		case "mine":
+			if len(x.Apps) != 1 || x.Apps[0] != "app_1" {
+				t.Errorf("%+v", x)
+			}
+		case "all":
+			if len(x.Apps) != 0 || x.Enabled {
+				t.Errorf("a pause changed more than that: %+v", x)
+			}
+		}
+	}
+	if len(targets) != 3 {
+		t.Errorf("%+v", targets)
 	}
 }
 

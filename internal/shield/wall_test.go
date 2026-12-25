@@ -102,7 +102,8 @@ func TestScript(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		has(t, text, "add table inet gocker\ndelete table inet gocker\ntable inet gocker {", "tcp dport { 80, 443 } ct state new add @rush4", "tcp dport { 2222 } ct state new add @knock4", "ip saddr { 10.0.0.0/8,")
+		has(t, text, "add table inet gocker\ndelete table inet gocker\ntable inet gocker {", "tcp dport { 80, 443 } ct state new add @rush4", "tcp dport { 2222 } ct state new add @knock4", "ip saddr { 10.0.0.0/8,",
+			"iifname \"lo\" accept\n\t\tip daddr { 169.254.0.0/16, 100.100.100.200/32, 168.63.129.16/32 } fib daddr type != local tcp dport != 53 drop\n\t\tip6 daddr { fd00:ec2::254/128,")
 		switch p.ID {
 		case "server":
 			has(t, text, "\t\ttcp dport { 2222 } accept\n\t\tudp dport { 51820 } accept\n\t\ttcp dport { 80, 443 } accept\n\t\tcounter name closed drop\n")
@@ -121,6 +122,7 @@ func TestScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	has(t, text, "tcp dport { 22 } ct state new add @knock4")
+	lacks(t, text, "169.254.0.0/16 } fib", "168.63.129.16") // rules from before this choice stay as they were
 
 	// Without the extras nothing of them is left, and the order of the rules is kept.
 	w := Wall{On: true, Rest: restClosed, Rules: []Rule{
@@ -184,13 +186,16 @@ func TestTrial(t *testing.T) {
 	if err != nil || !until.Equal(c.t.Add(trialTime)) || !k.stands || saved().On {
 		t.Fatalf("%v %v, stands %v, saved %+v", until, err, k.stands, saved())
 	}
+	if s.KeepsKeys() {
+		t.Error("the security check trusts rules that may be gone in a minute")
+	}
 	s.takeBack(until)
 	if k.stands || s.wall.set.On {
 		t.Fatal("the rules stay without an answer")
 	}
 
 	until, _ = s.SetWall(ctx, server)
-	if err := s.KeepWall(ctx); err != nil || !saved().On || !k.stands {
+	if err := s.KeepWall(ctx); err != nil || !saved().On || !k.stands || !s.KeepsKeys() {
 		t.Fatalf("%v %+v", err, saved())
 	}
 	if s.takeBack(until); !k.stands { // the clock that was already running

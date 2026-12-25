@@ -401,19 +401,44 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.POST("/:id/test", s.test)
 }
 
+var errSeesTooLittle = &core.Error{Status: 403, Code: "needs_all_apps", Field: "apps", Message: core.T(
+	"This place gets the logs of apps that your role does not see. You can pause it or delete it. For everything else ask an administrator.",
+	"Bu yer, rolünüzün görmediği uygulamaların günlüklerini alıyor. Onu duraklatabilir ya da silebilirsiniz. Diğer her şey için bir yöneticiye başvurun.")}
+
+// unseen tells whether t gets logs of apps that p may not see. No apps in t means all, also those to come.
+func unseen(p *core.Principal, t target, apps []core.App) bool {
+	if len(t.Apps) == 0 && p.AppLevel(core.GrantAny, "") < core.LevelView {
+		return true
+	}
+	return slices.ContainsFunc(apps, func(a core.App) bool {
+		return (len(t.Apps) == 0 || slices.Contains(t.Apps, a.ID)) && p.LevelOn(a) < core.LevelView
+	})
+}
+
 func (s *Service) list(c *gin.Context) {
 	all, err := s.targets(c.Request.Context())
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
+	apps, err := s.o.Store.Apps(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	type view struct {
 		target
-		State *State `json:"state"` // null while nothing is sent
+		Unseen bool   `json:"unseen"` // it gets logs of apps this person may not see
+		State  *State `json:"state"`  // null while nothing is sent
 	}
 	out := make([]view, len(all))
 	s.mu.Lock()
 	for i, t := range all {
+		if out[i].Unseen = unseen(httpx.User(c), t, apps); out[i].Unseen {
+			t.Apps = slices.DeleteFunc(slices.Clone(t.Apps), func(id string) bool {
+				return !slices.ContainsFunc(apps, func(a core.App) bool { return a.ID == id && httpx.User(c).LevelOn(a) >= core.LevelView })
+			})
+		}
 		out[i].target = t
 		if q := s.queues[t.ID]; q != nil {
 			q.mu.Lock()
@@ -423,7 +448,7 @@ func (s *Service) list(c *gin.Context) {
 		}
 	}
 	s.mu.Unlock()
-	httpx.OK(c, gin.H{"items": out})
+	httpx.OK(c, gin.H{"items": out, "all": !unseen(httpx.User(c), target{}, apps)})
 }
 
 type draft struct {
@@ -442,10 +467,7 @@ func (s *Service) save(c *gin.Context) {
 		return
 	}
 	ctx, id := c.Request.Context(), c.Param("id")
-	t, isNew, err := s.checked(ctx, id, in)
-	if err == nil && t.Audit && !httpx.User(c).Can(core.CapAudit) {
-		err = core.ErrForbidden // or this would be a way to read the list without the right to see it
-	}
+	t, isNew, err := s.checked(ctx, httpx.User(c), id, in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -472,8 +494,12 @@ func (s *Service) save(c *gin.Context) {
 }
 
 // checked turns what a person sent into a target.
-func (s *Service) checked(ctx context.Context, id string, in draft) (t target, isNew bool, err error) {
+func (s *Service) checked(ctx context.Context, p *core.Principal, id string, in draft) (t target, isNew bool, err error) {
 	all, err := s.targets(ctx)
+	if err != nil {
+		return t, false, err
+	}
+	apps, err := s.o.Store.Apps(ctx)
 	if err != nil {
 		return t, false, err
 	}
@@ -486,6 +512,13 @@ func (s *Service) checked(ctx context.Context, id string, in draft) (t target, i
 		t = all[i]
 	} else {
 		return t, false, core.ErrNotFound
+	}
+	if !isNew && unseen(p, t, apps) {
+		if in.Enabled || in.Kind != t.Kind || in.Address != t.Address || in.Secret != nil {
+			return t, false, errSeesTooLittle
+		}
+		t.Enabled = false // and nothing else changes
+		return t, false, nil
 	}
 	address, err := cleanAddress(in.Kind, in.Address)
 	if err != nil {
@@ -508,20 +541,23 @@ func (s *Service) checked(ctx context.Context, id string, in draft) (t target, i
 	if t.Name == "" || len(t.Name) > 80 {
 		return t, isNew, core.Bad("name", "missing_name", core.T("Please give it a name.", "Lütfen bir ad verin."))
 	}
+	if in.Audit && !p.Can(core.CapAudit) {
+		return t, isNew, core.ErrForbidden // or this would be a way to read the list without the right to see it
+	}
 	t.Kind, t.Address, t.Enabled, t.Audit, t.Apps = in.Kind, address, in.Enabled, in.Audit, []string{}
 	if len(in.Apps) > 0 {
-		apps, err := s.o.Store.Apps(ctx)
-		if err != nil {
-			return t, isNew, err
-		}
 		for _, a := range apps {
-			if slices.Contains(in.Apps, a.ID) {
+			if slices.Contains(in.Apps, a.ID) && p.LevelOn(a) >= core.LevelView {
 				t.Apps = append(t.Apps, a.ID)
 			}
 		}
 		if len(t.Apps) == 0 { // or it would suddenly mean all of them
 			return t, isNew, core.Bad("apps", "no_apps", core.T("Choose at least one app.", "En az bir uygulama seçin."))
 		}
+	} else if unseen(p, t, apps) {
+		return t, isNew, &core.Error{Status: 403, Code: errSeesTooLittle.Code, Field: "apps", Message: core.T(
+			"Your role does not see every app, so choose the apps whose logs are sent.",
+			"Rolünüz her uygulamayı görmüyor, bu yüzden günlükleri gönderilecek uygulamaları seçin.")}
 	}
 	return t, isNew, nil
 }

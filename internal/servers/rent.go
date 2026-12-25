@@ -305,6 +305,7 @@ func (s *Service) Prepare(ctx context.Context, id string) error {
 			"Docker could not be installed on the server %s. Look at the output on the page of the server, then try again.",
 			"%s sunucusuna Docker kurulamadı. Sunucunun sayfasındaki çıktıya bakın, sonra yeniden deneyin.", v.name())).With(j.err)
 	}
+	s.shutKeys(ctx, v) // Docker is here, and with it iptables
 	return s.ready(ctx, v)
 }
 

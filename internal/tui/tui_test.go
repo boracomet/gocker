@@ -70,7 +70,9 @@ func newFake() *fake {
 	now := time.Now().UnixMilli()
 	checks := `{"score":72,"checkedAt":%d,"items":[
 		{"id":"fw","group":"network","status":"ok","title":{"en":"A firewall is on","tr":"Güvenlik duvarı açık"},"why":{"en":"Good.","tr":"İyi."}},
-		{"id":"ssh","group":"machine","status":"bad","title":{"en":"Anybody can try passwords over SSH","tr":"Herkes SSH ile parola deneyebilir"},"why":{"en":"Programs try thousands of passwords every day.","tr":"Programlar her gün binlerce parola dener."},"fix":{"en":"Allow only keys.","tr":"Yalnızca anahtarlara izin verin."},"commands":[{"label":{"en":"Test your key first","tr":"Önce anahtarınızı deneyin"},"command":"ssh-copy-id you@server"},{"label":{"en":"Turn passwords off","tr":"Parolayı kapatın"},"command":"sudo sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config"}]}]}`
+		{"id":"ssh","group":"machine","status":"bad","title":{"en":"Anybody can try passwords over SSH","tr":"Herkes SSH ile parola deneyebilir"},"why":{"en":"Programs try thousands of passwords every day.","tr":"Programlar her gün binlerce parola dener."},"fix":{"en":"Allow only keys.","tr":"Yalnızca anahtarlara izin verin."},"commands":[{"label":{"en":"Test your key first","tr":"Önce anahtarınızı deneyin"},"command":"ssh-copy-id you@server"},{"label":{"en":"Turn passwords off","tr":"Parolayı kapatın"},"command":"sudo sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config"}]},
+		{"id":"network.ports@s1","group":"s1","status":"warn","title":{"en":"Some ports are open to the network","tr":"Bazı portlar ağa açık"},"why":{"en":"Look.","tr":"Bakın."}}],
+		"servers":[{"id":"s1","name":"Berlin","checkedAt":1},{"id":"s2","name":"Eski","checkedAt":0}]}`
 	points := []string{}
 	for i := range 120 {
 		points = append(points, fmt.Sprintf(`{"cpu":%d,"memUsed":%d}`, 20+i%50, 4<<30+i<<24))
@@ -374,7 +376,7 @@ func TestMachineAndSecurity(t *testing.T) {
 	s.keys("2")
 	s.see("kaptan", "34%", "5.0 GB / 8.0 GB", "son bir saat", "90 MB / 512 MB", "Berlin", "12%", "1.0 GB / 4.0 GB", "Eski", "yanıt vermiyor")
 	s.keys("tab")
-	s.see("72 / 100", "Herkes SSH ile parola deneyebilir", "ssh-copy-id")
+	s.see("72 / 100", "Herkes SSH ile parola deneyebilir", "ssh-copy-id", "Berlin: Bazı portlar ağa açık", "Kontrol edilmedi: Eski")
 	s.keys("c", "c")
 	s.see("sudo sed")
 	s.keys("l")

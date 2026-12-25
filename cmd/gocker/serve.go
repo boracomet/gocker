@@ -302,7 +302,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		_, all := apps.Aside(ctx, a)
 		return all
 	}})
-	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
+	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured, KeysKept: shields.KeepsKeys, Servers: machines.Far})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening})
 	usage.Export(apps.Export, visits.Export, sites.Export)
