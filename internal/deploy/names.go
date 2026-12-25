@@ -35,13 +35,14 @@ var errLeadsElsewhere = &core.Error{Status: http.StatusForbidden, Code: "record_
 	"This name already leads somewhere else. Only people who may change the panel’s settings can replace that. Ask an administrator, or choose another name.",
 	"Bu ad zaten başka bir yere götürüyor. Bunu yalnızca panelin ayarlarını değiştirebilenler değiştirebilir. Bir yöneticiye sorun ya da başka bir ad seçin.")}
 
-// zones are the domains a person may use without going to the domain provider. It is empty for everybody else.
+// zones are the domains a person may use without going to the domain provider. It is empty for everybody else, never nil:
+// the pages get it as a list.
 func (s *Service) zones(p *core.Principal) []string {
 	switch {
 	case s.o.Names == nil:
 		return []string{}
 	case p.Can(core.CapSettings):
-		return s.o.Names.Zones()
+		return append([]string{}, s.o.Names.Zones()...)
 	}
 	return append([]string{}, s.o.Names.Everyone()...)
 }

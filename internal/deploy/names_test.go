@@ -553,3 +553,21 @@ func (w *web) domain(appID, host string) core.Domain {
 	}
 	return ds[i]
 }
+
+// noNames is a panel without any account that looks after domains, as every new one.
+type noNames struct{ *fakeNamer }
+
+func (noNames) Zones() []string    { return nil }
+func (noNames) Everyone() []string { return nil }
+
+// The pages count what is in the lists. They do not open at all when one is null.
+func TestNoAccountForDomainsYet(t *testing.T) {
+	w := newWeb(t)
+	w.o.Names = noNames{&fakeNamer{at: map[string]string{}}}
+	app := w.addApp(nil, nil, nil)
+	for _, path := range []string{"/address", "/apps/" + app.ID + "/domains"} {
+		if _, list := w.ok("owner", "GET", path, "")["zones"].([]any); !list {
+			t.Errorf("%s: zones is no list", path)
+		}
+	}
+}
