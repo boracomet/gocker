@@ -22,7 +22,7 @@ export function addressCard(now, refresh) {
   return card(t('Address for new apps', 'Yeni uygulamaların adresi'), form({ class: 'narrow', onsubmit: async (v) => {
     const r = await put('/address', { host: v.host, via: v.via || '', existing: v.existing });
     toast(t('Saved', 'Kaydedildi'));
-    if (r.added.length || r.check && !r.check.ok) fill(said, r.added.length > 0 && note('ok', t('These addresses are new: {0}', 'Yeni adresler: {0}', r.added.join(', '))), r.check && !r.check.ok && note('warn', tx(r.check.message)));
+    if (r.added.length || r.left.length || r.check && !r.check.ok) fill(said, r.left.length > 0 && note('warn', t('These apps got no address, because visitors go straight to their server and your record leads to this machine: {0}. Add a domain to each of them.', 'Şu uygulamalar adres almadı, çünkü ziyaretçiler doğrudan onların sunucusuna gidiyor, kaydınız ise bu makineye götürüyor: {0}. Her birine bir alan adı ekleyin.', r.left.join(', '))), r.added.length > 0 && note('ok', t('These addresses are new: {0}', 'Yeni adresler: {0}', r.added.join(', '))), r.check && !r.check.ok && note('warn', tx(r.check.message)));
     else refresh();
   } }, h('p', { class: 'muted' }, t('Say once under which name your apps open, and every new one gets its address by itself. Leave it empty to give addresses by hand.', 'Uygulamalarınızın hangi ad altında açılacağını bir kez söyleyin, her yeni uygulama adresini kendiliğinden alsın. Adresleri elle vermek için boş bırakın.')),
     host, via, check('existing', t('Also for the apps that have no address yet', 'Henüz adresi olmayan uygulamalara da ver'), false),

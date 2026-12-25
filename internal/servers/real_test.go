@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -73,6 +74,8 @@ func TestRealServer(t *testing.T) {
 	apps := deploy.New(deploy.Options{Store: w.st, Drivers: drivers, Fronts: w.s, Router: routes, Proxy: quietProxy{}, Bus: events.New(), Notify: w.notes, Audit: w.st, DataDir: w.dir,
 		PublicIPs: func(context.Context) []string { return nil }})
 	w.s.Changed = apps.Reroute
+	shield := &fakeShield{shut: core.Shut{Watch: true}}
+	w.s.Shelter = shield
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	wg.Go(func() { w.s.Run(ctx) })
@@ -185,6 +188,40 @@ func TestRealServer(t *testing.T) {
 	})
 	if code, _, _ := visit("http://nobody.example.com/"); code != 404 {
 		t.Errorf("an unknown name: %d", code)
+	}
+	// The log there tells who came, a ban keeps him out, and its end lets him in again. The same for his country.
+	if got := w.s.Sheltered(); len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	page := func() int { code, _, _ := visit("http://blog.example.com/x.txt"); return code }
+	var me netip.Prefix
+	until("the visit in the log: "+w.s.Sheltered()[0].Problem.EN, func() bool {
+		page()
+		shield.mu.Lock()
+		defer shield.mu.Unlock()
+		for _, x := range shield.seen {
+			if x.AppID == app.ID && x.URI == "/x.txt" && x.Status == 200 {
+				me = homeOf(x.Addr)
+			}
+		}
+		return me.IsValid()
+	})
+	rule := func(rules bool, change func()) {
+		shield.mu.Lock()
+		change()
+		shield.mu.Unlock()
+		w.s.Spread(rules)
+	}
+	rule(false, func() { shield.out.Banned = []core.Ending{{Home: me, Until: time.Now().Add(time.Hour)}} })
+	until("the ban on the server", func() bool { return page() == 403 })
+	rule(false, func() { shield.out.Banned = nil })
+	until("the end of the ban on the server", func() bool { return page() == 200 })
+	rule(true, func() { shield.shut.Lands = []core.Lands{{Apps: []string{app.ID}, Nets: []netip.Prefix{me}}} })
+	until("the closed country on the server", func() bool { return page() == 403 })
+	rule(true, func() { shield.shut.Lands = nil })
+	until("the open country on the server", func() bool { return page() == 200 })
+	if got := w.s.Sheltered()[0]; !got.On || !got.Watching {
+		t.Errorf("%+v", got)
 	}
 	// The panel's connection is no part of that way.
 	v.link.close()

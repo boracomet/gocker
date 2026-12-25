@@ -551,7 +551,7 @@ func TestSplitHost(t *testing.T) {
 func itoa(n int) string { return strings.TrimSpace(string(mustJSON(n))) }
 
 func TestFrontConfig(t *testing.T) {
-	if c := frontConfig(nil, "x@example.com"); c == nil || len(c) != 0 {
+	if c := frontConfig(nil, "x@example.com", nil); c == nil || len(c) != 0 {
 		t.Errorf("%q", c)
 	}
 	raw := frontConfig([]core.Route{
@@ -560,7 +560,7 @@ func TestFrontConfig(t *testing.T) {
 		{Hosts: []core.RouteHost{{Host: "www.example.com", HTTPS: true}}, Redirect: &core.Redirect{Target: "https://shop.example.com/", KeepPath: true, Permanent: true}},
 		{AppID: "c", AppName: "No name", Inside: "ffffffffffff:80"},
 		{AppID: "d", AppName: "Hidden", Inside: "dddddddddddd:80", NoIndex: true, Hosts: []core.RouteHost{{Host: "hidden.example.com"}}},
-	}, "me@example.com")
+	}, "me@example.com", nil)
 	s := string(raw)
 	for _, want := range []string{`"dial":"0123456789ab:80"`, `"host":["shop.example.com"]`, `"host":["old.example.com"]`, `"listen":[":443"]`, `"listen":[":80"]`,
 		`"Location":["https://shop.example.com{http.request.uri}"]`, `"status_code":308`, `"status_code":503`, `"email":"me@example.com"`} {
@@ -574,7 +574,7 @@ func TestFrontConfig(t *testing.T) {
 	if strings.Contains(s, "load_balancing") {
 		t.Errorf("one copy needs no choice: %s", s)
 	}
-	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, ""))
+	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, "", nil))
 	if !strings.Contains(two, `"upstreams":[{"dial":"aaaaaaaaaaaa:80"},{"dial":"bbbbbbbbbbbb:80"}]`) || !strings.Contains(two, `"retries":1`) || !strings.Contains(two, `"fail_duration":"10s"`) {
 		t.Errorf("two copies: %s", two)
 	}

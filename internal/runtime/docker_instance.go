@@ -68,6 +68,7 @@ func (l labels) ours(panel string) bool { return l[labelManaged] == "true" && l[
 type container struct {
 	ID           string `json:"Id"`
 	Created      time.Time
+	Image        string // its id
 	RestartCount int
 	State        struct {
 		Running, Restarting bool

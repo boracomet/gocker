@@ -25,7 +25,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
-| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, and makes the names of apps work across machines |
+| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, tells it who is shut out (one empty file for each address in the memory of its container, so a ban changes no configuration), reads its log for `internal/shield`, renews it, and makes the names of apps work across machines |
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |

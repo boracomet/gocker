@@ -87,6 +87,7 @@ type fakeContainer struct {
 	running bool
 	port    int
 	started time.Time
+	image   string // its id
 }
 
 func newFakeEngine(t *testing.T) *fakeEngine {
@@ -270,7 +271,9 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(404, map[string]string{"message": "No such image: " + c.Image})
 			return
 		}
-		reply(201, map[string]any{"Id": f.addLocked(c, r.URL.Query().Get("name")), "Warnings": f.warnings})
+		id := f.addLocked(c, r.URL.Query().Get("name"))
+		f.containers[id].image = f.find(c.Image).ID
+		reply(201, map[string]any{"Id": id, "Warnings": f.warnings})
 	case path == "/containers/json":
 		out := []map[string]any{}
 		for id, c := range f.containers {
@@ -373,6 +376,9 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 		reply(204, nil)
 	case action == "json":
 		reply(200, f.inspect(id, c))
+	case action == "rename":
+		c.name = r.URL.Query().Get("name")
+		reply(204, nil)
 	case action == "start":
 		if f.startError != "" {
 			reply(400, map[string]string{"message": f.startError})
@@ -457,7 +463,7 @@ func (f *fakeEngine) inspect(id string, c *fakeContainer) map[string]any {
 		ports["9999/tcp"] = nil // exposed by the image, not published
 	}
 	return map[string]any{
-		"Id": id, "RestartCount": 2,
+		"Id": id, "RestartCount": 2, "Image": c.image,
 		"State":           map[string]any{"Running": c.running, "ExitCode": 0, "StartedAt": c.started},
 		"Config":          map[string]any{"Labels": c.req.Labels, "User": f.user},
 		"HostConfig":      map[string]any{"Memory": c.req.HostConfig.Memory},

@@ -287,6 +287,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	})
 	git.SetDeployer(apps)
 	machines.Changed, machines.Where = apps.Reroute, apps.Where
+	machines.Shelter, shields.Spread, shields.Elsewhere = shields, machines.Spread, machines.Sheltered
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
