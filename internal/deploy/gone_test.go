@@ -335,7 +335,7 @@ func TestLimitsWhereTheyWork(t *testing.T) {
 	}
 
 	app := b.addApp(func(a *core.App) {
-		a.Source, a.Driver, a.Image, a.ServerID, a.Compose = core.SourceCompose, core.DriverCompose, "", server, core.Compose{Service: "web", Text: shop}
+		a.Source, a.Driver, a.Image, a.Compose = core.SourceCompose, core.DriverCompose, "", core.Compose{Service: "web", Text: shop}
 	}, nil, nil)
 	some, none, cmd := 512, 0, "npm run migrate"
 	for _, p := range []patchBody{{MemoryMB: &some}, {CPUMilli: &some}, {BeforeCmd: &cmd}} {
