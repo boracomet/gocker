@@ -57,7 +57,7 @@
   </div>
 </header>
 <main class="docs-page wrap" id="content">
-  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/" aria-current="page">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/" aria-current="page">Domains</a></li><li><a href="/docs/backups/">Backups</a></li><li><a href="/docs/messages/">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>Everything about how visitors reach an app is in the app under <b>Addresses</b>.</p>
 <h2 id="your-own-domain">Your own domain</h2>
@@ -65,6 +65,7 @@
 <p>Ports 80 and 443 of the machine have to be open to the internet. The web server is built in, so there is nothing else to install.</p>
 <h3 id="an-address-for-every-new-app">An address for every new app</h3>
 <p>Say once under which name your apps open, for example <code>apps.example.com</code>. You find this in the panel under <b>Settings</b>. An app called "blog" then opens at <code>blog.apps.example.com</code>.</p>
+<p>If you made this record by hand, it leads to the panel's machine. Apps on a server that visitors reach directly then get no address by themselves, and neither do their previews. They do when Gocker makes the DNS records itself, see below.</p>
 <p>An app can also answer under <code>*.example.com</code>, so every customer can have a name of their own.</p>
 <h2 id="a-temporary-address-without-a-domain">A temporary address, without a domain</h2>
 <p>Your app runs on the laptop in front of you, and a friend should see it. Press <b>Get a temporary address</b>, or type:</p>
@@ -72,15 +73,32 @@
 <p>Cloudflare gives out a random address that ends in <code>trycloudflare.com</code>. You need no account, no open port and no router settings.</p>
 <ul><li>Everybody who knows the address can open this app, but never the panel.</li><li>It ends when you close it or when Gocker restarts, and the next one is different.</li><li>Gocker shows it only after checking that it works. Sometimes Cloudflare needs many minutes for a new address.</li></ul>
 <aside class="note"><p>This is for trying things out, not for a real site. Cloudflare promises no uptime and allows 200 requests at the same time.</p></aside>
-<h2 id="cloudflare">Cloudflare</h2>
-<p>If your domains are at Cloudflare, connect your account under <b>Settings</b>. Gocker can then</p>
-<ul><li>create the DNS record when you give an app a domain, and remove it again,</li><li>open a permanent tunnel, so apps at home are online without an open port,</li><li>get certificates for names nobody can reach from the internet, such as a private panel.</li></ul>
+<h2 id="let-gocker-make-the-dns-records">Let Gocker make the DNS records</h2>
+<p>Connect the account of the company that looks after the DNS of your domain, under <b>Settings → Domains</b>. The page lists the companies Gocker knows and shows, step by step, how to make the key. Gocker can then</p>
+<ul><li>create the DNS record when you give an app a domain, and remove it again,</li><li>change the record when the app moves to a machine with another address,</li><li>get certificates for names with a star, such as <code>*.example.com</code>.</li></ul>
+<p>Gocker only changes and deletes records it made itself. If a name already leads somewhere else, it asks you first. Only people who may change the settings can replace such a record.</p>
+<p>You can connect several accounts. A name goes to the account with the longest domain that fits. If two have the same domain, the one you connected first is used, and Cloudflare before all others.</p>
+<p>Some of these companies also rent out servers. One key can do both, or only one of the two: a switch beside the steps shows what it needs for both. When you connect it, Gocker tells you what the key can do. An account whose key may only open servers looks after no domain, and neither does one you connected before Gocker could do both. Give its key the right to change DNS, if it has not got it, and press <b>Look again</b> under <b>Settings → Domains</b>.</p>
+<p>For every account you choose whether everybody who manages an app may use its domains, or only people who may change the settings. When you disconnect an account, its records stay as they are.</p>
+<aside class="note"><p>Some companies show a new record only after many minutes. A certificate for a name with a star waits for that, up to 20 minutes, and is tried again later by itself.</p></aside>
+<h3 id="more-with-cloudflare">More with Cloudflare</h3>
+<p>If your domains are at Cloudflare, Gocker can also</p>
+<ul><li>open a permanent tunnel, so apps at home are online without an open port,</li><li>get a certificate for a panel nobody can reach from the internet.</li></ul>
+<h2 id="a-certificate-of-your-own">A certificate of your own</h2>
+<p>Normally you do nothing: Gocker gets free certificates from Let's Encrypt and renews them. If your company gives you its own certificate, or a name cannot be checked from the internet, add it under <b>Settings → Panel → Your own certificates</b>. Paste the certificate, with its whole chain, and the private key.</p>
+<ul><li>It is used at once for every name in it, also for names with a star such as <code>*.example.com</code>.</li><li>The key is kept encrypted and is never shown again. A server that receives its visitors itself gets a copy, because it cannot answer without it.</li><li>Gocker cannot renew it. It warns you a month before the end, in the last week, and when it has ended. After that it tries to get one by itself.</li><li>To renew it, add the new one. It takes the place of the old one when it has the same names.</li></ul>
+<h2 id="another-certificate-authority">Another certificate authority</h2>
+<p>Under <b>Settings → Panel → Who gives out the certificates</b> you can enter the ACME directory of another authority, for example the one of your company. If it gave you an account key (often called EAB, with a key ID and an HMAC key), enter that too. Gocker signs up there before it saves anything, so you see at once whether it works. Certificates that work stay until they have to be renewed.</p>
+<aside class="note"><p>A server that receives its visitors itself signs up there on its own. Many authorities accept an account key only once and refuse it, so such a server goes on with Let's Encrypt when that happens. If you entered a root certificate, it always does. Let's Encrypt puts every name it gives a certificate for on a public list.</p></aside>
+<p>The backup of the panel holds the certificates you added yourself, but not the account at the authority. When you move the panel to another machine, Gocker signs up again. If the authority took your account key only once, make a new one there and enter it in the settings.</p>
 <h2 id="decide-who-can-open-an-app">Decide who can open an app</h2>
-<p>Under <b>Who can open it</b> you choose between everybody, people who know a password, and certain addresses. Your code does not change.</p>
+<p>Under <b>Who can open it</b> you choose between everybody, people who know a password, people with an account of your company, and certain addresses. Your code does not change.</p>
 <div class="code copyable"><pre tabindex="0"><code>gocker access blog --password
+gocker access blog --people @example.com
 gocker access blog --from 198.51.100.7
 gocker access blog --limit 300</code></pre></div>
-<p>The last line allows one visitor 300 requests per minute. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
+<p>For company accounts an owner first connects the provider, see <a href="/docs/private-access/#sign-in-with-the-company-account">Sign in with the company account</a>. You then write single people, everybody at <code>@example.com</code>, or a group. The page shows one address for each address of the app; add them to the redirect URIs at the provider, or it will not send people back. Visitors need no account in Gocker. Your app reads who they are from the headers <code>X-Forwarded-User</code> and <code>X-Forwarded-Email</code>. We ask again after 12 hours. A preview of a branch asks for the account too, so its address has to be allowed at the provider as well. Temporary addresses do not work with this, and neither do servers that visitors reach directly.</p>
+<p>The last line allows one visitor 300 requests per minute. This limit does not work on a server that visitors reach directly. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
 <h2 id="a-maintenance-page">A maintenance page</h2>
 <p>While you work on an app, visitors can read a page in your own words. The app keeps running behind it, and addresses you name still get in.</p>
 <div class="code copyable"><pre tabindex="0"><code>gocker maintenance blog --on
@@ -88,7 +106,7 @@ gocker maintenance blog --off</code></pre></div>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/domains.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/versions/"><span>Before</span>Versions, previews and going back</a><a rel="next" href="/docs/backups/"><span>Next</span>Backups</a></nav>
   </article>
-  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#your-own-domain">Your own domain</a></li><li><a href="#a-temporary-address-without-a-domain">A temporary address, without a domain</a></li><li><a href="#cloudflare">Cloudflare</a></li><li><a href="#decide-who-can-open-an-app">Decide who can open an app</a></li><li><a href="#a-maintenance-page">A maintenance page</a></li></ul></nav>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#your-own-domain">Your own domain</a></li><li><a href="#a-temporary-address-without-a-domain">A temporary address, without a domain</a></li><li><a href="#let-gocker-make-the-dns-records">Let Gocker make the DNS records</a></li><li><a href="#a-certificate-of-your-own">A certificate of your own</a></li><li><a href="#another-certificate-authority">Another certificate authority</a></li><li><a href="#decide-who-can-open-an-app">Decide who can open an app</a></li><li><a href="#a-maintenance-page">A maintenance page</a></li></ul></nav>
 </main>
 <footer>
   <div class="wrap">

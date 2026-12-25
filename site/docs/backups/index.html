@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backups | Gocker docs</title>
-<meta name="description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.">
+<meta name="description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage or over SFTP, and PostgreSQL back to any second.">
 <link rel="canonical" href="https://gocker.org/docs/backups/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Gocker">
 <meta property="og:url" content="https://gocker.org/docs/backups/">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Backups | Gocker docs">
-<meta property="og:description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.">
+<meta property="og:description" content="Daily backups of the panel, app data and running databases, encrypted copies in S3 storage or over SFTP, and PostgreSQL back to any second.">
 <meta property="og:image" content="https://gocker.org/img/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/docs.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Backups", "description": "Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.", "url": "https://gocker.org/docs/backups/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Backups", "item": "https://gocker.org/docs/backups/"}]}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Backups", "description": "Daily backups of the panel, app data and running databases, encrypted copies in S3 storage or over SFTP, and PostgreSQL back to any second.", "url": "https://gocker.org/docs/backups/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Backups", "item": "https://gocker.org/docs/backups/"}]}]}</script>
 </head>
 <body class="docs">
 <a class="skip" href="#content">Skip to the content</a>
@@ -41,7 +41,7 @@
   </nav>
   <div class="docs-title wrap">
     <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Backups</h1>
-    <p>Daily backups of the panel, app data and running databases, encrypted copies in S3 storage, and PostgreSQL back to any second.</p>
+    <p>Daily backups of the panel, app data and running databases, encrypted copies in S3 storage or over SFTP, and PostgreSQL back to any second.</p>
   </div>
   <div class="scene" aria-hidden="true">
     <i class="wave far"></i>
@@ -57,19 +57,28 @@
   </div>
 </header>
 <main class="docs-page wrap" id="content">
-  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/" aria-current="page">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/" aria-current="page">Backups</a></li><li><a href="/docs/messages/">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>Open <b>Backups</b> in the panel. <b>Back up now</b> makes one at once, and <b>Every day, by itself</b> does it from then on.</p>
 <h2 id="what-is-in-a-backup">What is in a backup</h2>
-<div class="table" tabindex="0"><table><thead><tr><th scope="col">Backup of</th><th scope="col">Holds</th></tr></thead><tbody><tr><th scope="row">The panel</th><td>Settings, people, the list of apps with their variables, the encryption key, and the code you sent as a folder or a zip file</td></tr><tr><th scope="row">An app</th><td>Its storage folders</td></tr><tr><th scope="row">A database</th><td>Its data, saved while the database keeps running</td></tr></tbody></table></div>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Backup of</th><th scope="col">Holds</th></tr></thead><tbody><tr><th scope="row">The panel</th><td>Settings, people, the list of apps with their variables, the encryption key, and the code you sent as a folder or a zip file</td></tr><tr><th scope="row">An app</th><td>Its storage folders. The app stops for a moment while they are copied</td></tr><tr><th scope="row">A database of its own</th><td>Its data, saved while the database keeps running</td></tr></tbody></table></div>
+<p>A database of its own is PostgreSQL, MySQL, MariaDB or MongoDB from the ready-made apps, or an app from the official image (<code>postgres</code>, <code>mysql</code>, <code>mariadb</code>, <code>mongo</code>) whose only storage folder is that of the database. A database inside a compose project is copied together with the other folders of the project, so the whole project stops for as long as that takes.</p>
+<p>Accounts that you made yourself inside MySQL, MariaDB or MongoDB are not in the backup of such a database. The main account comes from the variables of the app. After a restore on a new machine, make the others again.</p>
 <aside class="note"><p>A panel backup you download contains the encryption key. Guard it like a password.</p></aside>
 <p>The daily backup takes up to 200 MB of code you sent, the smallest first, and names the apps whose code did not fit. Keep those folders yourself, or use <code>gocker backup panel-backup.tar.gz</code>, which takes all of it. Code from a repository is not in the backup, because it comes from there again.</p>
-<p>Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under <b>Settings → Storage folders</b>.</p>
+<p>Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under <b>Settings → Storage that stays</b>.</p>
+<h2 id="every-day">Every day</h2>
+<p>Tick what is copied each day, and leave <b>New apps too</b> on: then a database that you add next month is in the backup as well. Apps that keep data and are in no daily backup are named on the page, and the security check counts them.</p>
+<p>When the server of an app does not answer at that hour, Gocker tries again for three hours and then tells you.</p>
 <h2 id="a-copy-somewhere-else">A copy somewhere else</h2>
-<p>Backups on the same disk are lost when the disk breaks. Press <b>Connect a storage</b> and enter any storage that speaks S3. Copies are encrypted with a passphrase before they leave your machine.</p>
+<p>Backups on the same disk are lost when the disk breaks. Press <b>Connect a storage</b> and enter one of these:</p>
+<ul><li>Any storage that speaks S3.</li><li>Any computer with SFTP, such as a network storage at home, a rented storage box or another server. Write its address as <code>sftp://nas.example.com</code>, with the port behind it when it is not 22, and a user name with a password. Gocker shows the fingerprint of that computer first, and later refuses to send anything to one with another fingerprint.</li></ul>
+<p>Copies are encrypted with a passphrase before they leave your machine.</p>
 <p>Write the passphrase down. Without it nobody can open the copies, and neither can we.</p>
+<p>When the storage cannot be reached, Gocker tells you once and keeps trying as long as the backup is on your machine.</p>
 <h2 id="test-them">Test them</h2>
-<p>Turn on <b>Try the backups once a week</b>. Gocker then opens the newest backup without touching anything in use, and tells you when it does not work.</p>
+<p>Turn on <b>Try the backups once a week</b>. Gocker then opens the newest backup without touching anything in use, and tells you when it does not work. This reads the files on your machine, not the copies elsewhere.</p>
+<p>For those, turn on <b>Open the newest copy once a month</b> in the settings of the storage, or press <b>Try it</b> beside a copy. Gocker downloads it, opens it with the passphrase and reads it to the end. Some storages charge for downloads, so this is off until you want it.</p>
 <h2 id="bring-data-back">Bring data back</h2>
 <p>Choose a backup in the list and press <b>Restore</b>. Gocker saves the present data first, so you can change your mind.</p>
 <p>To bring back a whole panel on a new machine, install Gocker there, stop it and restore the file:</p>
@@ -81,9 +90,9 @@ sudo gocker service start</code></pre></div>
 <p>Somebody deleted the wrong rows at 14:33? Take a PostgreSQL database back to 14:32 instead of last night. Turn it on under <b>Back to any moment</b> and choose how many days to keep, up to 30.</p>
 <ul><li>It works with PostgreSQL 13 or newer from the ready-made apps.</li><li>The moment is set up in a copy first, away from the database in use.</li><li>These moments stay on the panel's machine, and the last minute may be missing. Keep the daily backups as well.</li></ul>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/backups.md">See this page on GitHub</a></p>
-    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/domains/"><span>Before</span>Domains and visitors</a><a rel="next" href="/docs/servers/"><span>Next</span>Several machines</a></nav>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/domains/"><span>Before</span>Domains and visitors</a><a rel="next" href="/docs/messages/"><span>Next</span>Messages when something breaks</a></nav>
   </article>
-  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-is-in-a-backup">What is in a backup</a></li><li><a href="#a-copy-somewhere-else">A copy somewhere else</a></li><li><a href="#test-them">Test them</a></li><li><a href="#bring-data-back">Bring data back</a></li><li><a href="#back-to-any-moment">Back to any moment</a></li></ul></nav>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-is-in-a-backup">What is in a backup</a></li><li><a href="#every-day">Every day</a></li><li><a href="#a-copy-somewhere-else">A copy somewhere else</a></li><li><a href="#test-them">Test them</a></li><li><a href="#bring-data-back">Bring data back</a></li><li><a href="#back-to-any-moment">Back to any moment</a></li></ul></nav>
 </main>
 <footer>
   <div class="wrap">

@@ -57,7 +57,7 @@
   </div>
 </header>
 <main class="docs-page wrap" id="content">
-  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/" aria-current="page">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/" aria-current="page">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li><li><a href="/docs/messages/">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>One command installs Gocker, and the same command updates it later. It takes a minute, and you need no account anywhere.</p>
 <h2 id="linux-macos-and-freebsd">Linux, macOS and FreeBSD</h2>
@@ -74,11 +74,15 @@
 <h3 id="on-a-rented-server">On a rented server</h3>
 <p>The panel only answers on the server itself, so nobody on the internet can reach it. To open it from your own computer, run this there and keep the window open:</p>
 <div class="code copyable"><pre tabindex="0"><code>ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 you@your-server</code></pre></div>
-<p>Then open the address that Gocker printed. Later, <a href="/docs/private-access/">a private tunnel</a> lets your phone and your laptop in without this command.</p>
+<p>Then open the address that Gocker printed.</p>
+<p><b>Is port 7878 in use on your own computer</b>, for example because Gocker runs there too? Take another one on your side, and write <code>17878</code> instead of <code>7878</code> in the printed address:</p>
+<div class="code copyable"><pre tabindex="0"><code>ssh -o ExitOnForwardFailure=yes -L 17878:127.0.0.1:7878 you@your-server</code></pre></div>
+<p><b>Only a phone at hand?</b> Use an SSH app that offers local port forwarding. Set local port <code>7878</code>, remote host <code>127.0.0.1</code> and remote port <code>7878</code>, connect, leave the app open and open the printed address in the browser of the phone.</p>
+<p>Later, <a href="/docs/private-access/">a private tunnel</a> lets your phone and your laptop in without this command.</p>
 <h2 id="what-it-needs">What it needs</h2>
 <ul><li><b>Memory:</b> about 42 MB for Gocker itself. Your apps and Docker come on top. See <a href="/docs/benchmark/">the measurements</a>.</li><li><b>Docker or Podman</b> for apps in containers. When it is missing, the panel shows a button for it. Nothing is installed before you press it.</li><li><b>Without Docker</b>, for example on FreeBSD, apps can run directly on the machine.</li><li><b>Ports 80 and 443</b> open to the internet, if you want to use your own domain with a certificate.</li></ul>
 <h2 id="update">Update</h2>
-<p>Run the install command again, or let Gocker install its own new versions. You find the switch in the panel under <b>Settings → Panel</b>.</p>
+<p>Run the same command as the first time again, with <code>sudo</code> if you used it then and without it if you did not. Or let Gocker install its own new versions. You find the switch in the panel under <b>Settings → Panel</b>.</p>
 <p>If a new version does not start, the one from before comes back by itself, together with its data.</p>
 <h2 id="remove-gocker">Remove Gocker</h2>
 <ol><li>Delete your apps in the panel, or remove their containers:</li></ol>

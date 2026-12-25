@@ -57,7 +57,7 @@
   </div>
 </header>
 <main class="docs-page wrap" id="content">
-  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/" aria-current="page">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/" aria-current="page">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li><li><a href="/docs/messages/">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>Open <b>Apps → New app</b>. Gocker asks what you want to put online, and every answer below ends with a running app.</p>
 <figure><img src="/img/docs/new-app.webp" width="2720" height="1700" alt="Choosing a ready-made app; each one shows how much memory it needs" loading="lazy" decoding="async"></figure>
@@ -75,22 +75,74 @@
 <h2 id="languages-gocker-recognises">Languages Gocker recognises</h2>
 <p>Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. If your folder has a <code>Dockerfile</code>, Gocker uses that instead.</p>
 <p>Does your app need its own build or start command? Write it in the panel, or keep it with the code in <a href="/docs/gocker-yaml/">gocker.yaml</a>.</p>
+<h2 id="files-your-app-writes">Files your app writes</h2>
+<p>Every new version starts with a clean copy of your code. What the app wrote before is gone then, also an SQLite file and the pictures people uploaded, except in <b>folders that stay</b>. Name them when you make the app, one per line, for example <code>/data</code> or <code>/app/uploads</code>; later they stand under <b>Settings → Storage that stays</b>. When Gocker sees that your project uses SQLite, it tells you so.</p>
+<p>Your code lies in <code>/app</code>. Keep the data in a folder of its own: an app whose database is <code>/app/db.sqlite3</code> should write it to <code>/data/db.sqlite3</code> instead, and <code>/data</code> is the folder that stays. Backups of an app hold these folders, see <a href="/docs/backups/">Backups</a>.</p>
 <h2 id="ready-made-apps-and-databases">Ready-made apps and databases</h2>
-<p>Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, n8n, Nextcloud, Gitea and Uptime Kuma. Passwords are made for you, and the data survives updates.</p>
-<p>Apps on one panel share a private network, so your code reaches a database by its name.</p>
+<p>Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, Nextcloud, Immich, Paperless-ngx, n8n, Odoo, Jellyfin and Uptime Kuma. Passwords are made for you, and the data survives updates.</p>
+<p>Apps that need a database or other helpers, such as WordPress, Ghost, Umami and Immich, bring them along and start as one app of several containers. These need Docker; with Podman they do not work.</p>
+<p>To put an existing dump into a database, open the app: <b>Bring your data along</b> shows the command for its kind. For the files of another app, such as an uploads folder, look under <b>Settings → Storage that stays</b>. The commands run on the machine of the app, next to your file. An administrator can upload the file under <b>Files</b> and run the command under <b>Terminal</b>, all in the panel.</p>
+<h3 id="save-an-app-as-a-ready-made-one">Save an app as a ready-made one</h3>
+<p>Is an app set up the way you like it? Under <b>Settings → As a ready-made app</b>, an administrator can offer it to everybody on the panel. It then stands under <b>New app → A ready-made app</b>, or under <b>A database</b> if it is one.</p>
+<p>The image or compose file, the settings and the folders come along. Data, domains and secret values do not. For each variable you choose: the same value in every new app, ask for it every time, or make a new random one. Passwords written into the compose file itself do come along, so move them into variables first.</p>
+<p>This works for apps from an image, a compose file or the list of ready-made apps, but not for those made from code, those with config files of their own, or those that may use the machine itself.</p>
+<h3 id="a-list-of-your-own">A list of your own</h3>
+<p>An owner can enter the address of a list under <b>New app → A ready-made app</b>, at the bottom. It is a file at an <code>https://</code> address that everybody can open, for example in a public repository. Everybody who may create apps here can start what is in it, so only enter a list you trust. Apps from a list never get access to the machine itself.</p>
+<div class="code copyable"><pre tabindex="0"><code>apps:
+  - id: notes                 # small letters, digits and -
+    name: Notes
+    description: Notes for the whole team.
+    image: ghcr.io/example/notes:3
+    port: 8080
+    health: /healthz          # may be left out
+    memory: 256               # what it needs in MB, only shown
+    volumes:
+      data: /app/data         # a name and the folder in the container
+    variables:
+      - {name: LIMIT, value: 50}                 # always the same
+      - {name: TITLE, value: Notes, ask: true}   # may be changed
+      - {name: ADMIN_PASSWORD, make: true}       # a random one for every app
+      - {name: LICENSE_KEY, secret: true}        # has to be filled in
+
+  - id: shop
+    name: Shop
+    description: {en: Our shop, tr: Mağazamız}
+    service: web              # the part that answers visitors
+    port: 80
+    compose: |
+      services:
+        web:
+          image: ghcr.io/example/shop:1
+          environment:
+            DB_PASSWORD: ${DB_PASSWORD}
+        db:
+          image: postgres:18-alpine
+          environment:
+            POSTGRES_PASSWORD: ${DB_PASSWORD}
+          volumes: [db:/var/lib/postgresql]
+      volumes:
+        db:
+    variables:
+      - {name: DB_PASSWORD, make: true}</code></pre></div>
+<p>An app can also have <code>command</code>, <code>before</code> (a command that runs before a new version goes live), <code>icon</code> and <code>minutes</code> (how long its first start may take). A variable can have a <code>label</code> and a <code>help</code> sentence, and <code>lines: true</code> when its value has several lines, such as a key file. A list may hold 500 apps and 2 MB.</p>
+<p>Gocker reads the list when somebody opens the page, at most once an hour. If the address does not answer, the apps from the last time stay. An app with a mistake is left out, and the page says why. Apps that are already running are not changed by the list.</p>
+<h2 id="one-app-reaches-another">One app reaches another</h2>
+<p>Apps in containers on one panel share a private network. An app answers there under its short name and its port. The page of the app shows the whole address with a button to copy it, for example <code>http://shop-api:3000</code> for an API or <code>postgresql://...@shop-db:5432/shop</code> for a database.</p>
+<p>Write that address into a variable of the other app, such as <code>API_URL</code>. Then it needs no public address, and between two apps on one server the traffic never leaves it. On different servers of the panel, Gocker makes the way between them.</p>
 <h2 id="docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</h2>
 <ul><li><b>A compose file:</b> paste it or take it from a repository. Projects that already run on the machine can be taken over; their files and data stay where they are.</li><li><b>A container image</b>, such as <code>nginx:1.29</code>, also from a private registry. Sign in to it under <b>Settings → Private images</b>.</li><li><b>A <code>docker run</code> command:</b> paste it, and Gocker fills in the form for you.</li></ul>
 <aside class="note"><p>Docker Hub and other registries limit how much you may download without an account. When that happens, Gocker says so. A sign-in under <b>Settings → Private images</b> helps.</p></aside>
 <h2 id="look-into-an-app">Look into an app</h2>
 <p>Open an app, and its tabs show what happens inside:</p>
-<ul><li><b>Live output:</b> what the app writes, as it happens.</li><li><b>Terminal:</b> a command line inside the container.</li><li><b>Files:</b> look at the files in the container and download them. Gocker marks the folders that outlive a new version.</li><li><b>Tasks:</b> commands that run every few minutes, every day or on your own schedule, such as a nightly report. If Gocker or the machine is off at that moment, a task that is less than ten minutes late still runs. A later one is listed as left out.</li></ul>
+<ul><li><b>Live output:</b> what the app writes, as it happens. <b>Search earlier output</b> below it finds words in a time you choose, also in what earlier versions wrote.</li><li><b>Terminal:</b> a command line inside the container.</li><li><b>Files:</b> look at the files in the container and download them. Gocker marks the folders that outlive a new version.</li><li><b>Tasks:</b> commands that run every few minutes, every day or on your own schedule, such as a nightly report. If Gocker or the machine is off at that moment, a task that is less than ten minutes late still runs. A later one is listed as left out.</li></ul>
 <p>In a project with several containers you choose the service first.</p>
+<p>When a version is replaced, Gocker keeps the end of what it wrote: up to 2 MB of text for each version and 5 MB on the disk for each app. The oldest goes first, and secret values are hidden. With the app its output is deleted too. To keep everything for longer, send it to a log service under <b>Settings → Logs and numbers</b>.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul><li>Give the app <a href="/docs/domains/">your own domain</a>.</li><li>Learn how to <a href="/docs/versions/">go back to an earlier version</a>.</li><li>Turn on <a href="/docs/backups/">backups</a> before the app holds something you would miss.</li></ul>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/first-app.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/install/"><span>Before</span>Install Gocker</a><a rel="next" href="/docs/coolify-dokploy/"><span>Next</span>Move from Coolify or Dokploy</a></nav>
   </article>
-  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#code-from-github">Code from GitHub</a></li><li><a href="#a-folder-on-your-computer">A folder on your computer</a></li><li><a href="#languages-gocker-recognises">Languages Gocker recognises</a></li><li><a href="#ready-made-apps-and-databases">Ready-made apps and databases</a></li><li><a href="#docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</a></li><li><a href="#look-into-an-app">Look into an app</a></li><li><a href="#next-steps">Next steps</a></li></ul></nav>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#code-from-github">Code from GitHub</a></li><li><a href="#a-folder-on-your-computer">A folder on your computer</a></li><li><a href="#languages-gocker-recognises">Languages Gocker recognises</a></li><li><a href="#files-your-app-writes">Files your app writes</a></li><li><a href="#ready-made-apps-and-databases">Ready-made apps and databases</a></li><li><a href="#one-app-reaches-another">One app reaches another</a></li><li><a href="#docker-compose-an-image-or-a-docker-run-command">Docker Compose, an image or a docker run command</a></li><li><a href="#look-into-an-app">Look into an app</a></li><li><a href="#next-steps">Next steps</a></li></ul></nav>
 </main>
 <footer>
   <div class="wrap">

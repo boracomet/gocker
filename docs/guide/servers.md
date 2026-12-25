@@ -1,7 +1,7 @@
 ---
 title: Several machines
 short: Servers
-description: Run apps on several servers from one panel, move them with their data, share visitors among copies, and keep a standby panel.
+description: Run apps on several servers from one panel, open a server at a company, move them with their data, share visitors among copies, and keep a standby panel.
 ---
 One panel can look after the computer at home and all the servers you rent.
 
@@ -12,6 +12,22 @@ Open **Servers → Add a server** and type its address, the account and the pass
 - Gocker shows the fingerprint of the server before it sends anything. Compare it with the one your provider shows.
 - The password is used once, to leave a key there. It is not stored.
 - When Docker is missing, Gocker offers to install it. It puts no program of its own on the server.
+
+## Open a new server at a company
+
+You need no server yet, only an account at a company that rents them out. Under **Servers → Open a new server** Gocker orders one there and sets it up. It works with Akamai (Linode), Amazon EC2 and Lightsail, DigitalOcean, Exoscale, Gcore, Google Cloud, Hetzner, IONOS, Microsoft Azure, Oracle Cloud, OVHcloud, Scaleway, UpCloud and Vultr.
+
+1. Choose the company. The page shows step by step how to make a key there. It is kept encrypted on the panel's machine.
+2. Choose a place and a size. The prices come from the company for your account.
+3. Look at everything once more, with the price for a month, and confirm. If the price has changed in the meantime, Gocker asks again.
+
+Gocker waits until the server answers, checks that it is the one you ordered, installs Docker and puts it into your list. You can close the page meanwhile.
+
+> The company sends you the bill, not Gocker. A server costs money until you delete it, also while it is switched off.
+
+To delete it, open the server in the list and choose to delete it at the company. Everything on it is gone for good then, so move its apps or back them up first. Gocker deletes what it ordered. Snapshots, extra disks and reserved addresses that you added at the company stay there and may go on costing money. Look at the company's own page afterwards. **Only take it out of Gocker** leaves the server running, and the bill too.
+
+This part was built from the documentation of the companies and tested against copies of their interfaces, not with real accounts. Begin with a small server.
 
 Gocker looks at the disk, the memory and the processor of every server, and warns you before one is full, as it does for its own machine. You also hear when a server cannot be reached, or when Docker on it stopped. The limits are under **Resources**, at “Warn me when”.
 
