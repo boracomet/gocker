@@ -10,8 +10,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -61,6 +64,10 @@ type Options struct {
 	Audit  core.Auditor
 
 	Pass func(host string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
+	Well func() bool                    // the web server for the apps listens; may be nil
+
+	// Refuses tells whether a server turns visitors of this host away with this status because its owner wants that; may be nil.
+	Refuses func(ctx context.Context, host string, status int) bool
 }
 
 // Service implements httpx.Module.
@@ -74,10 +81,20 @@ type Service struct {
 	mu   sync.Mutex
 	busy map[string]bool // checks that run right now
 	wg   sync.WaitGroup
+
+	lifeWhy  core.Text // why the last sign of life did not arrive, guarded by mu
+	lifeSoon chan struct{}
+
+	knock   func(context.Context) bool // whether the internet can be reached
+	line    sync.Mutex                 // guards what follows
+	proved  bool                       // see settingOnline
+	asked   time.Time                  // the last try of prove since the start
+	knocked time.Time
+	lost    time.Time // since when this machine has no internet
 }
 
 func New(o Options) *Service {
-	s := &Service{o: o, st: o.Store, now: time.Now, wake: make(chan struct{}, 1), busy: map[string]bool{}}
+	s := &Service{o: o, st: o.Store, now: time.Now, wake: make(chan struct{}, 1), busy: map[string]bool{}, lifeSoon: make(chan struct{}, 1), knock: knock}
 	s.http = client(nil)
 	return s
 }
@@ -144,6 +161,7 @@ func (s *Service) poke() {
 // Run looks at every address when its time has come. Between two looks nothing happens at all.
 func (s *Service) Run(ctx context.Context) {
 	defer s.wg.Wait()
+	s.wg.Go(func() { s.runLife(ctx) })
 	slots := make(chan struct{}, parallel)
 	var cleaned time.Time
 	for {
@@ -222,6 +240,8 @@ type result struct {
 	why       core.Text
 	ms        int64
 	certUntil int64
+	public    bool // an address in the internet answered
+	away      bool // nothing answered, and it was not an address of a network of one's own
 }
 
 func (s *Service) ask(ctx context.Context, c check) (r result) {
@@ -231,8 +251,22 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	if c.Expect != 0 {
 		ctx = context.WithValue(ctx, exact{}, true)
 	}
+	var reached, public, private atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{ConnectDone: func(_, at string, err error) {
+		out := outside(at)
+		if !out {
+			private.Store(true)
+		}
+		if err == nil {
+			reached.Store(true)
+			public.CompareAndSwap(false, out)
+		}
+	}})
 	begin := time.Now()
-	defer func() { r.ms = time.Since(begin).Milliseconds() }()
+	defer func() {
+		r.ms, r.public = time.Since(begin).Milliseconds(), public.Load()
+		r.away = !r.why.IsZero() && !reached.Load() && !private.Load()
+	}()
 	req, err := http.NewRequestWithContext(ctx, c.Method, c.URL, nil)
 	if err != nil {
 		r.why = core.T("The address is not valid.", "Adres geçerli değil.")
@@ -252,6 +286,9 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	defer res.Body.Close()
 	if res.TLS != nil && len(res.TLS.PeerCertificates) > 0 {
 		r.certUntil = res.TLS.PeerCertificates[0].NotAfter.UnixMilli()
+	}
+	if res.StatusCode >= 400 && res.StatusCode != c.Expect && s.o.Refuses != nil && s.o.Refuses(ctx, res.Request.URL.Hostname(), res.StatusCode) {
+		return r // the server does what it was told, and more cannot be seen from here
 	}
 	if c.Expect != 0 && res.StatusCode != c.Expect {
 		r.why = core.Tf("It answered with %d instead of %d.", "%[2]d yerine %[1]d yanıtını verdi.", res.StatusCode, c.Expect)
@@ -291,6 +328,10 @@ func reason(err error, seconds int) core.Text {
 	case core.Refused(err):
 		return core.T("Nothing listens at this address.", "Bu adreste dinleyen bir program yok.")
 	}
+	var full *url.Error
+	if errors.As(err, &full) {
+		err = full.Err // without the address, which can hold a secret
+	}
 	slog.Debug("site check failed", "err", err)
 	return core.T("The connection failed.", "Bağlantı kurulamadı.")
 }
@@ -305,6 +346,17 @@ func (s *Service) look(ctx context.Context, c check) error {
 	r := s.ask(ctx, c)
 	if ctx.Err() != nil {
 		return nil
+	}
+	return s.settle(ctx, c, r)
+}
+
+// settle notes what a look found, unless it is this machine that has no internet.
+func (s *Service) settle(ctx context.Context, c check, r result) error {
+	if r.public {
+		s.prove(ctx)
+	}
+	if r.away && c.Status != statusDown && s.offline(ctx) {
+		return s.hold(ctx, c)
 	}
 	return s.note(ctx, c, r)
 }

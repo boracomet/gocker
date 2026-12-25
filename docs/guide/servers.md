@@ -13,6 +13,8 @@ Open **Servers → Add a server** and type its address, the account and the pass
 - The password is used once, to leave a key there. It is not stored.
 - When Docker is missing, Gocker offers to install it. It puts no program of its own on the server.
 
+Gocker looks at the disk, the memory and the processor of every server, and warns you before one is full, as it does for its own machine. You also hear when a server cannot be reached, or when Docker on it stopped. The limits are under **Resources**, at “Warn me when”.
+
 ## Move an app
 
 Open the app and choose **Move to another machine**. It goes there with its data and stands still while the data is copied. The old data is kept until you delete it.

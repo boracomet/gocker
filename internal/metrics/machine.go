@@ -27,6 +27,7 @@ type raw struct {
 	memUsed, memTotal   uint64
 	memOK               bool
 	diskUsed, diskTotal uint64
+	fullUsed, fullTotal uint64
 	diskOK              bool
 	net                 map[string]netCount
 	netOK               bool
@@ -39,12 +40,23 @@ type raw struct {
 	selfOK              bool
 }
 
+// disk notes the disk with the data of Gocker, which comes first, and the one with the least room left in relation to
+// its size: that one is the first to stop something.
+func (r *raw) disk(used, total uint64, own bool) {
+	if own {
+		r.diskUsed, r.diskTotal, r.diskOK = used, total, true
+	}
+	if r.fullTotal == 0 || float64(used)/float64(total) > float64(r.fullUsed)/float64(r.fullTotal) {
+		r.fullUsed, r.fullTotal = used, total
+	}
+}
+
 type netCount struct{ rx, tx uint64 }
 
 type source interface{ read(ctx context.Context) raw }
 
 type hostSource struct {
-	dir    string
+	dirs   []string // the data of Gocker, and that of the containers, which can lie on another disk
 	self   *process.Process
 	broken map[string]bool // parts that panicked once; it is logged only then
 }
@@ -85,8 +97,10 @@ func (h *hostSource) read(ctx context.Context) raw {
 	})
 	// Used is everything that is no longer free to write, which is what "almost full" means.
 	h.part("disk", func() {
-		if d, err := disk.UsageWithContext(ctx, h.dir); err == nil && d.Total >= d.Free && d.Total > 0 {
-			r.diskUsed, r.diskTotal, r.diskOK = d.Total-d.Free, d.Total, true
+		for i, dir := range h.dirs {
+			if d, err := disk.UsageWithContext(ctx, dir); err == nil && d.Total >= d.Free && d.Total > 0 {
+				r.disk(d.Total-d.Free, d.Total, i == 0)
+			}
 		}
 	})
 	h.part("network", func() {
@@ -223,6 +237,7 @@ func compute(prev, cur raw) Reading {
 	if cur.diskOK {
 		r.DiskUsed, r.DiskTotal, r.DiskOK = cur.diskUsed, cur.diskTotal, true
 	}
+	r.FullUsed, r.FullTotal = cur.fullUsed, cur.fullTotal
 	if dt := cur.at.Sub(prev.at).Seconds(); prev.netOK && cur.netOK && dt > 0 {
 		r.NetRx, r.NetTx = perSecond(prev.net, cur.net, dt)
 		r.NetOK = true

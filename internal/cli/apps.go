@@ -32,6 +32,16 @@ type appView struct {
 type machine struct {
 	ServerID string    `json:"serverId"`
 	Name     core.Text `json:"name"`
+
+	Unchecked bool `json:"unchecked"` // its machine does not answer
+}
+
+// shown is the state as people should read it: what was not checked is not called running.
+func (a appView) shown() string {
+	if a.Unchecked && a.State == "running" {
+		return "unchecked"
+	}
+	return a.State
 }
 
 // waitingState is a version that is ready but not live yet.
@@ -73,7 +83,7 @@ func (s *session) apps(ctx context.Context, in input) error {
 		if a.Current != nil {
 			version = versionName(*a.Current)
 		}
-		state, style := s.stateName(a.State)
+		state, style := s.stateName(a.shown())
 		name := a.Name
 		if a.Slug != "" && fold(name) != a.Slug { // renamed, or another app had the name first
 			name += " (" + a.Slug + ")"
@@ -99,6 +109,8 @@ func (s *session) stateName(state string) (name, style string) {
 	switch state {
 	case "running":
 		return s.text("Running", "Çalışıyor"), green
+	case "unchecked":
+		return s.text("Cannot be checked", "Kontrol edilemiyor"), yellow
 	case "stopped":
 		return s.text("Stopped", "Durduruldu"), faint
 	case "deploying":

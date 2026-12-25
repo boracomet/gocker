@@ -14,31 +14,39 @@ export default async function home({ signal, refresh }) {
   // The check can take many seconds when it has to look again. The page waits for it only a moment and fills it in later.
   const safety = can('security.view') && quiet(get('/security', { signal }));
   const panel = can('settings.manage') && can('host.run') && lookTakeover(signal), soon = () => new Promise((done) => setTimeout(done, 300));
-  const [apps, deployments, system, , access, backups, repos, move, , channels] = await Promise.all([
+  const [apps, deployments, system, , access, backups, repos, move, , channels, alerts] = await Promise.all([
     get('/apps', { signal }), get('/deployments?limit=6', { signal }),
     can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, soon()]),
     can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null, panel && Promise.race([panel, soon()]),
     can('alerts.manage') ? quiet(get('/channels', { signal })) : null,
+ can('monitoring.view') ? quiet(get('/alerts', { signal })) : null,
   ]);
   const [items] = withoutPreviews(apps.items), bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
+  const lost = items.filter((a) => a.unchecked && a.state === 'running'), warned = alerts?.rules.some((r) => r.firing || r.servers.some((s) => s.firing));
+  const saved = new Map(); // the newest backup of every app and of the panel, they come newest first
+  for (const b of backups?.items || []) if (b.status !== 'running' && !saved.has(b.kind + b.appId)) saved.set(b.kind + b.appId, b);
+  const unsaved = [...saved.values()].some((b) => b.status === 'failed' && (!b.appId || apps.items.some((x) => x.id === b.appId))); // nobody can make a new one of a deleted app
 
   const name = state.me.name.split(' ')[0];
   const [title, text] = !items.length ? [t('Hello {0}, what shall we put online?', 'Merhaba {0}, neyi yayına alalım?', name), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
     : bad.length ? [bad.length === 1 ? t('{0} needs your attention', '{0} ilginizi bekliyor', bad[0].name) : t('{0} apps need your attention', '{0} uygulama ilginizi bekliyor', bad.length), tx(bad[0].health) || t('Open it to see what happened.', 'Ne olduğunu görmek için açın.')]
+      : lost.length ? [lost.length === 1 ? t('{0} cannot be checked', '{0} kontrol edilemiyor', lost[0].name) : t('{0} apps cannot be checked', '{0} uygulama kontrol edilemiyor', lost.length), tx(lost[0].health)]
       : busy.length ? [t('A new version is on its way', 'Yeni sürüm yolda'), busy.map((a) => a.name).join(', ')]
+        : warned ? [t('There is a warning', 'Bir uyarı var'), t('Look under “Warn me when” on the page Resources.', 'Kaynaklar sayfasındaki “Şu durumda uyar” bölümüne bakın.')]
+        : unsaved ? [t('A backup failed', 'Bir yedek alınamadı'), t('The page Backups says why.', 'Nedeni Yedekler sayfasında yazıyor.')]
         : [t('All your apps are fine', 'Uygulamalarınızın hepsi iyi'), t('Nothing needs you right now.', 'Şu an yapmanız gereken bir şey yok.')];
   const lead = h('p', null, text), check = h('section', { class: 'card' }, h('h2', null, t('Security check', 'Güvenlik kontrolü')), skeleton());
   if (safety) safety.then((s) => {
     if (!s) { check.hidden = true; return; }
     const urgent = s.items.filter((c) => c.status === 'bad');
-    if (urgent.length && items.length && !bad.length && !busy.length) fill(lead, t('The machine has something to fix, see the security check.', 'Makinede düzeltilmesi gereken bir şey var, güvenlik kontrolüne bakın.'));
+    if (urgent.length && items.length && !bad.length && !lost.length && !busy.length && !warned && !unsaved) fill(lead, t('The machine has something to fix, see the security check.', 'Makinede düzeltilmesi gereken bir şey var, güvenlik kontrolüne bakın.'));
     check.lastChild.replaceWith(h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'stat' }, h('span', { class: 'value' }, s.score), h('span', { class: 'muted' }, ' / 100'))), urgent.length ? urgent.slice(0, 3).map((c) => h('div', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tag bad' }, t('Fix', 'Düzelt')), tx(c.title))) : h('p', { class: 'muted' }, t('No urgent problem found.', 'Acil bir sorun bulunmadı.')), h('a', { href: '#/security' }, t('Open the check', 'Kontrolü aç'))));
   }).catch(() => {}); // the page was left
   const convert = h('div', { style: 'display:contents' });
   if (panel) panel.then((r) => fill(convert, takeoverCard(r, !items.length))).catch(() => {});
 
   return [
-    h('section', { class: 'hero' }, h('div', null, h('h1', { tabindex: '-1' }, title), lead, h('div', { class: 'row', style: 'margin-top:1.1rem' }, bad.length ? btn(t('See what happened', 'Ne olduğuna bak'), null, { href: '#/apps/' + bad[0].id, kind: 'primary' }) : can('apps.create') && btn(t('New app', 'Yeni uygulama'), null, { href: '#/apps/new', kind: 'primary', icon: 'plus' }))), h('img', { src: '/assets/img/gocker.svg', alt: '' })),
+    h('section', { class: 'hero' }, h('div', null, h('h1', { tabindex: '-1' }, title), lead, h('div', { class: 'row', style: 'margin-top:1.1rem' }, bad.length ? btn(t('See what happened', 'Ne olduğuna bak'), null, { href: '#/apps/' + bad[0].id, kind: 'primary' }) : lost.length ? btn(t('See more', 'Ayrıntılara bak'), null, { href: '#/apps/' + lost[0].id, kind: 'primary' }) : items.length && !busy.length && warned ? btn(t('See the warning', 'Uyarıya bak'), null, { href: '#/monitoring', kind: 'primary' }) : items.length && !busy.length && unsaved ? btn(t('See the backups', 'Yedeklere bak'), null, { href: '#/backups', kind: 'primary' }) : can('apps.create') && btn(t('New app', 'Yeni uygulama'), null, { href: '#/apps/new', kind: 'primary', icon: 'plus' }))), h('img', { src: '/assets/img/gocker.svg', alt: '' })),
     arrivalHint(move?.arrival), convert,
     checklist({ items, repos, access, backups, channels }),
     items.length ? h('section', { class: 'stack' }, h('div', { class: 'between' }, h('h2', null, t('Apps', 'Uygulamalar')), h('a', { href: '#/apps' }, t('See all', 'Tümünü gör'))), h('div', { class: 'grid' }, items.slice(0, 6).map(appCard))) : null,

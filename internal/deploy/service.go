@@ -24,6 +24,7 @@ type Options struct {
 	Drivers   *core.Drivers
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Bridges   core.Bridges
+	Online    func(server string) bool // whether a server answers at all; may be nil
 	Source    core.SourceFetcher
 	Code      core.CodeKeeper // code that people sent themselves
 	Changes   core.ChangeLister
@@ -107,6 +108,7 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	silent   string                     // the drivers in down when the routes were made
 	roamed   time.Time                  // the last look at every machine
+	quiets   map[string]*quiet          // machines whose apps cannot be looked after, only for reconcile
 	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
@@ -144,6 +146,7 @@ func New(o Options) *Service {
 		hauls:    make(chan struct{}, 2),
 		lanes:    map[string]*lane{},
 		down:     map[string]core.Text{},
+		quiets:   map[string]*quiet{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
 		soon:     make(chan struct{}, 1),

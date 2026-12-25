@@ -140,6 +140,7 @@ export default async function app({ params, signal, refresh }) {
     }).catch(() => {});
     return h('div', { class: 'stack-l' }, previewNote(a),
       bad && note('bad', h('strong', null, tx(a.health) || publishError(a.latest) || t('The app is not running.', 'Uygulama çalışmıyor.')), h('div', { class: 'row', style: 'margin-top:.6rem' }, whyBad())),
+      a.unchecked && a.state === 'running' && note('warn', tx(a.health)),
       a.paused && note('warn', t('Visitors see the maintenance page at the moment, not the app.', 'Ziyaretçiler şu anda uygulamayı değil, bakım sayfasını görüyor.'), manage && h('div', { class: 'row', style: 'margin-top:.6rem' }, btn(t('Let visitors in again', 'Ziyaretçileri yeniden içeri al'), async () => { await patch(`/apps/${id}/notice`, { on: false }); toast(t('The app is open again', 'Uygulama yeniden açık')); refresh(); }, { kind: 's' }))),
       !bad && a.latest?.status === 'failed' && note('warn', a.state === 'running' ? t('The newest version could not start, so the one before it keeps running. ', 'En yeni sürüm başlatılamadı, bu yüzden bir önceki çalışmaya devam ediyor. ') : t('The newest version could not start. ', 'En yeni sürüm başlatılamadı. '), h('a', { href: `${base}/versions/${a.latest.id}` }, t('See why', 'Nedenine bak'))),
       a.waiting && waitingNote(a, refresh, `${base}/versions/${a.waiting.deployment.id}`),

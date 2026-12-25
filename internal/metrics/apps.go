@@ -14,6 +14,7 @@ import (
 const (
 	statsParallel = 4
 	driverWait    = 5 * time.Second
+	lateMax       = 3 // answers of one driver that may take too long in a round
 )
 
 // runApps looks at the apps once a minute and tidies the history once an hour.
@@ -62,15 +63,16 @@ func (s *Service) lookAtApps(ctx context.Context) {
 // A driver that cannot be reached is skipped: the driver page already says why.
 func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 	type job struct {
+		at string // the driver
 		d  core.Driver
 		in core.Instance
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var jobs []job
-	for _, d := range s.drivers.All() { // all at once: a server that is away must not hold up the others
+	for at, d := range s.drivers.All() { // all at once: a server that is away must not hold up the others
 		wg.Go(func() {
-			lctx, cancel := context.WithTimeout(ctx, driverWait)
+			lctx, cancel := context.WithTimeout(ctx, s.wait)
 			defer cancel()
 			list, err := d.List(lctx)
 			if err != nil {
@@ -80,7 +82,7 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 			defer mu.Unlock()
 			for _, in := range list {
 				if in.Running && in.AppID != "" {
-					jobs = append(jobs, job{d, in})
+					jobs = append(jobs, job{at, d, in})
 				}
 			}
 		})
@@ -88,25 +90,37 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 	wg.Wait()
 	seen := make(map[string]counters, len(jobs))
 	out := map[string]AppUsage{}
+	late := map[string]int{}
 	slots := make(chan struct{}, statsParallel)
 	for _, j := range jobs {
 		slots <- struct{}{}
+		mu.Lock()
+		skip := late[j.at] >= lateMax // half a machine must not hold up the figures of all others
+		mu.Unlock()
+		if skip {
+			<-slots
+			continue
+		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			sctx, cancel := context.WithTimeout(ctx, driverWait)
+			sctx, cancel := context.WithTimeout(ctx, s.wait)
 			defer cancel()
 			st, err := j.d.Stats(sctx, j.in.ID)
-			if err != nil {
-				return
-			}
 			mu.Lock()
 			defer mu.Unlock()
+			if err != nil {
+				if sctx.Err() != nil {
+					late[j.at]++
+				}
+				return
+			}
 			// Two instances of one app run side by side during a deployment.
 			u := out[j.in.AppID]
 			u.AppID = j.in.AppID
 			u.CPUPercent += st.CPUPercent
 			u.MemoryBytes += st.MemoryBytes
 			u.MemoryLimit += st.MemoryLimit
+			u.NoTraffic = u.NoTraffic || st.NoTraffic
 			now := counters{at: s.now(), n: [4]uint64{st.NetRxBytes, st.NetTxBytes, st.DiskReadBytes, st.DiskWriteBytes}}
 			u.add(s.appSeen[j.in.ID].until(now))
 			seen[j.in.ID] = now

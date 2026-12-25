@@ -464,12 +464,31 @@ func (s *Service) Machine(id string) (m core.MachineState, ok bool) {
 	if !v.online {
 		return m, false
 	}
+	return v.stateLocked(), true
+}
+
+// Machines tells it for every server. Of one that does not answer only the name and the cores are known.
+func (s *Service) Machines() []core.MachineState {
+	var out []core.MachineState
+	for _, v := range s.list() {
+		v.mu.Lock()
+		m := core.MachineState{ID: v.row.ID, Name: v.row.Name, Cores: v.facts.cores, CPU: -1, Load: -1}
+		if v.online {
+			m = v.stateLocked()
+		}
+		v.mu.Unlock()
+		out = append(out, m)
+	}
+	return out
+}
+
+func (v *server) stateLocked() core.MachineState {
 	f := v.facts
-	m = core.MachineState{Name: v.row.Name, System: f.os, Cores: f.cores, Uptime: time.Duration(f.uptime) * time.Second, CPU: v.cpu, Load: f.load, DiskUsed: f.diskUsed, DiskTotal: f.diskTotal}
+	m := core.MachineState{ID: v.row.ID, Name: v.row.Name, System: f.os, Cores: f.cores, Uptime: time.Duration(f.uptime) * time.Second, CPU: v.cpu, Load: f.load, DiskUsed: f.diskUsed, DiskTotal: f.diskTotal}
 	if f.memKnown {
 		m.MemUsed, m.MemTotal = f.memUsed, f.memTotal
 	}
-	return m, true
+	return m
 }
 
 // Direct implements core.Fronts.
