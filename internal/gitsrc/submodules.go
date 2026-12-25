@@ -347,10 +347,11 @@ func (g *gather) fetchChosen(ctx context.Context, r core.Repo, name, sha string)
 		return piece{}, err
 	}
 	if r.Provider == providerGitHub {
-		if token != "" {
-			if r, _, err = g.s.sameRepo(ctx, r, token); err != nil {
-				return piece{}, err
-			}
+		if token == "" {
+			return g.fromPublicGitHub(ctx, r.CloneURL, name, sha)
+		}
+		if r, _, err = g.s.sameRepo(ctx, r, token); err != nil {
+			return piece{}, err
 		}
 		return g.fromGitHub(ctx, token, r.FullName, name, sha)
 	}
@@ -376,26 +377,54 @@ func (g *gather) fetchPublic(ctx context.Context, parent piece, a address, name,
 	if a.Provider != providerGitHub {
 		return g.fromGit(ctx, g.s.git, a.URL, name, sha)
 	}
-	token, full := "", a.FullName
 	if parent.token != "" {
 		// GitHub answers far more questions with an account. It is only used for what is public anyway.
-		if r, err := g.s.gh.repo(ctx, parent.token, full); err == nil && !r.Private && validGitHubName(r.FullName) {
-			token, full = parent.token, r.FullName
+		if r, err := g.s.gh.repo(ctx, parent.token, a.FullName); err == nil && !r.Private && validGitHubName(r.FullName) {
+			return g.fromGitHub(ctx, parent.token, r.FullName, name, sha)
 		}
 	}
-	return g.fromGitHub(ctx, token, full, name, sha)
+	return g.fromPublicGitHub(ctx, a.URL, name, sha)
 }
 
-func (g *gather) fromGitHub(ctx context.Context, token, full, name, sha string) (piece, error) {
-	note, err := g.s.unpackGitHub(ctx, token, full, sha, filepath.Join(g.dir, filepath.FromSlash(name)), g.left)
-	if err == nil && note.hidden {
-		say(g.log, core.Join(" ", core.Plain(oneLine(name, 200)+":"), noteHidden))
+// fromPublicGitHub reads what no account is needed for, with git or, where that is not possible, as an archive.
+func (g *gather) fromPublicGitHub(ctx context.Context, repoURL, name, sha string) (piece, error) {
+	p, err := g.fromGit(ctx, g.s.git, repoURL, name, sha)
+	if err == nil || ctx.Err() != nil || !gitUnusable(err) {
+		return p, err
 	}
-	return g.taken(piece{dir: name, url: githubURL(full), sha: sha, note: note, github: full, token: token, git: g.s.git}, err)
+	logWarn("submodule not read with git, taking the archive", repoURL, err)
+	if err := g.clear(name); err != nil {
+		return piece{}, err
+	}
+	l, err := g.s.git.refs(ctx, repoURL, "main") // tells whether everybody may read it, and where it is now
+	if err != nil {
+		return piece{}, err
+	}
+	a, err := parseAddress(l.URL)
+	if err != nil || a.Provider != providerGitHub {
+		return piece{}, errModuleAddress
+	}
+	note, err := g.s.unpackArchive(ctx, a.URL, sha, g.folderOf(name), g.left, errPartGone(sha))
+	return g.fromArchive(piece{dir: name, url: a.URL, sha: sha, note: note, github: a.FullName, git: g.s.git}, err)
+}
+
+func (g *gather) folderOf(name string) string { return filepath.Join(g.dir, filepath.FromSlash(name)) }
+
+func (g *gather) fromGitHub(ctx context.Context, token, full, name, sha string) (piece, error) {
+	note, err := g.s.unpackGitHub(ctx, token, full, sha, g.folderOf(name), g.left)
+	return g.fromArchive(piece{dir: name, url: githubURL(full), sha: sha, note: note, github: full, token: token, git: g.s.git}, err)
+}
+
+// fromArchive says what an archive may have left out.
+func (g *gather) fromArchive(p piece, err error) (piece, error) {
+	if err == nil && p.note.hidden {
+		say(g.log, core.Join(" ", core.Plain(oneLine(p.dir, 200)+":"), noteHidden))
+	}
+	return g.taken(p, err)
 }
 
 func (g *gather) fromGit(ctx context.Context, git *gitHost, repoURL, name, sha string) (piece, error) {
-	note, err := git.cloneAt(ctx, repoURL, sha, filepath.Join(g.dir, filepath.FromSlash(name)), g.left)
+	note, err := git.cloneAt(ctx, repoURL, sha, g.folderOf(name), g.left)
 	return g.taken(piece{dir: name, url: note.from, sha: sha, note: note, git: git}, err)
 }
 

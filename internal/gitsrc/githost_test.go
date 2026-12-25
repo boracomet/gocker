@@ -384,6 +384,7 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 func TestPublicGitHubRepository(t *testing.T) {
 	b := newBench(t)
 	head := shaA
+	code := archive(t, file{name: "r/a", body: "x"})
 	b.s.git = newGitHost(roundTrip(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		switch r.Method + " " + r.URL.Host + r.URL.Path {
@@ -395,6 +396,8 @@ func TestPublicGitHubRepository(t *testing.T) {
 		case "POST github.com/acme/blog.git/git-upload-pack":
 			w.Header().Set("Content-Type", contentReply)
 			_, _ = io.WriteString(w, pkts(head+" HEAD symref-target:refs/heads/main", head+" refs/heads/main", "0000"))
+		case "GET github.com/acme/blog/archive/" + shaB + ".tar.gz":
+			_, _ = w.Write(code)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 			w.WriteHeader(404)
@@ -403,6 +406,7 @@ func TestPublicGitHubRepository(t *testing.T) {
 		resp.Request = r
 		return resp, nil
 	}), false, nil)
+	b.s.git.findGit = func() (string, error) { return "", errGitMissing }
 
 	var out struct{ Item repoView }
 	if c := b.call("POST", "/repos", `{"cloneUrl":"github.com/old/name"}`, &out); c != 200 || out.Item.FullName != "acme/blog" || out.Item.Provider != "github" || out.Item.AccountID != "" || out.Item.CloneURL != "https://github.com/acme/blog.git" {
@@ -421,9 +425,8 @@ func TestPublicGitHubRepository(t *testing.T) {
 		if len(b.gh.calls) != 0 {
 			t.Errorf("checks used the API: %v", b.gh.calls)
 		}
-		b.gh.tarball = archive(t, file{name: "r/a", body: "x"})
 	})
-	if c, err := b.s.Checkout(context.Background(), out.Item.ID, "main", shaB, t.TempDir(), nil); err != nil || c.SHA != shaB {
+	if c, err := b.s.Checkout(context.Background(), out.Item.ID, "main", shaB, t.TempDir(), nil); err != nil || c.SHA != shaB || c.Author != "Ada" {
 		t.Errorf("%+v, %v", c, err)
 	}
 	msg := b.wantFail("POST", "/repos/"+out.Item.ID+"/webhook", "", 409, "webhook_not_possible")

@@ -50,7 +50,7 @@ func (s *Service) Checkout(ctx context.Context, repoID, branch, sha, dir string,
 		return core.Commit{}, err
 	}
 	say(log, core.Tf("Got version %s", "%s sürümü alındı", short(c.SHA)))
-	if log != nil {
+	if log != nil && c.Message != "" {
 		_, _ = fmt.Fprintf(log, "  %s (%s)\n", c.Message, c.Author)
 	}
 	if got.note.hidden {
@@ -108,11 +108,12 @@ func (s *Service) download(ctx context.Context, r core.Repo, branch, sha, dir st
 		s.noteAccount(ctx, r.AccountID, err)
 		return c, piece{url: note.from, sha: c.SHA, note: note, git: git}, err
 	}
-	if token != "" {
-		if r, _, err = s.sameRepo(ctx, r, token); err != nil {
-			s.noteAccount(ctx, r.AccountID, err)
-			return c, p, err
-		}
+	if token == "" {
+		return s.clonePublic(ctx, r, branch, sha, dir, o, seen)
+	}
+	if r, _, err = s.sameRepo(ctx, r, token); err != nil {
+		s.noteAccount(ctx, r.AccountID, err)
+		return c, p, err
 	}
 	c, head, err := s.resolve(ctx, r, token, branch, sha)
 	if err != nil {
@@ -127,9 +128,14 @@ func (s *Service) download(ctx context.Context, r core.Repo, branch, sha, dir st
 
 // unpackGitHub writes the files of one commit into dir, which must be empty.
 func (s *Service) unpackGitHub(ctx context.Context, token, full, sha, dir string, o treeOptions) (treeNotes, error) {
+	return unpack(ctx, dir, o, func(ctx context.Context) (io.ReadCloser, error) { return s.gh.archive(ctx, token, full, sha) })
+}
+
+// unpack writes the archive that open gives into dir.
+func unpack(ctx context.Context, dir string, o treeOptions, open func(context.Context) (io.ReadCloser, error)) (treeNotes, error) {
 	ctx, cancel := context.WithTimeout(ctx, downloadTime)
 	defer cancel()
-	body, err := s.gh.archive(ctx, token, full, sha)
+	body, err := open(ctx)
 	if err != nil {
 		return treeNotes{}, err
 	}
@@ -157,7 +163,7 @@ func (a *alive) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// resolve finds the commit to download on GitHub and makes sure it belongs to the branch.
+// resolve finds the commit to download with an account of GitHub and makes sure it belongs to the branch.
 func (s *Service) resolve(ctx context.Context, r core.Repo, token, branch, sha string) (c core.Commit, head string, err error) {
 	if sha != "" {
 		known, err := s.heads(ctx, r.ID)
@@ -174,11 +180,6 @@ func (s *Service) resolve(ctx context.Context, r core.Repo, token, branch, sha s
 	}
 	newest, err := s.gh.commit(ctx, token, r.FullName, "heads/"+branch)
 	if st := apiStatus(err); st == 404 || st == 422 {
-		if token == "" { // with an account we have just seen that the repository is there
-			if _, rerr := s.gh.repo(ctx, token, r.FullName); rerr != nil {
-				return c, "", rerr
-			}
-		}
 		return c, "", errBranchMissing(branch).With(err)
 	}
 	if err != nil || sha == "" || sha == newest.SHA {
