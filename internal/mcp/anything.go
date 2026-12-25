@@ -87,7 +87,9 @@ func request(ctx context.Context, k *caller, in input) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A live stream never ends by itself: what it says until it is quiet is the answer.
+	// A live stream that is read never ends by itself: what it says until it is quiet is the answer. One that was sent
+	// is a command that is running, and leaving would end it.
+	reads := in.Method == http.MethodGet
 	var got bytes.Buffer
 	w := &answer{head: http.Header{}}
 	stream, file := false, false
@@ -95,7 +97,7 @@ func request(ctx context.Context, k *caller, in input) (any, error) {
 	defer still.Stop()
 	w.begin = func() {
 		kind, _, _ := mime.ParseMediaType(w.head.Get("Content-Type"))
-		if stream = kind == "text/event-stream"; stream {
+		if stream = kind == "text/event-stream"; stream && reads {
 			still.Reset(5 * time.Second) // the first line may take longer
 		}
 		file = !stream && kind != "" && kind != "application/json" && !strings.HasPrefix(kind, "text/")
@@ -106,7 +108,7 @@ func request(ctx context.Context, k *caller, in input) (any, error) {
 			return
 		}
 		got.Write(p)
-		if stream {
+		if stream && reads {
 			still.Reset(k.s.quiet)
 		}
 	}
@@ -117,6 +119,12 @@ func request(ctx context.Context, k *caller, in input) (any, error) {
 	if w.code != 0 && w.code != http.StatusOK {
 		_, err := w.result()
 		return nil, err
+	}
+	if stream && !reads {
+		if ctx.Err() != nil {
+			got.WriteString("\nThe command was stopped before its end: it took longer than a minute or wrote too much. Tell the user, who can run it with: gocker run")
+		}
+		return newest(got.String()), nil
 	}
 	if json.Valid(got.Bytes()) {
 		return json.RawMessage(got.Bytes()), nil

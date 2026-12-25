@@ -54,6 +54,8 @@ func (s *session) create(ctx context.Context, in input) error {
 	switch {
 	case in.has("template") && (len(in.words) == 2 || bare || port >= 0):
 		return misused("A ready-made app takes no folder, no --port and no --no-container.", "Hazır bir uygulama klasör, --port ya da --no-container almaz.")
+	case in.has("template") && in.has("storage"): // ours would take the place of those it needs
+		return misused("A ready-made app knows itself which folders it keeps. Leave out --storage.", "Hazır bir uygulama hangi klasörleri saklayacağını kendisi bilir. --storage yazmayın.")
 	case bare && in.has("on"):
 		return misused("On another server apps only run in a container. Leave out --no-container or --on.", "Başka bir sunucuda uygulamalar yalnızca konteynerde çalışır. --no-container ya da --on yazmayın.")
 	}
@@ -96,6 +98,9 @@ func (s *session) create(ctx context.Context, in input) error {
 	case bare && f != nil && f.RunCmd == "":
 		return problem("needs_container", "We do not know how to start this code without a container. Leave out --no-container, or create the app in the panel, where you can type the command.", "Bu kodun konteyner olmadan nasıl başlatılacağını bilmiyoruz. --no-container yazmayın ya da uygulamayı komutu yazabileceğiniz panelde oluşturun.")
 	case !bare && f != nil && f.Compose != nil && (len(f.Compose.Services) > 1 || (f.Language == "" && !f.Dockerfile)):
+		if in.has("memory") || in.has("cpu") || in.has("storage") {
+			return problem("in_compose", "This project has a compose file (%s), and limits and kept folders are written in there. Leave out --memory, --cpu and --storage.", "Bu projenin bir compose dosyası var (%s); sınırlar ve saklanan klasörler onun içinde yazılır. --memory, --cpu ve --storage yazmayın.", word(f.Compose.File))
+		}
 		service := f.Compose.Service
 		if port < 0 {
 			port = f.Compose.Port

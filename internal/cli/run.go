@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 
@@ -47,7 +48,8 @@ func (s *session) runOnce(ctx context.Context, in input) error {
 		return &ExitError{end.Code}
 	}
 	var known *core.Error
-	if errors.As(err, &known) && known.Status > 0 { // it said no before anything ran
+	var dial *net.OpError
+	if errors.As(err, &known) && known.Status > 0 || errors.As(err, &dial) && dial.Op == "dial" { // nothing ran
 		return err
 	}
 	return problem("run_lost",

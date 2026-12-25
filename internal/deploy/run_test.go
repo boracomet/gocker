@@ -83,7 +83,7 @@ func TestRunOnce(t *testing.T) {
 		t.Errorf("audit: %s", audit)
 	}
 
-	for text, err := range map[string]error{"has no shell inside": &core.Error{Code: "no_shell", Message: core.T("before", "önce")}, "could not be run": errors.New("no such socket /run/x")} {
+	for text, err := range map[string]error{"has no shell inside": &core.Error{Code: "no_shell", Message: core.T("before", "önce")}, "before you run it again": errors.New("no such socket /run/x")} {
 		w.drv.with(func() {
 			w.drv.first = func(context.Context, core.InstanceSpec, string, io.Writer) (int, error) { return 0, err }
 		})
@@ -161,5 +161,30 @@ func TestRunOnceEnds(t *testing.T) {
 	<-over
 	if h := w.drv.history(); !strings.Contains(h, "remove") {
 		t.Errorf("driver did: %s", h)
+	}
+}
+
+// What a command still wrote after the copy would stay behind on the old machine.
+func TestRunOnceEndsBeforeAMove(t *testing.T) {
+	b, here, there, _ := twoMachines(t)
+	app := b.addApp(nil, nil, []core.Volume{{Name: "data", Path: "/data"}})
+	b.live(app.ID)
+	ctx, stop := context.WithCancelCause(bg)
+	l := b.lane(app.ID)
+	o, err := b.enterRun(l, stop)
+	b.must(err)
+	key := app.ID + "/data"
+	go func() {
+		defer b.leaveRun(l, o)
+		<-ctx.Done()
+		here.vmu.Lock()
+		defer here.vmu.Unlock()
+		here.volumes[key] = map[string]string{"last": "words"}
+	}()
+	b.move(app.ID, "srv_far")
+	there.vmu.Lock()
+	defer there.vmu.Unlock()
+	if there.volumes[key]["last"] != "words" || !errors.Is(context.Cause(ctx), errOnceEnded) {
+		t.Errorf("%v, moved %v", context.Cause(ctx), there.volumes)
 	}
 }

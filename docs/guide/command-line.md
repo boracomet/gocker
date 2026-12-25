@@ -51,7 +51,7 @@ gocker run blog npm run migrate
 
 The command runs in a fresh container of the live version, with its variables and storage. Visitors do not notice it, and the container is gone afterwards. You see what it writes, and `gocker` ends with the same exit code, so a script can stop when it failed.
 
-Put the line in quotes when it holds signs such as `&&` or `$NAME`. The command cannot ask questions, and it ends when you press Ctrl+C or the connection breaks. For an app with several containers use the terminal on its page.
+Put the line in quotes when it holds signs such as `&&` or `$NAME`. The command cannot ask questions, and it ends when you press Ctrl+C or the connection breaks. Gocker also stops it before the app is deleted or moved, or its stored data is backed up or restored, so do not start a long one shortly before a backup. For an app with several containers use the terminal on its page.
 
 You need the right to change the app and a key with full control, because such a command can read everything the app can.
 

@@ -66,4 +66,12 @@ func TestRunIsNotRepeated(t *testing.T) {
 	if n := strings.Count(strings.Join(f.requests(), "\n"), "/run"); n != 2 {
 		t.Errorf("asked %d times", n)
 	}
+	f.handle("GET /apps", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Connection", "close")
+		_, _ = w.Write([]byte(`{"items":[{"id":"app_blog","slug":"blog","name":"Blog"}]}`))
+		_ = f.Listener.Close() // gone before the command was sent
+	})
+	if r := gocker(t, "run", "blog", "migrate"); r.code != 1 || strings.Contains(r.err, "before the command had ended") || !strings.Contains(r.err, "does not answer") {
+		t.Errorf("%+v", r)
+	}
 }

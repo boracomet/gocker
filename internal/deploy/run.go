@@ -47,7 +47,9 @@ var (
 	errOnceShell = core.Conflict("no_shell", core.T(
 		"The live version has no shell inside, so no command can run in it. Very small images leave it out.",
 		"Yayındaki sürümün içinde kabuk (shell) yok, bu yüzden içinde komut çalıştırılamaz. Çok küçük imajlarda bulunmaz."))
-	textOnceFailed = core.T("The command could not be run. Please try again.", "Komut çalıştırılamadı. Lütfen tekrar deneyin.")
+	textOnceFailed = core.T( // it may have done half of its work
+		"The command could not be run to its end. Check what it has done before you run it again.",
+		"Komut sonuna kadar çalıştırılamadı. Yeniden çalıştırmadan önce neleri yaptığına bakın.")
 )
 
 // enterRun counts a command, unless the app is in a state in which none may touch its data.

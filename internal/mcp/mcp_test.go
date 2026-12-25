@@ -48,6 +48,7 @@ func (p *panel) Routes(_, api *gin.RouterGroup) {
 	api.GET("/me", func(c *gin.Context) { httpx.OK(c, nil) })
 	api.GET("/apps", say(`{"items":[{"id":"app_1","slug":"blog","name":"My Blog","state":"running","url":"https://b","secretStuff":1,"driver":"docker","copies":3},{"id":"app_2","slug":"b2","name":"Same","driver":"compose"},{"id":"app_3","slug":"b3","name":"same"}]}`))
 	api.GET("/apps/:id", say(`{"item":{"id":"app_1"},"connection":[{"value":"db","secret":false},{"value":"hunter2","secret":true}]}`))
+	api.POST("/apps/:id/run", p.run)
 	api.POST("/apps/:id/deploy", say(`{"deployment":{"id":"dep_1"}}`))
 	api.PATCH("/apps/:id/trial", say(`{"trial":{"percent":5}}`))
 	api.POST("/apps/:id/trial/open", say(`{"deployment":{"id":"dep_1"}}`))
@@ -68,6 +69,20 @@ func (p *panel) Routes(_, api *gin.RouterGroup) {
 		out <- events.Message{Event: "log", Data: map[string]string{"line": "second"}}
 		httpx.Stream(c, out) // and stays open
 	})
+}
+
+func (p *panel) run(c *gin.Context) {
+	out := make(chan events.Message)
+	go func() {
+		defer close(out)
+		out <- events.Message{Event: "log", Data: map[string]string{"line": "begin"}}
+		select {
+		case <-c.Request.Context().Done():
+		case <-time.After(300 * time.Millisecond): // much longer than quiet
+			out <- events.Message{Event: "exit", Data: map[string]int{"code": 3}}
+		}
+	}()
+	httpx.Stream(c, out)
 }
 
 func setup(t *testing.T) (*httptest.Server, *panel) {
@@ -204,13 +219,24 @@ func TestLogsOfAPart(t *testing.T) {
 	}
 }
 
+// An assistant that reads only until it is quiet would end a command in the middle of its work.
+func TestCommandIsNotCutOff(t *testing.T) {
+	srv, _ := setup(t)
+	if text, bad := use(t, srv, "full", "panel_request", `{"method":"POST","path":"/apps/app_1/run","body":{"command":"x"}}`); bad || !strings.Contains(text, `"code":3`) || strings.Contains(text, "stopped") {
+		t.Errorf("%v %s", bad, text)
+	}
+}
+
 func TestCreateElsewhere(t *testing.T) {
 	srv, p := setup(t)
-	use(t, srv, "full", "create_app", `{"name":"x","template":"postgres","server":"berlin","memory":512,"storage":["/data","/b/data"]}`)
+	use(t, srv, "full", "create_app", `{"name":"x","image":"a","server":"berlin","memory":512,"storage":["/data","/b/data"]}`)
 	for _, part := range []string{"POST /apps ", `"serverId":"srv_1"`, `"memoryMb":512`, `"volumes":[{"name":"data","path":"/data"},{"name":"data-2","path":"/b/data"}]`} {
 		if last := p.did[len(p.did)-1]; !strings.Contains(last, part) {
 			t.Errorf("%s is missing in %s", part, last)
 		}
+	}
+	if text, bad := use(t, srv, "full", "create_app", `{"name":"x","template":"postgres","storage":["/data"]}`); !bad || !strings.Contains(text, "ready-made") {
+		t.Errorf("the folders of the template would be lost: %s", text)
 	}
 	for _, name := range []string{"Paris", "Twin"} {
 		if text, bad := use(t, srv, "full", "create_app", `{"name":"x","image":"a","server":"`+name+`"}`); !bad || !strings.Contains(text, "Berlin (srv_1)") || strings.HasPrefix(p.did[len(p.did)-1], "POST") {

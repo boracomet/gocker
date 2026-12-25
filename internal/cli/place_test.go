@@ -29,8 +29,19 @@ func TestCreateElsewhere(t *testing.T) {
 	if got := f.body("POST /apps"); got != want {
 		t.Errorf("got %s", got)
 	}
-	for _, args := range []string{"--memory x", "--cpu 0", "--cpu NaN", "--storage data", "--storage /", "--template postgres --port 1"} {
+	for _, args := range []string{"--memory x", "--cpu 0", "--cpu NaN", "--storage data", "--storage /", "--template postgres --port 1", "--template postgres --storage /data", "--cpu 0.01"} {
 		gocker(t, append([]string{"create", "Site"}, strings.Fields(args)...)...).want(t, 2)
+	}
+}
+
+func TestCreateComposeWithLimits(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	newApp(f)
+	f.json("POST /uploads", arrived+`{"compose":{"file":"compose.yaml","service":"web","port":80,"services":[{"name":"web"},{"name":"db"}]}}}`)
+	gocker(t, "create", "Site", project(t), "--memory", "512").want(t, 1, "compose.yaml", "Leave out --memory")
+	if strings.Contains(strings.Join(f.requests(), " "), "POST /apps") {
+		t.Error("the app was made without the limit")
 	}
 }
 

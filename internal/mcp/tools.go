@@ -266,7 +266,7 @@ var tools = []tool{
 			{"branch", "string", "for repo; its main branch when left out", false, nil}, {"folder", "string", "for repo, when the app is not at the top", false, nil},
 			{"port", "integer", "on which the program listens", false, nil}, {"web", "boolean", "whether visitors open it in a browser; true when left out", false, nil}, {"env", "object", "variables as {KEY: value}; none of them becomes secret", false, nil},
 			{"server", "string", "name or id of the server it runs on; the panel's own machine when left out. GET /places lists them", false, nil},
-			{"memory", "integer", "the most memory it may use, in MB", false, nil}, {"storage", "array", "folders inside the app whose files are kept when a new version comes, e.g. /data", false, nil}},
+			{"memory", "integer", "the most memory it may use, in MB", false, nil}, {"storage", "array", "folders inside the app whose files are kept when a new version comes, e.g. /data; not for a template, which has its own", false, nil}},
 		call: with(create)},
 }
 
@@ -318,6 +318,9 @@ func create(ctx context.Context, k *caller, in input) (any, error) {
 		b["memoryMb"] = in.Memory
 	}
 	if len(in.Storage) > 0 {
+		if in.Template != "" { // ours would take the place of those it needs
+			return nil, core.Bad("storage", "template_storage", core.T("A ready-made app knows itself which folders it keeps. Leave out storage.", "Hazır bir uygulama hangi klasörleri saklayacağını kendisi bilir. storage yazmayın."))
+		}
 		vols := []core.Volume{}
 		for _, dir := range in.Storage {
 			vols = append(vols, core.Volume{Name: core.StorageName(dir, vols), Path: dir})

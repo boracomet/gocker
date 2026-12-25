@@ -64,8 +64,8 @@ func room(in input, body map[string]any) error {
 	}
 	if in.has("cpu") {
 		n, err := strconv.ParseFloat(strings.Replace(in.options["cpu"], ",", ".", 1), 64)
-		if err != nil || !(n >= 0.001 && n <= 4096) {
-			return misused("Write how many processor cores the app may use after --cpu, for example 0.5.", "--cpu seçeneğinden sonra uygulamanın kaç işlemci çekirdeği kullanabileceğini yazın, örneğin 0.5.")
+		if err != nil || !(n >= 0.05 && n <= 1024) {
+			return misused("Write how many processor cores the app may use after --cpu, at least 0.05, for example 0.5.", "--cpu seçeneğinden sonra uygulamanın kaç işlemci çekirdeği kullanabileceğini yazın, en az 0.05, örneğin 0.5.")
 		}
 		body["cpuMilli"] = int(n*1000 + 0.5)
 	}
