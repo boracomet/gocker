@@ -140,6 +140,10 @@ func (c *namecomCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			no(400, "Invalid Argument", "Parameter Value Error - Invalid Ipv4")
 		case in.Type == "CNAME" && strings.Trim(*in.Host, "@") == "":
 			no(400, "Invalid Argument", "a CNAME cannot be set up on the bare domain")
+		case slices.ContainsFunc(c.list, func(l *namecomCopyLine) bool {
+			return l.Zone == zone && l.Host == strings.Trim(*in.Host, "@") && l.Type == in.Type && l.Answer == in.Answer
+		}): // the changelog (1.6.0) names 409 for a second equal line
+			no(409, "Conflict", "Duplicate record")
 		default:
 			l := c.put(zone, strings.Trim(*in.Host, "@"), in.Type, in.Answer)
 			l.TTL = ttl
@@ -255,6 +259,20 @@ func TestNamecomRecords(t *testing.T) {
 	}
 	if l := c.list[len(c.list)-1]; l.Host != "old" || l.Type != "ANAME" || l.TTL != 900 {
 		t.Errorf("%+v", l)
+	}
+}
+
+// The answer to the first try got lost, so the caller tries again.
+func TestNamecomAddTwice(t *testing.T) {
+	b, c := openNamecom(t)
+	r := record{Type: "TXT", Name: "_acme-challenge.example.com", Value: "one", TTL: 60}
+	for range 2 {
+		if err := b.add(t.Context(), "example.com", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(c.list) != 4 {
+		t.Error(c.lines("example.com"))
 	}
 }
 

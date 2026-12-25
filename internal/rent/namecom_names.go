@@ -28,20 +28,20 @@ var namecomKind = &kind{
 	},
 	Steps: []core.Text{
 		core.T("Sign in to Name.com, click the user icon at the top right and choose \"Settings\". Under \"Security\" click \"API Tokens\", then \"Create API Token\".", "Name.com'da oturum açın, sağ üstteki kullanıcı simgesine tıklayın ve \"Settings\" bölümünü seçin. \"Security\" altında \"API Tokens\", ardından \"Create API Token\" düğmesine tıklayın."),
-		core.T("Accept the API Access Agreement, give the token a name and click \"Generate new token\". Copy the one for \"Production\".", "API Access Agreement sözleşmesini kabul edin, anahtara bir ad verin ve \"Generate new token\" düğmesine tıklayın. \"Production\" için olanı kopyalayın."),
+		core.T("Accept the API Access Agreement, give the token a name and click \"Generate new token\". Copy the one for \"Production\". If the page asks for permissions, allow only reading domains and changing DNS records.", "API Access Agreement sözleşmesini kabul edin, anahtara bir ad verin ve \"Generate new token\" düğmesine tıklayın. \"Production\" için olanı kopyalayın. Sayfa izinleri (permissions) sorarsa yalnızca alan adlarını okumaya ve DNS kayıtlarını değiştirmeye izin verin."),
 		core.T("If you sign in with two-step verification, open \"Security\" in the settings and switch on \"name.com API Access\" at the bottom. The verification itself stays on.", "İki adımlı doğrulama kullanıyorsanız ayarlarda \"Security\" bölümünü açın ve en alttaki \"name.com API Access\" seçeneğini açın. Doğrulamanın kendisi açık kalır."),
 		core.T("If this machine always has the same public address, enter it at the bottom of the page with the tokens and click \"Whitelist IP\". Then the token is of no use to anybody elsewhere.", "Bu makinenin internetteki adresi hiç değişmiyorsa onu anahtarların bulunduğu sayfanın altına yazın ve \"Whitelist IP\" düğmesine tıklayın. Böylece anahtar başka bir yerde kimsenin işine yaramaz."),
 	},
 	Note: core.T(
-		"We found no way at Name.com to limit a token to DNS or to one domain. It opens the whole account and can also buy domains, so keep it safe. Only domains that use Name.com's own name servers appear here.",
-		"Name.com'da bir anahtarı DNS ile ya da tek bir alan adıyla sınırlamanın bir yolunu bulamadık. Anahtar hesabın tamamını açar ve alan adı da satın alabilir; bu yüzden onu iyi koruyun. Burada yalnızca Name.com'un kendi ad sunucularını kullanan alan adları görünür."),
+		"Name.com does not say in public which permissions a token can have, and we know of no way to limit one to a single domain. Without limits it opens the whole account and can also buy domains, so keep it safe. Only domains that use Name.com's own name servers appear here.",
+		"Name.com bir anahtara hangi izinlerin verilebildiğini açıkça yazmıyor; onu tek bir alan adıyla sınırlamanın bir yolunu da bilmiyoruz. Sınırsız bir anahtar hesabın tamamını açar ve alan adı da satın alabilir; bu yüzden onu iyi koruyun. Burada yalnızca Name.com'un kendi ad sunucularını kullanan alan adları görünür."),
 	names: namecomNames,
 }
 
 // namecomShut covers all reasons at once, because Name.com answers the same for each of them.
 var namecomShut = core.T(
-	"Name.com does not let this key in. Check the user name and the production token. If you use two-step verification there, \"name.com API Access\" must be switched on under \"Security\" in the settings. If you allowed only certain IP addresses, the address of this machine must be among them.",
-	"Name.com bu anahtarı kabul etmiyor. Kullanıcı adını ve Production anahtarını kontrol edin. Orada iki adımlı doğrulama kullanıyorsanız ayarlardaki \"Security\" bölümünde \"name.com API Access\" seçeneği açık olmalıdır. Yalnızca belirli IP adreslerine izin verdiyseniz bu makinenin adresi de aralarında olmalıdır.")
+	"Name.com does not let this key in. Check the user name and the production token. If you use two-step verification there, \"name.com API Access\" must be switched on under \"Security\" in the settings. If you allowed only certain IP addresses, the address of this machine must be among them. If you chose permissions for the token, it must be allowed to read domains and change DNS records.",
+	"Name.com bu anahtarı kabul etmiyor. Kullanıcı adını ve Production anahtarını kontrol edin. Orada iki adımlı doğrulama kullanıyorsanız ayarlardaki \"Security\" bölümünde \"name.com API Access\" seçeneği açık olmalıdır. Yalnızca belirli IP adreslerine izin verdiyseniz bu makinenin adresi de aralarında olmalıdır. Anahtar için izin seçtiyseniz alan adlarını okumasına ve DNS kayıtlarını değiştirmesine izin verilmiş olmalıdır.")
 
 func namecomNames(k key, base string, c *http.Client) (book, error) {
 	return namecomBook{wire{name: "Name.com", base: base, http: c,
@@ -170,13 +170,20 @@ func namecomPlain(r record) string {
 	return r.Value
 }
 
+// add looks first: when the answer to an earlier try got lost, the record is there already. Name.com would refuse a
+// second one, or one of the two would stay for ever.
 func (b namecomBook) add(ctx context.Context, zone string, r record) error {
+	r.Value = namecomPlain(r)
+	all, err := b.records(ctx, zone, r.Name)
+	if err != nil || slices.ContainsFunc(all, r.same) {
+		return err
+	}
 	in := struct {
 		Host   string `json:"host"`
 		Type   string `json:"type"`
 		Answer string `json:"answer"`
 		TTL    int    `json:"ttl"`
-	}{under(zone, r.Name, "@"), r.Type, namecomPlain(r), max(r.TTL, namecomLeastTTL)}
+	}{under(zone, r.Name, "@"), r.Type, r.Value, max(r.TTL, namecomLeastTTL)}
 	if r.Type == "CNAME" && (in.Host == "@" || strings.HasPrefix(r.id, namecomMask)) {
 		in.Type = "ANAME" // a CNAME may not stand at the domain itself
 	}
