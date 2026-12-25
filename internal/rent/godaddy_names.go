@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -110,6 +111,8 @@ type godaddyLine struct {
 
 func godaddyPath(zone string) string { return "/zones/" + url.PathEscape(zone) + "/dns-records" }
 
+func godaddyName(zone, name string) string { return under(zone, strings.ToLower(name), "@") }
+
 // try lists the domains, then asks for a record without anything in it, which GoDaddy cannot make. It says no in any
 // case, but another no when the token may not change records.
 func (g godaddyBook) try(ctx context.Context) error {
@@ -126,6 +129,7 @@ func (g godaddyBook) try(ctx context.Context) error {
 }
 
 // zones leaves out domains that lead to the nameservers of somebody else: GoDaddy sold them, but does not keep their DNS.
+// When it does not name the nameservers, which it does not promise, the domain stays in the list.
 func (g godaddyBook) zones(ctx context.Context) (all []string, err error) {
 	q := url.Values{"pageSize": {"200"}}
 	for {
@@ -140,16 +144,16 @@ func (g godaddyBook) zones(ctx context.Context) (all []string, err error) {
 			return nil, err
 		}
 		for _, d := range page.Items {
-			gone := strings.HasPrefix(d.Status, "CANCELLED") || strings.HasPrefix(d.Status, "TRANSFERRED")
-			if !gone && slices.ContainsFunc(d.NameServers, godaddyServer) {
+			gone := slices.Contains([]string{"CANCELLED", "CANCELLED_REDEEMABLE", "TRANSFERRED_OUT"}, d.Status)
+			if !gone && (len(d.NameServers) == 0 || slices.ContainsFunc(d.NameServers, godaddyServer)) {
 				all = append(all, strings.ToLower(strings.TrimSuffix(d.Domain, ".")))
 			}
 		}
-		token := page.Links.next().Get("pageToken")
-		if token == "" || token == q.Get("pageToken") {
+		next := page.Links.next()
+		if token := next.Get("pageToken"); token == "" || token == q.Get("pageToken") {
 			return all, nil
 		}
-		q.Set("pageToken", token)
+		q = next
 	}
 }
 
@@ -158,7 +162,7 @@ func godaddyServer(host string) bool {
 }
 
 func (g godaddyBook) records(ctx context.Context, zone, name string) (out []record, err error) {
-	q := url.Values{"pageSize": {"100"}, "name": {strings.ToLower(under(zone, name, "@"))}}
+	q := url.Values{"pageSize": {"100"}, "name": {godaddyName(zone, name)}}
 	for n := 1; ; n++ {
 		q.Set("page", strconv.Itoa(n))
 		var page struct {
@@ -169,7 +173,7 @@ func (g godaddyBook) records(ctx context.Context, zone, name string) (out []reco
 			return nil, err
 		}
 		for _, l := range page.Items {
-			r := record{Type: l.Type, Name: full(zone, l.Name), Value: l.Data, TTL: l.TTL, id: l.ID}
+			r := record{Type: l.Type, Name: full(zone, l.Name), TTL: l.TTL, id: l.ID}
 			if !strings.EqualFold(r.Name, name) {
 				continue
 			}
@@ -178,7 +182,14 @@ func (g godaddyBook) records(ctx context.Context, zone, name string) (out []reco
 				r.Value = unquoted(l.Data)
 			case "CNAME":
 				r.Value = strings.TrimSuffix(l.Data, ".")
+				if l.Data == "@" { // so people write the domain itself on GoDaddy's own page
+					r.Value = zone
+				}
 			case "A", "AAAA":
+				r.Value = l.Data
+				if ip, err := netip.ParseAddr(l.Data); err == nil {
+					r.Value = ip.String() // one address of version 6 has many spellings
+				}
 			default:
 				continue
 			}
@@ -197,7 +208,7 @@ func (g godaddyBook) add(ctx context.Context, zone string, r record) error {
 	if err != nil || slices.ContainsFunc(all, r.same) {
 		return err
 	}
-	l := godaddyLine{Type: r.Type, Name: under(zone, r.Name, "@"), Data: r.Value, TTL: min(max(r.TTL, 600), 86400)}
+	l := godaddyLine{Type: r.Type, Name: godaddyName(zone, r.Name), Data: r.Value, TTL: min(max(r.TTL, 600), 86400)}
 	if r.Type == "CNAME" { // GoDaddy wants the point at the end
 		l.Data = strings.TrimSuffix(r.Value, ".") + "."
 	}
@@ -205,17 +216,20 @@ func (g godaddyBook) add(ctx context.Context, zone string, r record) error {
 }
 
 // drop looks first, also when it was given an ID: an ID stays when somebody changes that line at GoDaddy, and then it is
-// no longer ours.
+// no longer ours. GoDaddy may hold the same line twice after an answer got lost, so all that say the same go.
 func (g godaddyBook) drop(ctx context.Context, zone string, r record) error {
 	all, err := g.records(ctx, zone, r.Name)
-	id := ""
 	for _, x := range all {
-		if x.same(r) && (id == "" || x.id == r.id) {
-			id = x.id
+		if !x.same(r) {
+			continue
 		}
-	}
-	if err == nil && id != "" {
-		err = g.do(ctx, "DELETE", godaddyPath(zone)+"/"+url.PathEscape(id), nil, nil, nil)
+		if x.id == "" { // the address would be that of all records
+			return errAway(g.name).With(errors.New("a record without recordId"))
+		}
+		err = g.do(ctx, "DELETE", godaddyPath(zone)+"/"+url.PathEscape(x.id), nil, nil, nil)
+		if err != nil && refused(err).Status != http.StatusNotFound {
+			return err
+		}
 	}
 	if refused(err).Status == http.StatusNotFound {
 		return nil // the line is gone, or the whole domain from this account

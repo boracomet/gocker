@@ -37,6 +37,9 @@ func newGodaddy() *godaddyReplica {
 	g.domain("over.example", "CANCELLED_REDEEMABLE", "ns01.domaincontrol.com")
 	g.domain("example.org", "ACTIVE", "NS02.domaincontrol.com")
 	g.domain("shop.example.com", "ACTIVE", "ns01.domaincontrol.com")
+	g.domain("stayed.example", "CANCELLED_TRANSFER", "ns01.domaincontrol.com")
+	g.domain("untold.example", "ACTIVE", "ns01.domaincontrol.com")
+	delete(g.domains[len(g.domains)-1], "nameServers") // the description does not promise them
 	g.put("example.com", map[string]any{"name": "@", "type": "MX", "data": "mail.example.com.", "priority": 10, "ttl": 3600})
 	g.put("example.com", map[string]any{"name": "@", "type": "TXT", "data": "v=spf1 mx -all", "ttl": 3600})
 	g.put("example.com", map[string]any{"name": "www", "type": "A", "data": "203.0.113.9", "ttl": 3600})
@@ -170,7 +173,7 @@ func (g *godaddyReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			no(400, "INVALID_BODY", "Request body did not match the expected schema.")
 		case ttl < 600 || ttl > 86400:
 			no(400, "INVALID_BODY", "ttl must be between 600 and 86400.")
-		case name == zone || strings.HasSuffix(name, "."+zone):
+		case strings.EqualFold(name, zone) || strings.HasSuffix(strings.ToLower(name), "."+zone):
 			no(400, "INVALID_BODY", "name is relative to the zone.")
 		case kind == "CNAME" && !strings.HasSuffix(data, "."):
 			no(400, "INVALID_BODY", "data must end with a point.")
@@ -224,7 +227,7 @@ func TestGodaddyNames(t *testing.T) { godaddyTrial.run(t) }
 func TestGodaddyZones(t *testing.T) {
 	b, _ := openGodaddy(t)
 	got, err := b.zones(t.Context())
-	if want := []string{"example.com", "example.org", "shop.example.com"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"example.com", "example.org", "shop.example.com", "stayed.example", "untold.example"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("%v %v, want %v: only what GoDaddy keeps, from every page", got, err, want)
 	}
 }
@@ -317,6 +320,57 @@ func TestGodaddyDropsOneLine(t *testing.T) {
 		if strings.HasPrefix(m, "PUT") {
 			t.Errorf("%s: nothing is ever written back", m)
 		}
+	}
+}
+
+// The guide says that a second POST after a lost answer may leave the same line twice. Both are ours.
+func TestGodaddyDropsALineThatStandsTwice(t *testing.T) {
+	b, g := openGodaddy(t)
+	had := g.lines("example.com")
+	for range 2 {
+		g.put("example.com", map[string]any{"name": "app", "type": "A", "data": "198.51.100.7", "ttl": 600})
+	}
+	err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "app.example.com", Value: "198.51.100.7"})
+	if got := g.lines("example.com"); err != nil || !slices.Equal(got, had) {
+		t.Errorf("%v, there stands %v", err, got)
+	}
+}
+
+func TestGodaddyDropsNothingWithoutAnID(t *testing.T) {
+	b, g := openGodaddy(t)
+	delete(g.put("example.com", map[string]any{"name": "app", "type": "A", "data": "198.51.100.7", "ttl": 600}), "recordId")
+	err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "app.example.com", Value: "198.51.100.7"})
+	if err == nil || slices.ContainsFunc(g.asked, func(m string) bool { return strings.HasPrefix(m, "DELETE") }) {
+		t.Errorf("%v, asked %v", err, g.asked)
+	}
+}
+
+// Whatever way a line is written there, it is found again, or it would stay for ever.
+func TestGodaddyOtherSpellings(t *testing.T) {
+	b, g := openGodaddy(t)
+	ctx, had := t.Context(), g.lines("example.com")
+	g.put("example.com", map[string]any{"name": "six", "type": "AAAA", "data": "2001:0DB8:0:0:0:0:0:7", "ttl": 600})
+	g.put("example.com", map[string]any{"name": "home", "type": "CNAME", "data": "@", "ttl": 600})
+	g.put("example.com", map[string]any{"name": "text", "type": "TXT", "data": `"one" "two"`, "ttl": 600})
+	big := record{Type: "A", Name: "Big.Example.com", Value: "198.51.100.7", TTL: 600}
+	if err := b.add(ctx, "example.com", big); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []record{
+		{Type: "AAAA", Name: "six.example.com", Value: "2001:db8::7"},
+		{Type: "CNAME", Name: "home.example.com", Value: "example.com"},
+		{Type: "TXT", Name: "text.example.com", Value: "onetwo"},
+		big,
+	} {
+		if got, err := b.records(ctx, "example.com", r.Name); err != nil || len(got) != 1 || !got[0].same(r) {
+			t.Errorf("%+v %v, want %+v", got, err, r)
+		}
+		if err := b.drop(ctx, "example.com", r); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := g.lines("example.com"); !slices.Equal(got, had) {
+		t.Errorf("there stands %v", got)
 	}
 }
 
