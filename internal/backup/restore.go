@@ -95,7 +95,7 @@ func unpackAgain(ctx context.Context, f io.ReadSeeker, kind string, accept func(
 // also refuses to leave storage as it is that the backup says nothing about: the two would not fit together.
 func (s *Service) volumesExist(ctx context.Context, app core.App, m *manifest) error {
 	if m.Version == dumpVersion {
-		return s.fits(ctx, m, app)
+		return fits(m, app)
 	}
 	vols, err := s.volumes(ctx, app)
 	if err != nil {

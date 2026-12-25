@@ -63,7 +63,7 @@ var (
 		"Verileri kopyalanırken uygulama başlatıldı, bu yüzden kopyaya güvenilemezdi. Lütfen yeniden deneyin."))
 	errNoAnswer = core.Unavailable("no_answer", core.T(
 		"The server of this app, or Docker on it, did not answer at the backup hour, nor in the hours after it. So its data was not copied.",
-		"Bu uygulamanın sunucusu ya da oradaki Docker, birkaç saat sonra da yanıt vermedi. Bu yüzden verileri kopyalanmadı."))
+		"Bu uygulamanın sunucusu ya da oradaki Docker, yedek saatinde ve sonraki birkaç saatte yanıt vermedi. Bu yüzden verileri kopyalanmadı."))
 	errUnreadable = core.Conflict("file_unreadable", core.T(
 		"The file of this backup could not be read on this machine, so it cannot be sent. Delete it and make a new backup.",
 		"Bu yedeğin dosyası bu makinede okunamadı, bu yüzden gönderilemiyor. Onu silip yeni bir yedek alın."))

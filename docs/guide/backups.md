@@ -15,6 +15,8 @@ Open **Backups** in the panel. **Back up now** makes one at once, and **Every da
 
 A database of its own is PostgreSQL, MySQL, MariaDB or MongoDB from the ready-made apps, or an app from the official image (`postgres`, `mysql`, `mariadb`, `mongo`) whose only storage folder is that of the database. A database inside a compose project is copied together with the other folders of the project, so the whole project stops for as long as that takes.
 
+Accounts that you made yourself inside MySQL, MariaDB or MongoDB are not in the backup of such a database. The main account comes from the variables of the app. After a restore on a new machine, make the others again.
+
 > A panel backup you download contains the encryption key. Guard it like a password.
 
 The daily backup takes up to 200 MB of code you sent, the smallest first, and names the apps whose code did not fit. Keep those folders yourself, or use `gocker backup panel-backup.tar.gz`, which takes all of it. Code from a repository is not in the backup, because it comes from there again.

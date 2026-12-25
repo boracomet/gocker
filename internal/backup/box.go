@@ -26,6 +26,7 @@ type depot interface {
 	Size(ctx context.Context, key string) (int64, error)
 	Delete(ctx context.Context, key string) error
 	List(ctx context.Context, prefix string, limit int) ([]s3.Object, error)
+	Tidy(ctx context.Context, key string) // removes what a copy that never got there has left
 }
 
 const sftpScheme = "sftp://"
@@ -201,6 +202,8 @@ func (b *box) Put(ctx context.Context, key string, size int64, part func(off, n 
 	}
 	return told(err)
 }
+
+func (b *box) Tidy(ctx context.Context, key string) { _ = b.Delete(ctx, key+unfinishedEnd) }
 
 func (b *box) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	c, done, err := b.open(ctx)

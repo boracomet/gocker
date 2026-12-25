@@ -108,7 +108,7 @@ func (s *Service) prove(ctx context.Context, r record, app core.App) (core.Text,
 		return core.Text{}, errDamaged.With(errors.New("the backup names no app"))
 	case m.Version != dumpVersion:
 		return textFilesRead, nil
-	case app.CurrentID == "" || s.engineOf(ctx, app) != m.App.Engine:
+	case app.CurrentID == "" || engineOf(app) != m.App.Engine:
 		return textDumpRead, nil
 	}
 	return s.proveDump(ctx, f, m, app)

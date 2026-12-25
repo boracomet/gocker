@@ -212,7 +212,7 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 		logIf("storage not looked up", err)
 		return time.Hour
 	}
-	all, err := s.sent(ctx, `WHERE status=? ORDER BY next_at, created_at`, sentWaiting)
+	all, err := s.sent(ctx, `WHERE status=? ORDER BY next_at, attempts, created_at`, sentWaiting) // while all wait together, one bad file is not asked for every time
 	if err != nil {
 		logIf("waiting copies not read", err)
 		return time.Minute
@@ -224,14 +224,12 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 		if ctx.Err() != nil {
 			return 0
 		}
-		if away := s.sendOne(ctx, to, c); away != s.outage.on {
-			s.outage.on = away
-			if !away {
-				s.outage.told = false
-				return 0 // the others need not wait any longer
-			}
+		was := s.outage.tries > 0
+		away := s.sendOne(ctx, to, c)
+		if !away {
+			s.outage = outage{}
 		}
-		if s.outage.on {
+		if away || was { // the others wait as well, or need not wait any longer
 			return 0
 		}
 	}
@@ -240,7 +238,10 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 
 // outage is what the loop that sends knows about a storage that takes nothing from us. All copies wait together then, and
 // people hear of it once.
-type outage struct{ on, told bool }
+type outage struct {
+	tries int // in a row
+	told  bool
+}
 
 // sendOne sends one copy. It reports whether the storage as a whole is the problem.
 func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
@@ -251,11 +252,14 @@ func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
 	}
 	switch {
 	case errors.Is(err, core.ErrNotFound) || errors.Is(err, errFileMissing): // deleted before its turn came
+		if b, err := s.depot(to, s.tm.retry); err == nil {
+			b.Tidy(ctx, to.key(c.File))
+		}
 		logIf("copy not forgotten", s.dropSent(ctx, c.ID))
-		return s.outage.on
+		return s.outage.tries > 0
 	case err == nil:
 		c.Status, c.Size, c.Error = sentDone, size, core.Text{}
-		if s.outage.on {
+		if s.outage.tries > 0 {
 			_, err := s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=?`, sentWaiting)
 			logIf("waiting copies not hurried", err)
 		}
@@ -265,9 +269,14 @@ func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
 		away = refusesAll(err)
 		c.Attempts++
 		c.Error = messageOf(err)
-		c.NextAt = s.now().Add(min(time.Minute<<min(c.Attempts-1, 10), 6*time.Hour)).UnixMilli()
+		tries := c.Attempts
+		if away {
+			s.outage.tries++
+			tries = s.outage.tries
+		}
+		c.NextAt = s.now().Add(min(time.Minute<<min(tries-1, 10), 6*time.Hour)).UnixMilli()
 		switch {
-		case away && c.Attempts >= tellAfter && !s.outage.told:
+		case away && !s.outage.told && c.Attempts <= tellAfter && max(tries, c.Attempts) >= tellAfter: // with more attempts it was said before
 			s.outage.told = true
 			s.notify(ctx, core.Event{Severity: core.SeverityWarning, Body: join(c.Error, textKeepsTrying),
 				Title: core.T("The storage takes no backups", "Depolama yedekleri almıyor")})
@@ -304,6 +313,9 @@ func (s *Service) upload3(ctx context.Context, to remote, c sent) (int64, error)
 		return 0, err
 	}
 	f, err := s.openBackup(r)
+	if known := (*core.Error)(nil); err != nil && !errors.As(err, &known) {
+		err = errUnreadable.With(err)
+	}
 	if err != nil {
 		return 0, err
 	}

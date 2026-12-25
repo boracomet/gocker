@@ -31,8 +31,10 @@ func (s *Service) runBackup(ctx context.Context, r *record, app core.App, patien
 			r.Note = join(r.Note, textNotBack)
 		}
 	}
-	if notBack == nil && r.CreatedBy == "" && hasCode(err, errNothingStored.Code) { // nothing to copy yet is no reason to wake anybody
-		return errors.Join(err, s.forget(context.WithoutCancel(ctx), r.ID))
+	if notBack == nil && r.CreatedBy == "" && hasCode(err, errNothingStored.Code) {
+		if _, had := s.newest(ctx, app.ID); !had { // nothing to copy yet is no reason to wake anybody
+			return errors.Join(err, s.forget(context.WithoutCancel(ctx), r.ID))
+		}
 	}
 	err = s.finish(ctx, r, err)
 	bg := context.WithoutCancel(ctx)

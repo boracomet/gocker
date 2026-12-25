@@ -127,6 +127,11 @@ func TestBox(t *testing.T) {
 			t.Errorf("%q: %+v, %v", prefix, all, err)
 		}
 	}
+	must(t, os.WriteFile(filepath.Join(n.dir, "a", "b", "file.enc"+unfinishedEnd), []byte("half"), 0o600))
+	b.Tidy(ctx, "a/b/file.enc")
+	if left, _ := os.ReadDir(filepath.Join(n.dir, "a", "b")); len(left) != 1 || left[0].Name() != "file.enc" {
+		t.Errorf("half a copy stays: %v", left)
+	}
 	for range 2 {
 		must(t, b.Delete(ctx, "a/b/file.enc"))
 	}

@@ -88,9 +88,9 @@ S`,
 			return pgSetup + `PGDATABASE="$GOCKER_DB" exec pg_dump -Fc`
 		},
 		load: func(name string) string {
-			if name == pgRoles { // most of them exist already, which is fine
+			if name == pgRoles { // most of them exist already, which is fine; without a password in the variables theirs stays
 				return pgSetup + feed + `psql -Xq >/dev/null 2>&1 || true
-q -v name="$PGUSER" -v pass="$PGPASSWORD" <<'S'
+[ -z "$PGPASSWORD" ] || q -v name="$PGUSER" -v pass="$PGPASSWORD" <<'S'
 ALTER ROLE :"name" WITH LOGIN SUPERUSER PASSWORD :'pass';
 S`
 			}
@@ -143,29 +143,34 @@ S`,
 	},
 }
 
-// official are the images of the databases themselves, with the folder in which they keep their data.
-var official = map[string][2]string{
-	"postgres": {"postgresql", "/var/lib/postgresql"}, "mysql": {"mysql", "/var/lib/mysql"}, "mariadb": {"mariadb", "/var/lib/mysql"}, "mongo": {"mongodb", "/data/db"},
-}
+// official are the images of the databases themselves, dataIn is where they keep their data.
+var (
+	official = map[string]string{"postgres": "postgresql", "mysql": "mysql", "mariadb": "mariadb", "mongo": "mongodb"}
+	dataIn   = map[string]string{"postgresql": "/var/lib/postgresql", "mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql", "mongodb": "/data/db"}
+)
 
-// engineOf tells which database an app is, "" when it is none that can write its data out. One that somebody started
-// from the image counts when its only storage is where the database keeps its data: then nothing is missing in a dump.
-func (s *Service) engineOf(ctx context.Context, app core.App) string {
+// engineOf tells which database an app is, "" when it is none that can write its data out.
+func engineOf(app core.App) string {
 	if engines[app.TemplateID].dump != nil {
 		return app.TemplateID
 	}
 	image, _, _ := strings.Cut(app.Image, "@")
 	image = strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "library/")
 	name, _, _ := strings.Cut(image, ":")
-	is, known := official[name]
-	if !known || app.Source != core.SourceImage || app.Driver != core.DriverDocker {
+	if app.Source != core.SourceImage || app.Driver != core.DriverDocker {
 		return ""
+	}
+	return official[name]
+}
+
+// holdsAll tells whether a dump leaves out no folder of the app. Somebody who started a database from its image may
+// have added others.
+func (s *Service) holdsAll(ctx context.Context, app core.App) bool {
+	if app.TemplateID == engineOf(app) {
+		return true
 	}
 	vols, err := s.st.Volumes(ctx, app.ID)
-	if err != nil || len(vols) != 1 || vols[0].Path != is[1] && !strings.HasPrefix(vols[0].Path, is[1]+"/") {
-		return ""
-	}
-	return is[0]
+	return err == nil && len(vols) == 1 && strings.HasPrefix(vols[0].Path+"/", dataIn[engineOf(app)]+"/")
 }
 
 const exitEmpty = 44 // a script found nothing to dump
@@ -198,7 +203,7 @@ type server struct {
 
 // serverOf returns errNoDump for everything that is not a running database.
 func (s *Service) serverOf(ctx context.Context, app core.App) (*server, error) {
-	engine := s.engineOf(ctx, app)
+	engine := engineOf(app)
 	if engine == "" || app.CurrentID == "" || app.Desired != core.StateRunning {
 		return nil, errNoDump
 	}
@@ -273,6 +278,9 @@ func (d *server) parts(ctx context.Context) ([]string, error) {
 
 func (s *Service) backupByDump(ctx context.Context, r *record, app core.App) error {
 	d, err := s.serverOf(ctx, app)
+	if err == nil && !s.holdsAll(ctx, app) {
+		err = errNoDump
+	}
 	if err != nil {
 		return err
 	}
@@ -340,8 +348,8 @@ func (w *watchedWriter) Write(p []byte) (int, error) {
 }
 
 // fits checks that a dump goes back into the same kind of database.
-func (s *Service) fits(ctx context.Context, m *manifest, app core.App) error {
-	if m.App.Engine != s.engineOf(ctx, app) {
+func fits(m *manifest, app core.App) error {
+	if m.App.Engine != engineOf(app) {
 		return errOtherEngine
 	}
 	return nil

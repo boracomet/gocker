@@ -87,7 +87,7 @@ func (s *Service) ours(ctx context.Context) (go_ []core.App, stay []string, far 
 }
 
 func rank(a core.App) int {
-	if engines[a.TemplateID].dump != nil || a.Source == core.SourceTemplate {
+	if engineOf(a) != "" || a.Source == core.SourceTemplate {
 		return 1 // others write to it until they are stopped
 	}
 	return 0

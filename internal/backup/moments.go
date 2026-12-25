@@ -138,14 +138,15 @@ func (s *Service) historyOf(id string) (*history, error) {
 const brokenEnd = ".broken" // of a history whose state cannot be read
 
 // putAside keeps the files of a history that nobody can use any more, for somebody who knows PostgreSQL well, and lets a
-// new one begin.
+// new one begin. They go after as many days as every other moment.
 func (h *history) putAside(why error) error {
 	slog.Error("backup: the state of a history is damaged, so it begins anew", "app", h.app, "kept", h.dir+brokenEnd, "err", why)
 	if err := os.RemoveAll(h.dir + brokenEnd); err != nil {
 		return err
 	}
 	h.stretches, h.lost = nil, true
-	return os.Rename(h.dir, h.dir+brokenEnd)
+	now := time.Now()
+	return errors.Join(os.Rename(h.dir, h.dir+brokenEnd), os.Chtimes(h.dir+brokenEnd, now, now)) // its days begin now
 }
 
 // sweep deletes what an interrupted job left.
@@ -946,6 +947,9 @@ func readLabel(r io.Reader) (uint64, error) {
 
 // prune deletes what is only needed for moments before a time.
 func (h *history) prune(before time.Time) error {
+	if aside, err := os.Stat(h.dir + brokenEnd); err == nil && aside.ModTime().Before(before) {
+		logIf("damaged history not removed", os.RemoveAll(h.dir+brokenEnd), "app", h.app)
+	}
 	cut := before.UnixMilli()
 	errNothing := errors.New("nothing is that old")
 	var old []string

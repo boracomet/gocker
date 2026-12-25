@@ -159,7 +159,7 @@ func (s *Service) left(ctx context.Context, plan schedule, stored []core.App) ([
 	chosen := plan.chosen(stored)
 	var out []core.App
 	for _, a := range stored {
-		if a.Preview.Of != "" || slices.Contains(chosen, a.ID) {
+		if a.CurrentID == "" || a.Preview.Of != "" || slices.Contains(chosen, a.ID) { // what never ran holds nothing
 			continue
 		}
 		var nothing bool
@@ -280,7 +280,7 @@ func (s *Service) putSchedule(c *gin.Context) {
 		Panel bool     `json:"panel"`
 		Apps  []string `json:"apps"`
 		All   *bool    `json:"all"`  // left out: as it was
-		Skip  []string `json:"skip"` // with all: not these
+		Skip  []string `json:"skip"` // with all: not these; left out: as it was, without those in apps
 		Hour  *int     `json:"hour"`
 		Keep  int      `json:"keep"`
 		Try   *bool    `json:"try"` // left out: as it was
@@ -327,6 +327,9 @@ func (s *Service) putSchedule(c *gin.Context) {
 	}
 	var skip []string
 	if *in.All {
+		if in.Skip == nil {
+			in.Skip = slices.DeleteFunc(old.seenBy(p, apps, nil).Skip, func(id string) bool { return slices.Contains(in.Apps, id) })
+		}
 		if skip, err = s.scheduledApps(ctx, p, apps, in.Skip, old.Skip, true); err != nil {
 			httpx.Fail(c, err)
 			return

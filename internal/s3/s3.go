@@ -239,7 +239,7 @@ func (b *Bucket) put(ctx context.Context, key string, size, piece int64, part fu
 	for size > piece*(maxParts-1) {
 		piece *= 2
 	}
-	b.tidy(ctx, key)
+	b.Tidy(ctx, key)
 	var begun struct{ UploadId string }
 	if _, err := b.ask(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, []byte{}, &begun); err != nil {
 		return err
@@ -282,9 +282,9 @@ func (b *Bucket) put(ctx context.Context, key string, size, piece int64, part fu
 	return err
 }
 
-// tidy gives up uploads of the same file that an earlier program began and never ended. Their pieces cost money. A storage
+// Tidy gives up uploads of the same file that an earlier program began and never ended. Their pieces cost money. A storage
 // that does not want to list them is no reason not to send the file.
-func (b *Bucket) tidy(ctx context.Context, key string) {
+func (b *Bucket) Tidy(ctx context.Context, key string) {
 	var open struct {
 		XMLName xml.Name `xml:"ListMultipartUploadsResult"`
 		Upload  []struct{ Key, UploadId string }
