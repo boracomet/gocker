@@ -1,6 +1,8 @@
 package movein
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -432,5 +434,32 @@ func TestSettled(t *testing.T) {
 	p := project{env: map[string]string{"A": "1", "E": ""}}
 	for in, want := range map[string]string{"$A-${A}": "1-1", "$$A": "$A", "${B:-x${A}}": "x1", "${E-x}|${E:-x}": "|x", "${A:+y}${B:+y}": "y", "${A:?no}": "1", "a$": "a$", "${A": "${A", "$ ": "$ "} {
 		same(t, in, p.settled(in), want)
+	}
+}
+
+// moody is an engine that answers every question about a file with the same error.
+type moody struct {
+	*oldServer
+	err error
+}
+
+func (m moody) ReadNeighborFile(context.Context, string, string) ([]byte, error) { return nil, m.err }
+
+func TestAFileThatCannotBeReadIsNoFolder(t *testing.T) {
+	made := func() []Holding {
+		return []Holding{{Item: Item{Volumes: []core.Volume{{Name: "conf", Path: "/etc/app.conf"}}}, Main: "x",
+			Copies: []Copy{{From: core.NeighborMount{Kind: core.MountBind, Source: "/srv/app.conf", Path: "/etc/app.conf"}, Volume: "conf"}}}}
+	}
+	silent := core.Unavailable("containers_unavailable", core.T("away", "yok"))
+	if err := Settle(t.Context(), moody{&oldServer{}, silent}, made()); !errors.Is(err, silent) {
+		t.Errorf("an engine that is away: %v", err)
+	}
+	all := made()
+	if err := Settle(t.Context(), moody{&oldServer{}, core.Conflict("file_too_large", core.T("large", "büyük"))}, all); err != nil || len(all[0].Volumes) != 0 || len(all[0].Notes) != 1 {
+		t.Errorf("a large file: %+v %v", all[0], err)
+	}
+	all = made()
+	if err := Settle(t.Context(), moody{&oldServer{}, core.ErrNotFound}, all); err != nil || len(all[0].Volumes) != 1 || len(all[0].Copies) != 1 {
+		t.Errorf("a folder: %+v %v", all[0], err)
 	}
 }

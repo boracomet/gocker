@@ -356,7 +356,7 @@ A webhook channel sends `{id, event, severity, title, message, appId, link, at, 
 
 ## Scheduled tasks — `internal/tasks`
 
-All need *manage* on the app. The commands run with `/bin/sh -c` inside its running container; apps with `driver: "process"` have none (409 `no_container`). Times are those of the machine's clock. What falls into a time when Gocker is off is not made up for, and a run is left out while the one before it still runs.
+All need *manage* on the app. The commands run with `/bin/sh -c` inside its running container; apps with `driver: "process"` have none (409 `no_container`). Times are those of the machine's clock. A task that was due while Gocker or the machine was off starts when that is less than ten minutes ago; right after a start it waits up to five minutes for its app to come up. What was missed for longer is listed as one run with `status: "skipped"` at the time it was due. A run is left out while the one before it still runs.
 
 | Route | Body → answer |
 |---|---|

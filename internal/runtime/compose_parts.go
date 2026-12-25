@@ -115,31 +115,24 @@ func (c *Compose) parts(ctx context.Context, e *engine, panel, appID string) ([]
 
 // partsOf lists containers by app.
 func (c *Compose) partsOf(ctx context.Context, e *engine, panel string, more labels) (map[string][]composePart, error) {
-	var found []struct {
-		Id     string
-		Labels labels
-	}
+	var found []listed
 	q := withLabels(panelLabels(panel, more))
 	q.Set("all", "1")
 	if err := e.call(ctx, http.MethodGet, "/containers/json", q, nil, &found); err != nil {
 		return nil, c.d.engineError(err)
 	}
-	var ids []string
+	var ours []listed
 	for _, f := range found {
 		if f.Labels.ours(panel) && f.Labels[labelService] != "" && f.Labels[labelHelper] == "" && !strings.EqualFold(f.Labels[labelOneOff], "true") && containerID.MatchString(f.Id) {
-			ids = append(ids, f.Id)
+			ours = append(ours, f)
 		}
 	}
-	got, errs := make([]container, len(ids)), make([]error, len(ids))
-	each(len(ids), func(i int) { got[i], errs[i] = e.inspect(ctx, ids[i]) })
+	got, err := e.look(ctx, ours, more != nil) // for one app every detail counts
+	if err != nil {
+		return nil, c.d.engineError(err)
+	}
 	out := map[string][]composePart{}
-	for i, x := range got {
-		if hasStatus(errs[i], http.StatusNotFound) {
-			continue
-		}
-		if errs[i] != nil {
-			return nil, c.d.engineError(errs[i])
-		}
+	for _, x := range got {
 		app := x.Config.Labels[labelApp]
 		out[app] = append(out[app], composePart{x})
 	}
@@ -181,11 +174,15 @@ func (c *Compose) instance(app core.App, all []composePart, serve map[string][]i
 	main := app.Compose.Service
 	mainUp := main == ""
 	for _, x := range all {
-		in.Restarts += x.RestartCount
+		if x.RestartCount < 0 || in.Restarts < 0 { // not known this time
+			in.Restarts = -1
+		} else {
+			in.Restarts += x.RestartCount
+		}
 		mine := x.service() == main
 		if x.up() {
 			mainUp = mainUp || mine
-			if at := x.State.StartedAt.UnixMilli(); mine || (main == "" && at > in.StartedAt) {
+			if at := x.State.StartedAt.UnixMilli(); at > 0 && (mine || (main == "" && at > in.StartedAt)) {
 				in.StartedAt = at
 			}
 			for _, port := range serve[x.service()] {
@@ -206,7 +203,7 @@ func (c *Compose) instance(app core.App, all []composePart, serve map[string][]i
 			}
 			continue
 		}
-		if mine || x.State.Restarting || x.State.ExitCode != 0 || x.State.StartedAt.Year() <= 1 {
+		if mine || x.State.Restarting || x.State.ExitCode != 0 || (x.State.StartedAt.Year() <= 1 && x.RestartCount >= 0) {
 			in.Running = false
 			in.ExitCode = cmp.Or(in.ExitCode, x.State.ExitCode)
 		}

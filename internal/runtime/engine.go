@@ -22,6 +22,7 @@ const (
 
 	probeTime    = 3 * time.Second
 	quickTime    = time.Minute     // for an answer to a question
+	oneLook      = 5 * time.Second // for one container among many
 	slowTime     = 5 * time.Minute // for work like starting or deleting; a slow disk needs its time
 	maxReply     = 16 << 20        // largest JSON answer that is read
 	maxErrorBody = 64 << 10

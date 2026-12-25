@@ -446,3 +446,21 @@ func TestCertificateProblemsAreExplained(t *testing.T) {
 		}
 	}
 }
+
+// A panel that starts again and again must not use up what the authority allows.
+func TestTheAuthorityIsLeftAloneAfterARestart(t *testing.T) {
+	b := newBench(t, "a.example.com", "b.example.com")
+	b.fail = failure(5, "connection")
+	b.after(t, 0)
+	next := newBench(t, "a.example.com", "b.example.com")
+	next.files, next.pauses = b.files, b.files.pauses()
+	if n := next.after(t, time.Minute); n != 0 {
+		t.Fatalf("%d tries right after the restart", n)
+	}
+	if _, err := next.obtain(t.Context(), "a.example.com"); !errors.Is(err, errLimited) {
+		t.Error(err)
+	}
+	if n := next.after(t, forgivenIn*perTry); n != 2 {
+		t.Errorf("%d tries when the authority has forgiven enough", n)
+	}
+}

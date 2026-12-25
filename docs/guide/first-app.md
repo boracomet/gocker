@@ -60,7 +60,7 @@ Open an app, and its tabs show what happens inside:
 - **Live output:** what the app writes, as it happens.
 - **Terminal:** a command line inside the container.
 - **Files:** look at the files in the container and download them. Gocker marks the folders that outlive a new version.
-- **Tasks:** commands that run every few minutes, every day or on your own schedule, such as a nightly report.
+- **Tasks:** commands that run every few minutes, every day or on your own schedule, such as a nightly report. If Gocker or the machine is off at that moment, a task that is less than ten minutes late still runs. A later one is listed as left out.
 
 In a project with several containers you choose the service first.
 

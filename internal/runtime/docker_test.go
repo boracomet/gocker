@@ -760,6 +760,17 @@ func TestPanelNameIsKept(t *testing.T) {
 	if raw, _ := os.ReadFile(name); string(raw) != "{" {
 		t.Error("a damaged file was replaced, which would orphan every app")
 	}
+
+	// With the name in the database, a damaged file is no reason to stand still.
+	d = f.driver(dir)
+	d.opts.Store = oneSetting{}
+	d.keepName(st.Panel)
+	if name, err := d.PanelName(); err != nil || name != st.Panel {
+		t.Fatalf("%q %v", name, err)
+	}
+	if name, err := f.driver(dir).PanelName(); err != nil || name != st.Panel {
+		t.Errorf("the file was not repaired: %q %v", name, err)
+	}
 }
 
 func TestBuildArgNames(t *testing.T) {

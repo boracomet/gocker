@@ -83,7 +83,7 @@
 <aside class="note"><p>Docker Hub and other registries limit how much you may download without an account. When that happens, Gocker says so. A sign-in under <b>Settings → Private images</b> helps.</p></aside>
 <h2 id="look-into-an-app">Look into an app</h2>
 <p>Open an app, and its tabs show what happens inside:</p>
-<ul><li><b>Live output:</b> what the app writes, as it happens.</li><li><b>Terminal:</b> a command line inside the container.</li><li><b>Files:</b> look at the files in the container and download them. Gocker marks the folders that outlive a new version.</li><li><b>Tasks:</b> commands that run every few minutes, every day or on your own schedule, such as a nightly report.</li></ul>
+<ul><li><b>Live output:</b> what the app writes, as it happens.</li><li><b>Terminal:</b> a command line inside the container.</li><li><b>Files:</b> look at the files in the container and download them. Gocker marks the folders that outlive a new version.</li><li><b>Tasks:</b> commands that run every few minutes, every day or on your own schedule, such as a nightly report. If Gocker or the machine is off at that moment, a task that is less than ten minutes late still runs. A later one is listed as left out.</li></ul>
 <p>In a project with several containers you choose the service first.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul><li>Give the app <a href="/docs/domains/">your own domain</a>.</li><li>Learn how to <a href="/docs/versions/">go back to an earlier version</a>.</li><li>Turn on <a href="/docs/backups/">backups</a> before the app holds something you would miss.</li></ul>

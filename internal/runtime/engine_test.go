@@ -279,7 +279,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				mounts = append(mounts, map[string]string{"Name": m.Source})
 			}
 			if c.running || r.URL.Query().Get("all") == "1" {
-				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Mounts": mounts})
+				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Mounts": mounts, "State": map[bool]string{true: "running", false: "exited"}[c.running], "Status": map[bool]string{true: "Up 2 hours", false: "Exited (0) 2 hours ago"}[c.running],
+					"Ports": []map[string]any{{"PrivatePort": 80, "PublicPort": c.port, "Type": "tcp"}}})
 			}
 		}
 		reply(200, out)

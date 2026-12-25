@@ -49,6 +49,9 @@ func (l *logFile) Write(p []byte) (int, error) {
 	if l.size > 0 && l.size+int64(len(p)) > l.max {
 		l.rotate()
 	}
+	if l.f == nil { // the disk was full when the files were switched
+		l.open()
+	}
 	if l.f != nil {
 		n, _ := l.f.Write(p)
 		l.size += int64(n)
@@ -58,14 +61,23 @@ func (l *logFile) Write(p []byte) (int, error) {
 }
 
 func (l *logFile) rotate() {
-	l.f.Close()
+	if l.f != nil {
+		l.f.Close()
+	}
 	oldSize := l.size
 	if os.Rename(l.path, l.path+".1") != nil {
 		oldSize = 0
 	}
 	l.start += l.size
 	l.size, l.oldSize = 0, oldSize
-	l.f, _ = os.OpenFile(l.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	l.open()
+}
+
+func (l *logFile) open() {
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if l.f = f; err != nil {
+		l.f = nil
+	}
 }
 
 func (l *logFile) oldest() int64 { return l.start - l.oldSize }

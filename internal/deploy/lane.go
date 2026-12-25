@@ -427,6 +427,7 @@ func (s *Service) recover(ctx context.Context) {
 		}
 	}
 	s.sweepWork(mine)
+	s.sweepVersions(ctx)
 }
 
 // requeue puts a request back that waited when Gocker ended: a push is reported only once, so without this

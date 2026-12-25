@@ -38,6 +38,11 @@ func (w *watch) observe(now time.Time, inst core.Instance, steady time.Duration)
 	if w.instance != inst.ID {
 		*w = watching(inst, now)
 	}
+	if inst.Restarts < 0 { // not known this time
+		inst.Restarts = w.restarts
+	} else if w.restarts < 0 {
+		w.restarts = inst.Restarts
+	}
 	var n news
 	died := max(inst.Restarts-w.restarts, 0) // its driver starts it again by itself and counts that
 	switch {

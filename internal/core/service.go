@@ -88,7 +88,7 @@ type Instance struct {
 	Running      bool
 	ExitCode     int
 	StartedAt    int64
-	Restarts     int
+	Restarts     int               // -1 = not known this time
 	Ports        map[string]string // of a compose app: addresses by "service:port", as far as somebody needs them
 }
 
