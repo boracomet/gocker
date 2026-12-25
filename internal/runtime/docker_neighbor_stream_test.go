@@ -20,6 +20,9 @@ func TestExecNeighbor(t *testing.T) {
 		if on != db || !slices.Contains(r.Env, "GOCKER_DB=shop") {
 			t.Errorf("%s %+v", on, r)
 		}
+		if r.AttachStdin {
+			_, _ = io.Copy(io.Discard, in)
+		}
 		_, _ = io.WriteString(out, frame(1, "dump")+frame(2, "a warning"))
 		return 7
 	}
