@@ -26,12 +26,11 @@ var linode = &kind{
 			"Cloud Manager'da oturum açın, sağ üstte adınıza tıklayın ve “API Tokens” seçin."),
 		core.T("Click “Create a Personal Access Token” and type a label, such as Gocker. Under “Expiry” choose the longest time: when the token has expired, servers can no longer be deleted from here.",
 			"“Create a Personal Access Token” düğmesine tıklayın ve Gocker gibi bir ad yazın. “Expiry” altında en uzun süreyi seçin: token'ın süresi dolunca sunucular artık buradan silinemez."),
-		core.T("Choose “Read/Write” for Linodes, Volumes and IPs, and “No Access” for everything else. Volumes and IPs are needed so that nothing that costs money stays behind when a server is deleted.",
-			"Linodes, Volumes ve IPs için “Read/Write”, geri kalan her şey için “No Access” seçin. Volumes ve IPs, bir sunucu silindiğinde geride ücretli bir şey kalmaması için gereklidir."),
+		core.T("Choose “Read/Write” for Linodes and “No Access” for everything else.", "Linodes için “Read/Write”, geri kalan her şey için “No Access” seçin."),
 		core.T("Click “Create Token”, copy the token right away and paste it here.", "“Create Token” düğmesine tıklayın, token'ı hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("Akamai bills every started hour, but for most sizes never more than the price of a month. Sizes whose name begins with G8 have no such limit; their month is counted here as 730 hours. They also include no traffic, so everything they send costs extra. With the other sizes only traffic beyond the included amount does. If your account makes backups of every new server, those cost extra too. A new server is not put behind the default firewall of your account, because visitors might not get through. When you delete a server here, the volumes and reserved addresses attached to it are deleted with it. Images you made of it stay.",
-		"Akamai başlayan her saati ücretlendirir, ama çoğu boyutta hiçbir zaman bir aylık fiyattan fazlasını almaz. Adı G8 ile başlayan boyutlarda böyle bir sınır yoktur; onların ayı burada 730 saat olarak hesaplanır. Bu boyutlara trafik de dahil değildir, bu yüzden gönderdikleri her şey ayrıca ücretlidir. Diğer boyutlarda yalnızca dahil olan miktarı aşan trafik ücretlidir. Hesabınız her yeni sunucuyu yedekliyorsa bu yedekler de ayrıca ücretlidir. Yeni sunucu hesabınızın varsayılan güvenlik duvarının arkasına konmaz, çünkü ziyaretçiler oradan geçemeyebilir. Bir sunucuyu buradan sildiğinizde ona bağlı diskler (volume) ve ayrılmış adresler de onunla birlikte silinir. Ondan oluşturduğunuz imajlar kalır."),
+	Note: core.T("Akamai bills every started hour, but for most sizes never more than the price of a month. Sizes whose name begins with G8 have no such limit; their month is counted here as 730 hours. A server that is switched off costs the same. G8 sizes also include no traffic, so everything they send costs extra. With the other sizes only traffic beyond the included amount does. If your account makes backups of every new server or has Linode Managed, that costs extra for each server too. A new server is not put behind the default firewall of your account, because visitors might not get through. Volumes and reserved addresses that you add to a server at Akamai are never deleted from here: as long as it has any, Gocker does not delete the server and tells you what to do.",
+		"Akamai başlayan her saati ücretlendirir, ama çoğu boyutta hiçbir zaman bir aylık fiyattan fazlasını almaz. Adı G8 ile başlayan boyutlarda böyle bir sınır yoktur; onların ayı burada 730 saat olarak hesaplanır. Kapalı bir sunucu da aynı ücrete tabidir. G8 boyutlarına trafik de dahil değildir, bu yüzden gönderdikleri her şey ayrıca ücretlidir. Diğer boyutlarda yalnızca dahil olan miktarı aşan trafik ücretlidir. Hesabınız her yeni sunucuyu yedekliyorsa ya da hesabınızda Linode Managed varsa, bunlar da her sunucu için ayrıca ücretlidir. Yeni sunucu hesabınızın varsayılan güvenlik duvarının arkasına konmaz, çünkü ziyaretçiler oradan geçemeyebilir. Akamai'de bir sunucuya eklediğiniz diskler (volume) ve ayrılmış adresler buradan hiçbir zaman silinmez: sunucuda bunlardan biri olduğu sürece Gocker sunucuyu silmez ve ne yapmanız gerektiğini söyler."),
 	Net:  true,
 	Base: "https://api.linode.com/v4",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -106,17 +105,12 @@ func (l linodeAPI) check(ctx context.Context) error {
 		may.next = http.DefaultTransport
 	}
 	c.Transport, w.http = may, &c
-	// The other two as well: a user with less rights than the token could open a server here, but never delete it whole.
-	for _, path := range []string{"/linode/instances", "/volumes", "/networking/reserved/ips"} {
-		if err := w.do(ctx, "GET", path, url.Values{"page_size": {"25"}}, nil, nil); err != nil {
-			return err
-		}
+	if err := w.do(ctx, "GET", "/linode/instances", url.Values{"page_size": {"25"}}, nil, nil); err != nil {
+		return err
 	}
-	for _, need := range []string{"linodes:read_write", "volumes:read_write", "ips:read_write"} {
-		// "*" stands for everything, and without a list we do not know.
-		if strings.Contains(may.got, ":") && !strings.Contains(may.got, need) {
-			return errRights(l.name)
-		}
+	// "*" stands for everything, and without a list we do not know.
+	if strings.Contains(may.got, ":") && !strings.Contains(may.got, "linodes:read_write") {
+		return errRights(l.name)
 	}
 	return nil
 }
@@ -257,12 +251,13 @@ func linodeLabel(w wish) string {
 
 func (l linodeAPI) create(ctx context.Context, w wish) (machine, error) {
 	const none = -1 // no firewall. Left out, the default one of the account would be used, which may close 80 and 443
+	public := map[string]any{"ipv4": map[string]any{"addresses": []any{map[string]any{"address": "auto", "primary": true}}}}
 	in := map[string]any{
 		"region": w.Place, "type": w.Size, "image": linodeImage(w.System), "label": linodeLabel(w), "tags": []string{w.Mark},
 		"authorized_keys": []string{w.Key}, "root_pass": linodePassword(), "booted": true, "backups_enabled": false,
 		"metadata":             map[string]string{"user_data": base64.StdEncoding.EncodeToString([]byte(w.Script))},
 		"interface_generation": "linode", "network_helper": true,
-		"interfaces": []any{map[string]any{"firewall_id": none, "default_route": map[string]bool{"ipv4": true}, "public": map[string]any{}}},
+		"interfaces": []any{map[string]any{"firewall_id": none, "default_route": map[string]bool{"ipv4": true}, "public": public}},
 	}
 	var s linodeServer
 	err := l.do(ctx, "POST", "/linode/instances", nil, in, &s)
@@ -306,113 +301,83 @@ func (l linodeAPI) find(ctx context.Context, mark string) (out []machine, err er
 }
 
 func (l linodeAPI) look(ctx context.Context, id string) (machine, error) {
-	var s linodeServer
-	err := l.do(ctx, "GET", "/linode/instances/"+url.PathEscape(id), nil, nil, &s)
-	if refused(err).Status == http.StatusNotFound {
-		err = errGone
-	}
+	s, err := l.server(ctx, id)
 	if err != nil {
 		return machine{}, err
 	}
 	return s.machine(), nil
 }
 
-// linodeThing goes on costing money when its server is gone: a volume, or an address that was reserved.
-type linodeThing struct {
-	ID      int64
-	Address string
-	Tags    []string
-	Server  int64 `json:"linode_id"` // 0 = none
+func (l linodeAPI) server(ctx context.Context, id string) (s linodeServer, err error) {
+	err = l.do(ctx, "GET", linodePath(id), nil, nil, &s)
+	if refused(err).Status == http.StatusNotFound {
+		err = errGone
+	}
+	return s, err
 }
 
-func (t linodeThing) of(id string) bool { return strconv.FormatInt(t.Server, 10) == id }
+func linodePath(id string) string { return "/linode/instances/" + url.PathEscape(id) }
 
-func (t linodeThing) volume() string { return "/volumes/" + strconv.FormatInt(t.ID, 10) }
-
-// remove deletes the server first. Its disks, backups and usual addresses go with it, but its volumes are only
-// detached, and then nobody could tell any more whose they were. So they get a tag before, and a second try finds them
-// after an interruption.
+// remove deletes the server. Its disks, backups and usual addresses go with it. Only look decides that it is gone.
 func (l linodeAPI) remove(ctx context.Context, id string) error {
-	tag := "gocker-server-" + id
-	_, err := l.look(ctx, id)
+	s, err := l.server(ctx, id)
+	if err == nil && s.Status != "deleting" {
+		if err = l.alone(ctx, id); err == nil {
+			err = l.delete(ctx, id)
+		}
+	}
 	if err == nil {
-		err = l.removeServer(ctx, id, tag)
+		err = until(ctx, func() (bool, error) { _, err := l.look(ctx, id); return false, err })
 	}
-	if err != nil && err != errGone {
-		return err
+	if err == errGone {
+		return nil
 	}
-	return until(ctx, func() (bool, error) { return l.sweep(ctx, id, tag) })
+	return err
 }
 
-func (l linodeAPI) removeServer(ctx context.Context, id, tag string) error {
-	volumes, err := linodeList[linodeThing](ctx, l, "/volumes")
+// alone returns an error when something is attached to the server that would stay and go on costing money: a volume, or
+// an address that was reserved. We never make these. They may hold what somebody needs and cannot be brought back, so a
+// person has to decide.
+func (l linodeAPI) alone(ctx context.Context, id string) error {
+	volumes, err := linodeList[struct{ Label string }](ctx, l, linodePath(id)+"/volumes")
 	if err != nil {
 		return err
 	}
-	for _, v := range volumes {
-		had := slices.Contains(v.Tags, tag)
-		if v.of(id) == had {
-			continue
-		}
-		tags := append(v.Tags, tag)
-		if had { // somebody took it off the server to keep it, after a try that did not work
-			tags = slices.DeleteFunc(v.Tags, func(x string) bool { return x == tag })
-		}
-		if err := l.settle(ctx, "PUT", v.volume(), map[string]any{"tags": tags}); err != nil {
-			return err
-		}
-	}
-	addresses, err := linodeList[linodeThing](ctx, l, "/networking/reserved/ips")
-	if err != nil {
-		return err
-	}
-	for _, a := range addresses {
-		if !a.of(id) {
-			continue
-		}
-		// It stays on the server as a usual address, which goes with it.
-		if err := l.settle(ctx, "DELETE", "/networking/reserved/ips/"+url.PathEscape(a.Address), nil); err != nil {
-			return err
-		}
-	}
-	if err := l.settle(ctx, "DELETE", "/linode/instances/"+url.PathEscape(id), nil); err != nil {
-		return err
-	}
-	return until(ctx, func() (bool, error) { _, err := l.look(ctx, id); return false, err })
-}
-
-// sweep deletes the volumes with the tag of a server that is gone, and tells whether none is left. What was attached to
-// another server in the meantime belongs there now.
-func (l linodeAPI) sweep(ctx context.Context, id, tag string) (bool, error) {
-	volumes, err := linodeList[linodeThing](ctx, l, "/volumes")
-	if err != nil {
-		return false, err
-	}
-	done := true
-	for _, v := range volumes {
-		switch {
-		case !slices.Contains(v.Tags, tag):
-		case v.of(id):
-			done = false // not detached yet
-		case v.Server == 0:
-			if err := l.settle(ctx, "DELETE", v.volume(), nil); err != nil {
-				return false, err
+	var net struct {
+		IPv4 struct {
+			Public []struct {
+				Address  string
+				Reserved bool
 			}
 		}
 	}
-	return done, nil
+	if err := l.do(ctx, "GET", linodePath(id)+"/ips", nil, nil, &net); err != nil {
+		return err
+	}
+	var names []string
+	for _, v := range volumes {
+		names = append(names, v.Label)
+	}
+	for _, a := range net.IPv4.Public {
+		if a.Reserved {
+			names = append(names, a.Address)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return core.Conflict("server_has_more", core.Tf("At Akamai, volumes or reserved addresses are attached to this server, and they would go on costing money without it: %s. Delete them there if nobody needs them, and try again. To keep them, delete the server there instead and then try again here.",
+		"Akamai'de bu sunucuya bağlı diskler (volume) ya da ayrılmış adresler var ve bunlar sunucu olmadan da ücretlendirilmeye devam eder: %s. Kimsenin ihtiyacı yoksa bunları orada silin ve yeniden deneyin. Saklamak istiyorsanız bunun yerine sunucuyu orada silin, sonra burada yeniden deneyin.", strings.Join(names, ", ")))
 }
 
-// settle sends a request until nothing else is under way that keeps the company from doing it. What is gone needs no
-// change any more.
-func (l linodeAPI) settle(ctx context.Context, method, path string, in any) error {
+// delete waits as long as the company is busy with the server, for example while it is still being made.
+func (l linodeAPI) delete(ctx context.Context, id string) error {
 	return until(ctx, func() (bool, error) {
-		err := l.do(ctx, method, path, nil, in, nil)
-		no := refused(err)
-		if no.Status == http.StatusNotFound {
+		err := l.do(ctx, "DELETE", linodePath(id), nil, nil, nil)
+		switch no := refused(err); {
+		case no.Status == http.StatusNotFound:
 			return true, nil
-		}
-		if no.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(no.Said), "busy") {
+		case no.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(no.Said), "busy"):
 			return false, nil
 		}
 		return true, err
