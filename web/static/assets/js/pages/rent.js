@@ -45,7 +45,7 @@ const doing = (o, who) => ({
 }[o.state] || o.state);
 
 // news says how an order stands, in a few words or with everything a person needs who has to decide something.
-const news = (o, who) => (stuck(o) ? note('bad', h('p', null, tx(o.problem)), o.state !== 'ordering' && h('p', { class: 'small' }, t('The server exists at {0} and costs {1} a month until it is deleted.', 'Sunucu {0} şirketinde duruyor ve silinene kadar ayda {1} tutuyor.', who, price(o))))
+const news = (o, who) => (stuck(o) ? note('bad', h('p', null, tx(o.problem)))
   : unlisted(o) ? note('warn', h('strong', null, t('This server still costs money.', 'Bu sunucu için hâlâ ücret işliyor.')), h('p', null, t('It is no longer in your list, but it still exists at {0} and costs {1} a month until you delete it.', 'Artık listenizde yok, ama {0} şirketinde hâlâ duruyor ve siz silene kadar ayda {1} tutuyor.', who, price(o))))
     : h('p', { class: 'muted' }, doing(o, who)));
 
@@ -75,18 +75,18 @@ async function forget(o, who, changed) {
   await changed();
 }
 
-// acts are the buttons of an order that waits for a person.
-const acts = (o, who, changed) => h('div', { class: 'row' },
+// acts are the buttons of an order that waits for a person. A company this version does not know can delete nothing.
+const acts = (r, o, who, changed) => h('div', { class: 'row' },
   stuck(o) && btn(t('Try again', 'Tekrar dene'), async () => changed((await post(`/rent/orders/${o.id}/retry`)).item), { kind: 's primary', icon: 'restart' }),
   o.state !== 'leaving' && btn(t('Delete', 'Sil'), () => erase(o, who, changed), { kind: 's danger' }),
-  (o.state === 'leaving' || unlisted(o)) && btn(t('Forget', 'Unut'), () => forget(o, who, changed), { kind: 's quiet' }));
+  (o.state === 'leaving' || unlisted(o) || !r.companies.some((c) => c.id === o.company)) && btn(t('Forget', 'Unut'), () => forget(o, who, changed), { kind: 's quiet' }));
 
 // above shows, over the list of servers, the orders that are under way, wait for a person or cost money unseen.
 export const above = (r, changed) => r.orders.filter((o) => moving(o) || stuck(o) || unlisted(o)).map((o) => {
   const who = whose(r, o);
   return h('section', { class: 'card stack-s' }, h('div', { class: 'between' }, h('h3', { class: 'break' }, h('a', { href: '#/servers/rent/' + o.id }, o.name)), sign(o)),
     h('p', { class: 'small muted break' }, [who, where(o.place), monthly(price(o))].join(' · ')), news(o, who),
-    moving(o) ? h('div', null, btn(t('See how it goes', 'Nasıl gittiğine bak'), null, { kind: 's', href: '#/servers/rent/' + o.id })) : acts(o, who, changed));
+    moving(o) ? h('div', null, btn(t('See how it goes', 'Nasıl gittiğine bak'), null, { kind: 's', href: '#/servers/rent/' + o.id })) : acts(r, o, who, changed));
 });
 
 // watch draws the orders. While one is under way and somebody looks, it asks every three seconds how that one goes on;
@@ -105,7 +105,7 @@ export function watch(signal, r, draw) {
     if (document.hidden) return;
     const my = ++seq;
     let silent = false;
-    const x = await get('/rent', { signal, quiet: true }).catch((e) => { silent = e.status === 0; return r; });
+    const x = await get('/rent', { signal }).catch((e) => { silent = !e.status || e.status >= 500; return r; });
     if (my === seq && !signal.aborted) show(x, silent);
   };
   const changed = (item) => { if (item) show({ ...r, orders: r.orders.map((o) => (o.id === item.id ? item : o)) }); return ask(); };
@@ -164,7 +164,7 @@ export default async function rent({ params, signal }) {
   const { items } = await get('/servers', { signal });
   const top = head(t('Open a new server', 'Yeni sunucu aç'), t('Gocker opens it at a company you choose, through your own account there, and sets it up. The company sends you the bill.', 'Gocker onu seçtiğiniz bir şirkette, oradaki kendi hesabınızla açar ve kurar. Faturayı size şirket gönderir.'), null, ['#/servers', t('Servers', 'Sunucular')]);
   const body = h('div', { class: 'stack-l' });
-  let company, account, offers, wish, once, signed, step = 0;
+  let company, account, offers, wish, once, signed, sent, step = 0; // sent is an order nobody knows the answer to
 
   const title = (text) => h('h2', { tabindex: '-1' }, text);
   const turn = (...c) => { step++; fill(body, c); if (body.isConnected) { scrollTo(0, 0); body.querySelector('h2')?.focus({ preventScroll: true }); } };
@@ -182,9 +182,15 @@ export default async function rent({ params, signal }) {
   function connect(c) {
     turn(toStart(), h('section', { class: 'card' }, title(t('Connect your account at {0}', '{0} hesabınızı bağlayın', c.name)), tx(c.note) && h('p', { class: 'muted', style: 'margin-bottom:1.1rem' }, tx(c.note)), h('div', { class: 'grid two' }, keyHelp(c),
       form({ label: t('Connect', 'Bağla'), names: keyNames(c), onsubmit: async (v) => {
-        const { item } = await post('/rent/accounts', { company: c.id, name: v.name, key: keyOf(c, v) });
-        r.accounts.push(item);
-        await enter(item);
+        const mine = step;
+        try {
+          const { item } = await post('/rent/accounts', { company: c.id, name: v.name, key: keyOf(c, v) });
+          r.accounts.push(item);
+          if (mine === step) await enter(item);
+        } catch (e) {
+          if (e.code === 'account_known') r.accounts = (await get('/rent', { signal })).accounts; // it may be from a first try whose answer got lost
+          throw e;
+        }
       } }, keyFields(c), r.accounts.some((a) => a.company === c.id) && field('name', t('Name in the panel', 'Paneldeki adı'), { maxlength: 60, help: t('So that you can tell your accounts there apart.', 'Oradaki hesaplarınızı birbirinden ayırabilmeniz için.') }), keyKept(c)))));
   }
 
@@ -249,7 +255,7 @@ export default async function rent({ params, signal }) {
       last();
     } }, h('div', { class: 'row small muted' }, h('span', { class: 'break' }, [company.name, account.name !== company.name && account.name].filter(Boolean).join(' · ')), btn(t('Use another account', 'Başka bir hesap kullan'), () => connect(company), { kind: 'quiet s' })),
     field('place', t('Place', 'Yer'), { value: wish.place, options: byLand.map((p) => [p.id, where(p)]), help: t('The nearer to your visitors, the faster your sites open.', 'Ziyaretçilerinize ne kadar yakınsa siteleriniz o kadar hızlı açılır.'), onchange: (e) => { wish.place = e.target.value; if (!wish.typed) name.querySelector('input').value = free(); redo(); } }),
-    h('div', { class: 'stack-s' }, h('span', { class: 'legend' }, t('Size', 'Boyut')), company.net && h('p', { class: 'small muted' }, t('These prices are without tax. Tax comes on top.', 'Bu fiyatlar vergisizdir. Vergi ayrıca eklenir.')), filter, count, list, hint),
+    h('div', { class: 'stack-s' }, h('span', { class: 'legend' }, t('Size', 'Boyut')), company.net && h('p', { class: 'small muted' }, t('These prices are without tax. Tax comes on top.', 'Bu fiyatlara vergi dahil değildir. Vergi ayrıca eklenir.')), filter, count, list, hint),
     field('system', t('System', 'Sistem'), { value: wish.system, options: systems.map((s) => [s.id, s.name]), help: t('If you are not sure, leave it as it is.', 'Emin değilseniz olduğu gibi bırakın.') }), name, direct(wish.direct));
     turn(toStart(), h('section', { class: 'card stack' }, title(t('Choose the server', 'Sunucuyu seçin')), questions));
     if (problem) questions.requestSubmit();
@@ -269,10 +275,21 @@ export default async function rent({ params, signal }) {
       row(t('Price', 'Fiyat'), h('strong', null, monthly(month)), [cost.hour && t('{0} an hour', 'saatte {0}', money(cost.hour, offers.currency, 4)), company.net && t('without tax, which comes on top', 'vergi hariç, ayrıca eklenir')].filter(Boolean).join(', '))),
     note('', h('strong', null, t('{0} bills you for this, not Gocker.', 'Bunun faturasını Gocker değil, {0} gönderir.', company.name)), h('p', null, t('From the moment it is opened it costs money until you delete it, also while it is switched off.', 'Açıldığı andan itibaren siz silene kadar ücret işler, sunucu kapalıyken de.')), tx(company.note) && h('p', null, tx(company.note))),
     form({ label: t('Open the server for {0} a month', 'Sunucuyu ayda {0} karşılığında aç', month), onsubmit: async () => {
+      const mine = step;
       try {
-        const { item } = await post('/rent/orders', { ...wanted, once });
+        // Somebody who changes the wish after a lost answer must not pay for two servers without knowing.
+        if (sent && sent.once !== once) {
+          const first = (await get('/rent', { signal })).orders.find((o) => o.name === sent.name && o.account === sent.account);
+          if (first) { toast(t('Your order for {0} had arrived, only the answer got lost. Nothing else was ordered.', '{0} siparişiniz ulaşmıştı, yalnızca yanıtı kaybolmuştu. Başka bir şey sipariş edilmedi.', first.name)); return go('/servers/rent/' + first.id); }
+        }
+        sent = { ...wanted, once };
+        const { item } = await post('/rent/orders', sent);
         if (!signal.aborted) go('/servers/rent/' + item.id);
-      } catch (e) { await refused(e, month); }
+      } catch (e) {
+        if (e.status === 400 || e.status === 409) sent = null; // a clear no
+        if (e.name !== 'AbortError' && (mine !== step || signal.aborted)) return toast(e.message, 'bad'); // the form is not there any more
+        await refused(e, month);
+      }
     } })));
   }
 
@@ -315,7 +332,7 @@ function order(r, id, signal) {
     const o = find(x);
     if (!o) return go('/servers');
     const who = whose(x, o), account = x.accounts.find((a) => a.id === o.account)?.name, refocus = keepFocus(body);
-    const now = [news(o, who), !moving(o) && acts(o, who, changed)];
+    const now = [news(o, who), !moving(o) && acts(x, o, who, changed)];
     said.textContent = tx(o.problem) || (unlisted(o) ? t('This server still costs money.', 'Bu sunucu için hâlâ ücret işliyor.') : doing(o, who));
     fill(body, silent && note('warn', t('Gocker is not answering at the moment. This page goes on by itself.', 'Gocker şu anda yanıt vermiyor. Bu sayfa kendiliğinden devam eder.')),
       o.state === 'ready' && !stuck(o) && !unlisted(o) ? ready(o) : o.state !== 'ready' && STEPS.includes(o.state) ? steps(o, who, now) : card(null, h('div', { class: 'stack' }, sign(o), now)),
