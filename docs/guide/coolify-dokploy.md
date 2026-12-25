@@ -27,7 +27,7 @@ With five small apps and 50 MB of data the sites were away for 10 seconds coming
 
 Apps go on with the very version that ran before, so nothing has to be built first.
 
-Scheduled tasks come along since Gocker 0.3.2, with their command, time and service. They follow the clock of the machine Gocker runs on. One that does not fit here is named with its time, so that you can add it yourself.
+Scheduled tasks come along since Gocker 0.3.3, with their command, time and service. They follow the clock of the machine Gocker runs on. One that does not fit here is named with its time, so that you can add it yourself.
 
 ### Before you start
 
