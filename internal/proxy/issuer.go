@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/acme"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 // The ways in which the authority can check that a name leads here.
@@ -159,6 +160,7 @@ func (i *issuer) register(ctx context.Context, at core.Authority) (*acme.Client,
 			hc.Transport = i.usual.HTTPClient.Transport
 		}
 	} else {
+		hc.Transport = httpx.Careful()
 		sum := sha256.Sum256([]byte(at.URL + "\n" + at.KeyID)) // another account there is another key here
 		file += "-" + hex.EncodeToString(sum[:6])
 	}
@@ -168,7 +170,7 @@ func (i *issuer) register(ctx context.Context, at core.Authority) (*acme.Client,
 			pool = x509.NewCertPool()
 		}
 		pool.AppendCertsFromPEM([]byte(at.Root))
-		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr := httpx.Careful()
 		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 		hc.Transport = tr
 	}

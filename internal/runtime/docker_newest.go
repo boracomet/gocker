@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/lazyre"
 )
 
@@ -28,7 +29,8 @@ var (
 )
 
 var registryWeb = sync.OnceValue(func() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	// Anybody who makes apps can name a registry, and a registry names further addresses.
+	t := httpx.Careful()
 	t.MaxIdleConns, t.IdleConnTimeout = 4, 10*time.Second // asked once a day
 	return &http.Client{Transport: t, Timeout: 20 * time.Second, CheckRedirect: func(to *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || via[0].URL.Scheme == "https" && to.URL.Scheme != "https" {

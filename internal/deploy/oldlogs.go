@@ -424,7 +424,7 @@ func (s *Service) findLines(ctx context.Context, app core.App, q *logSearch) (mi
 		if ctx.Err() != nil {
 			return true, nil // the newest are there
 		}
-		if err := s.readKept(app.ID, f, func(l outLine) { q.add(numbers[f.deployment], l) }); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.readKept(app.ID, f, mask, func(l outLine) { q.add(numbers[f.deployment], l) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("kept output not read", "app", app.ID, "file", f.name, "err", err)
 			missing = true
 		}
@@ -432,7 +432,7 @@ func (s *Service) findLines(ctx context.Context, app core.App, q *logSearch) (mi
 	return missing, nil
 }
 
-func (s *Service) readKept(appID string, o oldOutput, emit func(outLine)) error {
+func (s *Service) readKept(appID string, o oldOutput, mask *strings.Replacer, emit func(outLine)) error {
 	f, err := os.Open(filepath.Join(s.outputDir(appID), o.name))
 	if err != nil {
 		return err
@@ -442,7 +442,7 @@ func (s *Service) readKept(appID string, o oldOutput, emit func(outLine)) error 
 	if err != nil {
 		return err
 	}
-	return readOutput(z, nil, emit)
+	return readOutput(z, mask, emit) // it was hidden before it was kept, but more may be a secret by now
 }
 
 // numbers returns the numbers of an app's versions by ID.

@@ -25,6 +25,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
 )
 
 // A DNS server that people run themselves is changed with dynamic updates (RFC 2136), signed with a key both sides know
@@ -389,7 +390,7 @@ func (s *ownserver) talk(ctx context.Context, m dnsmessage.Message) (reply, erro
 func (s *ownserver) exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
 	defer cancel()
-	c, err := new(net.Dialer).DialContext(ctx, "tcp", s.address)
+	c, err := (&net.Dialer{Control: httpx.NotHidden}).DialContext(ctx, "tcp", s.address)
 	if err != nil {
 		return nil, err
 	}
