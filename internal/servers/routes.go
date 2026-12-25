@@ -282,6 +282,11 @@ func (s *Service) insert(ctx context.Context, r Row) error {
 	return err
 }
 
+func (s *Service) stored(ctx context.Context, id string) (there bool, err error) {
+	err = s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE id=?)`, id).Scan(&there)
+	return there, err
+}
+
 var errNameTaken = core.Conflict("name_taken", core.T("Another server already has this name.", "Bu adı başka bir sunucu kullanıyor."))
 
 // first picks what a person sees out of several errors.
@@ -458,8 +463,8 @@ func (s *Service) letGo(ctx context.Context, r Row) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		var still bool
-		if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE id=?)`, r.ID).Scan(&still); err != nil {
+		still, err := s.stored(ctx, r.ID)
+		if err != nil {
 			return err
 		}
 		if still {
@@ -582,6 +587,9 @@ func (s *Service) prepare(c *gin.Context) {
 	if v == nil {
 		return
 	}
+	v.mu.Lock()
+	r := v.row
+	v.mu.Unlock()
 	j, mine := v.newJob()
 	if !mine {
 		httpx.Fail(c, core.Conflict("already_running", core.T("This is already running.", "Bu zaten çalışıyor.")))
@@ -597,7 +605,7 @@ func (s *Service) prepare(c *gin.Context) {
 	if !works {
 		j.end(context.Canceled)
 	}
-	s.o.Audit.Record(c.Request.Context(), httpx.User(c), "server.prepare", "server", v.row.ID, map[string]any{"name": v.name()})
+	s.o.Audit.Record(c.Request.Context(), httpx.User(c), "server.prepare", "server", r.ID, map[string]any{"name": r.Name})
 	httpx.OK(c, gin.H{"item": v.view(0)})
 }
 
@@ -608,7 +616,8 @@ var (
 )
 
 // install does the work of a job, and does it again as long as the system there is busy with an update of its own. apt
-// can wait for such a one before it installs, but not before it reads its lists.
+// can wait for such a one before it installs, but not before it reads its lists. While it waits it names the lock too, so
+// only the line of an error counts.
 func (s *Service) install(ctx context.Context, v *server, j *job) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
@@ -616,7 +625,7 @@ func (s *Service) install(ctx context.Context, v *server, j *job) {
 	for {
 		said := &job{} // in this try
 		err = v.link.run(ctx, installScript, io.MultiWriter(j, said))
-		if err == nil || !strings.Contains(said.view().Output, "Could not get lock") {
+		if err == nil || !strings.Contains(said.view().Output, "E: Could not get lock") {
 			break
 		}
 		_, _ = io.WriteString(j, "This system is busy with an update of its own. Gocker waits a moment and tries again.\n")

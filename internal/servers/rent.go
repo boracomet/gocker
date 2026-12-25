@@ -149,7 +149,13 @@ const (
 func silent(t target, err error) *core.Error {
 	return offline("server_away", core.Tf(
 		"Nobody answers at %s yet. The server may still be starting, or a firewall is in the way.",
-		"%s adresinde henüz yanıt veren yok. Sunucu hâlâ açılıyor olabilir ya da araya bir güvenlik duvarı giriyordur.", t.addr())).With(err)
+		"%s adresinde henüz yanıt veren yok. Sunucu hâlâ açılıyor olabilir ya da bir güvenlik duvarı bağlantıyı engelliyor olabilir.", t.addr())).With(err)
+}
+
+func unproven(t target, err error) *core.Error {
+	return offline("server_unproven", core.Tf(
+		"The server at %s has not proven yet that it is the one you ordered. Its first start may not be over, or the script for it did not run.",
+		"%s adresindeki sunucu, sipariş ettiğiniz sunucu olduğunu henüz kanıtlamadı. İlk açılışı bitmemiş ya da açılış betiği çalışmamış olabilir.", t.addr())).With(err)
 }
 
 var proofPattern = lazyre.New(`(?m)^proof=([0-9a-f]{64})\r?$`)
@@ -166,6 +172,9 @@ func meetOnce(ctx context.Context, t target, key ssh.Signer, secret string) (str
 				"A server answers at %s, but it does not let the panel in yet. Its first start may not be over.",
 				"%s adresinde bir sunucu yanıt veriyor ama paneli henüz içeri almıyor. İlk açılışı bitmemiş olabilir.", t.addr())).With(err)
 		}
+		if strings.Contains(err.Error(), "no common algorithm for host key") { // the script makes the missing key
+			return "", unproven(t, err)
+		}
 		return "", silent(t, err)
 	}
 	defer c.Close()
@@ -174,9 +183,7 @@ func meetOnce(ctx context.Context, t target, key ssh.Signer, secret string) (str
 	err = runOn(ctx, c, `printf 'proof=%s\n' "$(head -n 1 "$HOME/`+proofFile+`")"`, &limited{w: &out, left: 4 << 10})
 	found := proofPattern.FindStringSubmatch(out.String())
 	if found == nil {
-		return "", offline("server_unproven", core.Tf(
-			"The server at %s has not proven yet that it is the one you ordered. Its first start may not be over, or the script for it did not run.",
-			"%s adresindeki sunucu, sipariş ettiğiniz sunucu olduğunu henüz kanıtlamadı. İlk açılışı bitmemiş ya da açılış betiği çalışmamış olabilir.", t.addr())).With(err)
+		return "", unproven(t, err)
 	}
 	hostKey := string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(seen)))
 	if subtle.ConstantTimeCompare([]byte(found[1]), []byte(proof(secret, hostKey))) != 1 {
@@ -239,7 +246,12 @@ func (s *Service) Join(ctx context.Context, j rent.Joining) error {
 		return nil
 	}
 	if err := s.insert(ctx, r); err != nil {
-		return err
+		// The row may be there all the same, when only the answer of the database was lost, now or the last time.
+		again, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if there, _ := s.stored(again, r.ID); !there {
+			return err
+		}
 	}
 	s.add(r)
 	s.o.Audit.Record(ctx, nil, "server.add", "server", r.ID, map[string]any{"name": r.Name, "host": r.target().addr(), "user": r.User})

@@ -3,12 +3,16 @@ package servers
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -118,7 +122,7 @@ func TestFirstStart(t *testing.T) {
 	must(t, err)
 	script, err := w.s.FirstStart(secret16)
 	must(t, err)
-	if !strings.HasPrefix(script, "#!/bin/sh\n") || len(script) > 4<<10 || strings.ContainsAny(script, "@") && strings.Contains(script, "@/") || strings.Contains(script, "{key}") ||
+	if !strings.HasPrefix(script, "#!/bin/sh\n") || len(script) > 4<<10 || strings.Contains(script, "@/") || strings.Contains(script, "{key}") ||
 		!strings.Contains(script, "p=/root/.gocker-proof;") || !strings.Contains(script, "c=/etc/ssh/sshd_config.d/00-gocker.conf") {
 		t.Errorf("%d bytes:\n%s", len(script), script)
 	}
@@ -142,6 +146,9 @@ func TestFirstStart(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	calls := f.read("calls")
+	if !strings.Contains(calls, "chage -d 20") || !strings.Contains(calls, "chown 0:0 "+f.at("root/.ssh")) {
+		t.Error(calls)
+	}
 	if keys, check, again := strings.Index(calls, "ssh-keygen -A"), strings.Index(calls, "sshd -t"), strings.Index(calls, "try-reload-or-restart ssh"); keys < 0 || check < keys || again < check {
 		t.Error(calls)
 	}
@@ -238,12 +245,32 @@ func TestMeetInVain(t *testing.T) {
 		t.Error(err)
 	}
 
+	// Who is refused does not ask again at once, or a newer sshd shuts the panel out.
+	pauses := meetPauses
+	meetPauses = []time.Duration{0, 0, time.Hour}
+	from := f.tries()
+	soon, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	_, err = f.meet(soon, w.s)
+	if n := f.tries() - from; err == nil || n > 1 {
+		t.Error(n, "tries", err)
+	}
+	meetPauses = pauses
+
 	key, err := w.s.Key()
 	must(t, err)
 	f.write("root/.ssh/authorized_keys", key+"\n")
 	wantCode(t, until(3), "server_unproven")
 	f.write("root/.gocker-proof", "half\n")
 	wantCode(t, until(3), "server_unproven")
+
+	// Somebody answers, but has only a host key of another kind so far.
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	other, err := ssh.NewSignerFromKey(private)
+	must(t, err)
+	_, problem := meetOnce(t.Context(), target{Host: "127.0.0.1", Port: greeter(t, other), User: "root"}, other, secret16)
+	wantCode(t, problem, "server_unproven")
 
 	meetPauses = []time.Duration{time.Hour} // and no pause goes on after the end
 	_ = until(1)
@@ -264,19 +291,51 @@ func TestMeetInVain(t *testing.T) {
 	}
 }
 
+// greeter is an SSH server that lets nobody in.
+func greeter(t *testing.T, key ssh.Signer) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	conf := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, errors.New("no") }}
+	conf.AddHostKey(key)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _, _, _ = ssh.NewServerConn(c, conf)
+			_ = c.Close()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
 func TestJoinRented(t *testing.T) {
 	w, f := newWorld(t), newFresh(t)
 	must(t, w.s.Free(" Rented "))
 	wantCode(t, w.s.Free(""), "bad_name")
+	busy, err := w.st.DB.BeginTx(t.Context(), nil) // all of them come before the first one is written down
+	must(t, err)
+	_, err = busy.Exec(`UPDATE servers SET name=name`)
+	must(t, err)
 	var wg sync.WaitGroup
-	for range 4 {
+	joined := make([]*server, 8)
+	for i := range joined {
 		wg.Go(func() {
 			if err := w.s.Join(t.Context(), f.joining()); err != nil {
 				t.Error(err)
 			}
+			joined[i] = w.s.get("srv_1")
 		})
 	}
+	time.Sleep(50 * time.Millisecond)
+	must(t, busy.Rollback())
 	wg.Wait()
+	if len(slices.Compact(joined)) != 1 {
+		t.Error("made more than once") // and one of them would be looked after for ever
+	}
 	f.start(w.s, "")
 	v := w.s.get("srv_1")
 	w.s.check(t.Context(), v)
@@ -295,9 +354,17 @@ func TestJoinRented(t *testing.T) {
 		t.Error("a server without an identity")
 	}
 
+	// The database wrote a server down, but its answer was lost.
+	lost := f.joining()
+	lost.ID, lost.Name = "srv_3", "Lost"
+	must(t, w.s.insert(t.Context(), Row{ID: lost.ID, Name: lost.Name, Host: lost.Host, Port: lost.Port, User: "root", HostKey: lost.HostKey}))
+	if err := w.s.Join(t.Context(), lost); err != nil || !w.s.Has("srv_3") {
+		t.Error("never in the list:", err)
+	}
+
 	w.open() // like after a restart
 	must(t, w.s.Join(t.Context(), f.joining()))
-	if len(w.s.list()) != 1 {
+	if len(w.s.list()) != 2 {
 		t.Error(w.s.list())
 	}
 }
@@ -319,6 +386,15 @@ func TestLeaveRented(t *testing.T) {
 	if !w.s.Has("srv_1") {
 		t.Fatal("gone although it was refused")
 	}
+	w.s.Needed = func(ctx context.Context, _ string) error { // an app moves there at the last moment
+		return w.st.CreateApp(ctx, core.App{ID: "app_3", Slug: "c", Name: "C", CreatedBy: "u", ServerID: "srv_1"}, nil, nil)
+	}
+	wantCode(t, w.s.Leave(t.Context(), "srv_1"), "server_in_use")
+	if !w.s.Has("srv_1") {
+		t.Fatal("gone under an app")
+	}
+	_, err := w.st.DB.Exec(`DELETE FROM apps`)
+	must(t, err)
 	w.s.Needed = nil
 	tries := f.tries()
 	must(t, w.s.Leave(t.Context(), "srv_1"))
@@ -360,6 +436,14 @@ func TestPrepareRented(t *testing.T) {
 	}
 	if f.read("root/.gocker-proof") != "" {
 		t.Error("the proof is still there")
+	}
+
+	// apt waited for its lock, got it and failed afterwards: another try changes nothing.
+	installScript = `echo x >>"$HOME/waited"; echo "Waiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 7 (apt-get)"
+[ "$(wc -l <"$HOME/waited")" -lt 3 ] || exit 0; echo "E: No space left on device"; exit 100`
+	wantCode(t, w.s.Prepare(t.Context(), "srv_1"), "server_not_prepared")
+	if got := f.read("root/waited"); got != "x\n" {
+		t.Errorf("%q", got)
 	}
 
 	// The installer is done, but Docker does not answer.
