@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -76,7 +77,7 @@ func (v vultrBook) zones(ctx context.Context) (all []string, err error) {
 }
 
 func (v vultrBook) records(ctx context.Context, zone, name string) (out []record, err error) {
-	q := url.Values{"per_page": {"500"}}
+	q, short := url.Values{"per_page": {"500"}}, under(zone, name, "")
 	for {
 		var page struct {
 			Records []vultrBookLine
@@ -86,10 +87,11 @@ func (v vultrBook) records(ctx context.Context, zone, name string) (out []record
 			return nil, err
 		}
 		for _, l := range page.Records {
-			r := record{Type: l.Type, Name: full(zone, l.Name), Value: l.Data, TTL: l.TTL, id: l.ID}
-			if !strings.EqualFold(r.Name, name) {
+			// Not full(): "shop.example.com" inside example.com is shop.example.com.example.com here, and not ours.
+			if !strings.EqualFold(l.Name, short) && (short != "" || l.Name != "@") {
 				continue
 			}
+			r := record{Type: l.Type, Name: name, Value: l.Data, TTL: l.TTL, id: l.ID}
 			switch r.Type {
 			case "TXT":
 				r.Value = unquoted(l.Data)
@@ -110,8 +112,8 @@ func (v vultrBook) records(ctx context.Context, zone, name string) (out []record
 
 func (v vultrBook) add(ctx context.Context, zone string, r record) error {
 	l := vultrBookLine{Type: r.Type, Name: under(zone, r.Name, ""), Data: r.Value, TTL: r.TTL}
-	if r.Type == "TXT" { // without the marks Vultr refuses it: "Record data must be enclosed in quotes"
-		l.Data = `"` + strings.ReplaceAll(r.Value, `"`, `\"`) + `"`
+	if r.Type == "TXT" { // Vultr wants marks around a text and refuses any inside, also with a backslash
+		l.Data = `"` + r.Value + `"`
 	}
 	return v.do(ctx, "POST", vultrNamesPath(zone), nil, l, nil)
 }
@@ -126,16 +128,11 @@ func (v vultrBook) drop(ctx context.Context, zone string, r record) error {
 	if err != nil {
 		return err
 	}
-	id := ""
-	for _, x := range all {
-		if x.same(r) && (id == "" || x.id == r.id) {
-			id = x.id
-		}
-	}
-	if id == "" {
+	at := slices.IndexFunc(all, func(x record) bool { return x.same(r) && (r.id == "" || x.id == r.id) })
+	if at < 0 {
 		return nil
 	}
-	err = v.do(ctx, "DELETE", vultrNamesPath(zone)+"/"+url.PathEscape(id), nil, nil, nil)
+	err = v.do(ctx, "DELETE", vultrNamesPath(zone)+"/"+url.PathEscape(all[at].id), nil, nil, nil)
 	if refused(err).Status == http.StatusNotFound {
 		return nil
 	}

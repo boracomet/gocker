@@ -14,8 +14,8 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// vultrNamesReplica answers as https://www.vultr.com/api/#tag/dns describes it. That a text without quotation marks is
-// refused, in these words, comes from a public report of somebody who used the API; its words for other refusals are ours.
+// vultrNamesReplica answers as https://www.vultr.com/api/#tag/dns describes it. How it refuses texts comes from public
+// reports of people who used the API; its words for other refusals are ours.
 type vultrNamesReplica struct {
 	mu     sync.Mutex
 	marks  bool // a text comes back with its quotation marks
@@ -139,7 +139,10 @@ func (v *vultrNamesReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				no(400, "Unable to add record: Record data must be enclosed in quotes")
 				return
 			}
-			data = strings.ReplaceAll(data[1:len(data)-1], `\"`, `"`)
+			if data = data[1 : len(data)-1]; strings.Contains(data, `"`) {
+				no(400, "Unable to add record: Quotes may only appear at the beginning and end of the data")
+				return
+			}
 		}
 		made := v.put(zone, *in.Name, *in.Type, data, in.Priority)
 		if in.TTL != 0 {
@@ -237,8 +240,15 @@ func TestVultrNamesDropsOnlyOurs(t *testing.T) {
 		t.Errorf("%v %v", err, v.lines("example.com"))
 	}
 
-	// Somebody else deletes the line between our two questions, and later the whole domain.
+	// The line we read is gone, and somebody else has written the same one anew.
 	got[0].Value = "203.0.113.99"
+	was := got[0]
+	was.id = "cb676a46-66fd-4dfb-b839-000000000099"
+	if err := b.drop(ctx, "example.com", was); err != nil || len(v.lines("example.com")) != 3 {
+		t.Errorf("%v %v", err, v.lines("example.com"))
+	}
+
+	// Somebody else deletes the line between our two questions, and later the whole domain.
 	v.gone = func() { v.in["example.com"] = v.in["example.com"][:2] }
 	if err := b.drop(ctx, "example.com", got[0]); err != nil || len(v.lines("example.com")) != 2 {
 		t.Errorf("%v %v", err, v.lines("example.com"))
@@ -249,8 +259,30 @@ func TestVultrNamesDropsOnlyOurs(t *testing.T) {
 	}
 }
 
+// Names at Vultr stand inside their domain. Whoever types a full one there has made shop.example.com.example.com.
+func TestVultrNamesTypedInFull(t *testing.T) {
+	v := newVultrNames()
+	v.put("example.com", "shop.example.com", "A", "198.51.100.7", 0)
+	v.put("example.com", "example.com", "A", "198.51.100.7", 0)
+	v.put("example.com", "@", "A", "198.51.100.8", 0)
+	b, _ := vultrNamesTrial(v).open(t, key{"token": "good-token"}, nil)
+	for _, name := range []string{"shop.example.com", "example.com"} {
+		r := record{Type: "A", Name: name, Value: "198.51.100.7"}
+		got, err := b.records(t.Context(), "example.com", name)
+		if err != nil || slices.ContainsFunc(got, r.same) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+		if err := b.drop(t.Context(), "example.com", r); err != nil || len(v.lines("example.com")) != 6 {
+			t.Errorf("%s: %v %v", name, err, v.lines("example.com"))
+		}
+	}
+	if err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "example.com", Value: "198.51.100.8"}); err != nil || len(v.lines("example.com")) != 5 {
+		t.Errorf("%v %v", err, v.lines("example.com"))
+	}
+}
+
 func TestVultrNamesRefusals(t *testing.T) {
-	r := record{Type: "TXT", Name: "example.com", Value: `say "hi"`, TTL: 60}
+	r := record{Type: "TXT", Name: "example.com", Value: "hello", TTL: 60}
 	for _, c := range []struct {
 		status     int
 		said, code string
@@ -272,8 +304,13 @@ func TestVultrNamesRefusals(t *testing.T) {
 			t.Errorf("people do not see why: %v", told)
 		}
 		v.refuse = 0
-		if err := b.add(t.Context(), "example.com", r); err != nil || !slices.Contains(v.lines("example.com"), `example.com TXT say "hi"`) {
+		if err := b.add(t.Context(), "example.com", r); err != nil || !slices.Contains(v.lines("example.com"), "example.com TXT hello") {
 			t.Errorf("%v %v", err, v.lines("example.com"))
 		}
+	}
+	b, _ := vultrNamesTrial(nil).open(t, key{"token": "good-token"}, nil)
+	r.Value = `say "hi"`
+	if err := b.add(t.Context(), "example.com", r); err == nil || !strings.Contains(err.Error(), "Quotes may only appear") {
+		t.Errorf("a text Vultr cannot keep: %v", err)
 	}
 }
