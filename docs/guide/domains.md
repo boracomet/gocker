@@ -35,13 +35,28 @@ Cloudflare gives out a random address that ends in `trycloudflare.com`. You need
 
 > This is for trying things out, not for a real site. Cloudflare promises no uptime and allows 200 requests at the same time.
 
-## Cloudflare
+## Let Gocker make the DNS records
 
-If your domains are at Cloudflare, connect your account under **Settings**. Gocker can then
+Connect the account of the company that looks after the DNS of your domain, under **Settings → Domains**. The page lists the companies Gocker knows and shows, step by step, how to make the key. Gocker can then
 
 - create the DNS record when you give an app a domain, and remove it again,
+- change the record when the app moves to a machine with another address,
+- get certificates for names with a star, such as `*.example.com`.
+
+Gocker only changes and deletes records it made itself. If a name already leads somewhere else, it asks you first.
+
+You can connect several accounts. A name goes to the account with the longest domain that fits. If two have the same domain, the one you connected first is used, and Cloudflare before all others.
+
+For every account you choose whether everybody who manages an app may use its domains, or only people who may change the settings. When you disconnect an account, its records stay as they are.
+
+> Some companies show a new record only after many minutes. A certificate for a name with a star waits for that, up to 20 minutes, and is tried again later by itself.
+
+### More with Cloudflare
+
+If your domains are at Cloudflare, Gocker can also
+
 - open a permanent tunnel, so apps at home are online without an open port,
-- get certificates for names nobody can reach from the internet, such as a private panel.
+- get a certificate for a panel nobody can reach from the internet.
 
 ## Decide who can open an app
 

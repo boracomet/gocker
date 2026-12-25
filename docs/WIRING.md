@@ -78,6 +78,8 @@ rent.New(rent.Options{Store, Audit, Notify, Machines, Person, Base})   // Machin
 
 `rent.Options.Base func(company string) string` is another address for the API of a company, for trials with a copy of it. `cmd/gocker` reads it from `GOCKER_RENT_API="hetzner=http://127.0.0.1:9000,vultr=http://127.0.0.1:9001"`; without it every company is asked at its own address.
 
+`rented.Domains()` makes DNS records with the same accounts. `domains{names, rented.Domains()}` in `cmd/gocker/names.go` puts it together with Cloudflare; that is what `deploy.Options.Names` and `proxy.Options.DNS` get.
+
 `cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.
 
 ## Decided after the review of access rights

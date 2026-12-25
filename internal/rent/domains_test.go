@@ -442,6 +442,14 @@ func TestTextsAreTakenAway(t *testing.T) {
 	z.on("drop", nil)
 	n.Wake()
 	d.eventually("the text to go", func() bool { return z.stands(annas) == "a.example.com A 203.0.113.1" })
+
+	// The account goes while a certificate is on its way.
+	if undo, err = n.Prove(t.Context(), "a.example.com", "last"); err != nil {
+		t.Fatal(err)
+	}
+	d.want("DELETE", "/rent/accounts/"+k.id, nil, nil, 200, "")
+	is(t, "after the account went", z.stands(annas), "a.example.com A 203.0.113.1")
+	undo()
 }
 
 func TestListsOfDomainsStayFresh(t *testing.T) {

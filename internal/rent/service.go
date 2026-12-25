@@ -646,6 +646,7 @@ func (s *Service) disconnect(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	s.names.leave(ctx, a.ID)
 	// An order holds on to its account in the database too, so one that comes at this moment is noticed.
 	if _, err = s.st.DB.ExecContext(ctx, `DELETE FROM rent_accounts WHERE id=?`, a.ID); store.IsForeignKey(err) {
 		err = errAccountUsed

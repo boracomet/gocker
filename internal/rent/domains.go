@@ -486,13 +486,30 @@ func (d *Domains) sweep(ctx context.Context) (left bool) {
 	return left
 }
 
+// leave takes away the texts of an account that is about to go, also those a certificate waits for: nobody could do that
+// afterwards. The addresses of names stay, so that no site goes offline by surprise.
+func (d *Domains) leave(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(ctx, d.tm.undo)
+	defer cancel()
+	all, err := d.entries(ctx, `account_id=? AND type='TXT'`, id)
+	for _, e := range all {
+		d.hold(id, e.record, -d.waits(id, e.record))
+		err = errors.Join(err, d.take(ctx, e))
+	}
+	if err != nil {
+		slog.Warn("records for certificates stay at a company", "err", err)
+	}
+}
+
 func liveKey(account string, r record) string { return account + " " + r.Name + " " + r.Value }
 
 // waiting tells whether a certificate waits for a text at this moment.
-func (d *Domains) waiting(account string, r record) bool {
+func (d *Domains) waiting(account string, r record) bool { return d.waits(account, r) > 0 }
+
+func (d *Domains) waits(account string, r record) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.live[liveKey(account, r)] > 0
+	return d.live[liveKey(account, r)]
 }
 
 func (d *Domains) hold(account string, r record, n int) {
