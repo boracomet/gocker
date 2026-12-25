@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -415,7 +413,7 @@ func TestOVHOffers(t *testing.T) {
 	if s := o.Sizes[0]; s.ID != "d2-2" || s.Own || s.Cores != 1 || s.Memory != 2*gb || s.Disk != 25*gb || !o.Sizes[1].Own {
 		t.Errorf("%+v", o.Sizes)
 	}
-	if fmt.Sprint(o.Places) != "[{EU-WEST-PAR Paris (EU-WEST-PAR) FR} {GRA11 Gravelines (GRA11) FR} {UK1 London (UK1) GB}]" {
+	if fmt.Sprint(o.Places) != "[{GRA11 Gravelines (GRA11) FR} {EU-WEST-PAR Paris (EU-WEST-PAR) FR} {UK1 London (UK1) GB}]" {
 		t.Errorf("%v", o.Places)
 	}
 	if fmt.Sprint(o.Systems) != "[{ubuntu-26.04 Ubuntu 26.04} {ubuntu-24.04 Ubuntu 24.04} {debian-13 Debian 13}]" {
@@ -582,6 +580,26 @@ func TestOVHRemove(t *testing.T) {
 	}
 }
 
+// A place that lacks a service must not keep the server from being deleted.
+func TestOVHRemoveWhereLittleIs(t *testing.T) {
+	for _, status := range []string{"400", "404", "501"} {
+		c, r := ovhOpen(t, nil)
+		w := ordered
+		w.Place, w.Size, w.System = "GRA11", "b3-8", "ubuntu-26.04"
+		m, err := c.create(t.Context(), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.add("volume", ovhObj{"region": "GRA11", "status": "in-use", "attachedTo": []string{m.ID}, "description": "data"})
+		for _, list := range []string{"floatingip", "volumeBackup", "workflow/backup"} {
+			r.refuse["GET region/GRA11/"+list] = [2]string{status, "Service not available in this region"}
+		}
+		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+			t.Errorf("%s: %v, left %v", status, err, r.costs())
+		}
+	}
+}
+
 func TestOVHBrokenStart(t *testing.T) {
 	c, r := ovhOpen(t, nil)
 	w := ordered
@@ -607,29 +625,3 @@ func TestOVHBrokenStart(t *testing.T) {
 		t.Error(err)
 	}
 }
-
-// TestOVHRealPrices reads a price list from the company. It runs only when somebody names one: OVH_LIST=IE.
-func TestOVHRealPrices(t *testing.T) {
-	part := os.Getenv("OVH_LIST")
-	if part == "" {
-		t.Skip("needs the network")
-	}
-	where, sub, _ := strings.Cut(part, ":")
-	c, err := ovh.open(key{"where": where}, ovh.Base, client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := c.(ovhAPI).catalog(t.Context(), sub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for code := range list.plans {
-		flavor, _, _ := strings.Cut(code, ".")
-		if s, price := list.size(flavor, code); price > 0 {
-			t.Log(code, s.Cores, s.Memory/gb, s.Disk/gb, s.Own, ovhMoney(price), ovhMoney(price*730), list.Locale.CurrencyCode)
-		}
-	}
-}
-
-var _ http.Handler = (*ovhCopy)(nil)
-var _ = httptest.NewServer

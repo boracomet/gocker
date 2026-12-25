@@ -49,8 +49,8 @@ var ovh = &kind{
 			"Gocker gibi bir ad yazın ve anahtarların ne kadar süre çalışacağını seçin. Bu süre dolunca Gocker sunucularınızı silemez de. Ardından “Create keys” düğmesine tıklayın."),
 		core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("OVHcloud bills by the second until the server is deleted, also while it is stopped. The price of a month is that of 730 hours. At places in Asia and Australia, outgoing traffic beyond a limit costs extra. When you delete a server here, its volumes, backups, snapshots and Floating IPs at OVHcloud are deleted with it. An Additional IP is a contract of its own: it stays until you end it there.",
-		"OVHcloud sunucu silinene kadar saniye başına ücret alır, sunucu durdurulmuşken de. Aylık fiyat 730 saatin fiyatıdır. Asya ve Avustralya'daki yerlerde sınırı aşan giden trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde OVHcloud'daki diskleri (volume), yedekleri, anlık görüntüleri (snapshot) ve Floating IP'leri de onunla birlikte silinir. Additional IP ayrı bir sözleşmedir: orada sonlandırana kadar kalır."),
+	Note: core.T("OVHcloud bills by the second until the server is deleted, also while it is stopped. The price of a month is that of 730 hours. At places in Asia and Australia, outgoing traffic beyond a limit costs extra. When you delete a server here, its volumes, backups, snapshots and Floating IPs at OVHcloud are deleted with it. A Gateway and an Additional IP do not belong to one server alone: they stay, and cost money, until you end them there.",
+		"OVHcloud sunucu silinene kadar saniye başına ücret alır, sunucu durdurulmuşken de. Aylık fiyat 730 saatin fiyatıdır. Asya ve Avustralya'daki yerlerde sınırı aşan giden trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde OVHcloud'daki diskleri (volume), yedekleri, anlık görüntüleri (snapshot) ve Floating IP'leri de onunla birlikte silinir. Gateway ve Additional IP tek bir sunucuya ait değildir: orada sonlandırana kadar kalır ve ücretli olmaya devam eder."),
 	Net:  true,
 	Base: "https://api.eu.ovhcloud.com/1.0",
 	open: openOVH,
@@ -338,7 +338,7 @@ var ovhCities = map[string]string{"GRA": "Gravelines", "RBX": "Roubaix", "SBG": 
 	"UK": "London", "WAW": "Warsaw", "BHS": "Beauharnois", "TOR": "Toronto", "SGP": "Singapore", "SYD": "Sydney", "MUM": "Mumbai", "VA": "Virginia", "OR": "Oregon"}
 
 // places asks about each region by itself, because the list has only their names. Local Zones are left out: servers
-// there can send no mail and lack much of what the others have.
+// there can reach no mail server and lack much of what the others have.
 func (o ovhAPI) places(ctx context.Context, used map[string]bool) (out []Place, err error) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -612,8 +612,10 @@ func (o ovhAPI) clear(ctx context.Context, list string, q url.Values, mine func(
 	asked := map[string]bool{}
 	return until(ctx, func() (bool, error) {
 		var all []ovhThing
-		// Not every region has all of these, and where the company has no such list there is nothing in it.
-		if err := o.do(ctx, "GET", o.project+list, q, nil, &all); err != nil && refused(err).Status != http.StatusNotFound {
+		// Not every region has all of these, and where the company has no such list there is nothing in it. The question
+		// itself is always the same, so a refusal of it speaks of the region.
+		err := o.do(ctx, "GET", o.project+list, q, nil, &all)
+		if s := refused(err).Status; err != nil && s != http.StatusNotFound && s != http.StatusBadRequest && s != http.StatusNotImplemented {
 			return false, err
 		}
 		done := true
