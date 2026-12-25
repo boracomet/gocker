@@ -36,11 +36,7 @@ type half struct {
 
 // keep writes a note that is on the disk when it returns.
 func (s *Service) keep(ctx context.Context, key string, v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	return s.durably(context.WithoutCancel(ctx), `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value`, key, string(raw))
+	return s.st.KeepSetting(context.WithoutCancel(ctx), key, v)
 }
 
 func (s *Service) drop(ctx context.Context, key string) error {

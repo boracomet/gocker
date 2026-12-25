@@ -216,3 +216,40 @@ func TestAKeyThatMayStillComeIsNotForgotten(t *testing.T) {
 		t.Errorf("the switch of the owner: done %v, on %v, %v", done, town.on, err)
 	}
 }
+
+// A power cut right after the key was made takes away whatever is not on the disk yet.
+func TestWhatHasToBeTakenBackIsOnTheDisk(t *testing.T) {
+	c, town := newCoolifyTown(t, http.NotFound)
+	if c.st.Postgres() {
+		t.Skip("it always waits for the disk")
+	}
+	for _, q := range []string{`CREATE TABLE seen (level INTEGER)`,
+		`CREATE TRIGGER look AFTER INSERT ON settings WHEN NEW.key = 'panel.takeover.keys' BEGIN INSERT INTO seen SELECT synchronous FROM pragma_synchronous; END`} {
+		_, err := c.st.DB.Exec(q)
+		c.must(err)
+	}
+	c.killed(town)
+	level := 0
+	c.must(c.st.DB.QueryRow(`SELECT level FROM seen LIMIT 1`).Scan(&level))
+	if level != 2 {
+		t.Errorf("Gocker goes on before the disk has it: %d", level)
+	}
+}
+
+// Somebody reads the old panel for minutes while Gocker is asked to stop.
+func TestTakingBackDoesNotHoldUpTheEnd(t *testing.T) {
+	c, town := newCoolifyTown(t, http.NotFound)
+	c.killed(town)
+	c.taken.keyMu.Lock()
+	defer c.taken.keyMu.Unlock()
+	c.tidyKeys(0)
+	time.Sleep(20 * time.Millisecond) // it has begun by now, or the test proves nothing
+	c.shutdown()
+	ended := make(chan struct{})
+	go func() { c.wg.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("it waits for the reading")
+	}
+}

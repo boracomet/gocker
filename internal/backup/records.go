@@ -139,7 +139,7 @@ func (s *Service) settle(ctx context.Context, r *record) error {
 	if err != nil {
 		return err
 	}
-	return s.durably(ctx, `UPDATE backups SET size=?, sha256=?, status=?, error=?, finished_at=? WHERE id=? AND status='running'`,
+	return s.st.Durably(ctx, `UPDATE backups SET size=?, sha256=?, status=?, error=?, finished_at=? WHERE id=? AND status='running'`,
 		r.Size, r.SHA256, r.Status, text, s.now().UnixMilli(), r.ID)
 }
 
@@ -194,30 +194,6 @@ func (s *Service) full(ctx context.Context, kind, appID string) error {
 		return errTooMany
 	}
 	return nil
-}
-
-// durably runs one statement whose result survives a power cut as soon as it returns. The database normally
-// gives that up for speed, but here files are deleted or overwritten right afterwards because of what it says.
-func (s *Service) durably(ctx context.Context, query string, args ...any) error {
-	if s.st.Postgres() { // it always waits for the disk
-		_, err := s.st.DB.ExecContext(ctx, query, args...)
-		return err
-	}
-	c, err := s.st.DB.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	// fullfsync only means something on macOS, whose normal flush stops at the disk's own memory.
-	if _, err := c.ExecContext(ctx, `PRAGMA synchronous=FULL; PRAGMA fullfsync=ON`); err != nil {
-		return err
-	}
-	defer func() {
-		_, err := c.ExecContext(context.WithoutCancel(ctx), `PRAGMA synchronous=NORMAL; PRAGMA fullfsync=OFF`)
-		logIf("database connection stays slow", err)
-	}()
-	_, err = c.ExecContext(ctx, query, args...)
-	return err
 }
 
 // fileName tells a person who finds the file later what it is.
