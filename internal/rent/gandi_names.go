@@ -156,8 +156,8 @@ func (b *gandiBook) add(ctx context.Context, zone string, r record) error {
 					return nil
 				}
 			}
-			// Beside an alias nothing else counts, so one of the two would stop working.
-			if s.Type == "CNAME" || r.Type == "CNAME" {
+			// Beside a CNAME nothing else counts, and an ALIAS stands for the addresses: one of the two would stop working.
+			if s.Type == "CNAME" || r.Type == "CNAME" || s.Type == "ALIAS" && r.Type != "TXT" {
 				return core.Conflict("record_exists", core.Tf("%s already has another record at Gandi that does not go together with this one. Delete that record there first.", "%s için Gandi'de bununla birlikte kullanılamayan başka bir kayıt var. Önce oradaki kaydı silin.", r.Name))
 			}
 		}
@@ -183,9 +183,10 @@ func (b *gandiBook) drop(ctx context.Context, zone string, r record) error {
 	})
 }
 
-// change reads a name and lets do change it. When somebody else made or deleted the same set in between, it looks once more.
+// change reads a name and lets do change it. When somebody else made or deleted the same set in between, it looks again:
+// the proofs for several certificates come and go under one name.
 func (b *gandiBook) change(ctx context.Context, zone string, r record, do func([]gandiSet) error) (no error) {
-	for range 2 {
+	for range 3 {
 		sets, err := b.sets(ctx, zone, r.Name)
 		if err != nil {
 			return err

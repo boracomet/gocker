@@ -172,6 +172,7 @@ func (f *gandiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		no(400, err.Error())
 		return
 	}
+	// Nobody says that a change without a TTL keeps the one that is there, so here it does not.
 	set := gandiFakeSet{Name: name, Type: kind, Values: in.Values, TTL: 10800}
 	switch {
 	case r.Method == http.MethodPost && i >= 0:
@@ -181,7 +182,6 @@ func (f *gandiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		no(404, "Can't find the DNS record")
 		return
 	case r.Method == http.MethodPatch:
-		set.TTL = sets[i].TTL
 		for _, v := range append(slices.Clone(sets[i].Values), in.Add...) {
 			if !slices.Contains(in.Remove, v) {
 				set.Values = append(set.Values, v)
@@ -327,19 +327,35 @@ func TestGandiSomebodyFaster(t *testing.T) {
 	if got := f.lines("example.com"); len(got) != 4 || got[3] != r.Name+" TXT ours" {
 		t.Error(got)
 	}
+	// One proof ends and another begins while ours is written.
+	gone()
+	f.sets["example.com"] = append(f.sets["example.com"], theirs)
+	f.onRead = func() {
+		gone()
+		f.onRead = func() { f.sets["example.com"] = append(f.sets["example.com"], theirs) }
+	}
+	if err := b.add(t.Context(), "example.com", r); err != nil {
+		t.Error(err)
+	}
+	if got := f.lines("example.com"); len(got) != 5 {
+		t.Error(got)
+	}
 }
 
 func TestGandiRefusals(t *testing.T) {
 	b, f := gandiOpen(t)
 	ctx := t.Context()
 	f.sets["example.com"] = append(f.sets["example.com"], gandiFakeSet{"blog", "CNAME", []string{"pages.example.net."}, 300}, gandiFakeSet{"in", "CNAME", []string{"www"}, 300})
+	f.sets["example.org"] = []gandiFakeSet{{"@", "ALIAS", []string{"pages.example.net."}, 300}}
 	was := fmt.Sprint(f.sets)
 	for _, r := range []record{
 		{Type: "CNAME", Name: "blog.example.com", Value: "shop.example.com"},
 		{Type: "A", Name: "blog.example.com", Value: "192.0.2.1"},
 		{Type: "CNAME", Name: "example.com", Value: "shop.example.net"}, // mail would stop
+		{Type: "A", Name: "example.org", Value: "192.0.2.1"},
+		{Type: "AAAA", Name: "example.org", Value: "2001:db8::7"},
 	} {
-		if got := gandiCode(b.add(ctx, "example.com", r)); got != "record_exists" {
+		if got := gandiCode(b.add(ctx, r.Name[strings.Index(r.Name, "example."):], r)); got != "record_exists" {
 			t.Errorf("%+v: %s", r, got)
 		}
 	}
@@ -348,7 +364,7 @@ func TestGandiRefusals(t *testing.T) {
 			t.Errorf("%+v: %v", r, err)
 		}
 	}
-	a := record{Type: "A", Name: "example.org", Value: "192.0.2.1"}
+	a := record{Type: "A", Name: "new.example.org", Value: "192.0.2.1"}
 	f.locked = "example.org"
 	if got := gandiCode(b.add(ctx, "example.org", a)); got != "key_rights" {
 		t.Error(got)
