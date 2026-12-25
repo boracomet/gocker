@@ -69,11 +69,11 @@ type identity struct {
 
 const google = "https://accounts.google.com"
 
-// domain is the one of the address, when having an account there means belonging to it. Google gives accounts to
-// everybody who once received mail at an address, and such an account stays when they leave the company.
+// domain is the one of the address, when having an account there means belonging to it. Where everybody can have an
+// account it stays when they leave the company, unless the company itself gave it out.
 func (w identity) domain() string {
 	_, domain, _ := strings.Cut(w.email, "@")
-	if !w.verified || w.issuer == google && !w.workspace {
+	if !w.verified || openToWorld(w.issuer) && !w.workspace {
 		return ""
 	}
 	return domain

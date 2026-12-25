@@ -162,12 +162,12 @@ type invite struct {
 	role      role
 }
 
-// findInvite returns the open invitation behind a link. It counts only while the person who sent it may still give
+// findInvite returns the open invitation whose link has this hash. It counts only while the person who sent it may still give
 // its role: they have the link as well, and since then either role may have changed.
-func (s *Service) findInvite(ctx context.Context, q querier, token string) (i invite, err error) {
+func (s *Service) findInvite(ctx context.Context, q querier, hash string) (i invite, err error) {
 	var roleID, sentBy string
 	err = q.QueryRowContext(ctx, `SELECT id, email, role_id, invited_by FROM invites WHERE token_hash = ? AND accepted_at = 0 AND expires_at > ?`,
-		hashToken(token), s.now().UnixMilli()).Scan(&i.id, &i.email, &roleID, &sentBy)
+		hash, s.now().UnixMilli()).Scan(&i.id, &i.email, &roleID, &sentBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return i, errInviteLink
 	}
@@ -204,7 +204,7 @@ func (s *Service) openInvite(c *gin.Context) (i invite, ok bool) {
 	if !ok {
 		return i, false
 	}
-	i, err := s.findInvite(c.Request.Context(), s.store.DB, c.Param("token"))
+	i, err := s.findInvite(c.Request.Context(), s.store.DB, hashToken(c.Param("token")))
 	if err != nil {
 		httpx.Fail(c, err)
 		return i, false
@@ -240,7 +240,7 @@ func (s *Service) postAcceptInvite(c *gin.Context) {
 	ctx := context.WithoutCancel(c.Request.Context())
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		// Looking again decides when the same link is used twice at once, or when it stopped counting in between.
-		if _, err := s.findInvite(ctx, tx, c.Param("token")); err != nil {
+		if _, err := s.findInvite(ctx, tx, hashToken(c.Param("token"))); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE invites SET accepted_at = ? WHERE id = ?`, s.now().UnixMilli(), i.id); err != nil {

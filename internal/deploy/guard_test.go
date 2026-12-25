@@ -140,8 +140,8 @@ func TestGuardWithAccounts(t *testing.T) {
 		}
 	}
 	refused(`{"people":["ada@example.com"]}`, "no_provider")
-	world := false
-	w.o.Company = func(context.Context) (string, bool, error) { return "Work", world, nil }
+	world, domains := false, true
+	w.o.Company = func(context.Context) (string, bool, bool, error) { return "Work", world, domains, nil }
 	w.ok("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"blog.example.com","https":true}`)
 
 	w.ok("owner", "PATCH", path, `{"password":"open sesame"}`)
@@ -173,6 +173,8 @@ func TestGuardWithAccounts(t *testing.T) {
 	refused(`{"people":["@"]}`, "bad_person")
 	world = true
 	refused(`{"people":["*"]}`, "everybody")
+	domains = false
+	refused(`{"people":["@example.org"]}`, "everybody")
 
 	// What cannot be read keeps the site closed.
 	_, err := w.st.DB.Exec(`UPDATE app_guards SET people_enc='broken' WHERE app_id=?`, app.ID)

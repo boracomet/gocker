@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -27,6 +28,8 @@ const (
 var (
 	errOnlyProvider = &core.Error{Status: 403, Code: "only_provider", Message: core.T("Here you sign in with your company account. Use the button for it below; only owners can still use their password.", "Buraya şirket hesabınızla girilir. Aşağıdaki düğmeyi kullanın; parolayı yalnızca sahipler kullanabilir.")}
 	errRoleGiven    = core.Conflict("role_in_use", core.T("The sign-in provider gives this role. Choose another one there first, under Settings.", "Bu rolü giriş sağlayıcısı veriyor. Önce Ayarlar bölümünde orada başka bir rol seçin."))
+	errOwnerInvited = core.Conflict("invited_owner", core.T("You are invited here as an owner, and only the invitation itself can make you one. Open its link and choose a password.", "Buraya sahip olarak davet edildiniz ve sizi yalnızca davetin kendisi sahip yapabilir. Davetteki bağlantıyı açıp bir parola seçin."))
+	errOnlyWay      = core.Conflict("no_password", core.T("This is your only way in, so it stays connected.", "Buraya girebildiğiniz tek yol bu, bu yüzden bağlı kalır."))
 	errNotSame      = core.Bad("", "other_identity", core.T("At the provider you are signed in as somebody else. Sign in there with the account that belongs to you here.", "Sağlayıcıda başka biri olarak giriş yapmışsınız. Orada, buradaki hesabınıza ait olan hesapla girin."))
 	errHasPassword  = core.Conflict("has_password", core.T("You have a password here. Please type it to continue.", "Burada bir parolanız var. Devam etmek için lütfen onu yazın."))
 )
@@ -140,6 +143,18 @@ func (p providerSettings) gives(role string) bool {
 	return p.Role == role || slices.ContainsFunc(p.Groups, func(g groupRole) bool { return g.Role == role })
 }
 
+// fits refuses what would let in people who do not belong to the company, or who left it.
+func (p providerSettings) fits() error {
+	switch {
+	case !openToWorld(p.Issuer):
+	case p.Trusted:
+		return core.Bad("trusted", "everybody", core.T("Everybody in the world can have an account at this provider, so do not trust every address there.", "Bu sağlayıcıda dünyada herkes hesap açabilir, bu yüzden oradaki her adrese güvenmeyin."))
+	case len(p.Domains) > 0 && p.Issuer != google:
+		return core.Bad("domains", "everybody", core.T("At this provider people keep their account and its address when they leave your company. Invite them one by one.", "Bu sağlayıcıda kişiler şirketinizden ayrılınca da hesaplarını ve adreslerini korur. Onları tek tek davet edin."))
+	}
+	return nil
+}
+
 // welcomes tells whether somebody without an account gets one.
 func (p providerSettings) welcomes(who identity) bool {
 	return p.byGroup(who) != "" || who.domain() != "" && slices.Contains(p.Domains, who.domain())
@@ -201,16 +216,36 @@ func (s *Service) meet(ctx context.Context, tx *sql.Tx, a *arrival, set provider
 	if !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
-	if !set.welcomes(who) {
+	promised, err := s.promised(ctx, tx, who.email)
+	if err != nil {
+		return err
+	}
+	if promised == "" && !set.welcomes(who) {
 		return errStranger
 	}
-	role := set.byGroup(who)
-	if role == "" {
-		role = set.first()
-	}
 	a.made = true
-	a.person, err = s.makePerson(ctx, tx, who.email, who.name, who.locale, role)
+	a.person, err = s.makePerson(ctx, tx, who.email, who.name, who.locale, cmp.Or(set.byGroup(who), promised, set.first()))
 	return err
+}
+
+// promised is the role somebody without an account is invited with, or "".
+func (s *Service) promised(ctx context.Context, tx *sql.Tx, email string) (string, error) {
+	var hash string
+	err := tx.QueryRowContext(ctx, `SELECT token_hash FROM invites WHERE email = ? AND accepted_at = 0`, email).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	i, err := s.findInvite(ctx, tx, hash)
+	switch {
+	case errors.Is(err, errInviteLink):
+		return "", nil
+	case err == nil && i.role.ID == core.RoleOwner:
+		return "", errOwnerInvited
+	}
+	return i.role.ID, err
 }
 
 // makePerson adds an account without a password. No password fits it until its person chooses one.
@@ -289,11 +324,18 @@ func (s *Service) giveRole(ctx context.Context, tx *sql.Tx, a *arrival, set prov
 	return err
 }
 
+// onlyThere tells that somebody has no way in but the provider.
+func (p person) onlyThere(set providerSettings) bool {
+	return p.passwordHash == "" || set.Only && p.roleID != core.RoleOwner
+}
+
 // tellArrival writes down what the provider changed here.
 func (s *Service) tellArrival(ctx context.Context, a arrival, p *core.Principal, set providerSettings, who identity) {
 	switch {
 	case a.made:
 		s.store.Record(ctx, p, "user.create", "user", a.id, map[string]any{"name": a.name, "email": a.email, "role": a.roleID, "from": set.title()})
+	case a.isNew && a.onlyThere(set): // they know, and the mail would speak of a password
+		s.noteLink(ctx, p, set, who)
 	case a.isNew:
 		s.linked(ctx, p, set, who)
 	}
@@ -362,11 +404,13 @@ func (s *Service) Welcome(ctx context.Context, kept string, q url.Values) (m cor
 	return m, j.Note, nil
 }
 
-// Provider tells which provider there is, "" for none, and whether everybody in the world can have an account there.
-func (s *Service) Provider(ctx context.Context) (name string, world bool, err error) {
+// Provider tells which provider there is, "" for none, whether everybody in the world can have an account there, and
+// whether an address there says that somebody belongs to its domain today.
+func (s *Service) Provider(ctx context.Context) (name string, world, domains bool, err error) {
 	p, err := s.provider(ctx)
 	if errors.Is(err, errNoProvider) {
-		return "", false, nil
+		return "", false, false, nil
 	}
-	return p.title(), openToWorld(p.Issuer), err
+	world = openToWorld(p.Issuer)
+	return p.title(), world, !world || p.Issuer == google, err
 }

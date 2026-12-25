@@ -45,8 +45,8 @@ var (
 	errProviderOwn  = &core.Error{Status: 403, Code: "only_owner", Message: core.T("Only an owner can change the sign-in provider: it decides who gets in.", "Giriş sağlayıcısını yalnızca bir sahip değiştirebilir: kimin girebileceğine o karar verir.")}
 	errTrip         = core.Bad("", "trip_expired", core.T("This sign-in took too long or was started in another window. Please start again.", "Bu giriş çok uzun sürdü ya da başka bir pencerede başlatıldı. Lütfen yeniden başlayın."))
 	errStranger     = &core.Error{Status: 403, Code: "no_account", Message: core.T("There is no account here for this person. Ask an administrator of this panel for an invitation.", "Bu kişinin burada bir hesabı yok. Bu panelin bir yöneticisinden davet isteyin.")}
-	errUnverified   = &core.Error{Status: 403, Code: "email_not_verified", Message: core.T("The provider does not confirm that this e-mail address is yours. Sign in with your password once and connect it under “My account”.", "Sağlayıcı bu e-posta adresinin size ait olduğunu doğrulamıyor. Bir kez parolanızla girip “Hesabım” bölümünden bağlayın.")}
-	errOtherAccount = core.Conflict("other_identity", core.T("Your account here is connected with another account at the provider. Sign in with your password and disconnect that one first.", "Buradaki hesabınız sağlayıcıdaki başka bir hesaba bağlı. Parolanızla girip önce onu ayırın."))
+	errUnverified   = &core.Error{Status: 403, Code: "email_not_verified", Message: core.T("The provider does not confirm that this e-mail address is yours. Sign in with your password once and connect it under “My account”. If you have no password here, ask an owner of this panel.", "Sağlayıcı bu e-posta adresinin size ait olduğunu doğrulamıyor. Bir kez parolanızla girip “Hesabım” bölümünden bağlayın. Burada parolanız yoksa bu panelin bir sahibine başvurun.")}
+	errOtherAccount = core.Conflict("other_identity", core.T("Your account here is connected with another account at the provider. Sign in with your password and disconnect that one first. If you have no password here, an administrator can delete the old account.", "Buradaki hesabınız sağlayıcıdaki başka bir hesaba bağlı. Parolanızla girip önce onu ayırın. Burada parolanız yoksa bir yönetici eski hesabı silebilir."))
 	errTakenAccount = core.Conflict("identity_taken", core.T("This account at the provider already belongs to somebody else here.", "Sağlayıcıdaki bu hesap burada başka birine bağlı."))
 	errRefused      = core.Bad("", "provider_refused", core.T("The provider did not let you in, or you stopped there.", "Sağlayıcı girişe izin vermedi ya da orada vazgeçtiniz."))
 
@@ -177,6 +177,10 @@ func (s *Service) putProvider(c *gin.Context) {
 		next.Domains, next.Role, next.Groups, next.Trusted, next.Only = old.Domains, old.Role, old.Groups, old.Trusted, old.Only
 	}
 	in.apply(&next)
+	if err := next.fits(); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	if err := s.storeProvider(ctx, httpx.User(c), old, &next); err != nil {
 		httpx.Fail(c, err)
 		return
@@ -222,8 +226,13 @@ func (s *Service) storeProvider(ctx context.Context, by *core.Principal, old pro
 				return err
 			}
 		}
+		if next == nil || next.Issuer != old.Issuer { // the directory goes with its provider
+			if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, scimKey); err != nil {
+				return err
+			}
+		}
 		if next == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key IN (?, ?)`, providerKey, scimKey)
+			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, providerKey)
 			return err
 		}
 		if next.Only && !old.Only { // whoever is in with a password that no longer counts
@@ -437,9 +446,13 @@ func (s *Service) connect(ctx context.Context, tx *sql.Tx, userID string, who id
 	return err
 }
 
+func (s *Service) noteLink(ctx context.Context, p *core.Principal, set providerSettings, who identity) {
+	s.recordOwn(ctx, p, "auth.provider_linked", map[string]any{"provider": set.title(), "email": who.email})
+}
+
 // linked leaves a trace of a new way into an account and tells the person.
 func (s *Service) linked(ctx context.Context, p *core.Principal, set providerSettings, who identity) {
-	s.recordOwn(ctx, p, "auth.provider_linked", map[string]any{"provider": set.title(), "email": who.email})
+	s.noteLink(ctx, p, set, who)
 	s.tellAccount(ctx, p.UserID, core.T("Your account is connected with a sign-in provider", "Hesabınız bir giriş sağlayıcısına bağlandı"),
 		core.Tf("You can now sign in to Gocker with %s (%s). Your password still works.\n\nIf this was not you, sign in, disconnect it under “My account” and change your password.",
 			"Artık Gocker'a %s (%s) ile girebilirsiniz. Parolanız çalışmaya devam eder.\n\nBunu yapan siz değilseniz giriş yapın, “Hesabım” bölümünden bağlantıyı kesin ve parolanızı değiştirin.", core.Plain(set.title()), core.Plain(who.email)))
@@ -499,6 +512,19 @@ func (s *Service) postLink(c *gin.Context) {
 
 func (s *Service) deleteLink(c *gin.Context) {
 	ctx, u := context.WithoutCancel(c.Request.Context()), httpx.User(c)
+	set, err := s.provider(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	p, err := personByID(ctx, s.store.DB, u.UserID)
+	if err == nil && p.onlyThere(set) {
+		err = errOnlyWay
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	res, err := s.store.DB.ExecContext(ctx, `DELETE FROM user_identities WHERE user_id = ?`, u.UserID)
 	if err := affected(res, err, core.ErrNotFound); err != nil {
 		httpx.Fail(c, err)

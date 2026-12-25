@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -279,7 +280,7 @@ func (s *Service) scimAdd(c *gin.Context) {
 			return nil
 		}
 		if err == nil {
-			res, err := tx.ExecContext(ctx, `UPDATE users SET disabled = 0, closed = 0 WHERE id = ? AND disabled = 1 AND closed = 1`, p.id)
+			res, err := tx.ExecContext(ctx, `UPDATE users SET disabled = 0, closed = 0 WHERE id = ? AND disabled = 1 AND closed = 1 AND role_id <> ?`, p.id, core.RoleOwner)
 			if err != nil {
 				return err
 			}
@@ -290,7 +291,11 @@ func (s *Service) scimAdd(c *gin.Context) {
 		if !errors.Is(err, core.ErrNotFound) {
 			return err
 		}
-		if p, err = s.makePerson(ctx, tx, email, in.name(), in.Locale, set.first()); err != nil || !closed {
+		role, err := s.promised(ctx, tx, email)
+		if err != nil {
+			return err
+		}
+		if p, err = s.makePerson(ctx, tx, email, in.name(), in.Locale, cmp.Or(role, set.first())); err != nil || !closed {
 			return err
 		}
 		p.disabled = true
@@ -313,8 +318,17 @@ func (s *Service) scimAdd(c *gin.Context) {
 func (s *Service) scimPut(c *gin.Context) {
 	var in scimPerson
 	if scimRead(c, &in) {
-		s.scimSwitch(c, in.Active == nil || bool(*in.Active), false)
+		s.scimChange(c, in.Active)
 	}
+}
+
+// scimChange opens or closes an account when a change says so. All others, such as a new phone number, are not kept here.
+func (s *Service) scimChange(c *gin.Context, active *truth) {
+	if active == nil {
+		s.scimGet(c)
+		return
+	}
+	s.scimSwitch(c, bool(*active), false)
 }
 
 // scimPatch reads the one change that counts here: whether the account is open. Entra ID writes it as
@@ -337,18 +351,17 @@ func (s *Service) scimPatch(c *gin.Context) {
 		}
 		if strings.EqualFold(o.Path, "active") {
 			active = new(truth)
-			_ = json.Unmarshal(o.Value, active)
+			if json.Unmarshal(o.Value, active) != nil {
+				scimFail(c, http.StatusBadRequest, "invalidValue", "active has to be true or false.")
+				return
+			}
 		} else if v := (struct {
 			Active *truth `json:"active"`
 		}{}); o.Path == "" && json.Unmarshal(o.Value, &v) == nil && v.Active != nil {
 			active = v.Active
 		}
 	}
-	if active == nil { // a new name or phone number: nothing that is kept here
-		s.scimGet(c)
-		return
-	}
-	s.scimSwitch(c, bool(*active), false)
+	s.scimChange(c, active)
 }
 
 // scimSwitch opens or closes an account. Closing ends every session at once, and keys stop with it.

@@ -61,8 +61,10 @@ func (p *People) Let(m Member) bool {
 			return false
 		case w == AnyAccount:
 			return !m.World
+		case strings.Contains(w, "@"): // an address, also when a group is called like one
+			return w == m.Email || m.Domain != "" && w == "@"+m.Domain
 		}
-		return w == m.Email || m.Domain != "" && w == "@"+m.Domain || slices.Contains(m.Groups, w)
+		return slices.Contains(m.Groups, w)
 	})
 }
 

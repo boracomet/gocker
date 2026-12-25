@@ -45,7 +45,7 @@ type guardView struct {
 }
 
 // Company tells what the panel knows about its sign-in provider.
-type Company func(context.Context) (name string, world bool, err error)
+type Company func(context.Context) (name string, world, domains bool, err error)
 
 func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardView {
 	v := guardView{Password: g.Lock != nil, From: texts(g.From), Both: g.Both, Blocked: texts(g.Blocked), Open: append([]string{}, g.Open...), PerMinute: g.PerMinute}
@@ -60,7 +60,7 @@ func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardVie
 		v.People = append(v.People, g.People.Who...)
 	}
 	ctx := c.Request.Context()
-	if v.Company, v.World, _ = s.company(ctx); v.Company == "" {
+	if v.Company, v.World, _, _ = s.company(ctx); v.Company == "" {
 		return v
 	}
 	names, err := s.st.Domains(ctx, app.ID)
@@ -77,9 +77,9 @@ func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardVie
 	return v
 }
 
-func (s *Service) company(ctx context.Context) (name string, world bool, err error) {
+func (s *Service) company(ctx context.Context) (name string, world, domains bool, err error) {
 	if s.o.Company == nil {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	return s.o.Company(ctx)
 }
@@ -237,7 +237,7 @@ func (s *Service) people(ctx context.Context, app core.App, in []string, old *co
 	case old != nil && old.Key != "" && slices.Equal(old.Who, who):
 		return old, nil
 	}
-	name, world, err := s.company(ctx)
+	name, world, domains, err := s.company(ctx)
 	switch {
 	case err != nil:
 		return nil, err
@@ -245,6 +245,8 @@ func (s *Service) people(ctx context.Context, app core.App, in []string, old *co
 		return nil, core.Conflict("no_provider", core.T("This panel has no sign-in provider yet. An owner sets one up under Settings.", "Bu panelde henüz bir giriş sağlayıcısı yok. Bir sahip onu Ayarlar bölümünden kurabilir."))
 	case world && slices.Contains(who, core.AnyAccount):
 		return nil, core.Bad("people", "everybody", core.Tf("Everybody in the world can have an account at %s. Write who may come in.", "%s hesabını dünyada herkes açabilir. Kimlerin girebileceğini yazın.", name))
+	case !domains && slices.ContainsFunc(who, func(w string) bool { return w[0] == '@' }):
+		return nil, core.Bad("people", "everybody", core.Tf("At %s people keep their account and its address when they leave your company. Write single addresses or a group instead.", "%s hesabı ve adresi, kişi şirketinizden ayrılınca da onda kalır. Bunun yerine adresleri tek tek ya da bir grup yazın.", name))
 	case s.direct(app):
 		return nil, core.Conflict("visitors_elsewhere", core.Tf("Visitors come directly to %s, and the web server there cannot ask for an account. Let them come through the panel's machine first, under Servers.",
 			"Ziyaretçiler doğrudan %s sunucusuna geliyor ve oradaki web sunucusu hesap soramaz. Önce Sunucular bölümünden panelin makinesi üzerinden gelmelerini sağlayın.", s.serverName(app.ServerID)))
