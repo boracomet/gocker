@@ -203,6 +203,7 @@ func TestPublicGitHubWithoutTheProgramGit(t *testing.T) {
 		g.findGit = find
 		b.gh.set(func() { b.gh.override = nil })
 		b.s.gh.pauseUntil("", b.now(), nil)
+		b.exec(`DELETE FROM repo_heads WHERE repo_id=?`, id)
 		var log bytes.Buffer
 		dir := t.TempDir()
 		if c, err := b.s.Checkout(ctx, id, "main", "", dir, &log); err != nil || c.SHA != commits[2] || c.Message != "Fix the door" || read(t, dir, "file.txt") != "three" {
@@ -210,6 +211,10 @@ func TestPublicGitHubWithoutTheProgramGit(t *testing.T) {
 		}
 		if list, _ := os.ReadDir(dir); len(list) != 1 {
 			t.Errorf("%s: the folder holds %v", name, list)
+		}
+		// Noted, so that a push during the download is seen as a change.
+		if known, err := b.s.heads(ctx, id); err != nil || known["main"] != commits[2] {
+			t.Errorf("%s: %v, %v", name, known, err)
 		}
 		// Only the words of the commit are missing when the hour is used up.
 		b.gh.usedUp()
@@ -265,6 +270,16 @@ func TestPublicSubmodulesWithoutTheProgramGit(t *testing.T) {
 	id, dir := b.public("acme/blog"), t.TempDir()
 	if _, err := b.s.Checkout(t.Context(), id, "main", "", dir, nil); err != nil || read(t, dir, "lib", "lib.txt") != "lib" {
 		t.Error(err)
+	}
+	// What a git that broke off has left behind is gone.
+	noFetch := gitThat(t, `*" fetch "*) echo x > "$GIT_WORK_TREE/junk"; exit 1;;`)
+	g.findGit = func() (string, error) { return noFetch, nil }
+	dir = t.TempDir()
+	if _, err := b.s.Checkout(t.Context(), id, "main", "", dir, nil); err != nil {
+		t.Error(err)
+	}
+	if list, _ := os.ReadDir(filepath.Join(dir, "lib")); len(list) != 1 || list[0].Name() != "lib.txt" {
+		t.Errorf("the folder of the submodule holds %v", list)
 	}
 	// Better no new version than one with an empty folder that nobody hears of.
 	b.gh.usedUp()
