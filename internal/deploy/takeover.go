@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -73,8 +74,8 @@ type takeover struct {
 	cancel func()          // ends what is on its way, because a person wants everything back
 	back   bool            // that is so
 
-	keyMu sync.Mutex // held while a key of ours is used in the old panel or taken back
-	tidy  bool       // somebody is at work on taking keys back, under keyMu
+	keyMu sync.Mutex  // held while a key of ours is used in the old panel or taken back
+	tidy  atomic.Bool // somebody is at work on taking keys back
 }
 
 // begin makes the work on the conversion one that a person can end.
@@ -291,9 +292,7 @@ func (r *rollout) adopted() map[string]string {
 
 // resumeTakeover goes on where an earlier run of Gocker ended.
 func (s *Service) resumeTakeover(ctx context.Context) {
-	s.taken.keyMu.Lock()
 	s.tidyKeys(0)
-	s.taken.keyMu.Unlock()
 	st, err := s.takeState(ctx)
 	if err != nil {
 		slog.Error("the conversion of the old panel could not be read", "err", err)

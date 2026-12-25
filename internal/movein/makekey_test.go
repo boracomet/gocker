@@ -316,15 +316,15 @@ func TestTakeBackCoolify(t *testing.T) {
 		done   bool
 		on     bool // afterwards; it is on before
 	}{
-		"killed after the command":            {Trace{Closed: true, At: now}, true, false, true, false},
-		"killed while the key was used":       {Trace{Closed: true, Opened: true, At: now}, true, false, true, false},
-		"killed before the command got there": {Trace{Closed: true, At: now}, false, false, false, true},
-		"it never got there":                  {Trace{Closed: true, At: now - 600}, false, false, true, true},
-		"the key is cleared away":             {Trace{Closed: true, Opened: true, At: now - 9000}, false, false, true, false},
+		"killed after the command":             {Trace{Closed: true, At: now}, true, false, true, false},
+		"killed while the key was used":        {Trace{Closed: true, Opened: true, At: now}, true, false, true, false},
+		"killed before the command got there":  {Trace{Closed: true, At: now}, false, false, false, true},
+		"it never got there":                   {Trace{Closed: true, At: now - 600}, false, false, true, true},
+		"the key is cleared away":              {Trace{Closed: true, Opened: true, At: now - 9000}, false, false, true, false},
 		"the clock was wrong when it was made": {Trace{Closed: true, At: now + 86400}, false, false, true, true},
-		"nobody can tell after a day":         {Trace{Closed: true, At: now - 86400}, false, false, true, false},
-		"somebody needs it now":               {Trace{Closed: true, Opened: true, At: now - 600}, true, true, true, true},
-		"it was on before":                    {Trace{At: now}, true, false, true, true},
+		"nobody can tell after a day":          {Trace{Closed: true, At: now - 86400}, false, false, true, false},
+		"somebody needs it now":                {Trace{Closed: true, Opened: true, At: now - 600}, true, true, true, true},
+		"it was on before":                     {Trace{At: now}, true, false, true, true},
 	} {
 		c := &coolifyBox{on: true, needed: x.needed}
 		s, f := c.server(t)

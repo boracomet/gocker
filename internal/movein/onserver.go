@@ -297,6 +297,7 @@ func hold(i Item, neighbors []core.Neighbor, services []core.NeighborService) Ho
 	h := Holding{Item: i, told: i, near: neighbors, apps: services}
 	h.Notes, h.Env, h.Volumes, h.Files = slices.Clone(i.Notes), slices.Clone(i.Env), slices.Clone(i.Volumes), slices.Clone(i.Files)
 	h.Domains = slices.Clone(i.Domains)
+	h.forget(noteProject) // on the same machine its storage comes along, and from another one it cannot come at all
 	if i.Server != "" {
 		h.Blocked = core.Tf("It runs on another machine, “%s”. Only apps on this machine can be taken over.",
 			"Başka bir makinede çalışıyor: “%s”. Yalnızca bu makinedeki uygulamalar devralınabilir.", i.Server)

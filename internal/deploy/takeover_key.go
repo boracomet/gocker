@@ -34,7 +34,7 @@ func (s *Service) noteKey(ctx context.Context, panel string, t movein.Trace) err
 	if all[panel] = t; t.Mark == "" {
 		delete(all, panel)
 	}
-	return s.st.SetSetting(ctx, settingTakeKeys, all)
+	return s.st.KeepSetting(ctx, settingTakeKeys, all) // the old panel is changed right after this
 }
 
 // takeBackKey tells whether nothing of our keys is left in a panel. It needs keyMu.
@@ -73,12 +73,12 @@ func (s *Service) dropKey(ctx context.Context, n neighborhood, panel string) {
 	}
 }
 
-// tidyKeys takes back what earlier keys left in old panels, until it worked once. It needs keyMu.
+// tidyKeys takes back what earlier keys left in old panels, until it worked once.
 func (s *Service) tidyKeys(wait time.Duration) {
-	if keys, err := s.keysThere(s.base); s.taken.tidy || (err == nil && len(keys) == 0) {
+	if keys, err := s.keysThere(s.base); (err == nil && len(keys) == 0) || !s.taken.tidy.CompareAndSwap(false, true) {
 		return
 	}
-	s.taken.tidy = s.spawn(func() {
+	s.spawn(func() {
 		for {
 			select {
 			case <-s.base.Done():
@@ -95,14 +95,17 @@ func (s *Service) tidyKeys(wait time.Duration) {
 
 // tidyOnce tells whether nothing is left to do.
 func (s *Service) tidyOnce() bool {
-	s.taken.keyMu.Lock() // whoever reads the old panel right now needs the key
+	if !s.taken.keyMu.TryLock() { // whoever reads the old panel right now needs the key
+		return false
+	}
 	defer s.taken.keyMu.Unlock()
 	left, err := s.takeBackKeys(s.base)
 	if err != nil {
 		slog.Warn("a key in the old panel could not be taken back yet", "err", err)
 	}
-	s.taken.tidy = left || err != nil
-	return !s.taken.tidy
+	left = left || err != nil
+	s.taken.tidy.Store(left)
+	return !left
 }
 
 // takeBackKeys goes through all panels and tells whether something is left. It needs keyMu.

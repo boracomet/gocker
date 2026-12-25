@@ -81,7 +81,8 @@ func TakeBack(ctx context.Context, e Engine, f Found, t Trace) (done bool, err e
 	} else {
 		gone, err = dokployBack(ctx, e, f, t)
 	}
-	return err == nil && (gone > 0 || t.Opened || time.Now().Unix() > t.At+settled), err
+	past := time.Now().Unix() - t.At // below 0 when the clock was wrong before the machine started again
+	return err == nil && (gone > 0 || t.Opened || max(past, -past) > settled), err
 }
 
 const keyLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

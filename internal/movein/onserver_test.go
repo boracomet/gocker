@@ -435,3 +435,10 @@ func TestSettled(t *testing.T) {
 		same(t, in, p.settled(in), want)
 	}
 }
+
+func TestAProjectOnAnotherMachineIsNotToldToCopy(t *testing.T) {
+	i := Item{Kind: KindCompose, Host: "shop", Server: "second", Notes: []core.Text{noteProject}}
+	if h := hold(i, nil, nil); h.Blocked.IsZero() || len(h.Notes) > 0 || len(i.Notes) != 1 {
+		t.Errorf("blocked %v, notes %+v", h.Blocked.EN, h.Notes)
+	}
+}

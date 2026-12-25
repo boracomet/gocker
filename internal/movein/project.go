@@ -71,7 +71,6 @@ func (h *Holding) project(live []core.Neighbor) {
 			h.forget(noteMade)
 		}
 	}
-	h.forget(noteProject) // on the same machine its storage comes along
 	p.reaches(live)
 }
 

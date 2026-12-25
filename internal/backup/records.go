@@ -139,7 +139,7 @@ func (s *Service) settle(ctx context.Context, r *record) error {
 	if err != nil {
 		return err
 	}
-	return s.st.Durably(ctx, `UPDATE backups SET size=?, sha256=?, status=?, error=?, finished_at=? WHERE id=? AND status='running'`,
+	return s.durably(ctx, `UPDATE backups SET size=?, sha256=?, status=?, error=?, finished_at=? WHERE id=? AND status='running'`,
 		r.Size, r.SHA256, r.Status, text, s.now().UnixMilli(), r.ID)
 }
 
@@ -194,6 +194,11 @@ func (s *Service) full(ctx context.Context, kind, appID string) error {
 		return errTooMany
 	}
 	return nil
+}
+
+// durably is for a note after which files are deleted or overwritten because of what it says.
+func (s *Service) durably(ctx context.Context, query string, args ...any) error {
+	return s.st.Durably(ctx, query, args...)
 }
 
 // fileName tells a person who finds the file later what it is.

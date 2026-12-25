@@ -132,7 +132,7 @@ func TestTheOldPanelIsLeftAsItWas(t *testing.T) {
 	if _, err := c.readOld(context.Background(), takeBody{Panel: movein.Coolify}); err == nil || asked == 0 {
 		t.Fatalf("the panel was asked %d times: %v", asked, err)
 	}
-	if !town.clean() || len(c.written()) != 0 || c.taken.tidy {
+	if !town.clean() || len(c.written()) != 0 || c.taken.tidy.Load() {
 		t.Errorf("something is left: %+v", c.written())
 	}
 }
@@ -146,16 +146,12 @@ func TestAKeyIsTakenBackAfterARestart(t *testing.T) {
 	town.deaf = 3 // after a power cut the old panel needs a while, too
 	again := c.restart()
 	c.until("the switch to be off again", func() bool { return town.clean() && len(c.written()) == 0 })
-	c.until("the work to end", func() bool {
-		again.taken.keyMu.Lock()
-		defer again.taken.keyMu.Unlock()
-		return !again.taken.tidy
-	})
+	c.until("the work to end", func() bool { return !again.taken.tidy.Load() })
 }
 
 func TestNothingRunsWithoutAKeyToTakeBack(t *testing.T) {
 	c, town := newCoolifyTown(t, http.NotFound)
-	if again := c.restart(); again.taken.tidy || town.looked > 0 {
+	if again := c.restart(); again.taken.tidy.Load() || town.looked > 0 {
 		t.Error("it looks for something that is not there")
 	}
 }
@@ -236,20 +232,28 @@ func TestWhatHasToBeTakenBackIsOnTheDisk(t *testing.T) {
 	}
 }
 
-// Somebody reads the old panel for minutes while Gocker is asked to stop.
-func TestTakingBackDoesNotHoldUpTheEnd(t *testing.T) {
+// Reading the old panel can take minutes. Neither the start of Gocker nor its end waits for that.
+func TestTakingBackDoesNotWaitForAReading(t *testing.T) {
 	c, town := newCoolifyTown(t, http.NotFound)
 	c.killed(town)
 	c.taken.keyMu.Lock()
-	defer c.taken.keyMu.Unlock()
-	c.tidyKeys(0)
-	time.Sleep(20 * time.Millisecond) // it has begun by now, or the test proves nothing
-	c.shutdown()
-	ended := make(chan struct{})
-	go func() { c.wg.Wait(); close(ended) }()
+	ended := make(chan bool)
+	go func() {
+		c.resumeTakeover(context.Background())
+		left := !c.tidyOnce()
+		c.shutdown()
+		c.wg.Wait()
+		ended <- left
+	}()
 	select {
-	case <-ended:
+	case left := <-ended:
+		c.taken.keyMu.Unlock()
+		if !left || town.clean() {
+			t.Error("the key was taken away from a reading")
+		}
 	case <-time.After(5 * time.Second):
+		c.taken.keyMu.Unlock()
+		<-ended
 		t.Error("it waits for the reading")
 	}
 }
