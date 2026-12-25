@@ -87,8 +87,8 @@ var more = []Template{
 			"Betiklerinizden ve programlarınızdan telefonunuza ileti gönderir. Hesabı olmayan kimse okuyamaz ve gönderemez. Alan adını sonradan eklerseniz adresini NTFY_BASE_URL değişkenine yazın. iPhone'lar iletileri hemen ancak NTFY_UPSTREAM_BASE_URL değişkenine https://ntfy.sh yazarsanız gösterir; o hizmet o zaman bir ileti olduğunu öğrenir."),
 		Fields: []Field{address("http://localhost", "NTFY_BASE_URL"), adminPassword()},
 		Image:  "binwiederhier/ntfy:v2", Port: 80, HealthPath: "/v1/health",
-		// The first account can only be made with its own command, which refuses when there is one already.
-		Command: `ntfy user add --role=admin admin || ntfy user change-role admin admin && exec ntfy serve`,
+		// The first account can only be made with its own command, which refuses when there is one already, or no file yet.
+		Command: `touch /var/lib/ntfy/user.db && ntfy user add --role=admin admin || ntfy user change-role admin admin && exec ntfy serve`,
 		Env: []core.EnvVar{
 			plain("NTFY_BASE_URL", "{{address}}"), secret("NTFY_PASSWORD", "{{adminPassword}}"), plain("NTFY_BEHIND_PROXY", "true"),
 			plain("NTFY_AUTH_FILE", "/var/lib/ntfy/user.db"), plain("NTFY_AUTH_DEFAULT_ACCESS", "deny-all"), plain("NTFY_ENABLE_LOGIN", "true"),

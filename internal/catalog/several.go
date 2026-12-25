@@ -36,19 +36,19 @@ func signIn(user, password string) []Connection {
 // Databases in here look themselves whether they are ready, so that the app does not start before. They are asked at
 // 127.0.0.1, where they do not answer yet while they still prepare their files.
 
-func postgresPart(name string) string {
+func postgresPart(user, database string) string {
 	return `
   db:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ` + name + `
-      POSTGRES_USER: ` + name + `
+      POSTGRES_DB: ` + database + `
+      POSTGRES_USER: ` + user + `
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - database:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ` + name + ` -d ` + name + `"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ` + user + ` -d ` + database + `"]
       interval: 10s
       timeout: 5s
       retries: 60
@@ -178,7 +178,7 @@ volumes:
     environment:
       DATABASE_URL: postgresql://umami:${DB_PASSWORD}@db:5432/umami
       APP_SECRET: ${APP_SECRET}
-` + postgresPart("umami") + `
+` + postgresPart("umami", "umami") + `
 volumes:
   database:
 `,
@@ -286,7 +286,7 @@ volumes:
     restart: unless-stopped
     volumes:
       - redis:/data
-` + postgresPart("paperless") + `
+` + postgresPart("paperless", "paperless") + `
 volumes:
   data:
   media:
@@ -329,7 +329,8 @@ volumes:
 		Description: core.T(
 			"Runs a business: customers, offers, invoices, stock, a shop and more, each switched on when you need it. The first visitor chooses the master password and creates the company, so open it right away.",
 			"Bir işletmeyi yönetir: müşteriler, teklifler, faturalar, stok, mağaza ve daha fazlası; her birini gerektiğinde açarsınız. İlk giren kişi ana şifreyi belirler ve şirketi oluşturur, bu yüzden hemen açın."),
-		Fields:  []Field{insidePassword()},
+		Fields: []Field{insidePassword()},
+		// It makes its database itself. An empty one called like its user counts as a broken one.
 		Service: "odoo", Port: 8069, StartTime: slowStart,
 		Env: []core.EnvVar{secret("DB_PASSWORD", "{{dbPassword}}")},
 		Compose: `services:
@@ -346,7 +347,7 @@ volumes:
     volumes:
       - data:/var/lib/odoo
       - addons:/mnt/extra-addons
-` + postgresPart("odoo") + `
+` + postgresPart("odoo", "postgres") + `
 volumes:
   data:
   addons:
@@ -427,7 +428,7 @@ volumes:
     volumes:
       - content:/wiki/data/content
       - repo:/wiki/data/repo
-` + postgresPart("wiki") + `
+` + postgresPart("wiki", "wiki") + `
 volumes:
   content:
   repo:
@@ -466,7 +467,7 @@ volumes:
       LISTMONK_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
     volumes:
       - uploads:/listmonk/uploads
-` + postgresPart("listmonk") + `
+` + postgresPart("listmonk", "listmonk") + `
 volumes:
   uploads:
   database:
