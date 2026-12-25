@@ -13,7 +13,10 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const infomaniakName = "Infomaniak"
+const (
+	infomaniakName   = "Infomaniak"
+	infomaniakNoZone = "zone_does_not_exists" // object_not_found is what they say when we may not see something
+)
 
 var infomaniakKind = &kind{
 	ID:   "infomaniak",
@@ -73,11 +76,13 @@ func infomaniakWords(_ int, body []byte) (string, string) {
 	return no.Error.Code, strings.Join(said, " ")
 }
 
-func infomaniakMeans(status int, code, _ string) *core.Error {
+func infomaniakMeans(status int, code, said string) *core.Error {
 	switch {
 	case status == http.StatusTooManyRequests:
 		return core.Unavailable("company_away", core.T("Infomaniak allows only 60 requests per minute. Please wait a minute and try again.", "Infomaniak dakikada yalnızca 60 isteğe izin veriyor. Lütfen bir dakika bekleyip yeniden deneyin."))
-	case code == "zone_does_not_exists":
+	case strings.HasPrefix(code, "cannot_"): // comes with 500, but the company is not away
+		return errRefused(infomaniakName, said)
+	case code == infomaniakNoZone:
 		return core.Conflict("company_refused", core.T("Infomaniak does not keep the DNS of this domain. Add a DNS zone for it there first.", "Bu alan adının DNS'i Infomaniak'ta tutulmuyor. Önce orada onun için bir DNS bölgesi ekleyin."))
 	case code == "dns_record_mutual_exclusion":
 		return core.Conflict("company_refused", core.T("Another record under this name stands in the way. Delete it at Infomaniak and try again.", "Bu ad altındaki başka bir kayıt buna engel oluyor. Onu Infomaniak'ta silip yeniden deneyin."))
@@ -85,7 +90,7 @@ func infomaniakMeans(status int, code, _ string) *core.Error {
 	return nil
 }
 
-func infomaniakZone(zone string) string { return "/2/zones/" + url.PathEscape(zone) + "/records" }
+func infomaniakZone(zone string) string { return "/2/zones/" + url.PathEscape(zone) }
 
 // ask sends a request about one domain. Infomaniak also answers 401 when the key is right but lacks a right.
 func (b *infomaniakBook) ask(ctx context.Context, method, path string, q url.Values, in, out any) error {
@@ -102,22 +107,27 @@ func (b *infomaniakBook) try(ctx context.Context) error {
 			Name string `json:"name"`
 		} `json:"data"`
 	}
-	one := url.Values{"page": {"1"}, "per_page": {"1"}}
-	if err := b.wire.do(ctx, http.MethodGet, "/2/domains/domains", one, nil, &some); err != nil || len(some.Data) == 0 {
-		return err
-	}
-	path := infomaniakZone(some.Data[0].Name)
-	if err := b.ask(ctx, http.MethodGet, path, one, nil, nil); err != nil {
-		if refused(err).Status == http.StatusNotFound { // a domain whose DNS is somewhere else
-			return nil
+	err := b.wire.do(ctx, http.MethodGet, "/2/domains/domains", url.Values{"page": {"1"}, "per_page": {"5"}}, nil, &some)
+	for _, d := range some.Data { // the first ones may belong to a colleague
+		err = b.may(ctx, d.Name)
+		if no := refused(err).Status; no != http.StatusUnauthorized && no != http.StatusForbidden {
+			return err
 		}
+	}
+	return err
+}
+
+// may tells whether the key may change the DNS of a domain. No answer of the company says that. So we ask for a change
+// that cannot happen, of a record that does not exist to a TTL that is not allowed, and only look whether the key is
+// what they mind.
+func (b *infomaniakBook) may(ctx context.Context, zone string) error {
+	path := infomaniakZone(zone)
+	if err := b.ask(ctx, http.MethodGet, path, nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
 		return err
 	}
-	// No answer tells what a key may do. So we ask for a change that cannot happen, of a record that does not exist to a
-	// TTL that is not allowed, and only look whether the key is what they mind.
-	err := b.ask(ctx, http.MethodPut, path+"/0", nil, map[string]int{"ttl": 1}, nil)
-	switch refused(err).Status {
-	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError:
+	err := b.ask(ctx, http.MethodPut, path+"/records/0", nil, map[string]int{"ttl": 1}, nil)
+	no := refused(err)
+	if slices.Contains([]int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity}, no.Status) || no.Code == "cannot_update_object" {
 		return nil
 	}
 	return err
@@ -145,55 +155,48 @@ func (b *infomaniakBook) zones(ctx context.Context) ([]string, error) {
 	}
 }
 
+// lines reads a domain in one piece. In pages, a record would slip through when somebody deletes one before it.
 func (b *infomaniakBook) lines(ctx context.Context, zone string) ([]infomaniakLine, error) {
-	var all []infomaniakLine
-	for page := 1; ; page++ {
-		var some struct {
-			Pages int              `json:"pages"`
-			Data  []infomaniakLine `json:"data"`
-		}
-		q := url.Values{"page": {strconv.Itoa(page)}, "per_page": {"100"}, "order_by": {"id"}}
-		if err := b.ask(ctx, http.MethodGet, infomaniakZone(zone), q, nil, &some); err != nil {
-			return nil, err
-		}
-		for _, l := range some.Data {
-			l.zone = zone
-			all = append(all, l)
-		}
-		if page >= some.Pages || len(some.Data) == 0 {
-			return all, nil
-		}
+	var z struct {
+		Data struct {
+			Records []infomaniakLine `json:"records"`
+		} `json:"data"`
 	}
+	if err := b.ask(ctx, http.MethodGet, infomaniakZone(zone), url.Values{"with": {"records"}}, nil, &z); err != nil {
+		return nil, err
+	}
+	all := z.Data.Records
+	if all == nil { // they did not send what we asked for, which is not the same as none
+		return nil, errAway(infomaniakName)
+	}
+	for i := range all {
+		all[i].zone = zone
+	}
+	return all, nil
 }
 
 // look reads a domain and, where it hands the name over to a domain inside of it, that one too. home is the domain in
-// which a record for the name counts, "" when that is not at Infomaniak.
+// which a record for the name counts. When that is not at Infomaniak, it returns what it read and an error with
+// infomaniakNoZone.
 func (b *infomaniakBook) look(ctx context.Context, zone, name string) (home string, all []infomaniakLine, err error) {
 	name = strings.ToLower(name)
-	for {
+	for home != zone {
 		some, err := b.lines(ctx, zone)
+		if no := refused(err); no.Code == infomaniakNoZone && home != "" {
+			err = errInfomaniakElsewhere(name).With(&no)
+		}
 		if err != nil {
-			switch refused(err).Status {
-			case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-				if home != "" {
-					return "", all, nil
-				}
-			}
-			return "", nil, err
+			return "", all, err
 		}
 		all, home = append(all, some...), zone
-		inner := ""
 		for _, l := range some {
-			at := full(zone, l.Source)
-			if l.Type == "NS" && at != zone && (name == at || strings.HasSuffix(name, "."+at)) && (inner == "" || len(at) < len(inner)) {
-				inner = at
+			at := full(home, l.Source)
+			if l.Type == "NS" && at != home && (name == at || strings.HasSuffix(name, "."+at)) && (zone == home || len(at) < len(zone)) {
+				zone = at
 			}
 		}
-		if inner == "" {
-			return home, all, nil
-		}
-		zone = inner
 	}
+	return home, all, nil
 }
 
 func (l infomaniakLine) record() record {
@@ -216,9 +219,6 @@ func (b *infomaniakBook) records(ctx context.Context, zone, name string) ([]reco
 	if err != nil {
 		return nil, err
 	}
-	if home == "" {
-		return nil, errInfomaniakElsewhere(name)
-	}
 	var out []record
 	for _, l := range all {
 		r := l.record()
@@ -234,9 +234,6 @@ func (b *infomaniakBook) add(ctx context.Context, zone string, r record) error {
 	if err != nil {
 		return err
 	}
-	if home == "" {
-		return errInfomaniakElsewhere(r.Name)
-	}
 	there := func(l infomaniakLine) bool { return l.zone == home && l.record().same(r) }
 	if slices.ContainsFunc(all, there) {
 		return nil
@@ -247,7 +244,7 @@ func (b *infomaniakBook) add(ctx context.Context, zone string, r record) error {
 		TTL    int    `json:"ttl"`
 		Target string `json:"target"`
 	}{under(home, strings.ToLower(r.Name), ""), r.Type, min(max(r.TTL, 60), 86400), r.Value}
-	err = b.ask(ctx, http.MethodPost, infomaniakZone(home), nil, in, nil)
+	err = b.ask(ctx, http.MethodPost, infomaniakZone(home)+"/records", nil, in, nil)
 	if refused(err).Code == "dns_record_already_exists" { // somebody was faster; it is only right when it is this one
 		if all, e := b.lines(ctx, home); e == nil && slices.ContainsFunc(all, there) {
 			return nil
@@ -259,10 +256,7 @@ func (b *infomaniakBook) add(ctx context.Context, zone string, r record) error {
 // drop looks for the record anew each time: a number may stand for something else by now, when somebody changed it.
 func (b *infomaniakBook) drop(ctx context.Context, zone string, r record) error {
 	_, all, err := b.look(ctx, zone, r.Name)
-	if refused(err).Status == http.StatusNotFound {
-		return nil
-	}
-	if err != nil {
+	if err != nil && refused(err).Code != infomaniakNoZone {
 		return err
 	}
 	for _, l := range slices.Backward(all) { // the domain that counts comes last
@@ -272,7 +266,7 @@ func (b *infomaniakBook) drop(ctx context.Context, zone string, r record) error 
 		var done struct {
 			Data any `json:"data"`
 		}
-		err := b.ask(ctx, http.MethodDelete, infomaniakZone(l.zone)+"/"+strconv.FormatInt(l.ID, 10), nil, struct{}{}, &done)
+		err := b.ask(ctx, http.MethodDelete, infomaniakZone(l.zone)+"/records/"+strconv.FormatInt(l.ID, 10), nil, struct{}{}, &done)
 		if refused(err).Status == http.StatusNotFound {
 			return nil
 		}

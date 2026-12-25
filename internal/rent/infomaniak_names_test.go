@@ -23,6 +23,8 @@ type infomaniakReplica struct {
 	names  []string                    // domains the user may see
 	zones  map[string][]map[string]any // some are inside of others
 	quotes bool                        // texts come back in quotation marks
+	closed map[string]int              // domains the user sees but may not change, and how their DNS says so: 401, 403 or 404
+	after  func()                      // what somebody else does right after the records were read
 	sent   []string                    // what was asked with other methods than GET
 }
 
@@ -57,6 +59,7 @@ func (r *infomaniakReplica) lines(zone string) (out []string) {
 var (
 	infomaniakSource = regexp.MustCompile(`^([A-Za-z0-9_*][A-Za-z0-9_*-]{0,62}(\.[A-Za-z0-9_*][A-Za-z0-9_*-]{0,62})*|\.)$`)
 	infomaniakPath   = regexp.MustCompile(`^/2/zones/([^/]+)/records(?:/(\d+))?$`)
+	infomaniakShow   = regexp.MustCompile(`^/2/zones/([^/]+)()$`)
 )
 
 func (r *infomaniakReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
@@ -108,12 +111,20 @@ func (r *infomaniakReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		paged(all)
 		return
 	}
-	m := infomaniakPath.FindStringSubmatch(q.URL.Path)
+	path := infomaniakPath
+	if q.Method == http.MethodGet {
+		path = infomaniakShow
+	}
+	m := path.FindStringSubmatch(q.URL.Path)
 	if m == nil {
 		no(404, "object_not_found", "Object not found")
 		return
 	}
 	zone := m[1]
+	if status := r.closed[zone]; status != 0 {
+		no(status, map[int]string{401: "not_authorized", 403: "forbidden", 404: "object_not_found"}[status], "Not for you")
+		return
+	}
 	all, ok := r.zones[zone]
 	if !ok {
 		no(404, "zone_does_not_exists", "Zone does not exist")
@@ -122,7 +133,7 @@ func (r *infomaniakReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	id, _ := strconv.Atoi(m[2])
 	at := slices.IndexFunc(all, func(l map[string]any) bool { return l["id"] == id })
 	switch {
-	case q.Method == http.MethodGet && m[2] == "":
+	case q.Method == http.MethodGet:
 		out := []map[string]any{}
 		for _, l := range all {
 			l := map[string]any{"id": l["id"], "source": l["source"], "type": l["type"], "target": l["target"], "ttl": l["ttl"]}
@@ -131,7 +142,14 @@ func (r *infomaniakReplica) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 			}
 			out = append(out, l)
 		}
-		paged(out)
+		data := map[string]any{"id": 1, "fqdn": zone, "nameservers": []string{"ns11.infomaniak.ch", "ns12.infomaniak.ch"}}
+		if q.FormValue("with") == "records" {
+			data["records"] = out
+		}
+		say(200, map[string]any{"result": "success", "data": data})
+		if r.after != nil {
+			r.after()
+		}
 	case q.Method == http.MethodPost && m[2] == "":
 		source := "."
 		if in.Source != nil {
@@ -206,9 +224,74 @@ func TestInfomaniakTry(t *testing.T) {
 	if err := b.try(t.Context()); err != nil {
 		t.Errorf("a domain whose DNS is elsewhere: %v", err)
 	}
+	r.read = true
+	if err := b.try(t.Context()); infomaniakCode(err) != "key_rights" {
+		t.Errorf("a key that may only read, and a domain whose DNS is elsewhere: %v", err)
+	}
+	r.read = false
+	for _, status := range []int{401, 403} {
+		r.closed = map[string]int{"example.com": status}
+		if err := b.try(t.Context()); err != nil {
+			t.Errorf("the first of two domains belongs to a colleague, %d: %v", status, err)
+		}
+	}
+	r.closed["example.org"] = 403
+	if err := b.try(t.Context()); infomaniakCode(err) != "key_rights" {
+		t.Errorf("no domain may be changed: %v", err)
+	}
 	r.names = nil
 	if err := b.try(t.Context()); err != nil {
 		t.Errorf("an account without domains: %v", err)
+	}
+}
+
+// When the company fails while the rights are looked at, nobody knows them.
+func TestInfomaniakTryBreaksOff(t *testing.T) {
+	for code, want := range map[string]string{"": "company_away", "cannot_update_object": ""} {
+		b, _ := infomaniakTrial(newInfomaniak).open(t, key{"token": "good-token"}, func(h http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if q.Method == http.MethodGet {
+					h.ServeHTTP(w, q)
+					return
+				}
+				w.WriteHeader(500)
+				w.Write([]byte(`{"result":"error","error":{"code":"` + code + `","description":"Something wrong"}}`))
+			})
+		})
+		if err := b.try(t.Context()); infomaniakCode(err) != want {
+			t.Errorf("%q: %v", code, err)
+		}
+		if err := b.add(t.Context(), "example.com", record{Type: "A", Name: "app.example.com", Value: "198.51.100.7", TTL: 300}); code != "" && (infomaniakCode(err) != "company_refused" || !strings.Contains(err.Error(), "Something wrong")) {
+			t.Errorf("their reason is lost: %v", err)
+		}
+	}
+}
+
+// Our record must not slip through while somebody else deletes one, and it is not gone because we may not see it now.
+func TestInfomaniakDropsForSure(t *testing.T) {
+	b, r := infomaniakOpen(t)
+	ctx := t.Context()
+	for i := range 97 {
+		r.put("example.com", "n"+strconv.Itoa(i), "A", "203.0.113.1")
+	}
+	mine := record{Type: "TXT", Name: "_acme-challenge.example.com", Value: "Kx3-9_aZ", TTL: 60}
+	if err := b.add(ctx, "example.com", mine); err != nil {
+		t.Fatal(err)
+	}
+	there := func() bool { return slices.Contains(r.lines("example.com"), mine.Name+" TXT "+mine.Value) }
+	for _, status := range []int{401, 403, 404} {
+		r.closed = map[string]int{"example.com": status}
+		if err := b.drop(ctx, "example.com", mine); err == nil || !there() {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+	r.closed = nil
+	r.after = func() {
+		r.after = nil
+		r.zones["example.com"] = slices.Delete(slices.Clone(r.zones["example.com"]), 0, 1)
+	}
+	if err := b.drop(ctx, "example.com", mine); err != nil || there() {
+		t.Errorf("it stays for ever: %v", err)
 	}
 }
 
@@ -221,17 +304,23 @@ func TestInfomaniakTooManyRequests(t *testing.T) {
 	}
 }
 
+// An answer without the records must not look like an empty domain: a record of ours would be forgotten.
+func TestInfomaniakAnswerWithoutRecords(t *testing.T) {
+	b, _ := infomaniakTrial(newInfomaniak).open(t, key{"token": "good-token"}, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{"result":"success","data":{"id":1}}`)) })
+	})
+	if err := b.drop(t.Context(), "example.com", record{Type: "A", Name: "app.example.com", Value: "198.51.100.7"}); infomaniakCode(err) != "company_away" {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestInfomaniakManyPages(t *testing.T) {
 	b, r := infomaniakOpen(t)
 	for i := range 230 {
 		r.names = append(r.names, "d"+strconv.Itoa(i)+".example")
-		r.put("example.com", "n"+strconv.Itoa(i), "A", "203.0.113.1")
 	}
 	if all, err := b.zones(t.Context()); err != nil || len(all) != 232 || all[231] != "d229.example" {
 		t.Errorf("%d %v", len(all), err)
-	}
-	if got, err := b.records(t.Context(), "example.com", "n229.example.com"); err != nil || len(got) != 1 {
-		t.Errorf("%v %v", got, err)
 	}
 }
 
@@ -273,6 +362,10 @@ func TestInfomaniakDomainInADomain(t *testing.T) {
 	}
 	if _, err := b.records(ctx, "example.com", x.Name); infomaniakCode(err) != "company_refused" {
 		t.Errorf("%v", err)
+	}
+	r.closed = map[string]int{"shop.example.com": 403}
+	if err := b.drop(ctx, "example.com", one); infomaniakCode(err) != "key_rights" {
+		t.Errorf("nobody can see whether ours is still in the inner domain: %v", err)
 	}
 	r.put("example.com", "app.away", "A", x.Value)
 	if err := b.drop(ctx, "example.com", x); err != nil {
