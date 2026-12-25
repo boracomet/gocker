@@ -51,7 +51,7 @@ You then choose the apps. Variables, domains and scheduled tasks come along. Eve
 
 ### Let Gocker copy the data
 
-Add the old machine under **Servers** first, then look at its apps. Gocker finds their containers there and copies the data when you press **Copy the data**. Nothing on the old machine is changed or stopped.
+Add the old machine under **Servers** first, then look at its apps. Gocker finds their containers there and copies the data when you press **Copy the data**. Nothing of the old apps is changed or stopped. To read stored files, Gocker starts a small helper container there that can only read, and removes it right after.
 
 | What is stored there | How it comes |
 |---|---|
