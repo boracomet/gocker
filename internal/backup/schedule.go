@@ -3,6 +3,8 @@ package backup
 import (
 	"cmp"
 	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -14,15 +16,19 @@ const (
 	settingLastRun  = "backup.last"
 
 	maxKeep = 60
+
+	moreLooks = 3 // so many hours later an app is tried again whose server did not answer
 )
 
 // schedule says what is copied every day by itself.
 type schedule struct {
 	Panel bool     `json:"panel"`
 	Apps  []string `json:"apps"`
-	Hour  int      `json:"hour"` // of the local time
-	Keep  int      `json:"keep"` // newest backups per target that were made by itself
-	Try   bool     `json:"try"`  // open the newest one now and then
+	All   bool     `json:"all"`            // every other app with stored data too, also one that is added later
+	Skip  []string `json:"skip,omitempty"` // but not these
+	Hour  int      `json:"hour"`           // of the local time
+	Keep  int      `json:"keep"`           // newest backups per target that were made by itself
+	Try   bool     `json:"try"`            // open the newest one now and then
 }
 
 // savedSchedule remembers when it was set: turning it on at noon must not stop an app at noon because
@@ -41,13 +47,36 @@ func (s *Service) schedule(ctx context.Context) (savedSchedule, error) {
 	return v, err
 }
 
-func (p schedule) empty() bool { return !p.Panel && len(p.Apps) == 0 }
+func (p schedule) empty() bool { return !p.Panel && !p.All && len(p.Apps) == 0 }
+
+// chosen are the apps that are copied. stored are those that may hold data.
+func (p schedule) chosen(stored []core.App) []string {
+	out := slices.Clone(p.Apps)
+	for _, a := range stored {
+		// The data of a copy for a change request is thrown away with it.
+		if p.All && a.Preview.Of == "" && !slices.Contains(p.Skip, a.ID) && !slices.Contains(out, a.ID) {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
 
 // lastRun is what the schedule did last.
 type lastRun struct {
 	At   int64    `json:"at"`             // when it ran
 	Slot int64    `json:"slot"`           // the planned time that is dealt with
 	Open []string `json:"open,omitempty"` // apps that still wait for their turn, and kindPanel
+
+	Later []string       `json:"later,omitempty"` // to be tried again when the schedule is looked at next
+	Tries map[string]int `json:"tries,omitempty"` // how often that was done
+}
+
+func (l *lastRun) again(target string) {
+	if l.Tries == nil {
+		l.Tries = map[string]int{}
+	}
+	l.Tries[target]++
+	l.Later = append(l.Later, target)
 }
 
 type decision int
@@ -106,17 +135,27 @@ func (s *Service) tick(ctx context.Context) {
 	}
 	now := s.now()
 	slot, what := decide(now, plan.Hour, plan.Since, last)
+	if what == wait && len(last.Open)+len(last.Later) == 0 {
+		return
+	}
+	stored, err := s.storing(ctx)
+	if err != nil {
+		logIf("apps not read", err)
+		return
+	}
+	apps := plan.chosen(stored)
 	switch {
 	case what == run:
-		last.Open = slices.Clone(plan.Apps)
+		last = lastRun{At: now.UnixMilli(), Slot: slot.UnixMilli(), Open: slices.Clone(apps)}
+		s.lookAtRest(ctx, stored, apps)
 		if plan.Panel { // last, so the list inside it knows the other backups of this night
 			last.Open = append(last.Open, kindPanel)
 		}
-		last.At, last.Slot = now.UnixMilli(), slot.UnixMilli()
 	case what == skip:
 		last.Slot = slot.UnixMilli()
 		logIf("schedule not saved", s.st.SetSetting(ctx, settingLastRun, last))
 	}
+	last.Open, last.Later = append(last.Later, last.Open...), nil
 	if len(last.Open) == 0 || s.take(ctx) != nil {
 		return
 	}
@@ -124,32 +163,148 @@ func (s *Service) tick(ctx context.Context) {
 	for len(last.Open) > 0 && ctx.Err() == nil {
 		next := last.Open[0]
 		last.Open = last.Open[1:]
-		// Written down first: what takes Gocker down must not be tried again an hour later.
+		// Written down first: what takes Gocker down must not be tried again and again.
 		if err := s.keep(ctx, settingLastRun, last); err != nil {
 			logIf("run not continued", err)
 			return
 		}
 		if next == kindPanel && plan.Panel {
 			s.daily(ctx, kindPanel, core.App{}, plan.schedule)
-		} else if slices.Contains(plan.Apps, next) {
-			s.dailyApp(ctx, next, plan.schedule)
+		} else if slices.Contains(apps, next) && !s.dailyApp(ctx, next, plan.schedule, last.Tries[next] >= moreLooks) {
+			last.again(next)
+			logIf("another try not planned", s.keep(ctx, settingLastRun, last))
 		}
 	}
 }
 
-func (s *Service) dailyApp(ctx context.Context, id string, plan schedule) {
+// dailyApp makes the backup of one app. It returns false when the app cannot be reached now and a later hour is worth
+// a try. When it was the last one, people hear of it.
+func (s *Service) dailyApp(ctx context.Context, id string, plan schedule, last bool) bool {
 	app, err := s.st.App(ctx, id)
-	if err != nil {
-		return // deleted since; the page no longer shows it either
+	if err != nil || app.CurrentID == "" {
+		return true // deleted since, or it never ran and there is nothing to copy
 	}
-	vols, err := s.volumes(ctx, app)
-	if err != nil {
-		logIf("storage not read", err, "app", id)
-		return
-	}
-	if len(vols) > 0 && app.CurrentID != "" { // otherwise there is nothing to copy
+	vols, err := s.reach(ctx, app)
+	switch {
+	case ctx.Err() != nil:
+		return false
+	case err != nil && !last:
+		slog.Warn("backup: the app cannot be reached, so its daily backup is tried again in an hour", "app", id, "err", err)
+		return false
+	case err != nil:
+		s.missed(ctx, app, err)
+	case len(vols) == 0:
+		s.holdsNothing(ctx, id, true)
+	default:
+		s.holdsNothing(ctx, id, false)
 		s.daily(ctx, kindApp, app, plan)
 	}
+	return true
+}
+
+// reach returns the storage of an app, but only when its data can be read right now.
+func (s *Service) reach(ctx context.Context, app core.App) ([]core.Volume, error) {
+	if app.Driver != core.DriverCompose { // known without asking anybody
+		if vols, err := s.volumes(ctx, app); err != nil || len(vols) == 0 {
+			return nil, err
+		}
+	}
+	d, err := s.driver(app)
+	if err != nil {
+		return nil, err
+	}
+	if st := d.Status(ctx); !st.Available {
+		return nil, core.Unavailable("no_answer", st.Problem)
+	}
+	return s.volumes(ctx, app)
+}
+
+// missed leaves an entry for a backup that could not even begin, and tells people.
+func (s *Service) missed(ctx context.Context, app core.App, why error) {
+	var e error = errNoAnswer
+	if known := (*core.Error)(nil); errors.As(why, &known) {
+		e = explain(errNoAnswer, known.Message)
+	}
+	r, end, err := s.begin(ctx, kindApp, app, "", markDaily)
+	if err != nil {
+		logIf("missed backup not written down", err, "app", app.ID)
+	} else {
+		defer end()
+		_ = s.finish(ctx, r, errors.Join(e, why))
+		logIf("old entries not removed", s.tidy(ctx, kindApp, app.ID), "app", app.ID)
+	}
+	s.tellFailed(ctx, kindApp, app, messageOf(e), false)
+}
+
+// holdsNothing remembers which apps turned out to store nothing, so nobody is warned that they are in no backup.
+func (s *Service) holdsNothing(ctx context.Context, id string, nothing bool) {
+	var was bool
+	_, err := s.st.Setting(ctx, settingNothing+id, &was)
+	switch {
+	case err != nil || was == nothing:
+	case nothing:
+		err = s.st.SetSetting(ctx, settingNothing+id, true)
+	default:
+		err = s.drop(ctx, settingNothing+id)
+	}
+	logIf("note about empty storage not saved", err, "app", id)
+}
+
+// lookAtRest finds out which projects of several containers that nobody chose store something at all.
+func (s *Service) lookAtRest(ctx context.Context, stored []core.App, chosen []string) {
+	for _, a := range stored {
+		if a.Driver != core.DriverCompose || a.CurrentID == "" || a.Preview.Of != "" || slices.Contains(chosen, a.ID) {
+			continue
+		}
+		if vols, err := s.volumes(ctx, a); err == nil {
+			s.holdsNothing(ctx, a.ID, len(vols) == 0)
+		}
+	}
+}
+
+// storing returns the apps that may hold data. What a project of several containers stores is only known where it runs.
+func (s *Service) storing(ctx context.Context) ([]core.App, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id FROM app_volumes UNION SELECT id FROM apps WHERE driver='compose'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	with := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		with[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	all, err := s.st.Apps(ctx)
+	return slices.DeleteFunc(all, func(a core.App) bool { return !with[a.ID] }), err
+}
+
+// interruptedDaily plans a backup of the schedule once more that ended because Gocker did. Only once: it may be the
+// reason why Gocker ended.
+func (s *Service) interruptedDaily(ctx context.Context, r record) (again bool) {
+	if _, mark, _ := nameParts(r.File); mark != markDaily || r.CreatedBy != "" {
+		return false
+	}
+	plan, err := s.schedule(ctx)
+	if err != nil {
+		return false
+	}
+	var last lastRun
+	if _, err := s.st.Setting(ctx, settingLastRun, &last); err != nil {
+		return false
+	}
+	target := cmp.Or(r.AppID, kindPanel)
+	stored, err := s.storing(ctx)
+	if err != nil || last.Tries[target] > 0 || target == kindPanel && !plan.Panel || target != kindPanel && !slices.Contains(plan.chosen(stored), target) {
+		return false
+	}
+	last.again(target)
+	return s.keep(ctx, settingLastRun, last) == nil
 }
 
 // daily makes one backup of the schedule. Old ones are only deleted after a new one worked.
@@ -165,7 +320,7 @@ func (s *Service) daily(ctx context.Context, kind string, app core.App, plan sch
 		return
 	}
 	logIf("old backups not removed", s.prune(ctx, kind, app.ID, plan.Keep), "kind", kind, "app", app.ID)
-	if plan.Try && s.trialDue(ctx, cmp.Or(app.ID, kindPanel)) {
+	if plan.Try && s.trialDue(ctx, cmp.Or(app.ID, kindPanel), tryEvery) {
 		s.runTrial(ctx, *r, app)
 	}
 }

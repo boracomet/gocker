@@ -83,6 +83,7 @@ type Service struct {
 
 	wake    chan struct{} // something new waits for the storage
 	masters masters
+	outage  outage // only for the loop that sends
 }
 
 // timings are the waits of a job; tests make them short.

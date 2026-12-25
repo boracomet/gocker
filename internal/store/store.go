@@ -258,7 +258,8 @@ CREATE TABLE message_waits ( -- channels that did not get a message yet, or neve
   lost INTEGER NOT NULL DEFAULT 0, -- 1: given up
   PRIMARY KEY (message_id, channel_id)
 ) STRICT;
-DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its place`
+DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its place
+ALTER TABLE remote_copies ADD COLUMN tried TEXT NOT NULL DEFAULT ''; -- how it went when the copy was last read from there, as JSON`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

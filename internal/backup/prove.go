@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 const (
 	settingTried = "backup.tried"         // when the schedule last tried a backup, by target
 	tryEvery     = (7*24 - 6) * time.Hour // the schedule is not always on time to the minute
+	copyEvery    = 30 * 24 * time.Hour    // the same for the copies in a storage, which cost a download
 )
 
 // trial is how it went.
@@ -30,6 +32,22 @@ type trial struct {
 	OK   bool      `json:"ok"`
 	Bad  bool      `json:"bad,omitempty"` // the backup is the problem, and not what was needed to try it
 	Text core.Text `json:"text"`
+}
+
+func (t trial) JSON() string {
+	if t.At == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(t)
+	return string(raw)
+}
+
+// seen is a trial for the person who asks, nil when there was none.
+func (t trial) seen(p *core.Principal) *tried {
+	if t.At == 0 {
+		return nil
+	}
+	return &tried{t.At, t.OK, t.Bad, t.Text.In(p.Locale)}
 }
 
 // sparer is a Deployer that can describe the live version of an app.
@@ -90,7 +108,7 @@ func (s *Service) prove(ctx context.Context, r record, app core.App) (core.Text,
 		return core.Text{}, errDamaged.With(errors.New("the backup names no app"))
 	case m.Version != dumpVersion:
 		return textFilesRead, nil
-	case app.CurrentID == "" || app.TemplateID != m.App.Engine:
+	case app.CurrentID == "" || engineOf(app) != m.App.Engine:
 		return textDumpRead, nil
 	}
 	return s.proveDump(ctx, f, m, app)
@@ -261,16 +279,16 @@ func (s *Service) tellTrial(ctx context.Context, r record, app core.App, bad boo
 	s.notify(ctx, e)
 }
 
-// trialDue tells whether the schedule should try the backup it just made. That is written down before it begins: what
+// trialDue tells whether it is time to try the backup that was just made. That is written down before it begins: what
 // takes Gocker down must not be tried again the next night.
-func (s *Service) trialDue(ctx context.Context, target string) bool {
+func (s *Service) trialDue(ctx context.Context, target string, every time.Duration) bool {
 	tried := map[string]int64{}
 	if _, err := s.st.Setting(ctx, settingTried, &tried); err != nil {
 		logIf("last trials not read", err)
 		return false
 	}
 	now := s.now().UnixMilli()
-	if at := tried[target]; at <= now && now-at < tryEvery.Milliseconds() {
+	if at := tried[target]; at <= now && now-at < every.Milliseconds() {
 		return false
 	}
 	for t, at := range tried {

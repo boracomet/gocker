@@ -19,6 +19,8 @@ import (
 
 const keptSuffix = ".before-restore"
 
+var rename = os.Rename
+
 // PutPanelBack puts a panel backup into a data folder. It refuses while a panel works with that folder.
 // Everything is unpacked beside the old files and checked before any of them is touched; the old ones are
 // kept as *.before-restore. The archive is not trusted: it may come from anywhere. note is what the person
@@ -296,14 +298,29 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 		}
 	}()
 	move := func(from, to string) error {
-		if err := os.Rename(from, to); err != nil {
+		if err := rename(from, to); err != nil {
 			return err
 		}
 		undo = append(undo, func() error { return os.Rename(to, from) })
 		return nil
 	}
+	// The database and the key are replaced in one step each. Without that a power cut in between would leave neither, and
+	// the next start would make an empty panel.
+	brought := map[string]bool{}
+	for _, f := range m.Files {
+		brought[f.Name] = f.Name == dbName && fill == nil || f.Name == keyName
+	}
 	for _, name := range old {
 		path := filepath.Join(dataDir, filepath.FromSlash(name))
+		if brought[name] && os.Link(path, path+suffix) == nil {
+			undo = append(undo, func() error {
+				if exists(path) { // it was not replaced yet
+					return os.Remove(path + suffix)
+				}
+				return os.Rename(path+suffix, path)
+			})
+			continue
+		}
 		if err := move(path, path+suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

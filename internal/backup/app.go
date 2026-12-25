@@ -41,6 +41,7 @@ func (s *Service) backupApp(ctx context.Context, r *record, app core.App, patien
 		return nil, err
 	case !errors.Is(err, errNoDump): // the files are still a good copy, only the app has to stop for them
 		slog.Warn("backup: the database did not write its data out, copying its files instead", "app", app.ID, "err", err)
+		r.Note = textFilesInstead
 	}
 	p, err := s.pause(ctx, app.ID, "", patience)
 	if err != nil {
