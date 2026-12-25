@@ -322,10 +322,10 @@ func p2route(p *Proxy) core.Route {
 
 func TestOwnPass(t *testing.T) {
 	p := guardedSite(t, core.Guard{Lock: core.NewLock(siteWord), From: nets("198.51.100.0/24"), Both: true})
-	if p.OwnPass("open.example.com") != nil || p.OwnPass("other.example.com") != nil {
+	if p.OwnPass("open.example.com", "/") != nil || p.OwnPass("other.example.com", "/") != nil {
 		t.Error("a pass for a site that needs none")
 	}
-	c := p.OwnPass("Blog.example.com")
+	c := p.OwnPass("Blog.example.com", "/")
 	if c == nil {
 		t.Fatal("no pass")
 	}

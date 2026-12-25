@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net"
@@ -35,6 +36,10 @@ func (s *Service) applyRoutes(ctx context.Context) {
 		return
 	}
 	s.o.Router.Apply(routes)
+	if err := s.openGates(ctx); err != nil {
+		s.routeStale = true
+		slog.Error("open ports not updated", "err", err)
+	}
 	if s.o.Fronts != nil {
 		s.o.Fronts.Apply(far)
 	}
@@ -48,6 +53,10 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		return nil, nil, err
 	}
 	domains, err := s.st.Domains(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	paths, err := s.st.Paths(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -136,12 +145,21 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		}
 	}
 	serverOf := map[string]string{}
-	for _, d := range domains {
-		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel, Cert: s.certificateOf(base, all[d.AppID], d)}
+	for _, d := range append(domains, paths...) {
+		named := all[cmp.Or(d.Of, d.AppID)] // the app that has the name
+		name := core.RouteHost{Host: d.Host, HTTPS: d.HTTPS, Tunnel: d.Via == core.ViaTunnel, Cert: s.certificateOf(base, named, d), Path: d.Path, Strip: d.Strip}
+		server, onlyHere := owner[d.AppID], false
+		if d.Path != "" {
+			at, why := s.arrives(named, all[d.AppID], d)
+			if !why.IsZero() {
+				continue // the panel says so at the address
+			}
+			server, onlyHere = at, at == ""
+		}
 		if a, ok := parts[d.AppID]; ok && d.Service != "" {
 			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
 			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID), Hosts: []core.RouteHost{name}}
-			if !s.straight(a, d) {
+			if onlyHere || !s.straight(a, d) {
 				r.Target = to.ports[key]
 				routes = append(routes, r)
 				continue
@@ -153,7 +171,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 			far[a.ServerID] = append(far[a.ServerID], r)
 			continue
 		}
-		if server := owner[d.AppID]; server != "" && !name.Tunnel && !core.IsStar(d.Host) {
+		if server != "" && !name.Tunnel && !core.IsStar(d.Host) {
 			r := &far[server][farAt[d.AppID]]
 			r.Hosts = append(r.Hosts, name)
 			if s.direct(all[d.AppID]) {
@@ -196,6 +214,13 @@ func (s *Service) hostOf(ctx context.Context, app core.App) string {
 		}
 		if star != "" {
 			return star
+		}
+	}
+	if ds, err := s.st.Paths(ctx, app.ID); err == nil {
+		for _, d := range ds {
+			if d.AppID == app.ID && d.Service == "" && !core.IsStar(d.Host) {
+				return d.Host
+			}
 		}
 	}
 	return app.Slug + ".localhost"

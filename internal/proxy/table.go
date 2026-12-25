@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"net/http/httputil"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -27,6 +28,8 @@ type place struct {
 	tunnel bool // only for visitors who come through the permanent tunnel
 
 	redirect *core.Redirect // instead of app
+
+	below []*place // paths of this name that lead to other apps, the longest first
 }
 
 type app struct {
@@ -40,10 +43,18 @@ type app struct {
 
 	guard  *core.Guard  // who may open it, nil = everybody
 	notice *core.Notice // the owner's maintenance page, nil = none
+
+	path  string // it only answers below this one, such as /api; "" = the whole name
+	strip bool   // the app does not see that path
 }
 
 func (p *Proxy) build(routes []core.Route) *table {
 	t := &table{certs: map[string]bool{}, hosts: make(map[string]*place, 2*len(routes)), apps: make(map[string]*app, len(routes))}
+	type branch struct {
+		core.RouteHost
+		app *app
+	}
+	var branches []branch
 	for _, r := range routes {
 		a := p.version(r, r.Target, r.Also...)
 		a.guard, a.notice = r.Guard, r.Notice
@@ -61,6 +72,11 @@ func (p *Proxy) build(routes []core.Route) *table {
 		}
 		for _, h := range r.Hosts {
 			host := cleanHost(h.Host)
+			if h.Path != "" {
+				h.Host = host
+				branches = append(branches, branch{h, a})
+				continue
+			}
 			if _, taken := t.hosts[host]; host == "" || taken {
 				continue // the first app keeps the name
 			}
@@ -71,7 +87,48 @@ func (p *Proxy) build(routes []core.Route) *table {
 			}
 		}
 	}
+	for _, b := range branches { // a name that leads nowhere itself has no paths
+		if root := t.hosts[b.Host]; root != nil && root.redirect == nil {
+			to, a := *root, *b.app
+			a.path, a.strip = b.Path, b.Strip
+			to.app, to.below = &a, nil
+			root.below = append(root.below, &to)
+			slices.SortStableFunc(root.below, func(x, y *place) int { return len(y.app.path) - len(x.app.path) })
+		}
+	}
 	return t
+}
+
+// at is where a path of this name leads.
+func (to *place) at(path string) *place {
+	if to != nil && path != backPath { // there the visitors of the name itself come back from the company's sign-in
+		for _, b := range to.below {
+			if rest, ok := strings.CutPrefix(path, b.app.path); ok && (rest == "" || rest[0] == '/') {
+				return b
+			}
+		}
+	}
+	return to
+}
+
+// folder is the part of a name whose cookies are for this app.
+func (a *app) folder() string { return cmp.Or(a.path, "/") }
+
+// back is where the visitors of this app come back to from the company's sign-in.
+func (a *app) back() string { return a.path + backPath }
+
+// inner is an address as the app sees it.
+func (a *app) inner(u *url.URL) *url.URL {
+	if !a.strip {
+		return u
+	}
+	in := *u
+	in.Path = cmp.Or(strings.TrimPrefix(u.Path, a.path), "/")
+	raw, ok := strings.CutPrefix(u.RawPath, a.path)
+	if in.RawPath = raw; !ok { // the path itself was written in another way
+		in.RawPath = ""
+	}
+	return &in
 }
 
 // version is one version of an app as it answers at its address, and at those of its copies.

@@ -21,6 +21,7 @@ import { saveCard } from './recipes.js';
 import { lead } from './cloudflare.js';
 import { ways } from './address.js';
 import { guardCard, noticeCard } from './visitors.js';
+import { portsCard } from './ports.js';
 import { hurried, releaseCard, waitingNote } from './release.js';
 import { previewNote, previewsCard } from './previews.js';
 import { sender, codeNotes } from '../send.js';
@@ -70,7 +71,7 @@ export default async function app({ params, signal, refresh }) {
     a.share?.status === 'open' && h('div', { class: 'break' }, h('a', { href: a.share.url, target: '_blank', rel: 'noopener' }, a.share.url), ' ', h('span', { class: 'small muted' }, t('temporary', 'geçici'))),
     a.url && a.url === a.localUrl && [h('div', { class: 'small muted' }, onlyThere(), manage && h('a', { href: base + '/addresses' }, t('Add your own domain', 'Kendi alan adınızı ekleyin'))), elsewhere()]];
 
-  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && (a.driver === 'docker' || (multi && !locked)) && ['terminal', t('Terminal', 'Terminal'), base + '/terminal'], manage && (a.driver === 'docker' || (multi && !locked)) && ['files', t('Files', 'Dosyalar'), base + '/files'], manage && (a.driver === 'docker' || (multi && !locked)) && ['tasks', t('Tasks', 'Görevler'), base + '/tasks'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], (a.web || multi) && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && (a.driver !== 'process' || a.source === 'git' || a.source === 'upload') && ['scan', t('Security scan', 'Güvenlik taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
+  const strip = () => tabs([['overview', t('Overview', 'Genel'), base], ['versions', t('Versions', 'Sürümler'), base + '/versions'], ['logs', t('Live output', 'Canlı çıktı'), base + '/logs'], a.web && ['visits', t('Visits', 'Ziyaretler'), base + '/visits'], manage && (a.driver === 'docker' || (multi && !locked)) && ['terminal', t('Terminal', 'Terminal'), base + '/terminal'], manage && (a.driver === 'docker' || (multi && !locked)) && ['files', t('Files', 'Dosyalar'), base + '/files'], manage && (a.driver === 'docker' || (multi && !locked)) && ['tasks', t('Tasks', 'Görevler'), base + '/tasks'], manage && ['variables', t('Variables', 'Değişkenler'), base + '/variables'], (a.web || multi || (manage && (a.port > 0 || a.driver === 'docker'))) && ['addresses', t('Addresses', 'Adresler'), base + '/addresses'], use && (a.driver !== 'process' || a.source === 'git' || a.source === 'upload') && ['scan', t('Security scan', 'Güvenlik taraması'), base + '/scan'], manage && ['settings', t('Settings', 'Ayarlar'), base + '/settings']], tab, a.name);
   let bar = strip();
   const top = [
     head(a.name, a.in || null, [
@@ -265,6 +266,7 @@ export default async function app({ params, signal, refresh }) {
   }
 
   async function addresses() {
+    if (!a.web && !multi) return await portsCard(a, [], manage, signal, refresh) || empty(t('No addresses', 'Adres yok'), t('This app is no web page, and none of its ports is open to the outside.', 'Bu uygulama bir web sayfası değil ve hiçbir portu dışarıya açık değil.'));
     const list = h('div', { class: 'list' }), checked = new Map(); // domain → the answer of its Check button
     const problems = h('div', { class: 'stack' });
     // The ports and the dates of certificates are for people who manage the panel; what is wrong with a domain itself everybody sees.
@@ -276,14 +278,19 @@ export default async function app({ params, signal, refresh }) {
       return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.nextTry > Date.now() && h('div', null, t('Next try by itself: {0}. “Check” tries sooner.', 'Kendiliğinden bir sonraki deneme: {0}. “Kontrol et” daha erken dener.', dateTime(c.nextTry))), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
     };
     // Only the server knows the proxy's ports: a.url is right for the first name that works, and so for others of the same kind.
-    const href = (d) => { if (d.host.startsWith('*.')) return ''; if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
+    const href = (d) => { if (d.path) return d.status === 'active' && a.url.includes('//' + d.host) && a.url.endsWith(d.path) && a.url; if (d.host.startsWith('*.')) return ''; if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => !x.path && x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };
     const answer = (d) => {
       const r = checked.get(d.id);
       if (!r || (d.lastError && d.lastError !== tx(r.message))) return d.lastError; // something newer happened
       return [tx(r.message), !r.ok && r.expected.length > 0 && h('div', null, t('Expected: ', 'Olması gereken: '), h('code', null, r.expected.join(', ')), r.found.length > 0 && [' · ', t('found: ', 'bulunan: '), h('code', null, r.found.join(', '))])];
     };
     const state = (d) => status(...({ active: ['ok', t('Works', 'Çalışıyor')], error: ['bad', t('Problem', 'Sorun var')] }[d.status] || ['busy', d.via === 'tunnel' ? t('Tunnel connecting', 'Tünel bağlanıyor') : d.https && !d.lastError ? t('Waiting for the certificate', 'Sertifika bekleniyor') : t('Waiting for DNS', 'DNS bekleniyor')]));
-    const row = (d) => h('div', null, icon('globe'), h('div', { class: 'grow' }, h(href(d) ? 'a' : 'span', { href: href(d), target: href(d) && '_blank', rel: href(d) && 'noopener', class: 'break' }, d.host), d.service && h('span', { class: 'small muted' }, ` → ${d.service}:${d.port}`), h('div', { class: 'small muted break' }, d.via === 'tunnel' && !answer(d) && t('Through the permanent tunnel', 'Kalıcı tünel üzerinden'), answer(d), certificate(d))), state(d), use && btn(t('Check', 'Kontrol et'), async () => { checked.set(d.id, await post(`/apps/${id}/domains/${d.id}/check`)); await reload(); }, { kind: 's' }), manage && btn('', async () => { if (await confirm(t('Remove {0}?', '{0} kaldırılsın mı?', d.host), t('The app no longer answers at this address.', 'Uygulama artık bu adreste yanıt vermez.'), t('Remove', 'Kaldır'), { danger: true })) { await del(`/apps/${id}/domains/${d.id}`); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Remove', 'Kaldır') }));
+    const row = (d) => h('div', null, icon('globe'), h('div', { class: 'grow' }, h(href(d) ? 'a' : 'span', { href: href(d), target: href(d) && '_blank', rel: href(d) && 'noopener', class: 'break' }, d.host + d.path), d.service && h('span', { class: 'small muted' }, ` → ${d.service}:${d.port}`), h('div', { class: 'small muted break' }, d.path && h('div', null, d.strip ? t('Only this path. The app does not see it.', 'Yalnızca bu yol. Uygulama yolu görmez.') : t('Only this path. The name itself leads to another app.', 'Yalnızca bu yol. Adın kendisi başka bir uygulamaya götürüyor.')), d.via === 'tunnel' && !d.path && !answer(d) && t('Through the permanent tunnel', 'Kalıcı tünel üzerinden'), answer(d), !d.path && certificate(d))), state(d), use && !d.path && btn(t('Check', 'Kontrol et'), async () => { checked.set(d.id, await post(`/apps/${id}/domains/${d.id}/check`)); await reload(); }, { kind: 's' }), manage && btn('', async () => { if (await confirm(t('Remove {0}?', '{0} kaldırılsın mı?', d.host + d.path), [t('The app no longer answers at this address.', 'Uygulama artık bu adreste yanıt vermez.'), !d.path && away.some((x) => x.host === d.host) && ' ' + t('Its paths, which lead to other apps, go with it.', 'Başka uygulamalara götüren yolları da onunla birlikte kalkar.')], t('Remove', 'Kaldır'), { danger: true })) { await del(`/apps/${id}/domains/${d.id}`); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Remove', 'Kaldır') }));
+    // What leads away from a name of this app: shop.example.com/api to another one.
+    const names = await get(`/apps/${id}/domains`, { signal }).catch(() => ({ zones: [], paths: [] }));
+    const away = names.paths;
+    const awayRow = (x) => h('div', null, icon('next'), h('div', { class: 'grow' }, h('span', { class: 'break' }, x.host + x.path), h('div', { class: 'small muted' }, x.appId ? around(t('This path leads to {0}.', 'Bu yol {0} uygulamasına götürüyor.'), h('a', { href: '#/apps/' + x.appId }, x.appName)) : t('This path leads to an app that you may not see.', 'Bu yol, görme yetkinizin olmadığı bir uygulamaya götürüyor.'))),
+      manage && btn('', async () => { if (await confirm(t('Remove {0}?', '{0} kaldırılsın mı?', x.host + x.path), t('This app then answers there too.', 'Orada da artık bu uygulama yanıt verir.'), t('Remove', 'Kaldır'), { danger: true })) { await del(`/apps/${id}/domains/${x.id}`); refresh(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Remove', 'Kaldır') }));
     const local = a.localUrl && h('div', null, icon('laptop'), h('div', { class: 'grow' }, HERE ? h('a', { href: a.localUrl, target: '_blank', rel: 'noopener', class: 'break' }, a.localUrl) : h('span', { class: 'break' }, a.localUrl), h('div', { class: 'small muted' }, HERE ? t('Always there, only on this machine.', 'Her zaman var, yalnızca bu makinede açılır.') : t('Always there, only on the server itself.', 'Her zaman var, yalnızca sunucunun kendisinde açılır.')), elsewhere()));
     // A temporary address from Cloudflare. The server opens it in the background and tells every open page how it goes.
     const quick = h('div', { class: 'stack' });
@@ -317,13 +324,14 @@ export default async function app({ params, signal, refresh }) {
       const refocus = keepFocus(list), blocked = place?.direct ? [] : portProblems(proxy?.httpProblem, a.domains.some((d) => d.https && d.via !== 'tunnel') && proxy?.httpsProblem);
       fill(problems, blocked);
       problems.hidden = !blocked.length;
-      fill(list, local, a.domains.map(row));
+      fill(list, local, a.domains.map(row), away.map(awayRow));
       refocus();
     };
     // Every service of a compose app can have names of its own.
-    let to = null;
+    let to = null, services = [];
     if (multi && manage) {
       const { items } = await get(`/apps/${id}/services`, { signal }).catch(() => ({ items: [] }));
+      services = items;
       const port = field('port', t('Its port', 'Portu'), { type: 'number', min: 1, max: 65535, value: a.port || '', help: t('The port inside the container, in “8080:80” the second one.', 'Konteynerin içindeki port; “8080:80” yazımında ikincisi.') });
       const known = items.length > 0, choose = (name) => { port.querySelector('input').value = name === a.compose.service ? a.port || '' : items.find((p) => p.service === name)?.ports[0] || ''; };
       to = h('div', { class: 'cols' }, field('service', t('Leads to the service', 'Götürdüğü servis'), { value: a.compose.service || items[0]?.service || '', ...(known ? { options: items.map((p) => [p.service, p.service]), onchange: (e) => choose(e.target.value) } : { mono: true }) }), port);
@@ -331,25 +339,30 @@ export default async function app({ params, signal, refresh }) {
     }
     // A name under a domain whose account is connected needs no visit to the domain provider.
     async function adding() {
-      const names = await get(`/apps/${id}/domains`, { signal }).catch(() => ({ zones: [] })), { zones, recordIps } = names, reachable = recordIps?.length > 0;
+      const { zones, recordIps } = names, reachable = recordIps?.length > 0;
       const ip = !a.serverId && proxy?.publicIps?.find((x) => /^[\d.]+$/.test(x));
       const byHand = ip ? t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is {0}, the address of this machine. Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin adresini yazın: {0}. Sonra alan adını buraya yazın.', ip) : far ? t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the address of the server {0} ({1}). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına {0} sunucusunun adresini yazın ({1}). Sonra alan adını buraya yazın.', a.serverName, far) : t('First open the website where you bought the domain and find its DNS settings. Add a record of type A: the name is your domain, the value is the public IP address of this machine (numbers like 203.0.113.10, your server provider shows them). Then type the domain here.', 'Önce alan adını aldığınız sitede DNS ayarlarını açın. A türünde bir kayıt ekleyin: ad alanına alan adınızı, değer alanına bu makinenin dış IP adresini yazın (203.0.113.10 gibi sayılar, sunucu sağlayıcınız gösterir). Sonra alan adını buraya yazın.');
       const own = check('https', t('Secure connection (https)', 'Güvenli bağlantı (https)'), true, [t('Free certificate, renewed by itself. Needs ports 80 and 443 open to the internet. ', 'Ücretsiz sertifika, kendiliğinden yenilenir. 80 ve 443 portlarının internete açık olması gerekir. '), certTerms()]);
       const host = field('host', t('Domain', 'Alan adı'), { mono: true, placeholder: zones.length ? 'blog.' + zones[0] : 'blog.example.com', help: zones.length ? ' ' : byHand, oninput: () => show() }), text = host.querySelector('.help');
       const via = ways(names, 'record', { disabled: !reachable, text: reachable ? t('Gocker creates the DNS record: {0}.', 'DNS kaydını Gocker oluşturur: {0}.', recordIps.join(', ')) : t('Not possible: this machine has no public address of its own.', 'Olmaz: bu makinenin kendine ait bir dış adresi yok.') }, () => show());
+      const strip = check('strip', t('Leave the path out for the app', 'Yolu uygulamaya gösterme'), false, t('Then the app gets /users when somebody opens /api/users. Leave this off when the app itself knows its path.', 'O zaman biri /api/users adresini açınca uygulama /users görür. Uygulama yolunu kendisi biliyorsa kapalı bırakın.'));
       const show = () => {
-        if (!via) return;
-        const name = host.querySelector('input').value.trim().toLowerCase(), way = via.under(name);
+        const [name, ...path] = host.querySelector('input').value.trim().toLowerCase().replace(/^https?:\/\//, '').split('/'), part = path.join('') !== '';
+        strip.hidden = !part;
+        own.hidden = part;
+        if (part) { if (via) via.box.hidden = via.box.disabled = true; text.textContent = t('Only this path will lead here. The name itself has to belong to an app already; its certificate and DNS record count for the path too. A password does not: who can open the path is what you choose here, for this app.', 'Yalnızca bu yol buraya götürür. Adın kendisi zaten bir uygulamanın olmalı; sertifikası ve DNS kaydı yol için de geçerlidir. Parolası geçerli değildir: yolu kimin açabileceğini burada, bu uygulama için seçersiniz.'); return; }
+        if (!via) { text.textContent = byHand; return; }
+        const way = via.under(name);
         own.hidden = way === 'tunnel';
         text.textContent = way ? '' : !name ? t('Under one of your connected domains ({0}) Gocker does the rest by itself.', 'Bağlı alan adlarınızdan birinin altında ({0}) gerisini Gocker kendisi yapar.', zones.slice(0, 5).join(', ') + (zones.length > 5 ? ', …' : '')) : byHand;
       };
       show();
-      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim().toLowerCase(), https: v.https, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.')), via?.box, own, to);
+      return form({ class: 'narrow', label: t('Add', 'Ekle'), onsubmit: async (v) => { if (await lead((replace) => post(`/apps/${id}/domains`, { host: v.host.trim(), https: v.https, strip: v.strip, ...(v.via && { via: v.via, replace }), ...(to && { service: v.service, port: v.port }) }))) refresh(); } }, host, h('p', { class: 'small muted' }, t('With a star, such as *.example.com, the app answers under every name of that kind, for example one per customer. A name that another app has stays with that app.', '*.example.com gibi yıldızlı bir adla uygulama o türden her adda yanıt verir, örneğin müşteri başına bir ad. Başka bir uygulamanın adı onda kalır.'), ' ', t('With a path, such as shop.example.com/api, a part of a name leads to this app.', 'shop.example.com/api gibi bir yolla adın bir bölümü bu uygulamaya götürür.')), via?.box, own, strip, to);
     }
     const reload = async () => { const [x, p] = await Promise.all([get('/apps/' + id, { signal }), askProxy()]); Object.assign(a, x.item); proxy = p; draw(); };
     update = () => reload().catch(() => {}); // the next change tries again
     draw();
-    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), ...(manage ? await Promise.all([guardCard(id, signal, (on) => { a.guarded = on; draw(); }), noticeCard(id, signal, (on) => { a.paused = on; })]) : []), manage && a.web && card(t('Temporary address', 'Geçici adres'), quick), manage && a.web && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), await adding()));
+    return h('div', { class: 'stack-l' }, problems, h('section', { class: 'card flush' }, list), ...(manage ? await Promise.all([guardCard(id, signal, (on) => { a.guarded = on; draw(); }), noticeCard(id, signal, (on) => { a.paused = on; })]) : []), manage && a.web && card(t('Temporary address', 'Geçici adres'), quick), manage && a.web && fromIP(), manage && card(t('Add your domain', 'Alan adınızı ekleyin'), await adding()), await portsCard(a, services, manage, signal, refresh).catch(() => null));
   }
 
   // Several machines at once are for apps that keep nothing on any of them.

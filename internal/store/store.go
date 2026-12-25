@@ -325,6 +325,21 @@ CREATE TABLE recipes ( -- ready-made apps that do not come with Gocker
   id TEXT PRIMARY KEY, body_enc TEXT NOT NULL, -- the description as JSON; its compose file can hold passwords
   place INTEGER NOT NULL, -- in the list of the owner, which is replaced as a whole; 0 = saved here
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE domain_paths ( -- parts of a name that lead to another app than the name itself
+  id TEXT PRIMARY KEY, domain_id TEXT NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  path TEXT NOT NULL, strip INTEGER NOT NULL, -- strip: the app does not get to see the path
+  service TEXT NOT NULL, port INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (domain_id, path)
+) STRICT;
+CREATE TABLE app_ports ( -- ports of the panel's machine that lead to an app, for programs that do not speak HTTP
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  port INTEGER NOT NULL, proto TEXT NOT NULL CHECK (proto IN ('tcp','udp')), -- what people outside use
+  service TEXT NOT NULL, inside INTEGER NOT NULL, -- where the app listens, 0 = at its own port
+  sources TEXT NOT NULL, -- a list of networks as JSON, [] = everybody
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (port, proto)
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

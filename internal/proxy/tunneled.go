@@ -25,7 +25,7 @@ func (p *Proxy) Tunneled(appID string) http.Handler {
 func (p *Proxy) TunneledNames() http.Handler {
 	return p.behindTunnel(func(t *table, r *http.Request) *place {
 		if to := p.find(t, cleanHost(r.Host)); to != nil && to.tunnel {
-			return to
+			return to.at(r.URL.Path)
 		}
 		return nil
 	})

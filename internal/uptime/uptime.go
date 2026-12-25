@@ -63,11 +63,11 @@ type Options struct {
 	Notify core.Notifier
 	Audit  core.Auditor
 
-	Pass func(host string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
-	Well func() bool                    // the web server for the apps listens; may be nil
+	Pass func(host, path string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
+	Well func() bool                          // the web server for the apps listens; may be nil
 
-	// Refuses tells whether a server turns visitors of this host away with this status because its owner wants that; may be nil.
-	Refuses func(ctx context.Context, host string, status int) bool
+	// Refuses tells whether a server turns visitors of this page away with this status because its owner wants that; may be nil.
+	Refuses func(ctx context.Context, host, path string, status int) bool
 
 	// For the name of the status page; each may be nil.
 	Free  func(ctx context.Context, typed, mine string) (host string, err error) // reads what a person typed, and refuses a name that somebody else uses
@@ -294,7 +294,7 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	}
 	req.Header.Set("User-Agent", "Gocker-Uptime")
 	if s.o.Pass != nil {
-		if pass := s.o.Pass(req.URL.Hostname()); pass != nil {
+		if pass := s.o.Pass(req.URL.Hostname(), req.URL.Path); pass != nil {
 			req.AddCookie(pass)
 		}
 	}
@@ -307,7 +307,7 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	if res.TLS != nil && len(res.TLS.PeerCertificates) > 0 {
 		r.certUntil = res.TLS.PeerCertificates[0].NotAfter.UnixMilli()
 	}
-	if res.StatusCode >= 400 && res.StatusCode != c.Expect && s.o.Refuses != nil && s.o.Refuses(ctx, res.Request.URL.Hostname(), res.StatusCode) {
+	if res.StatusCode >= 400 && res.StatusCode != c.Expect && s.o.Refuses != nil && s.o.Refuses(ctx, res.Request.URL.Hostname(), res.Request.URL.Path, res.StatusCode) {
 		return r // the server does what it was told, and more cannot be seen from here
 	}
 	if c.Expect != 0 && res.StatusCode != c.Expect {

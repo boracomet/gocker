@@ -96,8 +96,13 @@ func (s *Service) listDomains(c *gin.Context) {
 	for i := range ds {
 		ds[i] = domainFor(p, ds[i])
 	}
+	own, others, err := s.pathsOf(c.Request.Context(), p, app)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	zones := s.zones(p)
-	out := gin.H{"items": ds, "zones": zones, "tunnels": s.tunnels(zones), "recordIps": []string{}}
+	out := gin.H{"items": append(ds, own...), "paths": others, "zones": zones, "tunnels": s.tunnels(zones), "recordIps": []string{}}
 	if len(zones) > 0 {
 		out["recordIps"] = append([]string{}, s.recordIPs(c.Request.Context(), app, s.direct(app))...)
 	}
@@ -116,8 +121,22 @@ func (s *Service) addDomain(c *gin.Context) {
 		Port    int    `json:"port"`
 		Via     string `json:"via"`     // "record" or "tunnel" to have Gocker make the name lead here
 		Replace bool   `json:"replace"` // what the name leads to now
+		Path    string `json:"path"`    // may also stand in Host: only this part of a name that an app has already
+		Strip   bool   `json:"strip"`
 	}{HTTPS: true}
 	if !httpx.Bind(c, &b) {
+		return
+	}
+	if b.Path == "" {
+		b.Host, b.Path = cutPath(b.Host)
+	}
+	if strings.Trim(b.Path, "/ ") != "" {
+		d, err := s.addPath(c.Request.Context(), p, app, core.Domain{Host: b.Host, Path: b.Path, Strip: b.Strip, Service: b.Service, Port: b.Port})
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		httpx.OK(c, gin.H{"item": domainFor(p, d)})
 		return
 	}
 	d, err := s.attach(c.Request.Context(), p, app, core.Domain{Host: b.Host, HTTPS: b.HTTPS || b.Via == core.ViaTunnel, Service: b.Service, Port: b.Port, Via: b.Via}, b.Replace)
@@ -266,18 +285,16 @@ func (s *Service) deleteDomain(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	d, err := s.domain(ctx, app, c.Param("domainId"))
-	if err == nil {
-		s.noteLeaving([]core.Domain{d})
-		err = s.st.DeleteDomain(ctx, app.ID, d.ID)
-	}
+	d, err := s.removeDomain(ctx, app, c.Param("domainId"))
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, p, "domain.delete", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host})
+	s.o.Audit.Record(ctx, p, "domain.delete", "app", app.ID, map[string]any{"name": app.Name, "host": d.Host + d.Path})
 	s.applyRoutes(ctx)
-	s.leadNoLonger([]core.Domain{d})
+	if d.Path == "" {
+		s.leadNoLonger([]core.Domain{d})
+	}
 	httpx.OK(c, nil)
 }
 

@@ -79,7 +79,7 @@ type Proxy struct {
 	table     atomic.Pointer[table] // nil until the first Apply
 	first     sync.Once
 	known     chan struct{} // closed by the first Apply
-	transport *http.Transport
+	transport *transport
 	buffers   buffers
 	certs     *certs
 	http      side
@@ -90,10 +90,12 @@ type Proxy struct {
 	visits    *meter      // of apps that limit them
 	own       core.Lock   // signs the passes of Gocker's own checks
 	conns     connections // open connections
+	gates     gates       // ports for programs that do not speak HTTP
 
 	retry time.Duration // between two tries to open a busy port
 	grace time.Duration // for running requests when Gocker stops
 	stall time.Duration // see stallTime
+	quiet time.Duration // instead of quietTalk, for tests
 }
 
 // New builds a proxy without any route. Run opens its ports.
@@ -231,7 +233,7 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		p.status(w, r)
 		return
 	}
-	to := p.place(host)
+	to := p.place(host).at(r.URL.Path)
 	if to != nil && to.local && !v.local {
 		to = nil // *.localhost is for this machine; a stranger can write any name into a request
 	}
@@ -303,14 +305,22 @@ func (p *Proxy) lead(w *answer, r *http.Request, to *app) {
 // pass gives a request to its app.
 func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	var other spare
+	path, door := r.URL.Path, to
 	if to.trial != nil {
 		if to, r = p.side(w, r, to); to == nil {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), spareKey{}, &other))
 	}
+	if door.strip {
+		r = r.WithContext(context.WithValue(r.Context(), prefix{}, door.path))
+		r.URL = door.inner(r.URL)
+	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
+		if isGRPC(r) && r.ContentLength < 0 { // a call says no length
+			body.stall = quietCall
+		}
 		r.Body = body
 		// Many apps answer one request after the other, so a slow sender would keep everybody else waiting.
 		if 0 < r.ContentLength && r.ContentLength <= smallBody {
@@ -324,7 +334,7 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	}
 	_ = w.ctl.EnableFullDuplex() // an app may answer while the upload still runs
 	if p.o.Seen != nil {
-		path, begin := r.URL.Path, time.Now()
+		begin := time.Now()
 		defer func() {
 			took := max(time.Since(begin), 1) // the clock of Windows stands still during a quick answer
 			if w.taken {                      // an open connection says nothing about how fast the app is

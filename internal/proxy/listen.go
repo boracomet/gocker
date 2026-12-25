@@ -89,6 +89,7 @@ func (p *Proxy) Run(ctx context.Context) error {
 	}
 	<-ctx.Done()
 	p.certs.stop()
+	p.gates.close()
 	grace, cancel := context.WithTimeout(base, p.grace)
 	_ = visitors.Shutdown(grace)
 	cancel()

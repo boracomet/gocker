@@ -335,7 +335,10 @@ func (s *Service) getPorts(c *gin.Context) {
 	ctx := c.Request.Context()
 	s.wall.mu.Lock()
 	s.followOff(ctx)
-	set, problem, until := s.wall.set, s.wall.problem, s.wall.until
+	set, problem, until, opened := s.wall.set, s.wall.problem, s.wall.until, []gin.H{}
+	for _, o := range s.wall.opened {
+		opened = append(opened, gin.H{"port": o.Port, "proto": o.Proto, "from": append([]string{}, texts(o.From)...), "app": o.AppName})
+	}
 	s.wall.mu.Unlock()
 	if !set.On {
 		problem = s.possible(ctx)
@@ -343,7 +346,7 @@ func (s *Service) getPorts(c *gin.Context) {
 	if set.Rules == nil {
 		set.Rules = []Rule{}
 	}
-	out := gin.H{"wall": set, "possible": problem == nil, "until": int64(0), "now": s.now().UnixMilli(), "presets": s.presets(ctx), "programs": []security.Program{}}
+	out := gin.H{"wall": set, "possible": problem == nil, "until": int64(0), "now": s.now().UnixMilli(), "presets": s.presets(ctx), "opened": opened, "programs": []security.Program{}}
 	if problem != nil {
 		m := httpx.Message(problem)
 		out["problem"], out["missing"] = m, errors.Is(problem, exec.ErrNotFound)

@@ -28,6 +28,7 @@ const (
 	labelFront      = "dev.gocker.front"   // receives the visitors of a server
 	labelService    = "dev.gocker.service" // of a compose app: which part of it this is
 	labelFiles      = "dev.gocker.files"   // and what the files looked like that it sees
+	labelPorts      = "dev.gocker.ports"   // those that are published besides the one the app answers at, such as 22/tcp
 
 	helperSandbox = "sandbox" // a copy of an app for a trial: it has storage without a name
 
@@ -105,11 +106,21 @@ func (c container) instance() core.Instance {
 	if c.State.StartedAt.Year() > 1 { // the engine writes year 1 for "never"
 		in.StartedAt = c.State.StartedAt.UnixMilli()
 	}
-	for _, bindings := range c.NetworkSettings.Ports {
-		for _, b := range bindings { // we publish exactly one port, on 127.0.0.1
-			if b.HostPort != "" && b.HostPort != "0" {
-				in.Addr = net.JoinHostPort("127.0.0.1", b.HostPort)
+	more := strings.Split(c.Config.Labels[labelPorts], ",")
+	for key, bindings := range c.NetworkSettings.Ports {
+		for _, b := range bindings { // we publish on 127.0.0.1 only
+			if b.HostPort == "" || b.HostPort == "0" {
+				continue
 			}
+			addr := net.JoinHostPort("127.0.0.1", b.HostPort)
+			if !slices.Contains(more, key) {
+				in.Addr = addr
+				continue
+			}
+			if in.Ports == nil {
+				in.Ports = map[string]string{}
+			}
+			in.Ports[key] = addr
 		}
 	}
 	return in
@@ -190,6 +201,15 @@ func (d *Docker) StartExisting(ctx context.Context, id string) (core.Instance, e
 func (d *Docker) here(in core.Instance) core.Instance {
 	if d.opts.Forward != nil && in.Addr != "" {
 		in.Addr = d.opts.Forward(in.Addr)
+	}
+	if d.opts.Forward != nil {
+		for key, addr := range in.Ports {
+			if strings.HasSuffix(key, "/tcp") {
+				in.Ports[key] = d.opts.Forward(addr)
+			} else {
+				delete(in.Ports, key) // only TCP goes through the connection to a server
+			}
+		}
 	}
 	return in
 }

@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,6 +65,27 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	byApp := map[string][]core.Domain{}
 	for _, d := range domains {
 		byApp[d.AppID] = append(byApp[d.AppID], domainFor(p, d))
+	}
+	paths, err := s.st.Paths(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	urls := map[string]string{} // of paths, by ID
+	for _, a := range apps {
+		for _, d := range paths {
+			if d.AppID != a.ID {
+				continue
+			}
+			root, err := s.st.App(ctx, d.Of)
+			if errors.Is(err, core.ErrNotFound) {
+				continue // deleted just now, and the path with it
+			} else if err != nil {
+				return nil, err
+			}
+			d = s.pathFor(p, root, a, d)
+			urls[d.ID] = s.domainURL(root, d) + d.Path
+			byApp[a.ID] = append(byApp[a.ID], d)
+		}
 	}
 	trials, err := s.st.Trials(ctx, only)
 	if err != nil {
@@ -149,7 +171,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 		best := 0
 		for _, d := range v.Domains {
 			if n := standing(d, v.LocalURL != ""); n > best {
-				best, v.URL = n, s.domainURL(a, d)
+				best, v.URL = n, cmp.Or(urls[d.ID], s.domainURL(a, d))
 			}
 		}
 		out = append(out, v)
@@ -192,7 +214,7 @@ func standing(d core.Domain, web bool) int {
 		return 0
 	case d.Service != "":
 		return 1
-	case fromIP:
+	case fromIP, d.Path != "":
 		return 2
 	}
 	return 3

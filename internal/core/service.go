@@ -78,6 +78,8 @@ type InstanceSpec struct {
 	Volumes      []Volume
 	Files        []ConfigFile
 	Apart        bool // it must not reach the other apps
+
+	Open []string // ports besides App.Port that this machine has to reach, such as 22/tcp or 19132/udp
 }
 
 // Instance is one running (or stopped) copy of an app.
@@ -90,7 +92,7 @@ type Instance struct {
 	ExitCode     int
 	StartedAt    int64
 	Restarts     int               // -1 = not known this time
-	Ports        map[string]string // of a compose app: addresses by "service:port", as far as somebody needs them
+	Ports        map[string]string // further addresses, as far as somebody needs them: by InstanceSpec.Open, of a compose app by "service:port"
 }
 
 // LogOptions narrows Driver.Logs.
@@ -247,6 +249,33 @@ type Route struct {
 	InsideAlso []string // the same for its other copies
 }
 
+// What a port of an Opening speaks.
+const (
+	TCP = "tcp"
+	UDP = "udp"
+)
+
+// Opening is a port of this machine through which programs that do not speak HTTP reach an app.
+type Opening struct {
+	ID      string
+	AppID   string
+	AppName string
+	Port    int
+	Proto   string         // TCP or UDP
+	From    []netip.Prefix // who may use it, empty = everybody
+	Blocked []netip.Prefix // who may not in any case, as for the pages of the app
+	Targets []string       // where the app answers, host:port; empty while it does not run
+}
+
+// Gates opens such ports.
+type Gates interface {
+	Open(all []Opening) // all there are from now on
+	// Trouble tells why one cannot be opened, empty while it is open.
+	Trouble(id string) Text
+	// CanOpen tells why a port could not be opened right now, empty when it could.
+	CanOpen(port int, proto string) Text
+}
+
 // Trial is a new version of an app that runs beside the live one and gets a part of its visitors.
 type Trial struct {
 	Target  string // host:port; "" while it does not run: then everybody gets the live version
@@ -299,6 +328,9 @@ type RouteHost struct {
 	Cert  string // the name on that certificate when it is shared, such as *.example.com; "" = Host
 
 	Tunnel bool // visitors only come through the permanent tunnel, which takes care of https
+
+	Path  string // only for what lies below it, such as /api; another route has the name itself
+	Strip bool   // the app does not get to see Path
 }
 
 // Severity of an Event.

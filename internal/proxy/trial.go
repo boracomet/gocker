@@ -120,7 +120,7 @@ type remembered struct{} // the *http.Cookie an answer should carry
 func (p *Proxy) side(w http.ResponseWriter, r *http.Request, live *app) (*app, *http.Request) {
 	t, v := live.trial, p.visitor(r)
 	cookie := func(value string) *http.Cookie {
-		return &http.Cookie{Name: trialCookie, Value: value, Path: "/", MaxAge: trialDays * 24 * 3600, HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode}
+		return &http.Cookie{Name: trialCookie, Value: value, Path: live.folder(), MaxAge: trialDays * 24 * 3600, HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode}
 	}
 	if remember, rest, ok := t.invited(r); ok {
 		// The key goes out of the address at once, so that neither the app nor the next site gets to see it.

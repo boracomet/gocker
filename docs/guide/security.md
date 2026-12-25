@@ -39,6 +39,8 @@ The page **Firewall** has three parts.
 sudo gocker firewall off
 ```
 
+A port that somebody [opened for an app](domains.md#open-a-port-for-programs-that-are-no-web-page) is let through and stands in the list of rules. Your own rules count before it.
+
 > An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider.
 
 ### Apps on other servers

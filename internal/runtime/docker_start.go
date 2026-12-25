@@ -113,6 +113,19 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, img
 		r.ExposedPorts = map[string]struct{}{key: {}}
 		r.HostConfig.PortBindings = map[string][]portBinding{key: {{HostIp: "127.0.0.1"}}} // no port = a free one
 	}
+	var more []string
+	for _, key := range s.Open {
+		if _, there := r.ExposedPorts[key]; there {
+			continue
+		}
+		if more = append(more, key); r.ExposedPorts == nil {
+			r.ExposedPorts, r.HostConfig.PortBindings = map[string]struct{}{}, map[string][]portBinding{}
+		}
+		r.ExposedPorts[key], r.HostConfig.PortBindings[key] = struct{}{}, []portBinding{{HostIp: "127.0.0.1"}}
+	}
+	if len(more) > 0 {
+		r.Labels[labelPorts] = strings.Join(more, ",")
+	}
 	volumes := slices.Clone(s.Volumes)
 	for _, f := range folders {
 		volumes = append(volumes, core.Volume{Name: autoVolume(f), Path: f})

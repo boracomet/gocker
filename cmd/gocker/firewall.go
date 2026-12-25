@@ -11,6 +11,8 @@ import (
 	"strconv"
 
 	"github.com/boracomet/gocker/internal/config"
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/proxy"
 	"github.com/boracomet/gocker/internal/security"
 	"github.com/boracomet/gocker/internal/shield"
 )
@@ -66,3 +68,27 @@ func firewallOff(ctx context.Context, cfg config.Config) error {
 }
 
 var errFirewall = errors.New("usage: gocker firewall off")
+
+// gates opens ports for apps, in Gocker and in the firewall of the machine.
+type gates struct {
+	*proxy.Proxy
+	shield *shield.Service
+}
+
+func (g gates) Open(all []core.Opening) {
+	g.Proxy.Open(all)
+	g.shield.Opened(all)
+}
+
+// ownPorts are those that Gocker needs itself.
+func ownPorts(cfg config.Config) []int {
+	var out []int
+	for _, addr := range []string{cfg.PanelAddr, cfg.HTTPAddr, cfg.HTTPSAddr} {
+		if _, port, err := net.SplitHostPort(addr); err == nil {
+			if n, err := net.LookupPort("tcp", port); err == nil {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}

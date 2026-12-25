@@ -6,7 +6,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 
 1. **Clean room.** Gocker is an independent design. Nobody working on it reads, copies or translates the source code of haloy or any other deployment tool, and that includes API clients written for them. Public standards and official docs (Docker Engine API, GitHub REST API, RFCs, WireGuard) are fine.
 2. **Few resources.** Target: under 40 MB of memory when idle, no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. What only some need is made when it is first used: package variables hold regular expressions of `internal/lazyre`, not of `regexp`. Releases and the tests on GitHub are built with `GOFLAGS=-tags=nomsgpack`, which leaves out a data format of the web framework that Gocker never speaks. No new dependency without a strong reason; the standard library comes first.
-3. **Safe by default.** The panel listens on 127.0.0.1 only. Secrets are sealed in the database, never logged and never returned by the API. Apps publish their ports on 127.0.0.1 only; the proxy is the only thing that faces the internet.
+3. **Safe by default.** The panel listens on 127.0.0.1 only. Secrets are sealed in the database, never logged and never returned by the API. Apps publish their ports on 127.0.0.1 only; the proxy is the only thing that faces the internet, also for the ports that people open for apps which do not speak HTTP.
 4. **Plain words.** Every sentence a person can read is a `core.Text` and exists in every language. It says what happened and what to do next, without jargon. English is the main language and the default everywhere.
 5. **Honest.** Show "not checked" when something was not checked. Never show an invented number.
 
@@ -34,7 +34,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code, and the file of a whole panel for `gocker export` and `gocker apply` |
 | `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there. `afar.go` says what of an app on another machine can be copied, and how |
 | `internal/catalog` | ready-made apps and databases: those in the program, those saved here and the list of the owner |
-| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app or for a company account, and keeps out addresses |
+| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app or for a company account, and keeps out addresses; passes TCP and UDP on for ports opened for apps (`gates.go`) |
 | `internal/certs` | certificates people bring along (the key is sealed), the warning before one ends, and which authority gives out all others; `internal/proxy` and `internal/servers` ask it |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
@@ -128,7 +128,7 @@ Nobody has looked at the code of a request yet, and it runs. So a preview gets n
 
 ## Names and certificates
 
-A host is looked up in the table of the proxy as it is, then with its first part replaced by a star. A star never covers a name under which the panel is opened, because browsers would send the panel's cookies to the app.
+A host is looked up in the table of the proxy as it is, then with its first part replaced by a star. A star never covers a name under which the panel is opened, because browsers would send the panel's cookies to the app. A name can hold paths of other apps; the longest one that fits wins, and each path has the guard of the app it leads to, not that of the name.
 
 A name gets its certificate over port 80, or through a DNS record when the account that looks after its domain is connected. A name with a star can only use the second way. The names that apps get by themselves (`internal/deploy/address.go`) share the certificate of `*.<that name>` whenever it can be had, which spares the few that the authority gives out per week and keeps the names of apps out of the public lists. When names begin to share one, the certificate from before stays in use until the new one is there.
 

@@ -291,8 +291,11 @@ func leaveOut(f *appfile.PanelApp, name string) {
 }
 
 func domainOf(d core.Domain) appfile.Domain {
-	out := appfile.Domain{Host: d.Host, Service: d.Service, Port: d.Port, Via: d.Via}
-	if !d.HTTPS {
+	out := appfile.Domain{Host: d.Host + d.Path, Strip: d.Strip, Service: d.Service, Port: d.Port}
+	if d.Path != "" { // the rest is up to the name
+		return out
+	}
+	if out.Via = d.Via; !d.HTTPS {
 		out.HTTPS = new(bool)
 	}
 	return out

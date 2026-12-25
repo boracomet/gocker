@@ -70,6 +70,8 @@ apps:
       - shop.example.com
       - host: old.example.com
         https: false
+      - host: www.example.com/shop   # only this path; the name belongs to another app
+        strip: true                  # the app does not get to see the path
     access:
       password: true          # only that there is one
       blocked: [192.0.2.44]
@@ -91,7 +93,8 @@ checks:
 ## What apply does and does not do
 
 - What the file does not name stays as it is, and the command tells you what that is. With `--delete` it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line `domains`, no domain is touched. An app, its data, a project or an environment is never deleted this way.
-- A domain moves from one app to another when both apps are in the file with their domains, and only with `--delete`.
+- A domain moves from one app to another when both apps are in the file with their domains, and only with `--delete`. Paths of that name that lead to other apps stay.
+- Ports that are open for apps are not in the file. Open them in the panel, where Gocker asks for your password.
 - Secrets that the panel does not have yet are asked for, before anything is changed. In a pipeline nobody can answer, so it stops there and changes nothing. A ready-made app makes up its own passwords.
 - A variable that looks like a password but is not marked as a secret is written as a name only. When you apply the file, it becomes a secret and keeps its value.
 - Without `--yes` a pipeline only sees the difference. The exit code is 1 when there is one, and 0 when the panel is already as the file says.

@@ -34,8 +34,9 @@ func TestVisitorsWhoPassBy(t *testing.T) {
 	}
 	refuses := func(host string, want ...int) {
 		t.Helper()
+		name, path, _ := strings.Cut(host, "/")
 		for _, status := range []int{401, 403, 500, 503} {
-			if got := b.Refuses(ctx, host, status); got != slices.Contains(want, status) {
+			if got := b.Refuses(ctx, name, "/"+path, status); got != slices.Contains(want, status) {
 				t.Errorf("%s %d: %v", host, status, got)
 			}
 		}
@@ -51,6 +52,16 @@ func TestVisitorsWhoPassBy(t *testing.T) {
 	b.must(b.st.SetGuard(ctx, far.ID, core.Guard{Lock: core.NewLock("a password")}))
 	refuses("far.example.com", 401, 503)
 	refuses("unknown.example.com")
+	api := b.addApp(func(a *core.App) { a.ServerID = "srv_far" }, nil, nil)
+	b.must(b.st.AddPath(ctx, "d1", core.Domain{ID: "p1", AppID: api.ID, Path: "/api"}))
+	refuses("far.example.com/apis", 401, 503)
+	refuses("far.example.com/api/users") // that is the other app, which is open
+	if server, _ := b.Aside(ctx, api); server != "Far" {
+		t.Error("visitors of a path go there too", server)
+	}
+	if host := b.hostOf(ctx, api); host != "far.example.com" {
+		t.Error("a new version is asked for", host)
+	}
 	exec(`INSERT INTO domains (id, app_id, host, https, via, created_at) VALUES ('d3', ?, 'tunnel.example.com', ?, ?, 3)`, far.ID, true, core.ViaTunnel)
 	if server, all := b.Aside(ctx, far); server != "Far" || all {
 		t.Error("the tunnel leads here", server, all)

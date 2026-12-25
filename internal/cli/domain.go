@@ -12,6 +12,7 @@ import (
 type domainView struct {
 	ID        string `json:"id"`
 	Host      string `json:"host"`
+	Path      string `json:"path"` // when only this part of the name leads to the app
 	Status    string `json:"status"`
 	LastError string `json:"lastError"` // a core.Text as JSON
 }
@@ -36,7 +37,7 @@ func (s *session) domain(ctx context.Context, in input) error {
 		if made.Item.ID == "" {
 			return errNotGocker
 		}
-		s.good(core.Tf("%s belongs to %s now.", "%s artık %s uygulamasının.", word(made.Item.Host), word(app.Name)))
+		s.good(core.Tf("%s belongs to %s now.", "%s artık %s uygulamasının.", word(made.Item.Host+made.Item.Path), word(app.Name)))
 		var look struct {
 			OK      bool      `json:"ok"`
 			Message core.Text `json:"message"`
@@ -58,11 +59,11 @@ func (s *session) domain(ctx context.Context, in input) error {
 		return s.writeJSON(raw)
 	case in.has("remove"):
 		for _, d := range list.Items {
-			if fold(d.Host) == fold(in.options["remove"]) {
+			if fold(d.Host+d.Path) == fold(in.options["remove"]) {
 				if _, err := s.panel.call(ctx, http.MethodDelete, path+"/"+url.PathEscape(d.ID), nil, nil); err != nil {
 					return err
 				}
-				s.good(core.Tf("%s does not lead to %s any more.", "%s artık %s uygulamasına götürmüyor.", word(d.Host), word(app.Name)))
+				s.good(core.Tf("%s does not lead to %s any more.", "%s artık %s uygulamasına götürmüyor.", word(d.Host+d.Path), word(app.Name)))
 				return nil
 			}
 		}
@@ -84,7 +85,7 @@ func (s *session) domain(ctx context.Context, in input) error {
 				state = why.In(s.locale)
 			}
 		}
-		rows = append(rows, []cell{{d.Host, bold}, {state, style}})
+		rows = append(rows, []cell{{d.Host + d.Path, bold}, {state, style}})
 	}
 	s.table([]string{s.text("NAME", "AD"), s.text("STATE", "DURUM")}, rows)
 	return nil

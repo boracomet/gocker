@@ -30,7 +30,7 @@ type lane struct {
 	deleted bool
 	holds   int               // backup jobs that work with the app's data: nothing may start it
 	target  string            // where the proxy sends traffic, "" = nowhere
-	ports   map[string]string // the same for the services of a compose app, by "service:port"
+	ports   map[string]string // as Instance.Ports
 	seen    bool              // the driver told us about this app at least once
 	w       watch
 	second  string // where the version on trial answers, "" = nowhere

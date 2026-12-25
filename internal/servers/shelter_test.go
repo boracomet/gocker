@@ -158,6 +158,8 @@ type visitor struct {
 	notes      map[string]any // in the log
 	vars       map[string]string
 	checks     int
+	path       string // what was asked for, and then what the app gets to see
+	at         string // the app that answered
 }
 
 func (v *visitor) text(s string) string {
@@ -178,6 +180,8 @@ func (v *visitor) fits(set map[string]any) bool {
 		switch kind {
 		case "host":
 			ok = slices.Contains(strs(x), v.host)
+		case "path_regexp":
+			ok = regexp.MustCompile(x.(map[string]any)["pattern"].(string)).MatchString(v.path)
 		case "remote_ip":
 			for _, r := range strs(x.(map[string]any)["ranges"]) {
 				v.checks++
@@ -249,7 +253,10 @@ func (v *visitor) walk(routes []any) int {
 				return 401
 			case "static_response":
 				return int(h["status_code"].(float64))
+			case "rewrite":
+				v.path = strings.TrimPrefix(v.path, h["strip_path_prefix"].(string))
 			case "reverse_proxy":
+				v.at = h["upstreams"].([]any)[0].(map[string]any)["dial"].(string)
 				return 200
 			}
 		}

@@ -159,7 +159,7 @@ func TestSiteThatIsClosedOnPurpose(t *testing.T) {
 	var status atomic.Int32
 	site := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(int(status.Load())) }))
 	defer site.Close()
-	w.s.o.Refuses = func(_ context.Context, host string, status int) bool { return host == "127.0.0.1" && status == 503 }
+	w.s.o.Refuses = func(_ context.Context, host, _ string, status int) bool { return host == "127.0.0.1" && status == 503 }
 	for _, c := range []struct {
 		status int32
 		c      check

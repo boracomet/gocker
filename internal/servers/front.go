@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,10 +122,17 @@ func (s *Service) publish(ctx context.Context, v *server) {
 // through, nil without any protection.
 func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...trust) []byte {
 	var plain, secure []object
+	var below []core.RouteHost // paths with an app of their own
+	apart := map[string][]object{}
 	watch := shut != nil && shut.Watch
 	for _, r := range routes {
 		var p, sec []string
 		for _, h := range r.Hosts {
+			if h.Path != "" {
+				below = append(below, h)
+				apart[h.Host+h.Path] = append(stripped(h), guarded(r.Guard, noticed(r, handler(r)), watch)...)
+				continue
+			}
 			if h.HTTPS {
 				sec = append(sec, h.Host)
 			} else {
@@ -141,6 +149,16 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...tru
 	}
 	if len(plain)+len(secure) == 0 {
 		return []byte{}
+	}
+	// Each goes before those that are already there, so the longest one ends up first.
+	slices.SortStableFunc(below, func(a, b core.RouteHost) int { return len(a.Path) - len(b.Path) })
+	for _, h := range below {
+		route := []object{{"match": []object{matchOf(h)}, "handle": apart[h.Host+h.Path], "terminal": true}}
+		if h.HTTPS {
+			secure = append(route, secure...)
+		} else {
+			plain = append(route, plain...)
+		}
 	}
 	// Caddy puts its own redirects from http to https before the last route, which has no name.
 	plain = append(plain, object{"handle": []object{{"handler": "static_response", "status_code": http.StatusNotFound, "body": "There is no site with this name here.\n"}}})
@@ -175,6 +193,24 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...tru
 	}
 	raw, _ := json.Marshal(config) // strings and maps always work
 	return raw
+}
+
+// matchOf finds the requests for a name, or for a path below it.
+func matchOf(h core.RouteHost) object {
+	m := object{"host": []string{h.Host}}
+	if h.Path != "" { // the matcher for paths would take capital letters for small ones
+		m["path_regexp"] = object{"pattern": "^" + regexp.QuoteMeta(h.Path) + "(/|$)"}
+	}
+	return m
+}
+
+// stripped takes the path away from an app that does not want to see it.
+func stripped(h core.RouteHost) []object {
+	if !h.Strip {
+		return nil
+	}
+	return []object{{"handler": "rewrite", "strip_path_prefix": h.Path},
+		{"handler": "headers", "request": object{"set": object{"X-Forwarded-Prefix": []string{h.Path}}}}}
 }
 
 // trust is what a server needs to know about certificates that it does not get from Let's Encrypt.

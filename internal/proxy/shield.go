@@ -14,6 +14,8 @@ import (
 type Shield interface {
 	Admit(Caller) Stop
 	Seen(c Caller, status int)
+	// Knock tells whether somebody may use a port that is open for an app. There is no Request.
+	Knock(Caller) bool
 	// Riddle is what the browser of a visitor has to work on when Admit said Prove.
 	Riddle(Caller) string
 }
