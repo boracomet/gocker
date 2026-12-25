@@ -40,11 +40,12 @@ export function dataCard(signal, byHand = new Map()) {
   }
   async function send(what, list, more = {}) { show(await post('/movein/data/' + what, { items: list.map((i) => i.appId), ...more }, { signal })); }
   async function copy(list, all) {
-    const asks = all || list.some((i) => i.asks);
-    if (asks && !await confirm(t('Replace the data here?', 'Buradaki veriler değiştirilsin mi?'),
-      t('Everything is copied from the old machine once more. It takes the place of what these apps have stored here, also of what was written here since. An app with stored files stands still here meanwhile. On the old machine nothing changes.', 'Her şey eski makineden bir kez daha kopyalanır. Bu uygulamaların burada depoladıklarının, o zamandan beri burada yazılanların da yerini alır. Dosya saklayan bir uygulama bu sırada burada durur. Eski makinede hiçbir şey değişmez.'),
+    const asks = list.some((i) => i.asks);
+    if ((all || asks) && !await confirm(t('Replace the data here?', 'Buradaki veriler değiştirilsin mi?'),
+      all ? t('Everything is copied from the old machine once more. It takes the place of what these apps have stored here, also of what was written here since. An app with stored files stands still here meanwhile. On the old machine nothing changes.', 'Her şey eski makineden bir kez daha kopyalanır. Bu uygulamaların burada depoladıklarının, o zamandan beri burada yazılanların da yerini alır. Dosya saklayan bir uygulama bu sırada burada durur. Eski makinede hiçbir şey değişmez.')
+        : t('What comes from the old machine takes the place of what these apps have stored here since they were published. An app with stored files stands still here meanwhile. On the old machine nothing changes.', 'Eski makineden gelenler, bu uygulamaların yayınlandıklarından beri burada depoladıklarının yerini alır. Dosya saklayan bir uygulama bu sırada burada durur. Eski makinede hiçbir şey değişmez.'),
       t('Replace and copy', 'Değiştir ve kopyala'), { danger: true })) return;
-    await send('copy', list, { again: asks });
+    await send('copy', list, all ? { again: true } : { replace: asks });
   }
 
   const piece = (i, p) => {
@@ -63,8 +64,8 @@ export function dataCard(signal, byHand = new Map()) {
       i.error && !doubled && note(i.status === 'failed' ? 'bad' : 'warn', tx(i.error)),
       hand.length > 0 && i.status !== 'done' && h('details', null, h('summary', null, t('Do it by hand instead', 'Bunun yerine elle yapın')), h('div', { class: 'stack' }, hand.map((s) => command(s.command, tx(s.title))))),
       h('div', { class: 'row', style: 'margin-top:.5rem' }, busy(i) ? btn(t('Stop copying', 'Kopyalamayı durdur'), () => send('stop', [i]), { kind: 's' }) : [
-        i.status !== 'done' && !i.asks && btn(some ? t('Copy the rest', 'Kalanını kopyala') : t('Copy the data', 'Verileri kopyala'), () => copy([i]), { kind: 's primary' }),
-        (some || i.asks) && btn(some ? t('Copy everything again', 'Hepsini yeniden kopyala') : t('Copy the data', 'Verileri kopyala'), () => copy([i], true), { kind: 's' }),
+        i.status !== 'done' && btn(some ? t('Copy the rest', 'Kalanını kopyala') : t('Copy the data', 'Verileri kopyala'), () => copy([i]), { kind: 's primary' }),
+        some && btn(t('Copy everything again', 'Hepsini yeniden kopyala'), () => copy([i], true), { kind: 's' }),
         btn(t('Take off this list', 'Bu listeden çıkar'), () => send('forget', [i]), { kind: 's quiet' })])));
   };
   function draw(items) {

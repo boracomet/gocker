@@ -418,6 +418,29 @@ func TestDataBreaksOff(t *testing.T) {
 	}
 }
 
+// Apps that were published before the data came have written into the new database already.
+func TestDataAskedForWhenTheDatabaseIsUsed(t *testing.T) {
+	m := newFarMove(t)
+	m.bring("a1", "d1")
+	m.live(m.apps["main db"])
+	if m.state("main db").Asks {
+		t.Error("nobody has used it")
+	}
+	m.live(m.apps["web"])
+	if !m.state("main db").Asks {
+		t.Error("the app beside it has")
+	}
+	if code, why, _ := m.call("owner", "POST", "/movein/data/copy", m.ask("main db")); code != 409 || why != "copy_again" {
+		t.Errorf("%d %s", code, why)
+	}
+	yes := strings.Replace(m.ask("main db"), "{", `{"replace":true,`, 1)
+	m.ok("owner", "POST", "/movein/data/copy", yes)
+	m.ends("main db", dataDone)
+	if code, why, _ := m.call("owner", "POST", "/movein/data/copy", yes); code != 409 || why != "copy_again" {
+		t.Errorf("nothing is left to copy: %d %s", code, why)
+	}
+}
+
 func TestDataThatTheNewDatabaseRefuses(t *testing.T) {
 	m := newFarMove(t)
 	m.bring("d1")
@@ -537,8 +560,15 @@ func TestDataOfAProject(t *testing.T) {
 	if !m.state("shop").Asks {
 		t.Error("the cache here has begun to fill")
 	}
-	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("shop"), "{", `{"again":true,`, 1))
+	if code, why, _ := m.call("owner", "POST", "/movein/data/copy", m.ask("shop")); code != 409 || why != "copy_again" {
+		t.Errorf("%d %s", code, why)
+	}
+	m.far.set(func() { m.far.read = nil })
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("shop"), "{", `{"replace":true,`, 1))
 	v = m.ends("shop", dataDone)
+	if got := strings.Join(m.far.read, ", "); got != "files cache, dump c-db" {
+		t.Errorf("what came before was copied once more: %s", got)
+	}
 	if m.database() != "first" || m.here.file(app.ID, "cache") != "file=hot" || v.Pieces[0].Size != nil || v.Pieces[0].From[0] != "shop-1-db-1" {
 		t.Errorf("%q %q %+v", m.database(), m.here.file(app.ID, "cache"), v.Pieces[0])
 	}

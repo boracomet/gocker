@@ -199,7 +199,7 @@ func (s *Service) showMoved(c *gin.Context) {
 			if p.LevelOn(a) < core.LevelView {
 				continue
 			}
-			v := movedView{AppID: a.ID, Name: a.Name, Kind: i.Kind, Server: s.whereText(i.Server), Status: i.Status, Error: i.Error, Asks: i.asks(a), At: i.At}
+			v := movedView{AppID: a.ID, Name: a.Name, Kind: i.Kind, Server: s.whereText(i.Server), Status: i.Status, Error: i.Error, Asks: i.asks(a, d.used(a, all)), At: i.At}
 			for _, piece := range i.Pieces {
 				v.Pieces = append(v.Pieces, piece.view())
 			}
@@ -234,17 +234,36 @@ func (p *movedPiece) view() movedPieceView {
 	return v
 }
 
-// asks tells whether copying what is still missing takes something away that the app may have written itself.
-func (i *movedItem) asks(app core.App) bool {
-	if i.Again || i.Status == dataDone && !i.Ran {
+// asks tells whether copying what is still missing takes something away that was written here. used says whether other
+// apps have reached the database.
+func (i *movedItem) asks(app core.App, used bool) bool {
+	if i.Status == dataDone && !i.Ran {
 		return true
 	}
-	return app.CurrentID != "" && slices.ContainsFunc(i.Pieces, func(p *movedPiece) bool { return p.Kind == movein.PieceFiles && p.Status != dataDone })
+	return slices.ContainsFunc(i.Pieces, func(p *movedPiece) bool {
+		return p.Status != dataDone && (p.Kind == movein.PieceFiles && app.CurrentID != "" || p.Kind == movein.PieceDatabase && used)
+	})
+}
+
+// used tells whether something here may have written into the database of an app: an app of its own containers, or
+// another one at the same place that was published already.
+func (d *movedData) used(app core.App, all []core.App) bool {
+	if app.CurrentID == "" || app.Driver == core.DriverCompose {
+		return app.CurrentID != ""
+	}
+	return slices.ContainsFunc(all, func(a core.App) bool {
+		if a.CurrentID == "" || a.EnvironmentID != app.EnvironmentID || a.TemplateID != "" && !a.Web { // that is a ready-made database
+			return false
+		}
+		i := d.item(a.ID)
+		return a.ID != app.ID && (i == nil || i.Kind != movein.KindDatabase)
+	})
 }
 
 type movedBody struct {
-	Items []string `json:"items"` // apps
-	Again bool     `json:"again"` // a person agreed that what the apps have stored here is replaced
+	Items   []string `json:"items"`   // apps
+	Replace bool     `json:"replace"` // a person agreed that what the apps have stored here is replaced
+	Again   bool     `json:"again"`   // the same, and what came already is copied once more
 }
 
 // movedApps reads which apps a request is about. The person must be allowed to change every one of them.
@@ -277,7 +296,11 @@ func (s *Service) copyMoved(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var err error
+	all, err := s.st.Apps(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	start := false
 	if load := s.seen(func(d *movedData) {
 		var items []*movedItem
@@ -288,7 +311,7 @@ func (s *Service) copyMoved(c *gin.Context) {
 				err = core.ErrNotFound
 			case i.busy():
 				err = errDataBusy
-			case !b.Again && i.asks(a):
+			case !b.Again && i.asks(a, d.used(a, all)) && (!b.Replace || i.Status == dataDone):
 				err = errDataAgain
 			}
 			if err != nil {

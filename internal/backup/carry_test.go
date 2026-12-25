@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -210,6 +212,37 @@ func TestCarryScripts(t *testing.T) {
 					t.Errorf("%s: %v %s\n%s", engine, err, out, script)
 				}
 			}
+		}
+	}
+}
+
+// When Gocker ends a restore in the middle, the database that was put aside has to come back.
+func TestInterruptedPostgresRestoreIsUndone(t *testing.T) {
+	bin := t.TempDir()
+	for name, script := range map[string]string{
+		"psql":       "#!/bin/sh\ncat >> \"$LOG\"; if [ -e \"$LOG.on\" ]; then kill -TERM $PPID; else echo 1; fi\n",
+		"pg_restore": "#!/bin/sh\n: > \"$LOG.on\"; kill -HUP $PPID\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"sh", "dash", "bash"} {
+		sh, err := exec.LookPath(name)
+		if err != nil || filepath.Separator != '/' {
+			continue
+		}
+		log := filepath.Join(t.TempDir(), "log")
+		c := exec.Command(sh, "-c", unlined(engines["postgresql"].load("app")))
+		c.Env = append(c.Environ(), "PATH="+bin+":/usr/bin:/bin", "LOG="+log, "GOCKER_DB=app", "GOCKER_OLD=old")
+		c.Stdin = strings.NewReader("eA==\n.\n")
+		if err := c.Run(); err == nil {
+			t.Errorf("%s: it looks as if all went well", name)
+		}
+		raw, _ := os.ReadFile(log)
+		_, after, _ := strings.Cut(string(raw), `RENAME TO :"old"`)
+		if !strings.Contains(after, `DROP DATABASE IF EXISTS :"db"`) || !strings.Contains(after, `RENAME TO :"db"`) || !strings.Contains(after, "ALLOW_CONNECTIONS true") {
+			t.Errorf("%s: %s", name, raw)
 		}
 	}
 }

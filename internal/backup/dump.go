@@ -99,7 +99,7 @@ S`
 SELECT 1 FROM pg_database WHERE datname = :'db';
 S
 )
-back() { code=$?; trap - EXIT; [ $code = 0 ] && return; q <<'S' >&2 || true
+back() { code=$?; trap '' HUP TERM; trap - EXIT; [ $code = 0 ] && return; q <<'S' >&2 || true
 DROP DATABASE IF EXISTS :"db" WITH (FORCE);
 S
 [ -z "$has" ] || { q <<'S' >&2 || true
@@ -121,9 +121,9 @@ do n=$((n + 1)); if [ $n = 20 ]; then q <<'S'
 ALTER DATABASE :"db" WITH ALLOW_CONNECTIONS true;
 S
 exit 1; fi; sleep 0.5; done; fi
-trap back EXIT
+trap back EXIT; trap 'exit 1' HUP TERM
 ` + feed + `pg_restore -C --exit-on-error -d template1
-trap - EXIT
+trap - EXIT HUP TERM
 [ -z "$has" ] || q <<'S'
 DROP DATABASE :"old" WITH (FORCE);
 S`

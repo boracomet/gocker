@@ -64,7 +64,7 @@ An app with several containers gets its files first. Its databases come after yo
 
 Files that change at the very moment they are copied can arrive damaged, above all an SQLite database. Stop such an app on the old machine before the last copy.
 
-**Shortly before you change the DNS records, copy once more.** What the old apps wrote in between comes along then. This replaces what the apps have stored here, so Gocker asks first. You find it again under **New app → Bring them over**.
+**Shortly before you change the DNS records, copy once more.** What the old apps wrote in between comes along then. This replaces what the apps have stored here, so Gocker asks first. It also asks before a first copy when you published the apps here already. You find it again under **New app → Bring them over**.
 
 When a copy breaks off, the page says so, and whether the data here may be incomplete. Copy again then. The same holds when Gocker was restarted in between.
 
