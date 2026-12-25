@@ -197,7 +197,7 @@ func (s *Service) index(c *gin.Context) {
 		orders, err = s.orders(ctx, "")
 	} else { // whoever looks after the settings has to do with domains only
 		known = slices.DeleteFunc(known, func(k companyView) bool { return !k.Names })
-		accounts = slices.DeleteFunc(accounts, func(a account) bool { return !s.forNames(a) })
+		accounts = slices.DeleteFunc(accounts, func(a account) bool { return !s.forNames(httpx.User(c), a) })
 	}
 	if err != nil {
 		httpx.Fail(c, err)
@@ -311,16 +311,24 @@ func (k *kind) fit(in map[string]string, names bool) (key, error) {
 	return out, nil
 }
 
+// lacks tells what servers need and somebody who only wanted names left out. What the key may do was not asked then.
+func (k *kind) lacks(words key) error {
+	for _, f := range k.Fields {
+		if f.Only == forServers && words[f.ID] == "" {
+			return core.Bad(f.ID, "key_missing", core.Tf("For servers Gocker also needs “%s”. Give the account another key and fill that in too.",
+				"Sunucular için Gocker'a “%s” de gerekiyor. Hesaba başka bir anahtar verin ve bu alanı da doldurun.", f.Label)).With(errUnasked)
+		}
+	}
+	return nil
+}
+
 // speak opens the way to a company. It repeats neither the key nor one of the other words in an error.
 func (s *Service) speak(k *kind, words key, hushed ...string) (company, error) {
 	if k.open == nil {
 		return nil, errNoServers(k.Name)
 	}
-	for _, f := range k.Fields {
-		if f.Only == forServers && words[f.ID] == "" {
-			return nil, core.Bad(f.ID, "key_missing", core.Tf("This account was connected for domains. To open a server, Gocker also needs “%s”. Give the account another key and fill that in.",
-				"Bu hesap alan adları için bağlandı. Sunucu açmak için Gocker'a “%s” de gerekiyor. Hesaba başka bir anahtar verin ve bu alanı da doldurun.", f.Label))
-		}
+	if err := k.lacks(words); err != nil {
+		return nil, err
 	}
 	q := quiet{name: k.Name, hushed: append(k.secrets(words), hushed...)}
 	c, err := k.open(words, s.base(k, k.Base), s.http)
@@ -344,10 +352,11 @@ func (s *Service) book(k *kind, words key) (book, error) {
 	return hushed{b, q}, nil
 }
 
-// forNames tells whether an account can look after domains.
-func (s *Service) forNames(a account) bool {
+// forNames tells whether an account looks after domains, or could if p wants it: one that so far is only for servers
+// does not concern people who may not open any.
+func (s *Service) forNames(p *core.Principal, a account) bool {
 	k := s.kind(a.Company)
-	return k != nil && k.names != nil
+	return k != nil && k.names != nil && (a.Names || k.open == nil || p.Can(core.CapServers))
 }
 
 // allow refuses people who may only change the settings, when servers hang on an account.
@@ -355,7 +364,7 @@ func (s *Service) allow(ctx context.Context, p *core.Principal, a account) error
 	if p.Can(core.CapServers) {
 		return nil
 	}
-	if !s.forNames(a) {
+	if !s.forNames(p, a) {
 		return core.ErrForbidden
 	}
 	held, err := s.orders(ctx, `WHERE o.account_id=?`, a.ID)
@@ -422,7 +431,7 @@ func inWords(err error) core.Text {
 // servers. A key that can do only the other of the two is welcome too; one that can do neither is refused, with the
 // reason that belongs to what it was meant for.
 func (s *Service) try(ctx context.Context, k *kind, words key, names, servers bool) (able, error) {
-	can := able{forNames: names && k.names != nil || k.open == nil, servers: errUnasked, names: errUnasked}
+	can := able{forNames: names && k.names != nil || k.open == nil, servers: cmp.Or(k.lacks(words), errUnasked), names: errUnasked}
 	first, second := s.tryServers, s.tryNames
 	if can.forNames {
 		first, second = second, first
@@ -658,6 +667,9 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 	if err == nil {
 		can, err = s.try(ctx, k, words, names, servers)
 	}
+	if err == nil && len(before) > 0 && can.servers != nil && !unsure(can.servers) {
+		err = can.servers // it may still see our servers, but not delete them
+	}
 	if err == nil {
 		err = s.belongs(ctx, before, k, words)
 	}
@@ -685,15 +697,8 @@ func (s *Service) changeKey(ctx context.Context, a account, in map[string]string
 	if err != nil {
 		return nil, err
 	}
-	if can.names != nil && !unsure(can.names) {
-		made, err := s.names.entries(ctx, `account_id=?`, a.ID)
-		if err != nil {
-			return nil, err
-		}
-		if len(made) > 0 {
-			return nil, core.Conflict("names_in_use", core.Tf("Gocker made DNS records with this account, such as the one for %s, and could no longer change them with this key. %s",
-				"Gocker bu hesapla DNS kayıtları oluşturdu, örneğin %s için. Bu anahtarla onları artık değiştiremez. %s", made[0].Name, inWords(can.names))).With(can.names)
-		}
+	if err := s.names.stranded(ctx, a, can); err != nil {
+		return nil, err
 	}
 	// What could not be found out stays as it was.
 	if !unsure(can.servers) {
@@ -796,7 +801,7 @@ func (s *Service) disconnect(c *gin.Context) {
 func (s *Service) zones(c *gin.Context) {
 	ctx := c.Request.Context()
 	a, err := s.account(ctx, c.Param("id"))
-	if err == nil && !s.forNames(a) {
+	if err == nil && !s.forNames(httpx.User(c), a) {
 		err = core.ErrNotFound
 	}
 	if err == nil {
@@ -822,7 +827,7 @@ func (s *Service) everyone(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	a, err := s.account(ctx, c.Param("id"))
-	if err == nil && !s.forNames(a) {
+	if err == nil && !s.forNames(httpx.User(c), a) {
 		err = core.ErrNotFound
 	}
 	if err == nil {

@@ -115,8 +115,12 @@ func TestWhatAKeyCanDo(t *testing.T) {
 				gone(a)
 			}
 
+			lone := "The key cannot open servers. The key can change"
+			if len(short) < len(all) {
+				lone = "The key can change" // nobody asked for what servers need, so nobody knows about them
+			}
 			a := connect(true, mayNames, short)
-			is(a, false, true, "The key cannot open servers. The key can change")
+			is(a, false, true, lone)
 			gone(a)
 
 			a = connect(true, mayRent, all)
@@ -148,7 +152,7 @@ func TestWhatAKeyCanDo(t *testing.T) {
 				return
 			}
 			a = connect(true, mayRent|mayNames, short)
-			is(a, false, true, "The key cannot open servers. The key can change")
+			is(a, false, true, lone)
 			d.want("GET", "/rent/accounts/"+a.Item.ID+"/offers", nil, nil, 400, "key_missing")
 			d.want("POST", "/rent/accounts", form{"company": id, "key": all}, nil, 409, "account_known")
 			d.want("POST", "/rent/accounts", form{"company": id, "key": short}, nil, 400, "key_missing")
@@ -162,8 +166,12 @@ func TestWhatAKeyCanDo(t *testing.T) {
 // Whoever wants names reads nothing that is only for servers, and nobody reads the same step twice.
 func TestStepsToAKey(t *testing.T) {
 	for _, k := range companies {
-		seen, count := map[string]bool{}, map[string]int{}
+		seen, count, before := map[string]bool{}, map[string]int{}, ""
 		for _, s := range k.steps() {
+			if before == forNames && s.Only == forServers { // Azure: "There" would be the page of a domain
+				t.Errorf("%s: %q comes after a step for names", k.ID, s.Text.EN)
+			}
+			before = s.Only
 			if seen[s.Text.EN] {
 				t.Errorf("%s says twice: %s", k.ID, s.Text.EN)
 			}
@@ -303,6 +311,28 @@ func TestAnotherKeyThatCanDoLess(t *testing.T) {
 	d.buy(a.ID, "shop")
 	d.rest()
 	d.want("PATCH", path, form{"names": true, "key": form{"token": "token-of-anna-1"}}, nil, 400, "key_missing")
+
+	// It still sees the server and changes names, but could not delete the server any more.
+	d.acme.on("check", acmeFails(acmeNo(403, "")))
+	for _, names := range []bool{false, true} {
+		d.want("PATCH", path, form{"names": names, "key": form{"token": "token-of-anna-1", "project": "7"}}, nil, 409, "key_rights")
+	}
+}
+
+// A key for other domains leaves our records behind too. A domain that went away from the company holds nobody up.
+func TestAnotherKeyForOtherDomains(t *testing.T) {
+	d, z := newBoth(t)
+	a, _ := d.both(true, "token-of-anna-1")
+	path, next := "/rent/accounts/"+a.ID, form{"names": true, "key": form{"token": "token-of-anna-2", "project": "7"}}
+	if err := d.s.names.Lead(t.Context(), "shop.example.com", []string{"203.0.113.1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	owns := func(token, zone string) { z.mu.Lock(); defer z.mu.Unlock(); z.owns[token] = []string{zone} }
+	owns("token-of-anna-2", "example.org")
+	d.want("PATCH", path, next, nil, 409, "names_in_use")
+	owns("token-of-anna-1", "example.org")
+	d.want("POST", path+"/zones", nil, nil, 200, "")
+	d.want("PATCH", path, next, nil, 200, "")
 }
 
 // Whoever only looks after the settings connects names, and learns nothing about servers.
@@ -317,4 +347,35 @@ func TestNamesWithoutTheRightToServers(t *testing.T) {
 	d.want("POST", "/rent/accounts", form{"company": "both", "names": true, "key": form{"token": "token-of-bert-1"}}, nil, 409, "key_rights")
 	d.who.Caps = []core.Cap{core.CapServers}
 	d.want("GET", "/rent/accounts/"+a.ID+"/offers", nil, nil, 200, "")
+
+	// With a key that lacks the project it opens none, although nobody asked the company.
+	d.who.Caps = []core.Cap{core.CapSettings}
+	z.on("try", nil)
+	d.want("PATCH", "/rent/accounts/"+a.ID, form{"key": form{"token": "token-of-anna-2"}}, nil, 200, "")
+	if now, err := d.s.account(t.Context(), a.ID); err != nil || now.Servers {
+		t.Errorf("%+v %v", now, err)
+	}
+}
+
+// An account that is only for servers does not concern whoever only looks after the settings.
+func TestServersWithoutTheRightToServers(t *testing.T) {
+	d, z := newBoth(t)
+	z.on("try", acmeFails(acmeNo(403, "")))
+	a, _ := d.both(false, "token-of-anna-1")
+	z.on("try", nil)
+	d.who.Caps = []core.Cap{core.CapSettings}
+	var got struct{ Accounts []account }
+	d.want("GET", "/rent", nil, &got, 200, "")
+	if len(got.Accounts) != 0 {
+		t.Errorf("%+v", got.Accounts)
+	}
+	path := "/rent/accounts/" + a.ID
+	d.want("PATCH", path, form{"name": "Mine"}, nil, 403, "forbidden")
+	d.want("DELETE", path, nil, nil, 403, "forbidden")
+	d.want("POST", path+"/zones", nil, nil, 404, "not_found")
+	d.want("PUT", path+"/everyone", form{"on": true}, nil, 404, "not_found")
+	d.who.Caps = []core.Cap{core.CapServers}
+	d.want("POST", path+"/zones", nil, nil, 200, "")
+	d.who.Caps = []core.Cap{core.CapSettings}
+	d.want("PUT", path+"/everyone", form{"on": true}, nil, 200, "")
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// hetzner is built from https://docs.hetzner.cloud/reference/cloud and the OpenAPI description behind it.
 // These steps belong to every key.
 var (
 	hetznerStepProject = core.T("Sign in to Hetzner Console and open a project. The token can change everything in this project and nothing outside it.",
@@ -26,6 +25,7 @@ var (
 	hetznerStepCopy = core.T("Copy the token right away and paste it here.", "Token'ı hemen kopyalayıp buraya yapıştırın.")
 )
 
+// hetzner is built from https://docs.hetzner.cloud/reference/cloud and the OpenAPI description behind it.
 var hetzner = &kind{
 	ID: "hetzner", Name: "Hetzner Cloud",
 	Fields: []Field{{ID: "token", Label: core.T("API token", "API token"), Secret: true,

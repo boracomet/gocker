@@ -314,6 +314,30 @@ func (d *Domains) entries(ctx context.Context, where string, args ...any) ([]ent
 	return out, rows.Err()
 }
 
+// stranded refuses a key with which records we made in an account could no longer be changed. A domain that was gone from
+// there already does not count.
+func (d *Domains) stranded(ctx context.Context, a account, can able) error {
+	if unsure(can.names) {
+		return nil
+	}
+	made, err := d.entries(ctx, `account_id=?`, a.ID)
+	if err != nil {
+		return err
+	}
+	for _, e := range made {
+		if can.zones != nil && (slices.Contains(can.zones, e.zone) || !slices.Contains(a.Zones, e.zone)) {
+			continue
+		}
+		why := inWords(can.names)
+		if can.names == nil {
+			why = core.Tf("It does not see the domain %s.", "%s alan adını görmüyor.", e.zone)
+		}
+		return core.Conflict("names_in_use", core.Tf("Gocker made DNS records with this account, such as the one for %s, and could no longer change them with this key. %s",
+			"Gocker bu hesapla DNS kayıtları oluşturdu, örneğin %s için. Bu anahtarla onları artık değiştiremez. %s", e.Name, why)).With(can.names)
+	}
+	return nil
+}
+
 // note writes a record down before it is made. Otherwise nobody would know after a power cut that it is ours.
 func (d *Domains) note(ctx context.Context, account, zone string, r record) error {
 	return d.s.st.Durably(ctx, `INSERT INTO rent_records (id, account_id, zone, name, type, value, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,

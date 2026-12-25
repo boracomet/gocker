@@ -19,8 +19,6 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// ovh is built from the guides on https://docs.ovhcloud.com, the description of the API behind its console
-// (https://api.eu.ovhcloud.com/1.0/cloud.json) and the public price list (/order/catalog/public/cloud).
 // These steps belong to every key.
 var (
 	ovhStepOpen = core.T("Open the page for making the keys and sign in. If your account is in Canada, Asia or the United States, first write ca or us in place of eu in its address.",
@@ -30,6 +28,8 @@ var (
 	ovhStepCopy = core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın.")
 )
 
+// ovh is built from the guides on https://docs.ovhcloud.com, the description of the API behind its console
+// (https://api.eu.ovhcloud.com/1.0/cloud.json) and the public price list (/order/catalog/public/cloud).
 var ovh = &kind{
 	ID: "ovh", Name: "OVHcloud",
 	Fields: []Field{

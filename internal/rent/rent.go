@@ -48,27 +48,30 @@ type step struct {
 	Only string    `json:"only"`
 }
 
-// steps puts the way to a key for servers and the one for names into one list, in which nothing stands twice.
+// steps puts the way to a key for servers and the one for names into one list, in which nothing stands twice. Between two
+// steps for every key those for servers come first.
 func (k *kind) steps() []step {
-	out, rest := []step{}, k.Steps
 	names := k.NSteps
 	if names == nil {
 		names = k.Steps
 	}
+	out, own, rest := []step{}, []step{}, k.Steps
+	flush := func(servers []core.Text) {
+		for _, t := range servers {
+			out = append(out, step{t, forServers})
+		}
+		out, own = append(out, own...), nil
+	}
 	for _, n := range names {
 		i := slices.IndexFunc(rest, func(t core.Text) bool { return t.EN == n.EN })
 		if i < 0 {
-			out = append(out, step{n, forNames})
+			own = append(own, step{n, forNames})
 			continue
 		}
-		for _, t := range rest[:i] {
-			out = append(out, step{t, forServers})
-		}
+		flush(rest[:i])
 		out, rest = append(out, step{Text: n}), rest[i+1:]
 	}
-	for _, t := range rest {
-		out = append(out, step{t, forServers})
-	}
+	flush(rest)
 	return out
 }
 

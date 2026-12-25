@@ -162,7 +162,7 @@ export const rename = (a, done) => dialog(t('Rename {0}', '{0} adını değişti
 } }, field('name', t('Name in the panel', 'Paneldeki adı'), { value: a.name, maxlength: 60, required: true })));
 
 async function drop(a, who, done) {
-  if (!await confirm(t('Forget {0}?', '{0} unutulsun mu?', a.name), t('Gocker deletes its key here. Your account at {0} stays as it is; you can take the key back there as well.', 'Gocker buradaki anahtarını siler. {0} hesabınız olduğu gibi kalır; anahtarı orada da geçersiz kılabilirsiniz.', who), t('Forget', 'Unut'), { danger: true })) return;
+  if (!await confirm(t('Forget {0}?', '{0} unutulsun mu?', a.name), t('Gocker deletes its key here. Your account at {0} stays as it is; you can take the key back there as well.', 'Gocker buradaki anahtarını siler. {0} hesabınız olduğu gibi kalır; anahtarı orada da geçersiz kılabilirsiniz.', who) + (a.zones.length ? ' ' + t('Gocker then no longer changes the DNS of your domains there.', 'Gocker artık oradaki alan adlarınızın DNS kayıtlarını değiştirmez.') : ''), t('Forget', 'Unut'), { danger: true })) return;
   await del('/rent/accounts/' + a.id);
   toast(t('Removed', 'Kaldırıldı')); await done();
 }
