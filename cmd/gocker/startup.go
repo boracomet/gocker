@@ -451,8 +451,7 @@ func installService(cfg config.Config, s service.Service, always bool) error {
 }
 
 // changeService gives the installed service the settings of this moment and starts it again. Those that were not named
-// stay: config.Load has read them from the file of the service. Whether it starts with the machine stays too. When
-// something goes wrong in between, the same command does all of it again.
+// stay: config.Load has read them from the file of the service. Whether it starts with the machine stays too.
 func changeService(cfg config.Config) error {
 	if where, err := config.ServiceDataDir(); err != nil {
 		return err
@@ -474,13 +473,15 @@ func changeService(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	if err := removeService(s); err != nil {
-		return err
-	}
-	if release, err := lockWithin(cfg.DataDir, stopLimit); err == nil { // its files are in use until it is gone
-		release()
-	}
-	if err := installService(cfg, s, on); err != nil {
+	if err := swapService(cfg, func() error {
+		if err := dropService(s); err != nil {
+			return err
+		}
+		if release, err := lockWithin(cfg.DataDir, stopLimit); err == nil { // its files are in use until it is gone
+			release()
+		}
+		return nil
+	}, func() error { return installService(cfg, s, on) }); err != nil {
 		return err
 	}
 	fmt.Println(say("The settings are saved, and Gocker starts again with them. Those you did not name stay as they were.", "Ayarlar kaydedildi, Gocker onlarla yeniden başlıyor. Yazmadığınız ayarlar olduğu gibi kaldı."))
@@ -490,10 +491,27 @@ func changeService(cfg config.Config) error {
 	return waitAndPrintSetup(cfg)
 }
 
-func removeService(s service.Service) error {
+// swapService writes the settings down before the old service goes. When something goes wrong in between, the same
+// command finds all of them again; without GOCKER_DB, for example, the next start would show an empty panel.
+func swapService(cfg config.Config, drop, install func() error) error {
+	if err := cfg.SaveServiceFile(); err != nil {
+		return err
+	}
+	if err := drop(); err != nil {
+		return err
+	}
+	return install()
+}
+
+// dropService removes the service but keeps its settings.
+func dropService(s service.Service) error {
 	_ = controlInstalled(s, "stop") // it may not be running
 	bootOf().Forget()
-	if err := s.Uninstall(); err != nil {
+	return s.Uninstall()
+}
+
+func removeService(s service.Service) error {
+	if err := dropService(s); err != nil {
 		return err
 	}
 	return config.RemoveServiceFile()

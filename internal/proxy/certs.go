@@ -447,7 +447,7 @@ func (c *certs) list() []Certificate {
 				v.ExpiresAt = s.cert.Leaf.NotAfter.UnixMilli()
 			}
 			if e := s.problem(c.now()); e != nil {
-				v.Error = e.Message
+				v.Error, v.NextTry = e.Message, s.next.UnixMilli()
 			}
 		}
 		out = append(out, v)

@@ -238,7 +238,7 @@ export default async function app({ params, signal, refresh }) {
     let proxy = await askProxy();
     const certificate = (d) => {
       const c = d.https && proxy?.certificates?.find((x) => x.host === d.host);
-      return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.error && h('div', null, t('After several failed tries Gocker waits up to a day before the next one. “Check” tries again soon.', 'Birkaç başarısız denemeden sonra Gocker yenisi için bir güne kadar bekler. “Kontrol et” kısa sürede yeniden dener.')), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
+      return c && [c.error && c.error !== d.lastError && h('div', null, c.error), c.nextTry > Date.now() && h('div', null, t('Next try by itself: {0}. “Check” tries sooner.', 'Kendiliğinden bir sonraki deneme: {0}. “Kontrol et” daha erken dener.', dateTime(c.nextTry))), c.expiresAt > 0 && h('div', null, t('Certificate until {0}, renewed by itself', 'Sertifika {0} tarihine kadar geçerli, kendiliğinden yenilenir', dateTime(c.expiresAt)))];
     };
     // Only the server knows the proxy's ports: a.url is right for the first name that works, and so for others of the same kind.
     const href = (d) => { if (d.host.startsWith('*.')) return ''; if (d.via === 'tunnel') return d.status === 'active' && 'https://' + d.host; const first = a.domains.find((x) => x.status === 'active' && x.via !== 'tunnel' && a.url.includes('//' + x.host)); return first && d.status === 'active' && d.https === first.https && a.url.replace(first.host, d.host); };

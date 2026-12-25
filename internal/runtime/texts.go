@@ -17,13 +17,13 @@ var (
 		"Derleme tamamlanamadı. Neyin ters gittiğini günlüğün son satırlarında görebilirsiniz.")}
 	errNeedsBuildKit = &core.Error{Status: 409, Code: "needs_buildkit", Message: core.T(
 		"This Dockerfile uses newer features that need Docker's buildx add-on. Install buildx on this machine and publish again.",
-		"Bu Dockerfile, Docker'ın buildx eklentisini gerektiren yeni özellikler kullanıyor. Bu makineye buildx kurup yeniden dağıtın.")}
+		"Bu Dockerfile, Docker'ın buildx eklentisini gerektiren yeni özellikler kullanıyor. Bu makineye buildx kurup yeniden yayınlayın.")}
 	errSecretsNeedBuildKit = &core.Error{Status: 409, Code: "secrets_need_buildkit", Message: core.T(
 		"This app needs a secret while it is built. Only Docker with its buildx add-on can pass one on without leaving it in the image. Install buildx on this machine and publish again, or turn off “While building too” in the app's variables.",
-		"Bu uygulama hazırlanırken gizli bir değere ihtiyaç duyuyor. Bunu imajda iz bırakmadan yalnızca buildx eklentisi olan Docker yapabilir. Bu makineye buildx kurup yeniden dağıtın ya da uygulamanın değişkenlerinde “Hazırlanırken de” seçeneğini kapatın.")}
+		"Bu uygulama hazırlanırken gizli bir değere ihtiyaç duyuyor. Bunu imajda iz bırakmadan yalnızca buildx eklentisi olan Docker yapabilir. Bu makineye buildx kurup yeniden yayınlayın ya da uygulamanın değişkenlerinde “Hazırlanırken de” seçeneğini kapatın.")}
 	errArtifactMissing = core.Conflict("artifact_missing", core.T(
 		"This version is no longer stored on this machine. Publish the app again.",
-		"Bu sürüm artık bu makinede yok. Uygulamayı yeniden dağıtın."))
+		"Bu sürüm artık bu makinede yok. Uygulamayı yeniden yayınlayın."))
 	errArtifactInUse = core.Conflict("artifact_in_use", core.T(
 		"This version is still in use, so it was not deleted.",
 		"Bu sürüm hâlâ kullanılıyor, bu yüzden silinmedi."))
@@ -32,7 +32,7 @@ var (
 		"Bu depolama alanı hâlâ kullanılıyor. Önce uygulamayı durdurun."))
 	errStartFailed = &core.Error{Status: 409, Code: "start_failed", Message: core.T(
 		"The app could not be started. Check its start command and settings, then publish again.",
-		"Uygulama başlatılamadı. Başlatma komutunu ve ayarlarını kontrol edip yeniden dağıtın.")}
+		"Uygulama başlatılamadı. Başlatma komutunu ve ayarlarını kontrol edip yeniden yayınlayın.")}
 	errCommandMissing = &core.Error{Status: 409, Code: "command_not_found", Message: core.T(
 		"The start command was not found inside the app. Check the start command in the app's settings.",
 		"Başlatma komutu uygulamanın içinde bulunamadı. Uygulamanın ayarlarındaki başlatma komutunu kontrol edin.")}
@@ -59,7 +59,7 @@ var (
 		"İmaj indirilemedi. Bu makinenin internet bağlantısını kontrol edip tekrar deneyin.")}
 	errNeedsContainers = core.Bad("driver", "needs_containers", core.T(
 		"Ready-made images need Docker or Podman. Install one of them, or publish an app from a repository.",
-		"Hazır imajlar için Docker ya da Podman gerekir. Birini kurun ya da bir depodan dağıtın."))
+		"Hazır imajlar için Docker ya da Podman gerekir. Birini kurun ya da bir depodan uygulama yayınlayın."))
 	errStaticMissing = &core.Error{Status: 409, Code: "pages_missing", Message: core.T(
 		"The build finished, but the folder with the web pages is not there. Check the build command.",
 		"Derleme bitti ama web sayfalarının klasörü ortada yok. Derleme komutunu kontrol edin.")}

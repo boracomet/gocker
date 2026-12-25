@@ -46,3 +46,26 @@ func TestNoSecondGockerOfAnotherKind(t *testing.T) {
 		t.Error("the service of one person was not found")
 	}
 }
+
+func TestSettingsOutliveAFailedChange(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(k, home)
+	}
+	const db = "postgres://g:p@db/gocker"
+	t.Setenv("GOCKER_DATA", filepath.Join(home, "data"))
+	t.Setenv("GOCKER_DB", db)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := errors.New("no room on the disk")
+	if err := swapService(cfg, func() error { return nil }, func() error { return broken }); !errors.Is(err, broken) {
+		t.Fatal(err)
+	}
+	t.Setenv("GOCKER_DATA", "")
+	t.Setenv("GOCKER_DB", "")
+	if cfg, err = config.Load(); err != nil || cfg.Source() != db || cfg.DataDir != filepath.Join(home, "data") {
+		t.Errorf("the next try does not know the settings any more: %+v %v", cfg, err)
+	}
+}
