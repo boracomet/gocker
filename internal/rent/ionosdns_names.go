@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -117,6 +118,8 @@ func (l ionosdnsLine) record(zone string) record {
 	r := record{Type: strings.ToUpper(l.Type), Name: full(zone, l.Name), Value: strings.TrimSuffix(l.Content, "."), TTL: l.TTL, id: l.ID}
 	if r.Type == "TXT" {
 		r.Value = unquoted(l.Content)
+	} else if ip, err := netip.ParseAddr(r.Value); err == nil {
+		r.Value = ip.String() // an IPv6 address has several forms, and ours has to be found again
 	}
 	return r
 }

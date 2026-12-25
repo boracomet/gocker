@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -29,15 +30,15 @@ type ionosdnsCopyLine struct {
 
 // ionosdnsCopy answers as assets/kms-swagger-specs/dns.yaml at developer.hosting.ionos.com describes it.
 type ionosdnsCopy struct {
-	mu     sync.Mutex
-	next   int
-	zones  []map[string]string
-	all    []ionosdnsCopyLine
-	quotes bool // the description does not say whether texts come back in quotation marks
-	limit  int
-	spent  bool     // the requests of this hour are used up
-	raced  bool     // somebody else deletes the line a moment before us
-	asked  []string // what was changed
+	mu    sync.Mutex
+	next  int
+	zones []map[string]string
+	all   []ionosdnsCopyLine
+	own   bool // values come back in another form than they were sent: the description leaves that open
+	limit int
+	spent bool     // the requests of this hour are used up
+	raced bool     // somebody else deletes the line a moment before us
+	asked []string // what was changed
 }
 
 func newIonosdnsCopy() *ionosdnsCopy {
@@ -74,8 +75,13 @@ func (c *ionosdnsCopy) lines(zone string) (out []string) {
 }
 
 func (c *ionosdnsCopy) shown(l ionosdnsCopyLine) ionosdnsCopyLine {
-	if c.quotes && l.Type == "TXT" {
+	switch {
+	case c.own && l.Type == "TXT":
 		l.Content = `"` + l.Content + `"`
+	case c.own && l.Type == "AAAA":
+		l.Content = strings.ToUpper(netip.MustParseAddr(l.Content).StringExpanded())
+	case c.own && l.Type == "CNAME":
+		l.Content += "."
 	}
 	return l
 }
@@ -165,10 +171,10 @@ func ionosdnsKey(whole string) key {
 }
 
 func TestIonosdnsNames(t *testing.T) {
-	for _, quotes := range []bool{false, true} {
-		t.Run(fmt.Sprintf("quotes=%v", quotes), func(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		t.Run(fmt.Sprintf("own=%v", own), func(t *testing.T) {
 			namesTrial{kind: ionosdnsKind, good: ionosdnsKey(ionosdnsGood), wrong: ionosdnsKey("014a58734f704b3fa254d3fb843ce371.wrong-secret"),
-				serve: func(*testing.T) namesReplica { c := newIonosdnsCopy(); c.quotes = quotes; return c }}.run(t)
+				serve: func(*testing.T) namesReplica { c := newIonosdnsCopy(); c.own = own; return c }}.run(t)
 		})
 	}
 }
