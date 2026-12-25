@@ -116,6 +116,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 		held = nil
 	}
 	defer unlock()
+	if err := backup.FinishSwap(cfg.DataDir); err != nil {
+		return fmt.Errorf("a restore was cut off, and the files from before it (*.before-restore in %s) could not be put back: %w", cfg.DataDir, err)
+	}
 	guard, err := update.Begin(cfg.DataDir, cfg.Source(), version, unlock)
 	if err != nil {
 		return err

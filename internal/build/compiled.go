@@ -72,9 +72,9 @@ func severalNote(chosen string, others []string) core.Text {
 		chosen, strings.Join(others, ", "))
 }
 
-// goMainPackage finds the program: the top folder, or one under cmd/. others are programs it passed over.
-// pkg is "" when the project holds no program at all. One in another folder leaves it at the top folder:
-// people name theirs in their own build command, and that needs Go. Beside Go handlers of Next.js it is a helper.
+// goMainPackage finds the program: the top folder, one under cmd/, or else one in any other folder. others are
+// programs it passed over. pkg is "" when the project holds no program at all. Beside Go handlers of Next.js one in
+// another folder is a helper.
 func goMainPackage(s source) (pkg string, others []string) {
 	if s.hasMain(".") {
 		return ".", nil
@@ -89,10 +89,10 @@ func goMainPackage(s source) (pkg string, others []string) {
 	if s.hasMain("cmd") {
 		found = append([]string{"./cmd"}, found...)
 	}
+	if len(found) == 0 && !hasGoRoutes(s) {
+		found = s.mainElsewhere()
+	}
 	if len(found) == 0 {
-		if !hasGoRoutes(s) && s.mainElsewhere() {
-			return ".", nil
-		}
 		return "", nil
 	}
 	best := 0
@@ -105,13 +105,21 @@ func goMainPackage(s source) (pkg string, others []string) {
 	return found[best], slices.Delete(slices.Clone(found), best, best+1)
 }
 
-// mainElsewhere looks for a program in every folder, the nearest first. Folders that Go itself passes over, and
-// packages of others, do not count. The limit also ends links that lead in a circle.
-func (s source) mainElsewhere() bool {
+// goHelper matches folders whose programs are seldom the one to put online.
+var goHelper = lazyre.New(`(?i)(?:^|/)(?:examples?|_?tools?|scripts?|hack|internal|tests?|e2e|demos?|gen|generate)(?:/|$)`)
+
+// mainElsewhere finds programs in every folder, the nearest first and helpers last. Folders that Go itself passes
+// over, and packages of others, do not count. The limits also end links that lead in a circle.
+func (s source) mainElsewhere() []string {
+	var found, helpers []string
 	dirs := []string{"."}
-	for i := 0; i < len(dirs); i++ {
-		if s.hasMain(dirs[i]) {
-			return true
+	for i := 0; i < len(dirs) && len(found) < 5; i++ {
+		if dirs[i] != "." && safePath.MatchString(dirs[i]) && s.hasMain(dirs[i]) {
+			if goHelper.MatchString(dirs[i]) {
+				helpers = append(helpers, "./"+dirs[i])
+			} else {
+				found = append(found, "./"+dirs[i])
+			}
 		}
 		_, below := s.list(dirs[i])
 		for _, d := range below {
@@ -120,7 +128,10 @@ func (s source) mainElsewhere() bool {
 			}
 		}
 	}
-	return false
+	if len(found) == 0 {
+		return helpers[:min(len(helpers), 5)]
+	}
+	return found
 }
 
 func (s source) hasMain(dir string) bool {
@@ -309,7 +320,11 @@ func detectDotnet(s source) (Plan, bool) {
 	atTop := len(projects) > 0
 	if !atTop {
 		_, dirs := s.list(".")
-		for _, d := range append(dirs, prefixed("src", second(s.list("src")))...) {
+		under := prefixed("src", second(s.list("src")))
+		for _, d := range slices.Clone(under) { // src/Company/Api
+			under = append(under, prefixed(d, second(s.list(d)))...)
+		}
+		for _, d := range append(dirs, under...) {
 			projects = append(projects, s.withSuffix(d, ".csproj")...)
 		}
 	}

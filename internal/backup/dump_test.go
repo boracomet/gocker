@@ -177,3 +177,33 @@ func TestDumpScriptsAreShell(t *testing.T) {
 		}
 	}
 }
+
+// Gocker ends while a database reads a backup: nobody may believe that all is well.
+func TestDatabaseRestoreCutOff(t *testing.T) {
+	w := newWorld(t)
+	holds := map[string]string{"roles": "", "app": "v1"}
+	a := w.database("postgresql", holds)
+	made := w.make(`{"kind":"app","appId":"app_a"}`)
+	var during string
+	exec := w.drv.exec
+	w.drv.exec = func(s core.ExecSpec) int {
+		if strings.Contains(s.Cmd[2], "head -c") && during == "" {
+			_ = w.st.DB.QueryRow(`SELECT value FROM settings WHERE key = ?`, settingDump+a.ID).Scan(&during)
+		}
+		return exec(s)
+	}
+	w.ok("POST", "/backups/"+made.ID+"/restore", `{}`, nil)
+	w.idle()
+	var left int
+	must(t, w.st.DB.QueryRow(`SELECT COUNT(*) FROM settings WHERE key = ?`, settingDump+a.ID).Scan(&left))
+	if !strings.Contains(during, made.ID) || !strings.Contains(during, "safety") || left != 0 {
+		t.Fatalf("note %q, %d left", during, left)
+	}
+	_, err := w.st.DB.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, settingDump+a.ID, during)
+	must(t, err)
+	must(t, w.s.tellLoading(t.Context()))
+	must(t, w.st.DB.QueryRow(`SELECT COUNT(*) FROM settings WHERE key = ?`, settingDump+a.ID).Scan(&left))
+	if v := w.item(made.ID); !strings.Contains(v.Error, "eksik olabilir") || left != 0 {
+		t.Errorf("%q, %d left", v.Error, left)
+	}
+}

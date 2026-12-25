@@ -162,7 +162,7 @@ type Service struct {
 	owners   map[netip.Addr]bool
 	bans     map[netip.Prefix]*ban // of one home
 	wide     []*ban                // of whole networks, by hand
-	times    map[netip.Prefix]int
+	times    map[netip.Prefix]past
 	fresh    []*ban // not saved yet
 	counts   map[string]int64
 	behind   int64 // when a request came through Cloudflare without telling from whom
@@ -183,7 +183,7 @@ type Service struct {
 func New(o Options) (*Service, error) {
 	s := &Service{o: o, now: time.Now, key: make([]byte, 32), sources: sources, few: fewRanges, wake: make(chan struct{}, 1),
 		known: map[netip.Addr]*one{}, regulars: map[netip.Addr]int64{}, crowds: map[string]*crowd{}, owners: map[netip.Addr]bool{},
-		bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]int{}, counts: map[string]int64{}}
+		bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]past{}, counts: map[string]int64{}}
 	_, _ = rand.Read(s.key)
 	ctx := context.Background()
 	s.open.told, s.everywhere.told = o.Store.Told(ctx, "firewall ports"), o.Store.Told(ctx, "firewall countries")
@@ -254,19 +254,25 @@ func (s *Service) banOf(c proxy.Caller) *ban {
 	return nil
 }
 
+// past is how often an address was shut out, and when the last time ends.
+type past struct {
+	n     int
+	until int64
+}
+
 // ban shuts an address out for a while. The lock is held.
 func (s *Service) ban(home netip.Addr, reason, app string, now time.Time) {
 	p := homeOf(home)
 	if b := s.bans[p]; b != nil && !b.over(now) || len(s.bans) >= maxBans {
 		return
 	}
-	n := s.times[p]
+	n := s.times[p].n
 	long := longest
 	if n < 4 {
 		long = min(firstBan<<(2*n), longest)
 	}
-	s.times[p] = n + 1
 	b := &ban{Address: show(p), Country: s.geo.country(home), Reason: reason, AppID: app, Since: now.UnixMilli(), Until: now.Add(long).UnixMilli(), Times: n + 1, net: p}
+	s.times[p] = past{b.Times, b.Until}
 	s.bans[p] = b
 	s.fresh = append(s.fresh, b)
 	delete(s.known, home)
@@ -300,7 +306,7 @@ func (s *Service) loadBans(ctx context.Context) error {
 		}
 		b.net = p
 		if single(p) {
-			s.times[p] = b.Times
+			s.times[p] = past{b.Times, b.Until}
 		}
 		if b.over(now) {
 			continue
@@ -500,9 +506,18 @@ func (s *Service) save(ctx context.Context) {
 	before := len(s.wide)
 	s.wide = slices.DeleteFunc(s.wide, func(b *ban) bool { return b.over(now) })
 	ended := len(s.wide) < before
+	maps.DeleteFunc(s.times, func(_ netip.Prefix, t past) bool { return t.until > 0 && t.until < now.Add(-remember).UnixMilli() })
 	s.mu.Unlock()
 	if ended {
 		s.spread(true)
+	}
+	if there, err := s.o.Store.AppIDs(ctx); err != nil {
+		slog.Error("deleted apps were not forgotten", "err", err)
+	} else {
+		s.mu.Lock()
+		// An attack that is going on is finished and written down first.
+		maps.DeleteFunc(s.crowds, func(id string, w *crowd) bool { return !there[id] && w.attack == nil })
+		s.mu.Unlock()
 	}
 	hour := now.Truncate(time.Hour).UnixMilli()
 	for _, what := range slices.Sorted(maps.Keys(counts)) {
