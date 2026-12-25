@@ -363,8 +363,9 @@ func TestAddressesInTurn(t *testing.T) {
 // A tunnel from before the doors has to be restarted once, and no other one ever.
 func TestOldInterface(t *testing.T) {
 	p := newPanel(t, "127.0.0.1:7878")
-	p.taken[51820] = true
-	p.ok("POST", "/tunnel", obj{"endpoint": "8.8.8.8", "network": "10.77.0.0/24"}, nil)
+	p.ok("POST", "/tunnel", obj{"endpoint": "8.8.8.8", "network": "10.77.0.0/24", "port": 51820}, nil)
+	p.taken[51820] = true // the tunnel runs
+	p.ok("POST", "/tunnel/peers", obj{"name": "phone", "os": "ios"}, nil)
 	p.ok("PUT", "/access", accessSettings{Mode: modeTunnel}, nil)
 	setup := func() (string, tunnelView) {
 		var c serverView
