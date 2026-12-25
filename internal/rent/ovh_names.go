@@ -27,17 +27,8 @@ import (
 const ovhNamesRights = "GET=/auth/currentCredential&GET=/domain/zone&GET=/domain/zone/*/record&GET=/domain/zone/*/record/*" +
 	"&POST=/domain/zone/*/record&POST=/domain/zone/*/refresh&DELETE=/domain/zone/*/record/*"
 
-const ovhNamesMake = "https://api.eu.ovhcloud.com/createToken/?" + ovhNamesRights
-
-var ovhNamesSteps = []core.Text{
-	core.T("Open the page for making the keys and sign in. If your account is in Canada, Asia or the United States, first write ca or us in place of eu in its address.",
-		"Anahtarların oluşturulduğu sayfayı açıp oturum açın. Hesabınız Kanada, Asya ya da Amerika Birleşik Devletleri'ndeyse önce adresteki eu yerine ca ya da us yazın."),
-	core.T("The fields under “Rights” are filled in already. If the keys should change only one domain, write its name in place of the first * in every line, for example /domain/zone/example.com/record.",
-		"“Rights” altındaki alanlar önceden doldurulmuştur. Anahtarlar yalnızca tek bir alan adını değiştirebilsin istiyorsanız her satırdaki ilk * yerine o alan adını yazın, örneğin /domain/zone/example.com/record."),
-	core.T("Type a name, such as Gocker. Under “Validity” choose “Unlimited”: when the keys run out, names and certificates can no longer be renewed. Then click “Create keys”.",
-		"Gocker gibi bir ad yazın. “Validity” altında “Unlimited” seçin: anahtarların süresi dolarsa adlar ve sertifikalar artık yenilenemez. Ardından “Create keys” düğmesine tıklayın."),
-	core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın."),
-}
+var ovhNamesStep = core.T("The rights for domains are filled in already. If the keys should change only one domain, write its name in place of the first * in every line that begins with /domain/zone, for example /domain/zone/example.com/record.",
+	"Alan adları için izinler önceden doldurulmuştur. Anahtarlar yalnızca tek bir alan adını değiştirebilsin istiyorsanız /domain/zone ile başlayan her satırdaki ilk * yerine o alan adını yazın, örneğin /domain/zone/example.com/record.")
 
 var ovhNamesNote = core.T("This works for domains that use the DNS servers of OVHcloud. A domain can be listed there although its DNS is kept somewhere else.",
 	"Bu, OVHcloud'un DNS sunucularını kullanan alan adları için çalışır. Bir alan adı, DNS'i başka bir yerde tutulsa da orada listelenebilir.")

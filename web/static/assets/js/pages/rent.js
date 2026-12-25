@@ -2,7 +2,7 @@
 // again. Nothing here costs money before somebody saw the price and pressed the button that says it.
 import { get, post, patch, del } from '../api.js';
 import { t, tx, lang, num, bytes, ago } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, choices, dialog, confirm, status, skeleton, toast, keepFocus } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, dialog, confirm, status, skeleton, toast, keepFocus } from '../ui.js';
 import { icon } from '../icons.js';
 import { can, go } from '../main.js';
 import { direct } from './servers.js';
@@ -124,18 +124,37 @@ export const leave = (r, o, busy, takeOut) => h('section', { class: 'card flush'
   ].map(([title, text, button]) => h('div', null, h('div', { class: 'grow' }, h('strong', null, title), h('div', { class: 'small muted' }, text)), button))));
 
 // What a key consists of and how it is made stands in the file of each company. The page for domains uses this too.
-export const keyFields = (c) => c.fields.map((f) => field('key_' + f.id, tx(f.label), { help: tx(f.help), placeholder: f.example, mono: true, required: true, autocomplete: 'off', ...(f.long ? { rows: 6 } : f.secret ? { type: 'password' } : {}) }));
+// keyParts are the steps to a key and the questions for it. main is what the page is about, 'servers' or 'names'. Where a
+// company does both, a switch adds what a key for both needs; both tells how it stands at first.
+export function keyParts(c, main, both) {
+  const other = main === 'names' ? 'servers' : 'names', help = h('div', { class: 'stack' });
+  const fields = c.fields.map((f) => [f.only, field('key_' + f.id, tx(f.label), { help: tx(f.help), placeholder: f.example, mono: true, required: true, autocomplete: 'off', ...(f.long ? { rows: 6 } : f.secret ? { type: 'password' } : {}) })]);
+  const draw = (all) => {
+    const on = (use) => !use || use === main || all;
+    const rights = [on('servers') && c.rights, on('names') && c.namesRights].filter(Boolean).join('&');
+    fill(help, h('div', null, btn(t('Open the page at {0}', '{0} sayfasını aç', c.name), null, { href: c.make + (rights && '?' + rights), target: '_blank', icon: 'open', kind: 's' })),
+      h('ol', { class: 'steps' }, c.steps.filter((s) => on(s.only)).map((s) => h('li', null, h('p', null, tx(s.text))))));
+    for (const [only, f] of fields) { f.hidden = !on(only); f.querySelector('input, textarea').disabled = !on(only); }
+  };
+  const more = c.servers && c.names && (other === 'names' || can('servers.manage')) && check('both', main === 'names' ? t('This key should also open servers', 'Bu anahtar sunucu da açsın') : t('This key should also look after domains', 'Bu anahtar alan adlarıyla da ilgilensin'), both, t('The steps then show what it needs for both.', 'Adımlar o zaman ikisi için de gerekenleri gösterir.'));
+  if (more) more.querySelector('input').onchange = (e) => draw(e.target.checked);
+  draw(more && both);
+  return { help, fields: [more, fields.map(([, f]) => f)] };
+}
 export const keyNames = (c) => ({ key: 'key_' + c.fields[0]?.id, ...Object.fromEntries(c.fields.map((f) => [f.id, 'key_' + f.id])) });
-export const keyOf = (c, v) => Object.fromEntries(c.fields.map((f) => [f.id, v['key_' + f.id].trim()]));
-export const keyHelp = (c) => h('div', { class: 'stack' }, h('div', null, btn(t('Open the page at {0}', '{0} sayfasını aç', c.name), null, { href: c.make, target: '_blank', icon: 'open', kind: 's' })),
-  h('ol', { class: 'steps' }, c.steps.map((s) => h('li', null, h('p', null, tx(s))))));
+export const keyOf = (c, v) => Object.fromEntries(c.fields.flatMap((f) => { const x = v['key_' + f.id]; return x === undefined ? [] : [[f.id, x.trim()]]; })); // without what was not asked
+// keyTold says what a new key turned out to be good for.
+export const keyTold = (c, main, { item, can }, text) => toast([text + (can.length ? '.' : ''), ...can.map(tx)].join(' '), can.length && !item[main] ? 'bad' : '');
 export const keyKept = (c) => h('p', { class: 'small muted' }, c.names ? t('The key is kept encrypted on this machine and only used for servers and domains you set up here.', 'Anahtar bu makinede şifreli saklanır ve yalnızca burada kurduğunuz sunucular ve alan adları için kullanılır.')
   : t('The key is kept encrypted on this machine and only used for servers you open here.', 'Anahtar bu makinede şifreli saklanır ve yalnızca burada açtığınız sunucular için kullanılır.'));
 
-export const newKey = (a, c, done, names) => dialog(t('Another key for {0}', '{0} için başka bir anahtar', a.name), (close) => form({ footClass: 'dlg-foot', names: keyNames(c), cancel: () => close(), onsubmit: async (v) => {
-  await patch('/rent/accounts/' + a.id, { key: keyOf(c, v), names });
-  close(); toast(t('Saved', 'Kaydedildi')); await done();
-} }, keyHelp(c), keyFields(c), keyKept(c)), { sticky: true });
+export function newKey(a, c, done, main = 'servers') {
+  const key = keyParts(c, main, a[main === 'names' ? 'servers' : 'names']);
+  return dialog(t('Another key for {0}', '{0} için başka bir anahtar', a.name), (close) => form({ footClass: 'dlg-foot', names: keyNames(c), cancel: () => close(), onsubmit: async (v) => {
+    const got = await patch('/rent/accounts/' + a.id, { key: keyOf(c, v), names: main === 'names' });
+    close(); keyTold(c, main, got, t('Saved', 'Kaydedildi')); await done();
+  } }, key.help, key.fields, keyKept(c)), { sticky: true });
+}
 
 export const rename = (a, done) => dialog(t('Rename {0}', '{0} adını değiştir', a.name), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
   await patch('/rent/accounts/' + a.id, { name: v.name });
@@ -143,7 +162,7 @@ export const rename = (a, done) => dialog(t('Rename {0}', '{0} adını değişti
 } }, field('name', t('Name in the panel', 'Paneldeki adı'), { value: a.name, maxlength: 60, required: true })));
 
 async function drop(a, who, done) {
-  if (!await confirm(t('Forget {0}?', '{0} unutulsun mu?', a.name), t('Gocker deletes its key here. Your account at {0} stays as it is; you can take the key back there as well.', 'Gocker buradaki anahtarını siler. {0} hesabınız olduğu gibi kalır; anahtarı orada da geçersiz kılabilirsiniz.', who), t('Forget', 'Unut'), { danger: true })) return;
+  if (!await confirm(t('Forget {0}?', '{0} unutulsun mu?', a.name), t('Gocker deletes its key here. Your account at {0} stays as it is; you can take the key back there as well.', 'Gocker buradaki anahtarını siler. {0} hesabınız olduğu gibi kalır; anahtarı orada da geçersiz kılabilirsiniz.', who) + (a.zones.length ? ' ' + t('Gocker then no longer changes the DNS of your domains there.', 'Gocker artık oradaki alan adlarınızın DNS kayıtlarını değiştirmez.') : ''), t('Forget', 'Unut'), { danger: true })) return;
   await del('/rent/accounts/' + a.id);
   toast(t('Removed', 'Kaldırıldı')); await done();
 }
@@ -152,7 +171,7 @@ async function drop(a, who, done) {
 export function accounts(r, changed) {
   const rows = r.accounts.flatMap((a) => { const c = r.companies.find((x) => x.id === a.company); return c && rents(c) ? [[a, c]] : []; });
   return rows.length > 0 && h('section', { class: 'card flush' }, h('h2', null, t('Accounts at companies', 'Şirketlerdeki hesaplar')), h('div', { class: 'list' }, rows.map(([a, c]) => h('div', null, icon('key'),
-    h('div', { class: 'grow' }, h('strong', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, [a.name !== c.name && c.name, t('connected {0}', 'bağlandı: {0}', ago(a.createdAt))].filter(Boolean).join(' · '))),
+    h('div', { class: 'grow' }, h('strong', { class: 'break' }, a.name), h('div', { class: 'small muted break' }, [a.name !== c.name && c.name, !a.servers && t('so far only for domains', 'şimdilik yalnızca alan adları için'), t('connected {0}', 'bağlandı: {0}', ago(a.createdAt))].filter(Boolean).join(' · '))),
     btn(t('Rename', 'Yeniden adlandır'), () => rename(a, changed), { kind: 's', aria: t('Rename {0}', '{0} adını değiştir', a.name) }), btn(t('Another key', 'Başka anahtar'), () => newKey(a, c, changed), { kind: 's', aria: t('Another key for {0}', '{0} için başka bir anahtar', a.name) }),
     btn('', () => drop(a, c.name, changed), { kind: 'quiet icon s', icon: 'trash', aria: t('Forget {0}', '{0} hesabını unut', a.name) })))));
 }
@@ -182,18 +201,20 @@ export default async function rent({ params, signal }) {
   }
 
   function connect(c) {
-    turn(toStart(), h('section', { class: 'card' }, title(t('Connect your account at {0}', '{0} hesabınızı bağlayın', c.name)), tx(c.note) && h('p', { class: 'muted', style: 'margin-bottom:1.1rem' }, tx(c.note)), h('div', { class: 'grid two' }, keyHelp(c),
+    const key = keyParts(c, 'servers');
+    turn(toStart(), h('section', { class: 'card' }, title(t('Connect your account at {0}', '{0} hesabınızı bağlayın', c.name)), tx(c.note) && h('p', { class: 'muted', style: 'margin-bottom:1.1rem' }, tx(c.note)), h('div', { class: 'grid two' }, key.help,
       form({ label: t('Connect', 'Bağla'), names: keyNames(c), onsubmit: async (v) => {
         const mine = step;
         try {
-          const { item } = await post('/rent/accounts', { company: c.id, name: v.name, key: keyOf(c, v) });
+          const got = await post('/rent/accounts', { company: c.id, name: v.name, key: keyOf(c, v) }), { item } = got;
           r.accounts.push(item);
+          keyTold(c, 'servers', got, t('Connected to {0}', '{0} bağlandı', c.name));
           if (mine === step) await enter(item);
         } catch (e) {
           if (e.code === 'account_known') r.accounts = (await get('/rent', { signal })).accounts; // it may be from a first try whose answer got lost
           throw e;
         }
-      } }, keyFields(c), r.accounts.some((a) => a.company === c.id) && field('name', t('Name in the panel', 'Paneldeki adı'), { maxlength: 60, help: t('So that you can tell your accounts there apart.', 'Oradaki hesaplarınızı birbirinden ayırabilmeniz için.') }), keyKept(c)))));
+      } }, key.fields, r.accounts.some((a) => a.company === c.id) && field('name', t('Name in the panel', 'Paneldeki adı'), { maxlength: 60, help: t('So that you can tell your accounts there apart.', 'Oradaki hesaplarınızı birbirinden ayırabilmeniz için.') }), keyKept(c)))));
   }
 
   // ask gets what can be opened, and answers false when the person went somewhere else in the meantime.

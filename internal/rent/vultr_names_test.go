@@ -168,7 +168,7 @@ func (v *vultrNamesReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func vultrNamesTrial(v *vultrNamesReplica) namesTrial {
 	return namesTrial{
-		kind:  &kind{ID: "vultr", Name: "Vultr", Fields: []Field{{ID: "token", Secret: true}}, names: vultrNames},
+		kind:  vultr,
 		good:  key{"token": " good-token\n"},
 		wrong: key{"token": "wrong-token"},
 		serve: func(*testing.T) namesReplica {

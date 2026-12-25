@@ -221,7 +221,7 @@ func gcoreNamesWrong(kind string, raw []byte) string {
 
 func gcoreNamesTrial(f func() *gcoreNamesFake) namesTrial {
 	return namesTrial{
-		kind: &kind{ID: "gcore", Name: "Gcore", Fields: []Field{{ID: "token", Secret: true}}, names: gcoreNames},
+		kind: gcoreKind,
 		good: key{"token": " 42_good\n"}, wrong: key{"token": "42_wrong"},
 		serve: func(*testing.T) namesReplica { return f() },
 	}

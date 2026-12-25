@@ -14,6 +14,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// These steps belong to every key.
+var (
+	digitaloceanStepOpen = core.T("Sign in at DigitalOcean, open Account and then API in the menu, and press Generate New Token.", "DigitalOcean'da oturum açın, menüden önce Account, sonra API sayfasını açın ve Generate New Token düğmesine basın.")
+	digitaloceanStepName = core.T("Type a name, such as Gocker. Under Expiration choose how long the token works. After that day Gocker can neither open or delete servers nor change names there until you give it a new one.", "Gocker gibi bir ad yazın. Expiration altında anahtarın ne kadar süre çalışacağını seçin. O günden sonra siz yeni bir anahtar verene kadar Gocker orada sunucu açamaz, sunucu silemez ve adları değiştiremez.")
+	digitaloceanStepCopy = core.T("Press Generate Token and copy the token. DigitalOcean shows it only once.", "Generate Token düğmesine basın ve anahtarı kopyalayın. DigitalOcean onu yalnızca bir kez gösterir.")
+)
+
 var digitalOcean = &kind{
 	ID: "digitalocean", Name: "DigitalOcean", Net: true,
 	Base: "https://api.digitalocean.com/v2",
@@ -23,16 +30,19 @@ var digitalOcean = &kind{
 		Help: core.T("DigitalOcean calls it a personal access token. It begins with dop_v1_.", "DigitalOcean buna personal access token diyor. dop_v1_ ile başlar."),
 	}},
 	Steps: []core.Text{
-		core.T("Sign in at DigitalOcean, open Account and then API in the menu, and press Generate New Token.", "DigitalOcean'da oturum açın, menüden önce Account, sonra API sayfasını açın ve Generate New Token düğmesine basın."),
-		core.T("Type a name, such as Gocker. Under Expiration choose how long the token works. After that day Gocker can neither open nor delete servers there until you give it a new one.", "Gocker gibi bir ad yazın. Expiration altında anahtarın ne kadar süre çalışacağını seçin. O günden sonra siz yeni bir anahtar verene kadar Gocker orada sunucu açamaz ve silemez."),
+		digitaloceanStepOpen, digitaloceanStepName,
 		core.T("Under Scopes choose Custom Scopes. Tick create, read and delete for droplet, and create and read for ssh_key and tag.", "Scopes altında Custom Scopes seçeneğini seçin. droplet için create, read ve delete; ssh_key ve tag için create ve read kutularını işaretleyin."),
 		core.T("Tick read for image too. When DigitalOcean says that a choice needs others, tick those as well: read for actions, regions, sizes, snapshot and vpc.", "image için de read kutusunu işaretleyin. DigitalOcean bir seçimin başkalarını da gerektirdiğini söylerse onları da işaretleyin: actions, regions, sizes, snapshot ve vpc için read."),
-		core.T("Press Generate Token and copy the token. DigitalOcean shows it only once.", "Generate Token düğmesine basın ve anahtarı kopyalayın. DigitalOcean onu yalnızca bir kez gösterir."),
+		digitaloceanStepCopy,
 	},
 	Note: core.T("A server that is only switched off costs the same. Traffic beyond what your servers include costs extra. Volumes, snapshots and reserved IPs that you add at DigitalOcean yourself stay there when the server is deleted, and go on costing money. Backups that you switch on there cost extra, and DigitalOcean keeps them until the day it shows next to them.", "Yalnızca kapatılmış bir sunucu da aynı ücrete tabidir. Sunucularınıza dahil olandan fazla trafik ayrıca ücretlidir. DigitalOcean'da kendiniz eklediğiniz diskler (volume), anlık görüntüler (snapshot) ve ayrılmış adresler (reserved IP) sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder. Orada açtığınız yedekler ayrıca ücretlidir ve DigitalOcean onları yanlarında gösterdiği güne kadar saklar."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		return &ocean{wire{name: "DigitalOcean", base: base, http: c, words: oceanWords, means: oceanMeans, sign: bearer(strings.TrimSpace(k["token"]))}}, nil
 	},
+
+	names:  digitaloceanNames,
+	NSteps: []core.Text{digitaloceanStepOpen, digitaloceanStepName, digitaloceanNamesScope, digitaloceanStepCopy},
+	NNote:  digitaloceanNamesNote,
 }
 
 type ocean struct{ wire }

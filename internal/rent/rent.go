@@ -28,6 +28,51 @@ type kind struct {
 	open   func(k key, base string, c *http.Client) (company, error) // nil when it rents out no servers
 	names  func(k key, base string, c *http.Client) (book, error)    // nil when it keeps no DNS
 	NBase  string                                                    // address of the API for names, "" = Base
+
+	// A company that does both gives out keys for servers, for names or for both. Then Steps and Note are about servers,
+	// and these about names. A step that both need stands in both lists.
+	NSteps []core.Text // nil = Steps
+	NNote  core.Text
+	Rights [2]string // for servers and for names, where the address of the page Make can carry them
+}
+
+// uses of a key.
+const (
+	forServers = "servers"
+	forNames   = "names"
+)
+
+// step is one of the steps to a key. Only tells for which use it is, "" = for every key.
+type step struct {
+	Text core.Text `json:"text"`
+	Only string    `json:"only"`
+}
+
+// steps puts the way to a key for servers and the one for names into one list, in which nothing stands twice. Between two
+// steps for every key those for servers come first.
+func (k *kind) steps() []step {
+	names := k.NSteps
+	if names == nil {
+		names = k.Steps
+	}
+	out, own, rest := []step{}, []step{}, k.Steps
+	flush := func(servers []core.Text) {
+		for _, t := range servers {
+			out = append(out, step{t, forServers})
+		}
+		out, own = append(out, own...), nil
+	}
+	for _, n := range names {
+		i := slices.IndexFunc(rest, func(t core.Text) bool { return t.EN == n.EN })
+		if i < 0 {
+			own = append(own, step{n, forNames})
+			continue
+		}
+		flush(rest[:i])
+		out, rest = append(out, step{Text: n}), rest[i+1:]
+	}
+	flush(rest)
+	return out
 }
 
 // Field is one part of a key, such as the token.
@@ -38,6 +83,7 @@ type Field struct {
 	Secret  bool      `json:"secret"`  // shown as dots while somebody types
 	Long    bool      `json:"long"`    // several lines, such as a file
 	Example string    `json:"example"` // of what is no secret
+	Only    string    `json:"only"`    // forServers: a key for names does without it. "" = every key needs it
 }
 
 // key holds what people typed, by the ID of the field.

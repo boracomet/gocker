@@ -173,8 +173,7 @@ func digitaloceanNamesPageOf(r *http.Request, field string, all []any) map[strin
 
 func digitaloceanNamesTrial(s *digitaloceanNamesCopy) namesTrial {
 	return namesTrial{
-		kind: &kind{ID: "digitalocean", Name: "DigitalOcean", names: digitaloceanNames, Steps: digitaloceanNamesSteps, Note: digitaloceanNamesNote,
-			Fields: []Field{{ID: "token", Secret: true}}},
+		kind: digitalOcean,
 		good: key{"token": "dop_v1_good"}, wrong: key{"token": "dop_v1_wrong"},
 		serve: func(*testing.T) namesReplica {
 			if s != nil {

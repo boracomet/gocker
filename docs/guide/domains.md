@@ -49,6 +49,8 @@ Gocker only changes and deletes records it made itself. If a name already leads 
 
 You can connect several accounts. A name goes to the account with the longest domain that fits. If two have the same domain, the one you connected first is used, and Cloudflare before all others.
 
+Some of these companies also rent out servers. One key can do both, or only one of the two: a switch beside the steps shows what it needs for both. When you connect it, Gocker tells you what the key can do. An account whose key may only open servers looks after no domain, and neither does one you connected before Gocker could do both. Give its key the right to change DNS, if it has not got it, and press **Look again** under **Settings → Domains**.
+
 For every account you choose whether everybody who manages an app may use its domains, or only people who may change the settings. When you disconnect an account, its records stay as they are.
 
 > Some companies show a new record only after many minutes. A certificate for a name with a star waits for that, up to 20 minutes, and is tried again later by itself.

@@ -19,6 +19,15 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
+// These steps belong to every key.
+var (
+	ovhStepOpen = core.T("Open the page for making the keys and sign in. If your account is in Canada, Asia or the United States, first write ca or us in place of eu in its address.",
+		"Anahtarların oluşturulduğu sayfayı açıp oturum açın. Hesabınız Kanada, Asya ya da Amerika Birleşik Devletleri'ndeyse önce adresteki eu yerine ca ya da us yazın.")
+	ovhStepName = core.T("Type a name, such as Gocker. Under “Validity” choose “Unlimited”: when the keys run out, Gocker can no longer delete your servers, change names or renew certificates. Then click “Create keys”.",
+		"Gocker gibi bir ad yazın. “Validity” altında “Unlimited” seçin: anahtarların süresi dolarsa Gocker artık sunucularınızı silemez, adları değiştiremez ve sertifikaları yenileyemez. Ardından “Create keys” düğmesine tıklayın.")
+	ovhStepCopy = core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın.")
+)
+
 // ovh is built from the guides on https://docs.ovhcloud.com, the description of the API behind its console
 // (https://api.eu.ovhcloud.com/1.0/cloud.json) and the public price list (/order/catalog/public/cloud).
 var ovh = &kind{
@@ -30,29 +39,31 @@ var ovh = &kind{
 			Help: core.T("The second key, also called AS.", "İkinci anahtar, AS diye de geçer.")},
 		{ID: "consumer", Label: core.T("Consumer key", "Consumer key"), Secret: true,
 			Help: core.T("The third key, also called CK.", "Üçüncü anahtar, CK diye de geçer.")},
-		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "0123456789abcdef0123456789abcdef",
+		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "0123456789abcdef0123456789abcdef", Only: forServers,
 			Help: core.T("The Public Cloud project in which the servers stand.", "Sunucuların içinde duracağı Public Cloud projesi.")},
 		{ID: "where", Label: core.T("Where your account is", "Hesabınızın yeri"), Example: "eu",
 			Help: core.T("Type eu for Europe, ca for Canada and Asia, or us for the United States.", "Avrupa için eu, Kanada ve Asya için ca, Amerika Birleşik Devletleri için us yazın.")},
 	},
-	Make: "https://api.eu.ovhcloud.com/createToken/?GET=/me&GET=/cloud/project/*&GET=/cloud/project/*/*" +
-		"&POST=/cloud/project/*/instance&POST=/cloud/project/*/sshkey&DELETE=/cloud/project/*/instance/*",
+	Make: "https://api.eu.ovhcloud.com/createToken/",
+	Rights: [2]string{"GET=/me&GET=/cloud/project/*&GET=/cloud/project/*/*" +
+		"&POST=/cloud/project/*/instance&POST=/cloud/project/*/sshkey&DELETE=/cloud/project/*/instance/*", ovhNamesRights},
 	Steps: []core.Text{
 		core.T("In the OVHcloud Console, open “Public Cloud” and a project that has a way to pay. A new project just for this is best. Click the project selector at the top of the menu on the left, then the copy icon in the row of your project: that is the project ID.",
 			"OVHcloud Console'da “Public Cloud” bölümünü ve ödeme yöntemi olan bir projeyi açın. En iyisi yalnızca bunun için yeni bir projedir. Soldaki menünün üstündeki proje seçiciye, sonra projenizin satırındaki kopyalama simgesine tıklayın: proje kimliği budur."),
-		core.T("Open the page for making the keys and sign in. If your account is in Canada, Asia or the United States, first write ca or us in place of eu in its address.",
-			"Anahtarların oluşturulduğu sayfayı açıp oturum açın. Hesabınız Kanada, Asya ya da Amerika Birleşik Devletleri'ndeyse önce adresteki eu yerine ca ya da us yazın."),
-		core.T("The rights are filled in already. If the keys should reach only this one project, write its ID in place of the first * in every line.",
-			"İzinler önceden doldurulmuştur. Anahtarlar yalnızca bu projeye erişsin istiyorsanız her satırdaki ilk * yerine proje kimliğini yazın."),
-		core.T("Type a name, such as Gocker, and choose how long the keys work. After that time Gocker can no longer delete your servers either. Then click “Create keys”.",
-			"Gocker gibi bir ad yazın ve anahtarların ne kadar süre çalışacağını seçin. Bu süre dolunca Gocker artık sunucularınızı da silemez. Ardından “Create keys” düğmesine tıklayın."),
-		core.T("Copy the three keys right away and paste them here.", "Üç anahtarı hemen kopyalayıp buraya yapıştırın."),
+		ovhStepOpen,
+		core.T("The rights for servers are filled in already. If the keys should reach only this one project, write its ID in place of the first * in every line that begins with /cloud/project.",
+			"Sunucular için izinler önceden doldurulmuştur. Anahtarlar yalnızca bu projeye erişsin istiyorsanız /cloud/project ile başlayan her satırdaki ilk * yerine proje kimliğini yazın."),
+		ovhStepName, ovhStepCopy,
 	},
 	Note: core.T("OVHcloud bills by the second until the server is deleted, also while it is stopped. The price of a month is that of 730 hours. At places in Asia and Australia, outgoing traffic beyond a limit costs extra. Volumes, snapshots, backups, Floating IPs, Additional IPs and a Gateway that you add at OVHcloud yourself stay there when the server is deleted, and go on costing money.",
 		"OVHcloud sunucu silinene kadar saniye başına ücret alır, sunucu durdurulmuşken de. Aylık fiyat 730 saatin fiyatıdır. Asya ve Avustralya'daki yerlerde sınırı aşan giden trafik ayrıca ücretlidir. OVHcloud'da kendiniz eklediğiniz diskler (volume), anlık görüntüler (snapshot), yedekler, Floating IP'ler, Additional IP'ler ve Gateway sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
 	Base: "https://api.eu.ovhcloud.com/1.0",
 	open: openOVH,
+
+	names:  ovhNames,
+	NSteps: []core.Text{ovhStepOpen, ovhNamesStep, ovhStepName, ovhStepCopy},
+	NNote:  ovhNamesNote,
 }
 
 const ovhNobody = "00000000-0000-0000-0000-000000000000"

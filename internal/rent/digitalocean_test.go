@@ -81,12 +81,14 @@ func newOceanCopy() *oceanCopy {
 			oceanMissing(w)
 			return
 		}
-		if d.asked++; d.going > 0 {
+		d.asked++
+		seen := o.show(id)
+		if d.going > 0 {
 			if d.going--; d.going == 0 {
 				delete(o.droplets, id)
 			}
 		}
-		oceanJSON(w, 200, map[string]any{"droplet": o.show(id)})
+		oceanJSON(w, 200, map[string]any{"droplet": seen})
 	})
 	// "Any you don't select remain in your team": what is attached comes off and stays.
 	o.on("DELETE /droplets/{id}", "droplet:delete", func(w http.ResponseWriter, r *http.Request) {

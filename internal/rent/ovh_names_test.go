@@ -20,9 +20,6 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-var ovhNamesKind = &kind{ID: "ovh", Name: "OVHcloud", Make: ovhNamesMake, Steps: ovhNamesSteps, Note: ovhNamesNote, names: ovhNames,
-	Fields: []Field{{ID: "app"}, {ID: "secret", Secret: true}, {ID: "consumer", Secret: true}, {ID: "where"}}}
-
 var ovhNamesKey = key{"app": "7kbG7Bk7S9Nt7ZSV", "secret": "EXEgWIz07P0HYwtQDs7cNIqCiQaWSuHF", "consumer": "MtSwSrPpNjqfVSmJhLbPyr2i45lSwPU1", "where": "eu"}
 
 type ovhNamesLine struct {
@@ -51,7 +48,7 @@ type ovhNamesCopy struct {
 
 func ovhNamesNew(t *testing.T) *ovhNamesCopy {
 	c := &ovhNamesCopy{zones: []string{"example.com", "example.org"}, live: map[string][]ovhNamesLine{}, status: "validated", next: 5000000000}
-	page, err := url.Parse(ovhNamesMake)
+	page, err := url.Parse(ovh.Make + "?" + ovhNamesRights)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +233,7 @@ func TestOVHNames(t *testing.T) {
 				bad[id] = v
 			}
 			bad[part] = wrong
-			namesTrial{kind: ovhNamesKind, good: ovhNamesKey, wrong: bad, serve: func(t *testing.T) namesReplica { return ovhNamesNew(t) }}.run(t)
+			namesTrial{kind: ovh, good: ovhNamesKey, wrong: bad, serve: func(t *testing.T) namesReplica { return ovhNamesNew(t) }}.run(t)
 		})
 	}
 }

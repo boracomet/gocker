@@ -16,20 +16,23 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
+// These steps belong to every key.
+var (
+	linodeStepOpen = core.T("Sign in to Cloud Manager, click your name at the top right and choose “API Tokens”.",
+		"Cloud Manager'da oturum açın, sağ üstte adınıza tıklayın ve “API Tokens” seçin.")
+	linodeStepLabel = core.T("Click “Create a Personal Access Token” and type a label, such as Gocker. Under “Expiry” choose the longest time: when the token has expired, Gocker can no longer delete servers or change names there.",
+		"“Create a Personal Access Token” düğmesine tıklayın ve Gocker gibi bir ad yazın. “Expiry” altında en uzun süreyi seçin: token'ın süresi dolunca Gocker orada artık sunucu silemez ve adları değiştiremez.")
+	linodeStepRest = core.T("Choose “No Access” for everything else.", "Geri kalan her şey için “No Access” seçin.")
+	linodeStepCopy = core.T("Click “Create Token”, copy the token right away and paste it here.", "“Create Token” düğmesine tıklayın, token'ı hemen kopyalayıp buraya yapıştırın.")
+)
+
 // linode is built from https://techdocs.akamai.com/linode-api/reference and the OpenAPI description on its pages.
 var linode = &kind{
 	ID: "linode", Name: "Akamai Cloud (Linode)",
 	Fields: []Field{{ID: "token", Label: core.T("Personal access token", "Kişisel erişim token'ı"), Secret: true,
 		Help: core.T("Akamai shows it once, right after you made it.", "Akamai bunu yalnızca bir kez, oluşturduğunuz anda gösterir.")}},
-	Make: "https://cloud.linode.com/profile/tokens",
-	Steps: []core.Text{
-		core.T("Sign in to Cloud Manager, click your name at the top right and choose “API Tokens”.",
-			"Cloud Manager'da oturum açın, sağ üstte adınıza tıklayın ve “API Tokens” seçin."),
-		core.T("Click “Create a Personal Access Token” and type a label, such as Gocker. Under “Expiry” choose the longest time: when the token has expired, servers can no longer be deleted from here.",
-			"“Create a Personal Access Token” düğmesine tıklayın ve Gocker gibi bir ad yazın. “Expiry” altında en uzun süreyi seçin: token'ın süresi dolunca sunucular artık buradan silinemez."),
-		core.T("Choose “Read/Write” for Linodes and “No Access” for everything else.", "Linodes için “Read/Write”, geri kalan her şey için “No Access” seçin."),
-		core.T("Click “Create Token”, copy the token right away and paste it here.", "“Create Token” düğmesine tıklayın, token'ı hemen kopyalayıp buraya yapıştırın."),
-	},
+	Make:  "https://cloud.linode.com/profile/tokens",
+	Steps: []core.Text{linodeStepOpen, linodeStepLabel, core.T("Choose “Read/Write” for Linodes.", "Linodes için “Read/Write” seçin."), linodeStepRest, linodeStepCopy},
 	Note: core.T("Akamai bills every started hour, but for most sizes never more than the price of a month. Sizes whose name begins with G8 have no such limit; their month is counted here as 730 hours. A server that is switched off costs the same. G8 sizes also include no traffic, so everything they send costs extra. With the other sizes only traffic beyond the included amount does. If your account makes backups of every new server or has Linode Managed, that costs extra for each server too. A new server is not put behind the default firewall of your account, because visitors might not get through. Volumes and reserved addresses that you add to a server at Akamai, and a snapshot that you take of it there, are never deleted from here: as long as it has any, Gocker does not delete the server and tells you what to do. Automatic backups are deleted together with the server.",
 		"Akamai başlayan her saati ücretlendirir, ama çoğu boyutta hiçbir zaman bir aylık fiyattan fazlasını almaz. Adı G8 ile başlayan boyutlarda böyle bir sınır yoktur; onların ayı burada 730 saat olarak hesaplanır. Kapalı bir sunucu da aynı ücrete tabidir. G8 boyutlarına trafik de dahil değildir, bu yüzden gönderdikleri her şey ayrıca ücretlidir. Diğer boyutlarda yalnızca dahil olan miktarı aşan trafik ücretlidir. Hesabınız her yeni sunucuyu yedekliyorsa ya da hesabınızda Linode Managed varsa, bunlar da her sunucu için ayrıca ücretlidir. Yeni sunucu hesabınızın varsayılan güvenlik duvarının arkasına konmaz, çünkü ziyaretçiler oradan geçemeyebilir. Akamai'de bir sunucuya eklediğiniz diskler (volume), ayrılmış adresler ve orada aldığınız anlık görüntü (snapshot) buradan hiçbir zaman silinmez: sunucuda bunlardan biri olduğu sürece Gocker sunucuyu silmez ve ne yapmanız gerektiğini söyler. Otomatik yedekler sunucuyla birlikte silinir."),
 	Net:  true,
@@ -37,6 +40,10 @@ var linode = &kind{
 	open: func(k key, base string, c *http.Client) (company, error) {
 		return linodeAPI{&wire{name: "Akamai", base: base, http: c, sign: bearer(strings.TrimSpace(k["token"])), words: linodeWords, means: linodeMeans}}, nil
 	},
+
+	names:  linodeNames,
+	NSteps: []core.Text{linodeStepOpen, linodeStepLabel, linodeNamesScope, linodeStepRest, linodeStepCopy},
+	NNote:  linodeNamesNote,
 }
 
 type linodeAPI struct{ *wire }

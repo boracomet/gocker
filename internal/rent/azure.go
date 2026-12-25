@@ -22,6 +22,13 @@ const (
 	azureBase = "https://management.azure.com"
 )
 
+// These steps belong to every key.
+var (
+	azureStepApp          = core.T("Under App registrations choose New registration, type a name such as Gocker and choose Register. Copy the Application (client) ID and the Directory (tenant) ID from the page that opens.", "App registrations altında New registration'ı seçin, Gocker gibi bir ad yazın ve Register'ı seçin. Açılan sayfadan Application (client) ID ile Directory (tenant) ID değerlerini kopyalayın.")
+	azureStepSecret       = core.T("Open Certificates & secrets there, then Client secrets, New client secret and Add. Copy the text in the column Value right away: it is shown only once. The secret ends on the day you choose, and you need a new one then.", "Orada Certificates & secrets'ı, ardından Client secrets, New client secret ve Add'i seçin. Value sütunundaki metni hemen kopyalayın: yalnızca bir kez gösterilir. Parola seçtiğiniz gün sona erer, o zaman yenisi gerekir.")
+	azureStepSubscription = core.T("Search for Subscriptions at the top, open the one that should pay for the servers or that holds your domains, and copy its Subscription ID. A subscription of its own keeps this key away from everything else you have at Azure.", "Üstteki arama kutusunda Subscriptions'ı arayın, sunucuların ücretini ödeyecek ya da alan adlarınızın bulunduğu aboneliği açın ve Subscription ID değerini kopyalayın. Ayrı bir abonelik, bu anahtarı Azure'daki diğer her şeyinizden uzak tutar.")
+)
+
 var azureKind = &kind{
 	ID:   "azure",
 	Name: azureName,
@@ -33,9 +40,7 @@ var azureKind = &kind{
 	},
 	Make: "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
 	Steps: []core.Text{
-		core.T("Under App registrations choose New registration, type a name such as Gocker and choose Register. Copy the Application (client) ID and the Directory (tenant) ID from the page that opens.", "App registrations altında New registration'ı seçin, Gocker gibi bir ad yazın ve Register'ı seçin. Açılan sayfadan Application (client) ID ile Directory (tenant) ID değerlerini kopyalayın."),
-		core.T("Open Certificates & secrets there, then Client secrets, New client secret and Add. Copy the text in the column Value right away: it is shown only once. The secret ends on the day you choose, and you need a new one then.", "Orada Certificates & secrets'ı, ardından Client secrets, New client secret ve Add'i seçin. Value sütunundaki metni hemen kopyalayın: yalnızca bir kez gösterilir. Parola seçtiğiniz gün sona erer, o zaman yenisi gerekir."),
-		core.T("Search for Subscriptions at the top, open the one that should pay, and copy its Subscription ID. A subscription of its own keeps this key away from everything else you have at Azure.", "Üstteki arama kutusunda Subscriptions'ı arayın, ödemeyi yapacak aboneliği açın ve Subscription ID değerini kopyalayın. Ayrı bir abonelik, bu anahtarı Azure'daki diğer her şeyinizden uzak tutar."),
+		azureStepApp, azureStepSecret, azureStepSubscription,
 		core.T(`There choose Access control (IAM), Add, Add custom role. Type a name such as Gocker servers. On the tab JSON choose Edit, write "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] in place of the empty actions, then choose Save, Review + create and Create.`, `Orada Access control (IAM), Add, Add custom role'ü seçin. Gocker servers gibi bir ad yazın. JSON sekmesinde Edit'i seçin, boş actions yerine "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] yazın, sonra Save, Review + create ve Create'i seçin.`),
 		core.T("Choose Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it and Select, then choose Review + assign. It can take a few minutes until this works.", "Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayın, onu ve Select'i seçin, sonra Review + assign'ı seçin. Bunun geçerli olması birkaç dakika sürebilir."),
 	},
@@ -43,6 +48,10 @@ var azureKind = &kind{
 	Net:  true,
 	Base: azureBase,
 	open: openAzure,
+
+	names:  azureNames,
+	NSteps: []core.Text{azureStepApp, azureStepSecret, azureStepSubscription, azureNamesStepRole, azureNamesStepAssign},
+	NNote:  azureNamesNote,
 }
 
 const (

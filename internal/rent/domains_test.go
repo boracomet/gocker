@@ -521,6 +521,7 @@ func TestAccountsForDomainsOnly(t *testing.T) {
 	d, z := newZones(t)
 	both := &acmeNamesToo{z}
 	d.s.kinds = append(slices.Clone(d.s.kinds), both.kind(d.acme))
+	z.owns["token-of-anna-1"] = []string{"example.net"}
 	mine := d.connect("token-of-anna-1")
 	var a struct{ Item account }
 	d.want("POST", "/rent/accounts", form{"company": "both", "key": form{"token": "token-of-anna-1", "project": "7"}}, &a, 200, "")

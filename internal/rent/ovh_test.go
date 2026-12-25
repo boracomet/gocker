@@ -82,7 +82,7 @@ func newOVHCopy(t *testing.T) *ovhCopy {
 	c := &ovhCopy{t: t, lists: map[string][]ovhObj{}, going: map[string]int{}, refuse: map[string][2]string{}, subsidiary: "IE",
 		project:  ovhObj{"project_id": ovhProject, "projectName": "apps", "planCode": "project.2018", "status": "ok", "unleash": true, "access": "full"},
 		catalogs: map[string]ovhObj{"IE": ovhList("EUR", "IE", 270000, 14580), "CZ": ovhList("EUR", "IE", 0, 0), "US": ovhList("USD", "US", 0, 0)}}
-	page, err := url.Parse(ovh.Make)
+	page, err := url.Parse(ovh.Make + "?" + ovh.Rights[0])
 	if err != nil {
 		t.Fatal(err)
 	}

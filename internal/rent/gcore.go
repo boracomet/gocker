@@ -18,6 +18,14 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
+// These steps belong to every key.
+var (
+	gcoreStepOpen  = core.T("Sign in to the Gcore Customer Portal.", "Gcore Customer Portal'da oturum açın.")
+	gcoreStepToken = core.T("Click your picture at the top right, then “Profile”, then “API tokens”, then “Create token”. Give it a name, and choose “Never expire” or a date on which you will make a new one.", "Sağ üstteki resminize, ardından “Profile”, “API tokens” ve “Create token” düğmelerine tıklayın. Bir ad verin; “Never expire” seçeneğini ya da yeni bir tane oluşturacağınız tarihi seçin.")
+	gcoreStepRest  = core.T("Give the other products as few rights as the page allows.", "Diğer ürünlere sayfanın izin verdiği en az yetkiyi verin.")
+	gcoreStepCopy  = core.T("Click “Create” and copy the token.", "“Create” düğmesine tıklayın ve anahtarı kopyalayın.")
+)
+
 var gcoreKind = &kind{
 	ID: "gcore", Name: "Gcore",
 	Base: "https://api.gcore.com",
@@ -25,15 +33,14 @@ var gcoreKind = &kind{
 	Fields: []Field{
 		{ID: "token", Label: core.T("API token", "API anahtarı (API token)"), Secret: true,
 			Help: core.T("Gcore shows it once, when it is made.", "Gcore bunu yalnızca oluşturulurken bir kez gösterir.")},
-		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "123456",
+		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "123456", Only: forServers,
 			Help: core.T("A number. The servers are opened in this project. The list of projects in Gcore Cloud shows it beside the name.", "Bir sayıdır. Sunucular bu projede açılır. Gcore Cloud'daki proje listesinde proje adının yanında görünür.")},
 	},
-	Steps: []core.Text{
-		core.T("Sign in to the Gcore Customer Portal. If you have not used Gcore Cloud yet, open “Cloud” in the menu and activate it.", "Gcore Customer Portal'da oturum açın. Gcore Cloud'u henüz kullanmadıysanız menüden “Cloud” bölümünü açıp etkinleştirin."),
-		core.T("Click your picture at the top right, then “Profile”, then “API tokens”, then “Create token”. Give it a name, and choose “Never expire” or a date on which you will make a new one.", "Sağ üstteki resminize, ardından “Profile”, “API tokens” ve “Create token” düğmelerine tıklayın. Bir ad verin; “Never expire” seçeneğini ya da yeni bir tane oluşturacağınız tarihi seçin."),
-		core.T("As the role for Cloud, choose “Project User” for your project. It may open and delete servers there, but not manage people. Give the other products as few rights as the page allows.", "Cloud için rol olarak projenizde “Project User” seçin. Bu rol orada sunucu açıp silebilir, ama kullanıcıları yönetemez. Diğer ürünlere sayfanın izin verdiği en az yetkiyi verin."),
-		core.T("Click “Create” and copy the token.", "“Create” düğmesine tıklayın ve anahtarı kopyalayın."),
-	},
+	Steps: []core.Text{gcoreStepOpen,
+		core.T("If you have not used Gcore Cloud yet, open “Cloud” in the menu and activate it.", "Gcore Cloud'u henüz kullanmadıysanız menüden “Cloud” bölümünü açıp etkinleştirin."),
+		gcoreStepToken,
+		core.T("As the role for Cloud, choose “Project User” for your project. It may open and delete servers there, but not manage people.", "Cloud için rol olarak projenizde “Project User” seçin. Bu rol orada sunucu açıp silebilir, ama kullanıcıları yönetemez."),
+		gcoreStepRest, gcoreStepCopy},
 	Note: core.T("The price holds the server, its disk, its public IPv4 address and the tax Gcore adds for you. Traffic of these servers costs nothing extra. Gcore bills by the minute, and the disk and the address also cost money while the server is switched off. A disk or an address that you attach there yourself stays when the server is deleted, and goes on costing money. When you activate Gcore Cloud, it charges 4 euros in advance, which count towards your use and are not paid back.", "Fiyat; sunucuyu, diskini, genel IPv4 adresini ve Gcore'un size eklediği vergiyi içerir. Bu sunucuların trafiği için ek ücret alınmaz. Gcore dakikalık ücret alır; disk ve adres, sunucu kapalıyken de ücretlidir. Orada kendiniz bağladığınız disk ya da adres, sunucu silindiğinde kalır ve ücretlendirilmeye devam eder. Gcore Cloud'u etkinleştirdiğinizde önceden 4 euro alınır; bu tutar kullanımınızdan düşülür ve geri ödenmez."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		token, project := strings.TrimSpace(k["token"]), strings.TrimSpace(k["project"])
@@ -43,6 +50,11 @@ var gcoreKind = &kind{
 		return &gcore{project: project, wire: wire{name: "Gcore", base: base, http: c, words: gcoreWords, means: gcoreMeans,
 			sign: func(r *http.Request, _ []byte) error { r.Header.Set("Authorization", "APIKey "+token); return nil }}}, nil
 	},
+
+	names: gcoreNames,
+	NSteps: []core.Text{gcoreStepOpen, gcoreStepToken,
+		core.T("As the role for Managed DNS, choose one that may change records.", "Managed DNS için kayıtları değiştirebilen bir rol seçin."),
+		gcoreStepRest, gcoreStepCopy},
 }
 
 // gcore gives everything it makes for one order the same mark, because disk and address outlive a server there. The ID

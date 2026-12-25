@@ -16,18 +16,7 @@ import (
 // The names at Akamai are built from https://techdocs.akamai.com/linode-api/reference/get-domains and the pages beside
 // it. Every record there is a line of its own with its own number, so nothing else is touched when one comes or goes.
 
-var linodeNamesSteps = []core.Text{
-	core.T("Sign in to Cloud Manager, click your name at the top right and choose “API Tokens”.",
-		"Cloud Manager'da oturum açın, sağ üstte adınıza tıklayın ve “API Tokens” seçin."),
-	core.T("Click “Create a Personal Access Token” and type a label, such as Gocker. Under “Expiry” choose the longest time: when the token has expired, names can no longer be changed from here.",
-		"“Create a Personal Access Token” düğmesine tıklayın ve Gocker gibi bir ad yazın. “Expiry” altında en uzun süreyi seçin: token'ın süresi dolunca adlar artık buradan değiştirilemez."),
-	linodeNamesScope,
-	core.T("Click “Create Token”, copy the token right away and paste it here.", "“Create Token” düğmesine tıklayın, token'ı hemen kopyalayıp buraya yapıştırın."),
-}
-
-// linodeNamesScope is the step that is different when the same token also opens servers.
-var linodeNamesScope = core.T("Choose “Read/Write” for Domains. Everything else can stay at “No Access” when the token is only for names.",
-	"Domains için “Read/Write” seçin. Token yalnızca adlar içinse geri kalan her şey “No Access” olarak kalabilir.")
+var linodeNamesScope = core.T("Choose “Read/Write” for Domains.", "Domains için “Read/Write” seçin.")
 
 var linodeNamesNote = core.T("Akamai answers for your domains only while at least one Linode server exists in your account. The token works for all domains its user may change. If it should reach only one of them, make it as a user of your account who may change only that domain.",
 	"Akamai, alan adlarınızı yalnızca hesabınızda en az bir Linode sunucusu varken yanıtlar. Token, kullanıcısının değiştirebildiği tüm alan adları için geçerlidir. Yalnızca birine ulaşsın istiyorsanız token'ı, hesabınızda sadece o alan adını değiştirebilen bir kullanıcıyla oluşturun.")

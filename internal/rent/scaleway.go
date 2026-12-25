@@ -18,6 +18,13 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
+// These steps belong to every key.
+var (
+	scalewayStepApp    = core.T("Open “IAM & API keys” in the menu at the top right. On the tab “Applications”, click “Create application”, give it a name and create it.", "Sağ üstteki menüden “IAM & API keys” sayfasını açın. “Applications” sekmesinde “Create application” düğmesine tıklayın, bir ad verin ve oluşturun.")
+	scalewayStepPolicy = core.T("On the tab “Policies”, click “Create policy” and choose the new application as its principal.", "“Policies” sekmesinde “Create policy” düğmesine tıklayın ve “principal” olarak yeni uygulamayı seçin.")
+	scalewayStepKey    = core.T("Click “Create policy”. Then, on the tab “API keys”, click “Generate API key”, choose the application as the bearer, “Never” as the expiration and “No, skip for now” for Object Storage. Copy the secret key. With a key that has run out, Gocker could no longer delete your servers or change names.", "“Create policy” düğmesine tıklayın. Sonra “API keys” sekmesinde “Generate API key” düğmesine tıklayın, “bearer” olarak uygulamayı, “expiration” için “Never”, Object Storage için “No, skip for now” seçeneğini seçin. Gizli anahtarı (secret key) kopyalayın. Süresi dolan bir anahtarla Gocker artık sunucularınızı silemez ve adları değiştiremez.")
+)
+
 var scalewayKind = &kind{
 	ID: "scaleway", Name: "Scaleway", Net: true,
 	Base: "https://api.scaleway.com",
@@ -25,21 +32,23 @@ var scalewayKind = &kind{
 	Fields: []Field{
 		{ID: "secret", Label: core.T("Secret key", "Gizli anahtar"), Secret: true,
 			Help: core.T("Scaleway shows it once, when the key is made. The access key beside it is not needed.", "Scaleway bunu yalnızca anahtar oluşturulurken bir kez gösterir. Yanındaki erişim anahtarı (access key) gerekmez.")},
-		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "b4bd99e0-b389-11ed-afa1-0242ac120002",
+		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "b4bd99e0-b389-11ed-afa1-0242ac120002", Only: forServers,
 			Help: core.T("The servers are opened in this project. You find its ID at console.scaleway.com/project/settings.", "Sunucular bu projede açılır. Kimliğini console.scaleway.com/project/settings adresinde bulursunuz.")},
 	},
-	Steps: []core.Text{
-		core.T("Open “IAM & API keys” in the menu at the top right. On the tab “Applications”, click “Create application”, give it a name and create it.", "Sağ üstteki menüden “IAM & API keys” sayfasını açın. “Applications” sekmesinde “Create application” düğmesine tıklayın, bir ad verin ve oluşturun."),
-		core.T("On the tab “Policies”, click “Create policy” and choose the new application as its principal.", "“Policies” sekmesinde “Create policy” düğmesine tıklayın ve “principal” olarak yeni uygulamayı seçin."),
-		core.T("Add a rule: “Allow”, then the permission sets “InstancesFullAccess” and “BlockStorageFullAccess”, then “Specific projects” with your project. Click “Confirm rule” and “Create policy”.", "Bir kural ekleyin: “Allow”, ardından “InstancesFullAccess” ve “BlockStorageFullAccess” izinleri, ardından “Specific projects” ile projeniz. “Confirm rule” ve “Create policy” düğmelerine tıklayın."),
-		core.T("On the tab “API keys”, click “Generate API key”, choose the application as the bearer, “Never” as the expiration and “No, skip for now” for Object Storage. Copy the secret key. With a key that has run out, Gocker could no longer delete your servers.", "“API keys” sekmesinde “Generate API key” düğmesine tıklayın, “bearer” olarak uygulamayı, “expiration” için “Never”, Object Storage için “No, skip for now” seçeneğini seçin. Gizli anahtarı (secret key) kopyalayın. Süresi dolan bir anahtarla Gocker sunucularınızı artık silemez."),
-	},
+	Steps: []core.Text{scalewayStepApp, scalewayStepPolicy,
+		core.T("Add a rule: “Allow”, then the permission sets “InstancesFullAccess” and “BlockStorageFullAccess”, then “Specific projects” with your project. Click “Confirm rule”.", "Bir kural ekleyin: “Allow”, ardından “InstancesFullAccess” ve “BlockStorageFullAccess” izinleri, ardından “Specific projects” ile projeniz. “Confirm rule” düğmesine tıklayın."),
+		scalewayStepKey},
 	Note: core.T("The price holds the server, its disk and its public IPv4 address. Traffic costs nothing extra. Scaleway bills by the hour; a month is counted as 730 hours. Some larger sizes can only be opened after you proved your identity there. Scaleway blocks outgoing mail (ports 25, 465 and 587) until you allow it there. Disks, addresses and snapshots that you add at Scaleway yourself stay there when the server is deleted, and go on costing money.", "Fiyat; sunucuyu, diskini ve genel IPv4 adresini içerir. Trafik için ek ücret alınmaz. Scaleway saatlik ücret alır; bir ay 730 saat sayılır. Bazı büyük boyutlar ancak orada kimliğinizi doğruladıktan sonra açılabilir. Scaleway, siz orada izin verene kadar giden e-postayı (25, 465 ve 587 numaralı portlar) engeller. Scaleway'de kendiniz eklediğiniz diskler, adresler ve anlık görüntüler (snapshot) sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		token := strings.TrimSpace(k["secret"])
 		return &scaleway{project: strings.TrimSpace(k["project"]), wire: wire{name: "Scaleway", base: base, http: c, words: scalewayWords, means: scalewayMeans,
 			sign: func(r *http.Request, _ []byte) error { r.Header.Set("X-Auth-Token", token); return nil }}}, nil
 	},
+
+	names: scalewayNames,
+	NSteps: []core.Text{scalewayStepApp, scalewayStepPolicy,
+		core.T("Add a rule for your domains: “Allow”, then the permission set “DomainsDNSFullAccess”, then “Specific projects” with the project that holds them. Click “Confirm rule”.", "Alan adlarınız için bir kural ekleyin: “Allow”, ardından “DomainsDNSFullAccess” izni, ardından “Specific projects” ile alan adlarınızın bulunduğu proje. “Confirm rule” düğmesine tıklayın."),
+		scalewayStepKey},
 }
 
 // scaleway keeps everything apart by zone. The ID of a machine is "zone/server/mark": the mark leads to the disk and the

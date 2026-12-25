@@ -108,7 +108,11 @@ func (d *Domains) use() []keeper {
 	return all
 }
 
+// old leaves out an account that never told its domains: it was connected for servers, and nobody asked for more.
 func (d *Domains) old(k keeper) bool { // d.mu is held
+	if k.asked.UnixMilli() == 0 {
+		return false
+	}
 	since := k.asked
 	if t := d.tried[k.id]; t.After(since) {
 		since = t
@@ -217,6 +221,11 @@ func (d *Domains) refill(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if !a.Names { // it may only be allowed to look at them
+		if err := b.try(ctx); err != nil {
+			return err
+		}
+	}
 	zones, err := b.zones(ctx)
 	if err != nil {
 		return err
@@ -303,6 +312,30 @@ func (d *Domains) entries(ctx context.Context, where string, args ...any) ([]ent
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// stranded refuses a key with which records we made in an account could no longer be changed. A domain that was gone from
+// there already does not count.
+func (d *Domains) stranded(ctx context.Context, a account, can able) error {
+	if unsure(can.names) {
+		return nil
+	}
+	made, err := d.entries(ctx, `account_id=?`, a.ID)
+	if err != nil {
+		return err
+	}
+	for _, e := range made {
+		if can.zones != nil && (slices.Contains(can.zones, e.zone) || !slices.Contains(a.Zones, e.zone)) {
+			continue
+		}
+		why := inWords(can.names)
+		if can.names == nil {
+			why = core.Tf("It does not see the domain %s.", "%s alan adını görmüyor.", e.zone)
+		}
+		return core.Conflict("names_in_use", core.Tf("Gocker made DNS records with this account, such as the one for %s, and could no longer change them with this key. %s",
+			"Gocker bu hesapla DNS kayıtları oluşturdu, örneğin %s için. Bu anahtarla onları artık değiştiremez. %s", e.Name, why)).With(can.names)
+	}
+	return nil
 }
 
 // note writes a record down before it is made. Otherwise nobody would know after a power cut that it is ours.
