@@ -2,6 +2,7 @@ package rent
 
 import (
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -48,6 +49,8 @@ type exoscaleCopy struct {
 	ops      map[string]*exoOp
 	quota    int                                                  // servers this account may have
 	fail     func(op string) (status int, reason, message string) // status 0 = the operation fails, reason "" = all is well
+	late     bool                                                 // orders end as "timeout", and their servers run all the same
+	prints   func(line string) string                             // how a fingerprint is written
 	log      []string
 }
 
@@ -87,7 +90,21 @@ type exoRef struct {
 }
 
 func newExoscaleCopy(t *testing.T) *exoscaleCopy {
-	return &exoscaleCopy{t: t, currency: "EUR", quota: 20, groups: map[string]*exoGroup{}, keys: map[string]string{}, servers: map[string]*exoServer{}, ops: map[string]*exoOp{}}
+	return &exoscaleCopy{t: t, currency: "EUR", quota: 20, groups: map[string]*exoGroup{}, keys: map[string]string{}, servers: map[string]*exoServer{}, ops: map[string]*exoOp{}, prints: exoMD5}
+}
+
+func exoBlob(line string) []byte {
+	raw, _ := base64.StdEncoding.DecodeString(strings.Fields(line)[1])
+	return raw
+}
+
+func exoMD5(line string) string {
+	return strings.TrimPrefix(regexp.MustCompile("..").ReplaceAllString(fmt.Sprintf("%x", md5.Sum(exoBlob(line))), ":$0"), ":")
+}
+
+func exoSHA256(line string) string {
+	sum := sha256.Sum256(exoBlob(line))
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
 }
 
 var exoZones = []string{"ch-gva-2", "ch-dk-2", "at-vie-1", "at-vie-2", "de-muc-1"}
@@ -312,6 +329,9 @@ func (c *exoscaleCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out := exoMap{"id": id, "state": "pending", "reference": exoMap{"id": op.ref}}
 		if op.asked > 1 {
 			out["state"] = "success"
+			if c.late && c.servers[op.ref] != nil {
+				out["state"] = "timeout"
+			}
 			if op.reason != "" {
 				out["state"], out["reason"], out["message"] = "failure", op.reason, op.message
 			}
@@ -373,6 +393,12 @@ func (c *exoscaleCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(c.groups, id)
 		started(id)
+	case "GET ssh-key":
+		out := exoList{}
+		for name, line := range c.keys {
+			out = append(out, exoMap{"name": name, "fingerprint": c.prints(line)})
+		}
+		answer(200, exoMap{"ssh-keys": out})
 	case "POST ssh-key":
 		var b struct {
 			Name string `json:"name"`
@@ -384,6 +410,13 @@ func (c *exoscaleCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$`).MatchString(b.Name) || b.Key == "" || c.keys[b.Name] != "" {
 			no(400, "Invalid SSH key")
 			return
+		}
+		// The documentation does not say whether one key may have two names. The copy refuses it, which is the harder case.
+		for _, line := range c.keys {
+			if line == b.Key {
+				no(409, "This public key exists already")
+				return
+			}
 		}
 		c.keys[b.Name] = b.Key
 		started(c.id())
@@ -559,11 +592,11 @@ func TestExoscaleFails(t *testing.T) {
 		"broken":             {"POST instance", "company_refused", 0, "fault", "Something broke"},
 		"suspended":          {"POST instance", "account_payment", 403, "", "Organization is suspended"},
 		"quota by word":      {"POST instance", "account_limit", 400, "", "Quota reached"},
-		"no right":           {"POST instance", "key_rights", 403, "", "Forbidden by role policy"},
+		"no right":           {"POST instance", "key_rights", 403, "", "forbidden by role policy, compute"},
 		"no group":           {"POST security-group", "company_refused", 0, "fault", "Something broke"},
 		"no rule":            {"POST security-group/*/rules", "company_refused", 0, "fault", "Something broke"},
-		"no right to rules":  {"POST security-group/*/rules", "key_rights", 403, "", "Forbidden by role policy"},
-		"no right to a key":  {"POST ssh-key", "key_rights", 403, "", "Forbidden by role policy"},
+		"no right to rules":  {"POST security-group/*/rules", "key_rights", 403, "", "forbidden by role policy, compute"},
+		"no right to a key":  {"POST ssh-key", "key_rights", 403, "", "forbidden by role policy, compute"},
 		"away before a key":  {"POST ssh-key", "company_away", 503, "", ""},
 		"the clock is wrong": {"POST ssh-key", "clock_wrong", 403, "", "The request has expired"},
 	} {
@@ -600,6 +633,83 @@ func TestExoscaleLimit(t *testing.T) {
 	}
 	if n := len(copied.free()); n != 2 {
 		t.Errorf("want only the group and the key of the first: %v", copied.free())
+	}
+}
+
+// The panel has one key for all of its servers, and people may have added it there by themselves.
+func TestExoscaleKeyIsKnown(t *testing.T) {
+	for name, prints := range map[string]func(string) string{"MD5": exoMD5, "SHA256": exoSHA256} {
+		t.Run(name, func(t *testing.T) {
+			copied, c := exoscaleOpen(t)
+			copied.prints = prints
+			w := exoscaleTrial.wish(t, c)
+			copied.keys["mine"], copied.keys["other"] = w.Key, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBBBBB me"
+			m, err := c.create(t.Context(), w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			copied.got(t, w)
+			if err := c.remove(t.Context(), m.ID); err != nil || copied.keys["mine"] == "" || len(copied.keys) != 2 {
+				t.Errorf("%v %v", copied.keys, err)
+			}
+		})
+	}
+}
+
+// The line breaks after each step, so that nothing is tidied up either. The same order goes through later, once.
+func TestExoscaleTriesAgain(t *testing.T) {
+	for _, at := range []string{"POST security-group", "POST security-group/*/rules", "POST ssh-key", "POST instance"} {
+		t.Run(at, func(t *testing.T) {
+			copied, c := exoscaleOpen(t)
+			w, broken := exoscaleTrial.wish(t, c), false
+			copied.fail = func(op string) (int, string, string) {
+				if broken = broken || op == at; broken {
+					return 503, "", ""
+				}
+				return 0, "", ""
+			}
+			if _, err := c.create(t.Context(), w); exoCode(err) != "company_away" {
+				t.Fatal(err)
+			}
+			copied.fail = nil
+			m, err := c.create(t.Context(), w)
+			if err != nil || len(copied.groups) != 1 || len(copied.keys) != 1 {
+				t.Fatalf("%v %v", copied.free(), err)
+			}
+			copied.got(t, w)
+			// The group is in use now, so even a mistaken order makes no second server.
+			if _, err := c.create(t.Context(), w); err == nil || len(copied.servers) != 1 {
+				t.Errorf("%d servers, %v", len(copied.servers), err)
+			}
+			if err := c.remove(t.Context(), m.ID); err != nil || len(copied.costs())+len(copied.free()) > 0 {
+				t.Errorf("left behind: %v %v %v", copied.costs(), copied.free(), err)
+			}
+		})
+	}
+}
+
+// The company gave up waiting for its own order, but the server is there.
+func TestExoscaleOrderTimesOut(t *testing.T) {
+	copied, c := exoscaleOpen(t)
+	copied.late = true
+	m, err := c.create(t.Context(), exoscaleTrial.wish(t, c))
+	if err != nil || m.ID == "" || len(copied.costs()) == 0 {
+		t.Errorf("%+v %v, at the company: %v", m, err, copied.costs())
+	}
+}
+
+// Nobody can tell from the documentation which class of a role an operation belongs to: people read what is missing.
+func TestExoscaleNamesTheRight(t *testing.T) {
+	copied, c := exoscaleOpen(t)
+	copied.fail = func(op string) (int, string, string) {
+		if op == "GET organization" {
+			return 403, "", "forbidden by role policy, organization"
+		}
+		return 0, "", ""
+	}
+	var told *core.Error
+	if err := c.check(t.Context()); !errors.As(err, &told) || told.Code != "key_rights" || !strings.Contains(told.Message.EN, "role policy, organization") {
+		t.Error(err)
 	}
 }
 
@@ -664,8 +774,8 @@ func TestExoscaleGroupInUse(t *testing.T) {
 	if err := c.remove(t.Context(), m.ID); err != nil {
 		t.Error(err)
 	}
-	if left := copied.costs(); !slices.Equal(left, []string{"server theirs", "disk of theirs"}) {
-		t.Errorf("left: %v", left)
+	if left := copied.costs(); !slices.Equal(left, []string{"server theirs", "disk of theirs"}) || len(copied.groups) != 1 || len(copied.keys) != 0 {
+		t.Errorf("left: %v %v", left, copied.free())
 	}
 }
 
@@ -689,7 +799,7 @@ func TestExoscaleRule(t *testing.T) {
 	names := map[string]string{"GET organization": "get-organization", "GET zone": "list-zones", "GET instance-type": "list-instance-types", "GET template": "list-templates", "GET quota": "list-quotas",
 		"GET operation/*": "get-operation", "GET instance": "list-instances", "GET instance/*": "get-instance", "POST instance": "create-instance", "DELETE instance/*": "delete-instance",
 		"GET security-group": "list-security-groups", "POST security-group": "create-security-group", "POST security-group/*/rules": "add-rule-to-security-group", "DELETE security-group/*": "delete-security-group",
-		"POST ssh-key": "register-ssh-key", "DELETE ssh-key/*": "delete-ssh-key"}
+		"GET ssh-key": "list-ssh-keys", "POST ssh-key": "register-ssh-key", "DELETE ssh-key/*": "delete-ssh-key"}
 	used := map[string]bool{}
 	for _, call := range copied.log {
 		used[names[call]] = true

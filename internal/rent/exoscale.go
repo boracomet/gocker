@@ -3,8 +3,10 @@ package rent
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,7 +25,7 @@ import (
 const (
 	exoscaleName = "Exoscale"
 	exoscaleBase = "https://api-ch-gva-2.exoscale.com"
-	exoscaleRule = "operation in ['get-organization', 'list-zones', 'list-instance-types', 'list-templates', 'list-quotas', 'get-operation', 'list-instances', 'get-instance', 'create-instance', 'delete-instance', 'list-security-groups', 'create-security-group', 'add-rule-to-security-group', 'delete-security-group', 'register-ssh-key', 'delete-ssh-key']"
+	exoscaleRule = "operation in ['get-organization', 'list-zones', 'list-instance-types', 'list-templates', 'list-quotas', 'get-operation', 'list-instances', 'get-instance', 'create-instance', 'delete-instance', 'list-security-groups', 'create-security-group', 'add-rule-to-security-group', 'delete-security-group', 'list-ssh-keys', 'register-ssh-key', 'delete-ssh-key']"
 )
 
 // exoscale is built from https://community.exoscale.com/reference/api/ and the OpenAPI description behind it. That API
@@ -35,12 +37,12 @@ var exoscale = &kind{
 		{ID: "secret", Label: core.T("API secret", "API secret"), Secret: true,
 			Help: core.T("Exoscale shows it once, right after you made the key.", "Exoscale bunu yalnızca bir kez, anahtarı oluşturduğunuz anda gösterir.")},
 	},
-	Make: "https://portal.exoscale.com/iam/api-keys",
+	Make: "https://portal.exoscale.com",
 	Steps: []core.Text{
 		core.T("Sign in to the Exoscale portal, open “IAM”, then “Roles”, and add a new role. Give it a name such as Gocker.",
 			"Exoscale portalında oturum açın, “IAM”, ardından “Roles” bölümünü açıp yeni bir rol ekleyin. Gocker gibi bir ad verin."),
-		core.Tf("Set “Default service strategy” to “Deny”. Under “Service Classes” add “compute” and “organization”, and give each of the two one rule with the action “allow” and this expression: %s",
-			"“Default service strategy” seçeneğini “Deny” yapın. “Service Classes” altında “compute” ve “organization” ekleyin ve ikisine de “allow” eylemli, şu ifadeyi içeren birer kural verin: %s", exoscaleRule),
+		core.Tf("Set “Default service strategy” to “Deny”. Under “Service Classes” add “compute” and “iam”, and also “organization” if you see it in the list. Give each of them one rule with the action “allow” and this expression: %s",
+			"“Default service strategy” seçeneğini “Deny” yapın. “Service Classes” altında “compute” ve “iam” ekleyin; listede görüyorsanız “organization” da ekleyin. Her birine “allow” eylemi ve şu ifadeyle birer kural verin: %s", exoscaleRule),
 		core.T("Open “IAM”, then “Keys”, add a new API key and choose the role you just made.",
 			"“IAM”, ardından “Keys” bölümünü açın, yeni bir API anahtarı ekleyin ve az önce oluşturduğunuz rolü seçin."),
 		core.T("Copy the API key and the API secret right away and paste both here.", "API key ve API secret değerlerini hemen kopyalayıp ikisini de buraya yapıştırın."),
@@ -93,13 +95,15 @@ func exoscaleWords(_ int, body []byte) (code, said string) {
 }
 
 // exoscaleMeans goes by the message, because the company has no codes. Only the first two are known word for word.
-func exoscaleMeans(status int, _, said string) *core.Error {
-	said = strings.ToLower(said)
+func exoscaleMeans(status int, _, words string) *core.Error {
+	said := strings.ToLower(words)
 	switch {
 	case status == http.StatusForbidden && strings.Contains(said, "invalid key"):
 		return errKey(exoscaleName)
 	case status == http.StatusForbidden && strings.Contains(said, "has expired"):
 		return core.Conflict("clock_wrong", core.T("Exoscale refuses requests from this machine because its clock is wrong. Set the clock and try again.", "Bu makinenin saati yanlış olduğu için Exoscale istekleri reddediyor. Saati düzeltip yeniden deneyin."))
+	case status == http.StatusForbidden && strings.Contains(said, "policy"): // it names the service class that has no rule for this
+		return core.Conflict("key_rights", core.Tf("The key for Exoscale may not do this. Give its role the rules that are shown where you connect the account. Exoscale says: %s", "Exoscale anahtarının buna izni yok. Rolüne, hesabı bağladığınız yerde gösterilen kuralları verin. Exoscale'in yanıtı: %s", words))
 	case status < 400 || status == http.StatusTooManyRequests || status >= 500:
 		return nil
 	case strings.Contains(said, "suspended"):
@@ -114,7 +118,7 @@ func (e *exoscaleAPI) check(ctx context.Context) error {
 	if _, err := e.currency(ctx); err != nil {
 		return err
 	}
-	for _, path := range []string{"/instance", "/security-group", "/quota"} {
+	for _, path := range []string{"/instance", "/security-group", "/ssh-key", "/quota"} {
 		if err := e.do(ctx, "GET", path, nil, nil, nil); err != nil {
 			return err
 		}
@@ -320,7 +324,7 @@ func (e *exoscaleAPI) create(ctx context.Context, w wish) (machine, error) {
 	if err != nil || systems[w.System] == "" {
 		return machine{}, errRefused(exoscaleName, "no "+w.System+" or no size "+w.Size)
 	}
-	group, err := e.ready(ctx, z, w)
+	group, name, err := e.ready(ctx, z, w)
 	if err != nil {
 		e.undo(ctx, z, w.Mark)
 		return machine{}, err
@@ -329,7 +333,7 @@ func (e *exoscaleAPI) create(ctx context.Context, w wish) (machine, error) {
 	err = z.do(ctx, "POST", "/instance", nil, map[string]any{
 		"name": w.Name, "labels": map[string]string{exoscaleLabel: w.Mark}, "instance-type": exoscaleRef{size}, "disk-size": disk,
 		"template": exoscaleRef{systems[w.System]}, "public-ip-assignment": "inet4", "security-groups": []exoscaleRef{{group}},
-		"ssh-keys": []map[string]string{{"name": w.Mark}}, "user-data": base64.StdEncoding.EncodeToString([]byte(w.Script)),
+		"ssh-keys": []map[string]string{{"name": name}}, "user-data": base64.StdEncoding.EncodeToString([]byte(w.Script)),
 	}, &o)
 	if err != nil {
 		if s := refused(err).Status; s >= 400 && s < 500 { // after any other error the server may be on its way, and needs both
@@ -343,6 +347,9 @@ func (e *exoscaleAPI) create(ctx context.Context, w wish) (machine, error) {
 	m := machine{ID: w.Place + "/" + o.Reference.ID + "/" + w.Mark}
 	// A company that has no room says so in the operation, a moment after it took the order.
 	for range 5 {
+		if o.State == "timeout" { // nobody knows yet whether there is a server: look finds out
+			break
+		}
 		over, err := o.ended(z)
 		if err != nil {
 			err = e.why(ctx, z, err)
@@ -363,23 +370,54 @@ func (e *exoscaleAPI) create(ctx context.Context, w wish) (machine, error) {
 	return m, nil
 }
 
-// ready makes what a server needs before it exists, and returns the ID of its security group.
-func (e *exoscaleAPI) ready(ctx context.Context, z *wire, w wish) (string, error) {
+// ready makes what a server needs before it exists, and returns the ID of its security group and the name of its key.
+func (e *exoscaleAPI) ready(ctx context.Context, z *wire, w wish) (group, name string, err error) {
 	if err := e.sweep(ctx, z, w.Mark); err != nil { // an earlier try with this mark may have left them
-		return "", err
+		return "", "", err
 	}
-	group, err := e.change(ctx, z, "POST", "/security-group", map[string]string{"name": w.Mark})
+	group, err = e.change(ctx, z, "POST", "/security-group", map[string]string{"name": w.Mark})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, port := range []int{22, 80, 443} {
 		rule := map[string]any{"flow-direction": "ingress", "protocol": "tcp", "network": "0.0.0.0/0", "start-port": port, "end-port": port}
 		if _, err := e.change(ctx, z, "POST", "/security-group/"+group+"/rules", rule); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	_, err = e.change(ctx, z, "POST", "/ssh-key", map[string]string{"name": w.Mark, "public-key": w.Key})
-	return group, err
+	if s := refused(err).Status; s >= 400 && s < 500 {
+		// All our servers have the same key, and the company may not take it a second time under another name.
+		if known := e.known(ctx, z, w.Key); known != "" {
+			return group, known, nil
+		}
+	}
+	return group, w.Mark, err
+}
+
+// known returns the name under which the account has a public key already. The company does not document how it writes
+// a fingerprint, so both usual ways count.
+func (e *exoscaleAPI) known(ctx context.Context, z *wire, line string) string {
+	part := strings.Fields(line)
+	if len(part) < 2 {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(part[1])
+	if err != nil {
+		return ""
+	}
+	old, now := md5.Sum(raw), sha256.Sum256(raw)
+	var a struct {
+		Keys []struct{ Name, Fingerprint string } `json:"ssh-keys"`
+	}
+	_ = z.do(ctx, "GET", "/ssh-key", nil, nil, &a) // without a list there is no such key
+	for _, k := range a.Keys {
+		if strings.HasSuffix(strings.ReplaceAll(strings.ToLower(k.Fingerprint), ":", ""), hex.EncodeToString(old[:])) ||
+			strings.HasPrefix(strings.TrimPrefix(k.Fingerprint, "SHA256:"), base64.RawStdEncoding.EncodeToString(now[:])) {
+			return k.Name
+		}
+	}
+	return ""
 }
 
 // why finds the reason for a refused server. The company documents "unavailable", but no word for a full account.
@@ -413,7 +451,7 @@ func (e *exoscaleAPI) undo(ctx context.Context, z *wire, mark string) {
 	_ = e.sweep(ctx, z, mark) // both are free, and the next try sweeps again
 }
 
-// sweep deletes the security group and the SSH key of an order.
+// sweep deletes the security group and the SSH key of an order, the key also when the group has to stay.
 func (e *exoscaleAPI) sweep(ctx context.Context, z *wire, mark string) error {
 	var a struct {
 		Groups []struct{ ID, Name string } `json:"security-groups"`
@@ -421,18 +459,19 @@ func (e *exoscaleAPI) sweep(ctx context.Context, z *wire, mark string) error {
 	if err := z.do(ctx, "GET", "/security-group", nil, nil, &a); err != nil {
 		return err
 	}
+	paths := []string{"/ssh-key/" + mark}
 	for _, g := range a.Groups {
-		if g.Name != mark {
-			continue
-		}
-		if _, err := e.change(ctx, z, "DELETE", "/security-group/"+g.ID, nil); err != nil && !exoscaleMissing(err) {
-			return err
+		if g.Name == mark {
+			paths = append(paths, "/security-group/"+g.ID)
 		}
 	}
-	if _, err := e.change(ctx, z, "DELETE", "/ssh-key/"+mark, nil); err != nil && !exoscaleMissing(err) {
-		return err
+	var failed error
+	for _, path := range paths {
+		if _, err := e.change(ctx, z, "DELETE", path, nil); err != nil && !exoscaleMissing(err) {
+			failed = err
+		}
 	}
-	return nil
+	return failed
 }
 
 func exoscaleMissing(err error) bool {
