@@ -56,6 +56,7 @@ type azureCopy struct {
 	restrict   map[string]string // the type of the restriction of a size
 	busy       int               // so many questions for prices are refused first
 	stubborn   int               // so many deletions end without success
+	locked     bool              // nothing can be deleted
 	tokens     int
 	asked      []string
 }
@@ -67,7 +68,8 @@ type azureGroup struct {
 	failure         json.RawMessage
 	parts           map[string]azureMap // by type, as the template says them
 	coming          []azureMap
-	seen            int // questions since the virtual machine appeared
+	others          []string // what other people put into it
+	seen            int      // questions since the virtual machine appeared
 }
 
 func newAzureCopy() *azureCopy {
@@ -394,6 +396,15 @@ func (c *azureCopy) group(w http.ResponseWriter, r *http.Request, name string, r
 			return
 		}
 		tags, _ := body["tags"].(map[string]any)
+		if g != nil && g.state == "Deleting" {
+			azNo(w, 409, "ResourceGroupBeingDeleted", "The resource group is in deprovisioning state and cannot perform this operation.")
+			return
+		}
+		if g != nil { // what is in it stays
+			g.tags = tags
+			say(w, 200, azureMap{"name": name, "location": g.location, "properties": azureMap{"provisioningState": g.state}})
+			return
+		}
 		c.groups[name] = &azureGroup{location: place, tags: tags, state: "Succeeded", parts: map[string]azureMap{}}
 		say(w, 201, azureMap{"name": name, "location": place, "properties": azureMap{"provisioningState": "Succeeded"}})
 		return
@@ -409,12 +420,38 @@ func (c *azureCopy) group(w http.ResponseWriter, r *http.Request, name string, r
 	switch {
 	case len(rest) == 0 && r.Method == http.MethodGet:
 		say(w, 200, azureMap{"name": name, "location": g.location, "tags": g.tags, "properties": azureMap{"provisioningState": g.state}})
+	case len(rest) == 1 && rest[0] == "resources" && r.Method == http.MethodGet:
+		names := slices.Clone(g.others)
+		for kind := range g.parts {
+			names = append(names, name)
+			if kind == "Microsoft.Compute/virtualMachines" {
+				names = append(names, strings.ToUpper(name)+"/AzureMonitorLinuxAgent", dig(map[string]any(g.parts[kind]), "properties", "storageProfile", "osDisk", "name").(string))
+			}
+		}
+		// Pages of two.
+		slices.Sort(names)
+		from, _ := strconv.Atoi(r.URL.Query().Get("$skiptoken"))
+		list := []azureMap{}
+		for _, n := range names[min(from, len(names)):min(from+2, len(names))] {
+			list = append(list, azureMap{"name": n})
+		}
+		out := azureMap{"value": list}
+		if from+2 < len(names) {
+			out["nextLink"] = "https://management.azure.com" + r.URL.Path + "?api-version=2025-04-01&$skiptoken=" + strconv.Itoa(from+2)
+		}
+		say(w, 200, out)
+	case len(rest) == 0 && r.Method == http.MethodDelete && c.locked:
+		azNo(w, 409, "ScopeLocked", "The scope cannot perform delete operation because following scope(s) are locked.")
 	case len(rest) == 0 && r.Method == http.MethodDelete:
 		g.state = "Deleting"
 		say(w, 202, nil)
 	case kind == "Microsoft.Resources/deployments" && r.Method == http.MethodPut:
 		if g.state == "Deleting" {
 			azNo(w, 409, "ResourceGroupBeingDeleted", "The resource group is in deprovisioning state and cannot perform this operation.")
+			return
+		}
+		if g.deployment == "Accepted" || g.deployment == "Running" {
+			azNo(w, 409, "DeploymentActive", "Unable to edit or replace deployment 'server': previous deployment is still active.")
 			return
 		}
 		if c.refuse != "" {
@@ -437,6 +474,8 @@ func (c *azureCopy) group(w http.ResponseWriter, r *http.Request, name string, r
 		say(w, 200, azureMap{"name": rest[3], "properties": p})
 	case r.Method == http.MethodGet && g.parts[kind] != nil && dig(map[string]any(g.parts[kind]), "name") == rest[3]:
 		say(w, 200, c.shown(g, kind, r.URL.Query().Get("$expand")))
+	case kind == "Microsoft.Resources/deployments" && r.Method == http.MethodGet:
+		azNo(w, 404, "DeploymentNotFound", "Deployment 'server' could not be found.")
 	default:
 		azNo(w, 404, "ResourceNotFound", "The Resource '"+kind+"' under resource group '"+name+"' was not found.")
 	}
@@ -603,6 +642,9 @@ func azResource(r map[string]any) error {
 		}
 		if dig(os, "linuxConfiguration", "disablePasswordAuthentication") != true || dig(os, "computerName") == nil {
 			return errors.New("osProfile")
+		}
+		if data, err := base64.StdEncoding.DecodeString(fmt.Sprint(dig(os, "customData"))); err != nil || len(data) > 65535 {
+			return errors.New("Custom data in OSProfile must be in Base64 encoding and with a maximum length of 87380 characters")
 		}
 		if dig(p, "storageProfile", "osDisk", "createOption") != "FromImage" || dig(p, "storageProfile", "imageReference", "version") != "latest" || dig(p, "networkProfile", "networkInterfaces", 0, "id") == nil {
 			return errors.New("storageProfile or networkProfile")
@@ -843,4 +885,127 @@ func TestAzureCarriesEveryCharacter(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.got(t, w)
+}
+
+// A key that does not reach the subscription any more must not read as "the server is gone": it goes on costing money.
+func TestAzureOutOfReachIsNotGone(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	m, err := a.create(t.Context(), azWish())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"none", "stranger"} {
+		c.role = role
+		_, look := a.look(t.Context(), m.ID)
+		found, find := a.find(t.Context(), ordered.Mark)
+		for what, err := range map[string]error{"look": look, "find": find, "remove": a.remove(t.Context(), m.ID)} {
+			if azCode(err) != "no_subscription" {
+				t.Errorf("%s, %s: %v %v", role, what, found, err)
+			}
+		}
+	}
+	if len(c.costs()) == 0 {
+		t.Error("nothing is left, so this shows nothing")
+	}
+}
+
+// What other people put into the group is not deleted with the server.
+func TestAzureLeavesWhatOthersMade(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	m, err := a.create(t.Context(), azWish())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.groups[ordered.Mark].others = []string{"a-shop-database"}
+	if err := a.remove(t.Context(), m.ID); azCode(err) != "group_shared" || !strings.Contains(err.Error(), "a-shop-database") || c.groups[ordered.Mark] == nil || c.groups[ordered.Mark].state == "Deleting" {
+		t.Errorf("%v", err)
+	}
+	c.groups[ordered.Mark].others = nil
+	if err := a.remove(t.Context(), m.ID); err != nil || len(c.groups) > 0 {
+		t.Errorf("%v %v", err, c.costs())
+	}
+}
+
+// The order was refused after the address was made, and the address cannot be deleted: create names what is left.
+func TestAzureRefusedAndNotCleaned(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	c.later, c.locked = `{"code":"AllocationFailed","message":"no room"}`, true
+	m, err := a.create(t.Context(), azWish())
+	if azCode(err) != "sold_out" || m.ID != ordered.Mark || len(c.costs()) == 0 {
+		t.Fatalf("%+v %v %v", m, err, c.costs())
+	}
+	if err := a.remove(t.Context(), m.ID); azCode(err) != "company_refused" {
+		t.Error(err)
+	}
+}
+
+// While we wait for the address, an answer that is only about the question does not end a server that is being made.
+func TestAzureKeepsTheOrderWhenAQuestionIsRefused(t *testing.T) {
+	c := newAzureCopy()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/virtualMachines/"+ordered.Mark) {
+			azNo(w, 403, "AuthorizationFailed", "The client does not have authorization.")
+			return
+		}
+		c.ServeHTTP(w, r)
+	}))
+	defer s.Close()
+	a := azOpen(t, c)
+	front, _ := azureKind.open(azureGood, s.URL, client())
+	if m, err := front.create(t.Context(), azWish()); err != nil || m.ID != ordered.Mark {
+		t.Errorf("%+v %v", m, err)
+	}
+	if all, err := a.find(t.Context(), ordered.Mark); err != nil || len(all) != 1 {
+		t.Errorf("%+v %v", all, err)
+	}
+}
+
+// Two at once: the second is refused, and must not delete what the first one is making.
+func TestAzureSecondOrderAtTheSameMoment(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	first := true
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if first && c.orders(r) {
+			first = false
+			c.ServeHTTP(httptest.NewRecorder(), r.Clone(r.Context()))
+			azNo(w, 409, "DeploymentActive", "previous deployment is still active")
+			return
+		}
+		c.ServeHTTP(w, r)
+	}))
+	defer s.Close()
+	front, _ := azureKind.open(azureGood, s.URL, client())
+	if m, err := front.create(t.Context(), azWish()); err == nil {
+		t.Errorf("%+v", m)
+	}
+	if all, err := a.find(t.Context(), ordered.Mark); err != nil || len(all) != 1 {
+		t.Errorf("%+v %v", all, err)
+	}
+}
+
+// People can delete the record of a deployment on the pages of Azure. The server stays.
+func TestAzureFindsWithoutTheDeployment(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	if _, err := a.create(t.Context(), azWish()); err != nil {
+		t.Fatal(err)
+	}
+	c.groups[ordered.Mark].deployment = ""
+	if all, err := a.find(t.Context(), ordered.Mark); err != nil || len(all) != 1 {
+		t.Errorf("%+v %v", all, err)
+	}
+}
+
+func TestAzureScriptTooLong(t *testing.T) {
+	c := newAzureCopy()
+	a := azOpen(t, c)
+	w := azWish()
+	w.Script = "#!/bin/sh\n" + strings.Repeat("#", 65535)
+	if m, err := a.create(t.Context(), w); azCode(err) != "company_refused" || m.ID != "" || len(c.groups) > 0 {
+		t.Errorf("%+v %v", m, err)
+	}
 }

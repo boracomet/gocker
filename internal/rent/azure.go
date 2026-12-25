@@ -26,10 +26,10 @@ var azureKind = &kind{
 	ID:   "azure",
 	Name: azureName,
 	Fields: []Field{
-		{ID: "tenant", Label: core.T("Directory (tenant) ID", "Dizin (kiracı) kimliği"), Help: core.T("Stands on the overview page of the app you registered.", "Kaydettiğiniz uygulamanın genel bakış sayfasında yazar."), Example: "aaaabbbb-0000-cccc-1111-dddd2222eeee"},
-		{ID: "client", Label: core.T("Application (client) ID", "Uygulama (istemci) kimliği"), Help: core.T("Stands on the same page.", "Aynı sayfada yazar."), Example: "00001111-aaaa-2222-bbbb-3333cccc4444"},
+		{ID: "tenant", Label: core.T("Directory (tenant) ID", "Dizin (kiracı) kimliği"), Help: core.T("Shown on the overview page of the app you registered.", "Kaydettiğiniz uygulamanın genel bakış sayfasında yazar."), Example: "aaaabbbb-0000-cccc-1111-dddd2222eeee"},
+		{ID: "client", Label: core.T("Application (client) ID", "Uygulama (istemci) kimliği"), Help: core.T("Shown on the same page.", "Aynı sayfada yazar."), Example: "00001111-aaaa-2222-bbbb-3333cccc4444"},
 		{ID: "secret", Label: core.T("Client secret", "İstemci parolası"), Help: core.T("The text in the column Value, not the one in the column Secret ID.", "Value sütunundaki metin, Secret ID sütunundaki değil."), Secret: true},
-		{ID: "subscription", Label: core.T("Subscription ID", "Abonelik kimliği"), Help: core.T("Stands on the page of your subscription.", "Aboneliğinizin sayfasında yazar."), Example: "11112222-3333-4444-5555-666677778888"},
+		{ID: "subscription", Label: core.T("Subscription ID", "Abonelik kimliği"), Help: core.T("Shown on the page of your subscription.", "Aboneliğinizin sayfasında yazar."), Example: "11112222-3333-4444-5555-666677778888"},
 	},
 	Make: "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
 	Steps: []core.Text{
@@ -37,9 +37,9 @@ var azureKind = &kind{
 		core.T("Open Certificates & secrets there, then Client secrets, New client secret and Add. Copy the text in the column Value right away: it is shown only once. The secret ends on the day you choose, and you need a new one then.", "Orada Certificates & secrets'ı, ardından Client secrets, New client secret ve Add'i seçin. Value sütunundaki metni hemen kopyalayın: yalnızca bir kez gösterilir. Parola seçtiğiniz gün sona erer, o zaman yenisi gerekir."),
 		core.T("Search for Subscriptions at the top, open the one that should pay, and copy its Subscription ID. A subscription of its own keeps this key away from everything else you have at Azure.", "Üstteki arama kutusunda Subscriptions'ı arayın, ödemeyi yapacak aboneliği açın ve Subscription ID değerini kopyalayın. Ayrı bir abonelik, bu anahtarı Azure'daki diğer her şeyinizden uzak tutar."),
 		core.T(`There choose Access control (IAM), Add, Add custom role. Type a name such as Gocker servers. On the tab JSON choose Edit, write "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] in place of the empty actions, then choose Save, Review + create and Create.`, `Orada Access control (IAM), Add, Add custom role'ü seçin. Gocker servers gibi bir ad yazın. JSON sekmesinde Edit'i seçin, boş actions yerine "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] yazın, sonra Save, Review + create ve Create'i seçin.`),
-		core.T("Choose Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it, then choose Review + assign. It can take a few minutes until this works.", "Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayıp seçin, sonra Review + assign'ı seçin. Bunun geçerli olması birkaç dakika sürebilir."),
+		core.T("Choose Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it and Select, then choose Review + assign. It can take a few minutes until this works.", "Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayın, onu ve Select'i seçin, sonra Review + assign'ı seçin. Bunun geçerli olması birkaç dakika sürebilir."),
 	},
-	Note: core.T("These are Microsoft's public prices in US dollars, with the disk and the address. Your contract or your currency may lead to another amount. Traffic to the internet beyond the free amount of each month and the reads and writes of the disk come on top. Every server gets a resource group of its own. Deleting the server deletes that group with everything in it, so put nothing else there. Backups you switch on at Azure yourself stay after that and go on costing money.", "Bunlar Microsoft'un ABD doları cinsinden genel fiyatlarıdır, disk ve adres dahildir. Sözleşmeniz ya da para biriminiz nedeniyle tutar farklı olabilir. Her ayın ücretsiz miktarını aşan internet trafiği ile diskteki okuma ve yazmalar ayrıca ücretlendirilir. Her sunucu kendi kaynak grubunu alır. Sunucuyu silmek o grubu içindeki her şeyle birlikte siler, bu yüzden oraya başka bir şey koymayın. Azure'da kendiniz açtığınız yedekler bundan sonra da kalır ve ücretlendirilmeye devam eder."),
+	Note: core.T("These are Microsoft's public prices in US dollars, with the disk and the address. Your contract or your currency may lead to another amount. Traffic to the internet beyond the free amount of each month and the reads and writes of the disk come on top. Every server gets a resource group of its own. Deleting the server deletes that group with everything in it, so put nothing else there. When Gocker sees something there that is not part of the server, it deletes nothing. Backups you switch on at Azure yourself stay after that and go on costing money.", "Bunlar Microsoft'un ABD doları cinsinden genel fiyatlarıdır, disk ve adres dahildir. Sözleşmeniz ya da para biriminiz nedeniyle tutar farklı olabilir. Her ayın ücretsiz miktarını aşan internet trafiği ile diskteki okuma ve yazmalar ayrıca ücretlendirilir. Her sunucu kendi kaynak grubunu alır. Sunucuyu silmek o grubu içindeki her şeyle birlikte siler, bu yüzden oraya başka bir şey koymayın. Gocker orada sunucuya ait olmayan bir şey görürse hiçbir şeyi silmez. Azure'da kendiniz açtığınız yedekler bundan sonra da kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
 	Base: azureBase,
 	open: openAzure,
@@ -162,9 +162,6 @@ func azurePages[T any](ctx context.Context, w *wire, path string, q url.Values, 
 func (a *azure) check(ctx context.Context) error {
 	var got struct{ State string }
 	if err := a.do(ctx, http.MethodGet, a.sub(), azureAccount, nil, &got); err != nil {
-		if r := refused(err); r.Status == http.StatusNotFound || r.Code == "InvalidAuthenticationTokenTenant" {
-			return core.Bad("subscription", "no_subscription", core.T("This key does not reach the subscription. Check its ID, and that the app has a role there under Access control (IAM).", "Bu anahtar aboneliğe ulaşamıyor. Abonelik kimliğini ve uygulamanın orada Access control (IAM) altında bir rolü olduğunu kontrol edin.")).With(err)
-		}
 		return err
 	}
 	if got.State != "Enabled" && got.State != "PastDue" {
@@ -458,7 +455,7 @@ func (a *azure) template(w wish) azureMap {
 				"hardwareProfile": azureMap{"vmSize": w.Size},
 				"storageProfile": azureMap{
 					"imageReference": azureMap{"publisher": publisher, "offer": offer, "sku": sku, "version": "latest"},
-					"osDisk":         azureMap{"createOption": "FromImage", "diskSizeGB": azureDisk, "deleteOption": "Delete", "managedDisk": azureMap{"storageAccountType": "StandardSSD_LRS"}},
+					"osDisk":         azureMap{"name": id, "createOption": "FromImage", "diskSizeGB": azureDisk, "deleteOption": "Delete", "managedDisk": azureMap{"storageAccountType": "StandardSSD_LRS"}},
 				},
 				// Azure allows no root here. The script, which cloud-init runs as root, lets the panel in.
 				"osProfile": azureMap{"computerName": w.Name, "adminUsername": "gocker", "customData": "[parameters('script')]", "linuxConfiguration": azureMap{
@@ -471,10 +468,18 @@ func (a *azure) template(w wish) azureMap {
 	}
 }
 
-// azureNo tells whether the company said no for good, and did not just fail to answer.
+// azureNo tells whether the company said no for good, and did not just fail to answer. An active deployment is one that
+// was accepted before.
 func azureNo(err error) bool {
-	s := refused(err).Status
-	return s >= 400 && s < 500 && s != http.StatusUnauthorized && s != http.StatusRequestTimeout && s != http.StatusTooManyRequests
+	r := refused(err)
+	return r.Status >= 400 && r.Status < 500 && r.Status != http.StatusUnauthorized && r.Status != http.StatusRequestTimeout && r.Status != http.StatusTooManyRequests && r.Code != "DeploymentActive"
+}
+
+// azureGone tells whether something is not there. A subscription that the key does not reach any more is answered with
+// 404 too, and says nothing about the server in it.
+func azureGone(err error) bool {
+	r := refused(err)
+	return r.Status == http.StatusNotFound && (r.Code == "ResourceGroupNotFound" || r.Code == "DeploymentNotFound" || r.Code == "ResourceNotFound")
 }
 
 func (a *azure) create(ctx context.Context, w wish) (machine, error) {
@@ -485,10 +490,13 @@ func (a *azure) create(ctx context.Context, w wish) (machine, error) {
 	if err := a.do(ctx, http.MethodPut, a.group(w.Mark), azureResources, azureMap{"location": w.Place, "tags": tags}, nil); err != nil {
 		return machine{}, err
 	}
+	m := machine{ID: w.Mark}
 	err := a.do(ctx, http.MethodPut, a.deployment(w.Mark), azureResources, azureMap{"properties": azureMap{"mode": "Incremental", "template": a.template(w), "parameters": azureMap{
 		"key": azureMap{"value": w.Key}, "script": azureMap{"value": base64.StdEncoding.EncodeToString([]byte(w.Script))},
 	}}}, nil)
-	m := machine{ID: w.Mark}
+	if err != nil && !azureNo(err) {
+		return machine{}, err
+	}
 	if err == nil {
 		// Some sizes are refused only a few seconds later. People read that now, and the address made for it goes again.
 		wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -500,28 +508,46 @@ func (a *azure) create(ctx context.Context, w wish) (machine, error) {
 			}
 			return m.Address != "", err
 		})
-		if !azureNo(err) {
+		// Any other error is only about the question: the order stands.
+		if refused(err).Status != azureFailed {
 			return m, nil
 		}
 	}
-	if azureNo(err) {
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-		defer cancel()
-		_ = a.remove(clean, w.Mark) // what is still there afterwards is found by its mark
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if a.remove(clean, w.Mark) != nil {
+		return m, err // something may be left that costs money, so the order must not forget it
 	}
 	return machine{}, err
 }
 
-// find needs no search: the mark is the name. A group without an order for a server in it costs nothing and is none.
+// find needs no search: the mark is the name. A group with nothing in it costs nothing and is none. People can delete
+// the record of the deployment, and what it made stays.
 func (a *azure) find(ctx context.Context, mark string) ([]machine, error) {
 	err := a.do(ctx, http.MethodGet, a.deployment(mark), azureResources, nil, nil)
-	if refused(err).Status == http.StatusNotFound {
-		return nil, nil
+	if azureGone(err) {
+		var ours bool
+		if ours, _, err = a.holds(ctx, mark); !ours && (err == nil || azureGone(err)) {
+			return nil, nil
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	return []machine{{ID: mark}}, nil
+}
+
+// holds looks into the group of a server. All that we make there, and what Azure adds to it, has the mark in its name;
+// other is something that does not.
+func (a *azure) holds(ctx context.Context, id string) (ours bool, other string, err error) {
+	err = azurePages(ctx, &a.arm, a.group(id)+"/resources", url.Values{"api-version": {azureResources}}, func(x struct{ Name string }) {
+		if strings.Contains(strings.ToLower(x.Name), id) {
+			ours = true
+		} else {
+			other = x.Name
+		}
+	})
+	return ours, other, err
 }
 
 func (a *azure) look(ctx context.Context, id string) (machine, error) {
@@ -535,7 +561,7 @@ func (a *azure) look(ctx context.Context, id string) (machine, error) {
 		}
 	}
 	err := a.arm.do(ctx, http.MethodGet, a.part(id, "Microsoft.Compute/virtualMachines"), url.Values{"api-version": {azureCompute}, "$expand": {"instanceView"}}, nil, &vm)
-	if refused(err).Status == http.StatusNotFound {
+	if refused(err).Status == http.StatusNotFound { // the deployment knows why
 		return m, a.ordered(ctx, id)
 	}
 	if err != nil {
@@ -571,7 +597,7 @@ func (a *azure) ordered(ctx context.Context, id string) error {
 	}
 	err := a.do(ctx, http.MethodGet, a.deployment(id), azureResources, nil, &d)
 	switch state := d.Properties.ProvisioningState; {
-	case refused(err).Status == http.StatusNotFound || err == nil && state == "Succeeded":
+	case azureGone(err) || err == nil && state == "Succeeded":
 		return errGone
 	case err == nil && (state == "Failed" || state == "Canceled"):
 		return a.failed(d.Properties.Error)
@@ -579,33 +605,45 @@ func (a *azure) ordered(ctx context.Context, id string) error {
 	return err
 }
 
+const azureFailed = http.StatusConflict // no question about a server is answered with it
+
 // failed turns what went wrong after an order was accepted into the refusal it would have been before.
 func (a *azure) failed(e azureError) error {
 	raw, err := json.Marshal(azureMap{"error": e})
 	if err != nil {
 		return err
 	}
-	return a.arm.no(http.StatusConflict, raw)
+	return a.arm.no(azureFailed, raw)
 }
 
 // remove deletes the group again when an attempt ended without success: then the group is there and not on its way out.
+// What somebody else put into it would be lost with it, so then nothing is deleted.
 func (a *azure) remove(ctx context.Context, id string) error {
-	return until(ctx, func() (bool, error) {
+	err := until(ctx, func() (bool, error) {
 		var g struct {
 			Properties struct{ ProvisioningState string }
 		}
 		err := a.do(ctx, http.MethodGet, a.group(id), azureResources, nil, &g)
-		if err == nil && g.Properties.ProvisioningState != "Deleting" {
-			err = a.do(ctx, http.MethodDelete, a.group(id), azureResources, nil, nil)
+		if err != nil || g.Properties.ProvisioningState == "Deleting" {
+			return false, err
 		}
-		switch r := refused(err); {
-		case r.Status == http.StatusNotFound:
-			return true, nil
-		case r.Code == "ResourceGroupBeingDeleted":
-			return false, nil
+		_, other, err := a.holds(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if other != "" {
+			return false, core.Conflict("group_shared", core.Tf("The resource group %s at Azure also holds %s, which is not part of the server and would be deleted with it. Move or delete that there, then try again.", "Azure'daki %s kaynak grubunda sunucuya ait olmayan bir şey daha var: %s. Sunucuyla birlikte o da silinirdi. Onu orada taşıyın ya da silin, sonra yeniden deneyin.", id, other))
+		}
+		err = a.do(ctx, http.MethodDelete, a.group(id), azureResources, nil, nil)
+		if refused(err).Code == "ResourceGroupBeingDeleted" {
+			err = nil
 		}
 		return false, err
 	})
+	if azureGone(err) {
+		return nil
+	}
+	return err
 }
 
 type azureError struct {
@@ -633,6 +671,8 @@ func azureWords(status int, body []byte) (code, said string) {
 
 func azureMeans(status int, code, said string) *core.Error {
 	switch {
+	case code == "SubscriptionNotFound", code == "InvalidSubscriptionId", code == "InvalidAuthenticationTokenTenant":
+		return core.Bad("subscription", "no_subscription", core.T("This key does not reach the subscription. Check its ID, and that the app has a role there under Access control (IAM).", "Bu anahtar aboneliğe ulaşamıyor. Abonelik kimliğini ve uygulamanın orada Access control (IAM) altında bir rolü olduğunu kontrol edin."))
 	case code == "SkuNotAvailable", strings.HasSuffix(code, "AllocationFailed"), code == "InvalidTemplateDeployment" && strings.Contains(said, "currently not available"):
 		return errSoldOut(azureName)
 	case strings.Contains(code, "QuotaExceeded"), code == "PublicIPCountLimitReached", code == "OperationNotAllowed" && strings.Contains(strings.ToLower(said), "quota"):
