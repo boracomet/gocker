@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,9 @@ type fakeDriver struct {
 	onExist   func(i *core.Instance) error                      // the same for one that is started again
 	build     func(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error)
 	artifacts map[string]bool
+	content   string // the digest that a download brings, "" for the usual one
+	renamed   string // one more digest that the next download brings for the same content
+	digests   []string
 	logs      string
 	read      string                                         // the instance whose output was asked for last
 	asked     core.LogOptions                                // for the last log
@@ -105,8 +109,21 @@ func (f *fakeDriver) Pull(_ context.Context, image string, _ io.Writer) (string,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.note("pull")
-	f.artifacts[image+"@pinned"] = true
-	return image + "@pinned", nil
+	image += "@" + cmp.Or(f.content, "pinned")
+	if f.renamed != "" {
+		f.digests = append(f.digests, f.renamed)
+	}
+	f.artifacts[image] = true
+	return image, nil
+}
+func (f *fakeDriver) Digests(_ context.Context, artifact string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, digest, ok := strings.Cut(artifact, "@")
+	if !ok {
+		return nil, nil
+	}
+	return append([]string{digest, "another"}, f.digests...), nil // Podman knows two for one image
 }
 func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instance, error) {
 	f.mu.Lock()
@@ -255,8 +272,20 @@ func (f *fakeDriver) ids() []string {
 
 // fakeSource has code with nothing in it but, when set, the file gocker.yaml.
 type fakeSource struct {
-	mu   sync.Mutex
-	file string
+	mu    sync.Mutex
+	file  string
+	files map[string]string // more of them, by path
+	says  core.Commit       // what the next commit is, "" for the usual words
+}
+
+// put changes one file in the repository and names the commit that did it.
+func (f *fakeSource) put(name, text string, c core.Commit) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.files == nil {
+		f.files = map[string]string{}
+	}
+	f.files[name], f.says = text, c
 }
 
 func (f *fakeSource) set(file string) {
@@ -283,7 +312,13 @@ func (f *fakeSource) Checkout(_ context.Context, _, branch, sha, dir string, log
 			return core.Commit{}, err
 		}
 	}
-	return core.Commit{SHA: sha, Message: "fix the header", Author: "Ada"}, nil
+	for name, text := range f.files {
+		at := filepath.Join(dir, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o700), os.WriteFile(at, []byte(text), 0o600)); err != nil {
+			return core.Commit{}, err
+		}
+	}
+	return core.Commit{SHA: sha, Message: cmp.Or(f.says.Message, "fix the header"), Author: "Ada", Parent: f.says.Parent}, nil
 }
 
 // fakeCode keeps code that user_dev sent: by upload, then by app.

@@ -37,6 +37,7 @@ type File struct {
 	Health     *string           `yaml:"health,omitempty"`
 	Env        map[string]Value  `yaml:"env,omitempty"`
 	Volumes    map[string]string `yaml:"volumes,omitempty"` // name: folder
+	Watch      []string          `yaml:"watch,omitempty"`   // what else in the repository it is built from
 }
 
 // Value is what stands there, letter by letter: 1.10 is a version and must not become 1.1.
@@ -140,7 +141,7 @@ func wants(kind string) core.Text {
 	}
 }
 
-const words = "before, build, dockerfile, env, health, port, start, volumes, web"
+const words = "before, build, dockerfile, env, health, port, start, volumes, watch, web"
 
 var (
 	place   = lazyre.New(`^\[(\d+):\d+\] (.*)$`)
@@ -158,7 +159,7 @@ func unreadable(why string) *core.Error {
 func cells(a *core.App) map[string]any {
 	return map[string]any{
 		"beforeCmd": &a.BeforeCmd, "buildCmd": &a.BuildCmd, "buildMethod": &a.BuildMethod, "dockerfile": &a.Dockerfile,
-		"healthPath": &a.HealthPath, "port": &a.Port, "runCmd": &a.RunCmd, "web": &a.Web,
+		"healthPath": &a.HealthPath, "port": &a.Port, "runCmd": &a.RunCmd, "watch": &a.Watch, "web": &a.Web,
 	}
 }
 
@@ -173,6 +174,9 @@ func (f File) says(driver string) map[string]any {
 	put(out, "web", f.Web)
 	if f.Dockerfile != nil && driver != core.DriverProcess { // the same code may run without containers elsewhere
 		out["buildMethod"], out["dockerfile"] = core.BuildDockerfile, *f.Dockerfile
+	}
+	if f.Watch != nil {
+		out["watch"] = f.Watch
 	}
 	if f.Env != nil {
 		out["env"] = nil
@@ -258,6 +262,9 @@ func (f File) WithEnv(env []core.EnvVar) []core.EnvVar {
 // that stay in the panel, like those that come from a shared one.
 func Write(a core.App, env []core.EnvVar, vols []core.Volume) (text string, hidden []string, err error) {
 	f := File{Build: some(a.BuildCmd), Before: some(a.BeforeCmd), Start: some(a.RunCmd), Port: some(a.Port), Health: some(a.HealthPath)}
+	if a.Watch != "" {
+		f.Watch = a.Watch.List()
+	}
 	if a.BuildMethod == core.BuildDockerfile {
 		f.Dockerfile = some(a.Dockerfile)
 	}

@@ -141,7 +141,7 @@ func (s *Service) triesFirst(ctx context.Context, app core.App, r core.DeployReq
 
 // automatic tells that nobody asked for a deployment by hand. Such a one never starts a stopped app.
 func automatic(trigger string) bool {
-	return trigger == core.TriggerPush || trigger == core.TriggerPoll
+	return trigger == core.TriggerPush || trigger == core.TriggerPoll || trigger == core.TriggerImage
 }
 
 // Rollback implements core.Deployer: it starts an older version again, with today's variables.

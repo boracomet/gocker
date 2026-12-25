@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -39,12 +40,14 @@ type Options struct {
 	Names     Namer                          // makes names lead here; nil when there is none
 	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
 
-	Template   func(id string) (catalog.Template, bool)                          // catalog.Get
-	PanelNames func() []string                                                   // every name the panel is opened under; no app may take one
-	Tasks      func(context.Context, *core.Principal, core.App, core.Task) error // gives an app a command that ran at fixed times in another panel
-	Repos      Adopter                                                           // connects the repositories of apps from another panel
-	WebClosed  func(context.Context) core.Text                                   // how to open the ports for visitors when a firewall closes them; may be nil
-	Confirm    gin.HandlerFunc                                                   // the *confirm* rule; without it nothing can be deleted
+	Template   func(id string) (catalog.Template, bool)                           // catalog.Get
+	PanelNames func() []string                                                    // every name the panel is opened under; no app may take one
+	Tasks      func(context.Context, *core.Principal, core.App, core.Task) error  // gives an app a command that ran at fixed times in another panel
+	Repos      Adopter                                                            // connects the repositories of apps from another panel
+	Newest     func(ctx context.Context, image string) (digest string, err error) // what a registry has behind the name of an image; nil = never asked
+	Backup     func(ctx context.Context, appID string) error                      // copies the data of an app now; it tells people itself when that fails
+	WebClosed  func(context.Context) core.Text                                    // how to open the ports for visitors when a firewall closes them; may be nil
+	Confirm    gin.HandlerFunc                                                    // the *confirm* rule; without it nothing can be deleted
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
 	LookupHost    func(ctx context.Context, host string) ([]string, error) // nil = the system's resolver
@@ -125,6 +128,8 @@ type Service struct {
 	taken takeover  // the conversion of another panel on this machine
 	data  movedData // of apps that came from another machine
 
+	asking atomic.Bool // registries, about newer images
+
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
 }
@@ -198,7 +203,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	thawed, named, locks := time.Time{}, s.now(), s.now().Add(locksFirst-locksEvery)
+	thawed, named, locks, images := time.Time{}, s.now(), s.now().Add(locksFirst-locksEvery), s.now()
 	s.spawn(s.leadDue)
 	for {
 		select {
@@ -213,6 +218,10 @@ func (s *Service) Run(ctx context.Context) {
 					locks = now
 					s.spawn(s.checkLocks)
 				}
+			}
+			if now := s.now(); now.Sub(images).Abs() >= imageRound {
+				images = now
+				s.spawn(s.lookAtImages)
 			}
 			if now := s.now(); now.Sub(named).Abs() >= roamTime {
 				named = now

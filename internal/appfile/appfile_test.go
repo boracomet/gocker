@@ -106,7 +106,7 @@ func TestRead(t *testing.T) {
 }
 
 func TestWrite(t *testing.T) {
-	a := core.App{BuildMethod: core.BuildDockerfile, Dockerfile: "ops/Dockerfile", RunCmd: `sh -c "a: b # c"`, Port: 3000, Web: true, HealthPath: "/up"}
+	a := core.App{BuildMethod: core.BuildDockerfile, Dockerfile: "ops/Dockerfile", RunCmd: `sh -c "a: b # c"`, Port: 3000, Web: true, HealthPath: "/up", Watch: "libs/a,libs/b"}
 	env := []core.EnvVar{{Key: "KEY", Value: "hush", Secret: true}, {Key: "TEAM", Value: "x", Shared: "TEAM"}}
 	for i, v := range []string{"", "1.10", "007", "true", "null", "~", "a: b", "# no remark", " spaces ", "one\ntwo\n", "one\n\n  two", "\"quoted\"", "'", "*star", "&and", "%x", "@at", "`tick`", "{a: 1}", "[1]", "- a", "?", "0x1F", "1e3", ".inf", "2026-01-01", "yes", "ğüşı 🙂", "a\tb", "<a\tb>&\u2028", "a\n\tb\r\n", `c:\dir`, "<<", "=", "!tag", "|", ">"} {
 		env = append(env, core.EnvVar{Key: "V" + string(rune('A'+i%26)) + string(rune('a'+i/26)), Value: v})

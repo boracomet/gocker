@@ -15,6 +15,8 @@ env:                             # variables that are no secret
   VERSION: 1.10                  # stays 1.10, quotes are not needed
 volumes:                         # storage that stays: name: folder
   data: /app/data
+watch:                           # other folders of the repository it is built from
+  - packages/shared
 ```
 
 The panel can write this file for you from what the app is set to now: *Settings → Settings in the code → Show the file*.
@@ -22,6 +24,7 @@ The panel can write this file for you from what the app is set to now: *Settings
 ## What counts
 
 - What stands in the file counts more than the panel, and the panel shows it but does not let you change it. Take a line out of the file, and with the next version the value of the panel is back.
+- `watch` is for a repository with several apps: new code is published by itself only when something changed in the folder of the app, in these folders or in a file at the top. Without it Gocker decides by what the build can see.
 - Variables are the exception: one in the panel wins over one with the same name in the file, also when it comes from the app's project or environment. So the file can hold a value for everybody, and one machine another one.
 - Every version keeps the file it was built with. When you go back to an older version, its settings come back too.
 - A mistake in the file, also a word Gocker does not know, stops the new version with the number of the line. What is online stays online.

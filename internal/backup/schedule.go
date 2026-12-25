@@ -169,7 +169,7 @@ func (s *Service) tick(ctx context.Context) {
 			return
 		}
 		if next == kindPanel && plan.Panel {
-			s.daily(ctx, kindPanel, core.App{}, plan.schedule)
+			_ = s.daily(ctx, kindPanel, core.App{}, plan.schedule) // it has told people itself
 		} else if slices.Contains(apps, next) && !s.dailyApp(ctx, next, plan.schedule, last.Tries[next] >= moreLooks) {
 			last.again(next)
 			logIf("another try not planned", s.keep(ctx, settingLastRun, last))
@@ -197,7 +197,7 @@ func (s *Service) dailyApp(ctx context.Context, id string, plan schedule, last b
 		s.holdsNothing(ctx, id, true)
 	default:
 		s.holdsNothing(ctx, id, false)
-		s.daily(ctx, kindApp, app, plan)
+		_ = s.daily(ctx, kindApp, app, plan)
 	}
 	return true
 }
@@ -308,21 +308,46 @@ func (s *Service) interruptedDaily(ctx context.Context, r record) (again bool) {
 }
 
 // daily makes one backup of the schedule. Old ones are only deleted after a new one worked.
-func (s *Service) daily(ctx context.Context, kind string, app core.App, plan schedule) {
+func (s *Service) daily(ctx context.Context, kind string, app core.App, plan schedule) error {
 	r, end, err := s.begin(ctx, kind, app, "", markDaily)
 	if err != nil {
 		logIf("backup not started", err, "kind", kind, "app", app.ID)
 		s.tellFailed(ctx, kind, app, messageOf(err), false)
-		return
+		return err
 	}
 	defer end()
 	if err := s.runBackup(ctx, r, app, s.tm.stopLimit); err != nil {
-		return
+		return err
 	}
 	logIf("old backups not removed", s.prune(ctx, kind, app.ID, plan.Keep), "kind", kind, "app", app.ID)
 	if plan.Try && s.trialDue(ctx, cmp.Or(app.ID, kindPanel), tryEvery) {
 		s.runTrial(ctx, *r, app)
 	}
+	return nil
+}
+
+// BeforeUpdate copies the data of an app right before Gocker gives it a newer version by itself. The copy counts as one
+// of the daily ones, so older ones make room for it.
+func (s *Service) BeforeUpdate(ctx context.Context, appID string) error {
+	plan, err := s.schedule(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.take(ctx); err != nil {
+		return err
+	}
+	defer s.give()
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return err
+	}
+	err = s.daily(ctx, kindApp, app, plan.schedule)
+	if hasCode(err, errNothingStored.Code) {
+		if _, had := s.newest(ctx, appID); !had { // but storage that was full once and is gone now stops the update
+			return nil
+		}
+	}
+	return err
 }
 
 // prune keeps the newest backups that the schedule made of one target. The others were made on somebody's request, or

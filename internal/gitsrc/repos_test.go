@@ -152,7 +152,7 @@ func TestCheckoutFromGitHub(t *testing.T) {
 	var log strings.Builder
 	dir := filepath.Join(t.TempDir(), "work", "dep_1")
 	c, err := b.s.Checkout(ctx, id, "", "", dir, &log)
-	if err != nil || c.SHA != shaA || c.Message != "Fix the door" || c.Author != "Ada" || c.At == 0 {
+	if err != nil || c.SHA != shaA || c.Message != "Fix the door" || c.Author != "Ada" || c.At == 0 || c.Parent != shaB {
 		t.Fatalf("%+v, %v", c, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {

@@ -86,6 +86,26 @@ func TestStorageThatVanished(t *testing.T) {
 	}
 }
 
+// An update by itself needs a copy of what is stored, and storage that is gone must stop it.
+func TestCopyBeforeAnUpdate(t *testing.T) {
+	w := newWorld(t)
+	w.app("app_a", core.StateRunning, map[string]map[string]string{"data": {"a": "1"}})
+	w.app("app_b", core.StateRunning, map[string]map[string]string{"data": {"b": "1"}})
+	delete(w.drv.vols, "app_b/data") // it never wrote anything
+	for _, id := range []string{"app_a", "app_b"} {
+		if err := w.s.BeforeUpdate(t.Context(), id); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if got := counted(w.idle()); got["app_a done"] != 1 || len(w.note.take()) != 0 {
+		t.Errorf("%v", got)
+	}
+	delete(w.drv.vols, "app_a/data")
+	if err := w.s.BeforeUpdate(t.Context(), "app_a"); err == nil || len(w.note.take()) != 1 {
+		t.Errorf("the update goes on without the data: %v", err)
+	}
+}
+
 // One file that the storage always refuses with an error of its own must not hold the others up for ever.
 func TestOneBadCopyHoldsNobodyUp(t *testing.T) {
 	w := newWorld(t)

@@ -285,7 +285,16 @@ CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
   server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
   public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
 ) STRICT;
-ALTER TABLE rent_accounts ADD COLUMN servers INTEGER NOT NULL DEFAULT 1; -- 0: its key could not open any when it was last tried`
+ALTER TABLE rent_accounts ADD COLUMN servers INTEGER NOT NULL DEFAULT 1; -- 0: its key could not open any when it was last tried
+ALTER TABLE apps ADD COLUMN watch TEXT NOT NULL DEFAULT ''; -- what else in the repository the app is built from, with commas between
+ALTER TABLE deployments ADD COLUMN code_mark TEXT NOT NULL DEFAULT ''; -- the sum of the code it was built from, '' = not known
+CREATE TABLE app_images ( -- what registries said about the images of apps. A row for another image than the app has now does not count
+  app_id TEXT PRIMARY KEY REFERENCES apps(id) ON DELETE CASCADE, image TEXT NOT NULL,
+  next_at INTEGER NOT NULL, answered_at INTEGER NOT NULL, -- when to ask again, and when we last got an answer
+  newer_than TEXT NOT NULL, -- the version that runs something older, '' = none
+  done TEXT NOT NULL, told INTEGER NOT NULL -- the digest that was dealt with, and whether people know that a newer one is there
+) STRICT;
+UPDATE apps SET auto_deploy = 0 WHERE source IN ('image','template'); -- it had no meaning for them before`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

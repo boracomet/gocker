@@ -22,6 +22,7 @@ type createBody struct {
 	UploadID    string        `json:"uploadId"` // with the source "upload"
 	Branch      string        `json:"branch"`
 	RootDir     string        `json:"rootDir"`
+	Watch       []string      `json:"watch"`
 	BuildMethod string        `json:"buildMethod"`
 	Dockerfile  string        `json:"dockerfile"`
 	BuildCmd    string        `json:"buildCmd"`
@@ -149,6 +150,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 			a.Branch = def
 		}
 		a.AutoDeploy = b.AutoDeploy == nil || *b.AutoDeploy
+		a.Watch = watchList(b.Watch)
 	case core.SourceUpload:
 		if err := s.o.Code.Waiting(ctx, b.UploadID, p.UserID); err != nil {
 			return d, err
@@ -161,6 +163,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		}
 	case core.SourceImage:
 		a.Image = b.Image
+		a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
 	case core.SourceTemplate:
 		if err := s.fromTemplate(&d, b); err != nil {
 			return d, err
@@ -170,6 +173,11 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	}
 	if err := checkApp(a); err != nil {
 		return d, err
+	}
+	if a.AutoDeploy && !a.HasCode() {
+		if err := checkSelfUpdate(*a, s.isDatabase(*a)); err != nil {
+			return d, err
+		}
 	}
 	if err := s.checkLimits(*a); err != nil {
 		return d, err
@@ -214,6 +222,7 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 	}
 	d.template = &t
 	a := &d.app
+	a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
 	a.TemplateID, a.Image, a.RunCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, t.Port, t.Web, t.HealthPath
 	if a.MemoryMB == 0 {
 		a.MemoryMB = t.MemoryMB

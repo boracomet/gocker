@@ -43,6 +43,7 @@ type AppView struct {
 	Latest   *core.Deployment `json:"latest"`
 	Trial    *TrialView       `json:"trial"`   // the version that runs beside the live one, usually nil
 	Waiting  *WaitingView     `json:"waiting"` // a version that is ready but may not go live yet, usually nil
+	News     *newsView        `json:"news"`    // about the image of an app that comes from a registry
 
 	CopiesUp   int         `json:"copiesUp"`   // how many of its copies get visitors right now
 	Machines   []onMachine `json:"machines"`   // when it runs on several, its own first
@@ -88,6 +89,10 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	if err != nil {
 		return nil, err
 	}
+	images, err := s.st.ImageNews(ctx, only)
+	if err != nil {
+		return nil, err
+	}
 	ready, err := s.st.Waiting(ctx, only)
 	if err != nil {
 		return nil, err
@@ -103,7 +108,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	targets := s.snapshotTargets()
 	out := make([]AppView, 0, len(apps))
 	for _, a := range apps {
-		v := AppView{App: a, Level: p.LevelOn(a), In: in[a.EnvironmentID], RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place())}
+		v := AppView{App: a, Level: p.LevelOn(a), In: in[a.EnvironmentID], RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place()), News: s.newsView(a, images[a.ID])}
 		g := guards[a.ID]
 		v.Guarded, v.Paused = g.Lock != nil || len(g.From) > 0, notices[a.ID].On
 		if v.Domains == nil {

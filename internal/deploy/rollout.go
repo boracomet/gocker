@@ -74,6 +74,8 @@ func (r *rollout) fail(ctx context.Context, err error) {
 	case cause != nil: // Gocker is stopping
 		r.d.Status, r.d.Error = core.DeployFailed, interrupted(before)
 		r.say(r.d.Error)
+	case errors.Is(err, errNotNeeded):
+		r.d.Status, r.d.Error = core.DeploySkipped, core.Text{}
 	case r.d.Status == core.DeployBuilding && passing(err) && r.s.onceMore(ctx, r.d):
 		r.d.Status, r.d.FinishedAt = core.DeployQueued, 0
 		r.say(messageOf(err))
@@ -312,6 +314,9 @@ func (r *rollout) artifact(ctx context.Context) error {
 		err = plain(err, "pull_failed", core.Tf(
 			"We could not download %s. Check its name and version, and that this machine can reach the internet.",
 			"%s indirilemedi. Adını ve sürümünü, bir de bu makinenin internete çıkabildiğini kontrol edin.", r.app.Image))
+		if err == nil && r.d.Trigger == core.TriggerImage {
+			err = r.renewed(ctx)
+		}
 	}
 	if err != nil && errors.Is(context.Cause(ctx), errTooLong) {
 		return &core.Error{Status: 500, Code: "too_long", Err: err, Message: core.Tf(
@@ -360,6 +365,11 @@ func (r *rollout) build(ctx context.Context) error {
 			"Kod alınamadı. Deponun hâlâ bağlı olduğunu ve dalın var olduğunu kontrol edin."))
 	}
 	r.d.CommitSHA, r.d.CommitMessage, r.d.CommitAuthor = commit.SHA, cut(commit.Message, 200), cut(commit.Author, 100)
+	if r.app.Source == core.SourceGit {
+		if err := r.excused(ctx, commit); err != nil {
+			return err
+		}
+	}
 	return r.make(ctx, dir)
 }
 
@@ -374,6 +384,11 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 			return err
 		}
 		if err := r.follow(ctx, text); err != nil {
+			return err
+		}
+	}
+	if r.app.Source == core.SourceGit {
+		if err := r.needed(ctx, dir); err != nil {
 			return err
 		}
 	}

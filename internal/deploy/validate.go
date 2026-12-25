@@ -139,7 +139,7 @@ func checkCompose(a *core.App) error {
 // checkFolder checks where in the code the app lies.
 func checkFolder(a *core.App) error {
 	if a.Source != core.SourceGit {
-		a.RepoID, a.Branch, a.AutoDeploy = "", "", false
+		a.RepoID, a.Branch, a.AutoDeploy, a.Watch = "", "", false, ""
 	} else if !validBranch(a.Branch) {
 		return core.Bad("branch", "bad_branch", core.T(
 			"This is not a valid branch name. Often it is main.",
@@ -151,8 +151,34 @@ func checkFolder(a *core.App) error {
 			"The folder must be inside the repository, for example apps/web.",
 			"Klasör deponun içinde olmalı, örneğin apps/web."))
 	}
+	return checkWatch(a)
+}
+
+const maxWatch = 20
+
+// checkWatch checks what else in the repository the app is built from.
+func checkWatch(a *core.App) error {
+	list := []string{}
+	for _, p := range a.Watch.List() {
+		p, ok := insideRepo(p)
+		if !ok || strings.ContainsAny(p, "*?") {
+			return core.Bad("watch", "bad_watch", core.T(
+				"Write folders or files inside the repository, for example packages/shared. Patterns with * are not known here; a folder counts with everything in it.",
+				"Deponun içindeki klasörleri ya da dosyaları yazın, örneğin packages/shared. * içeren kalıplar burada geçmez; bir klasör, içindeki her şeyle birlikte sayılır."))
+		}
+		if p != "" && !slices.Contains(list, p) {
+			list = append(list, p)
+		}
+	}
+	if len(list) > maxWatch {
+		return core.Bad("watch", "too_many_watched", core.Tf("At most %d folders or files fit here. Name a folder above them instead.", "Buraya en fazla %d klasör ya da dosya yazılabilir. Onların yerine bir üst klasörü yazın.", maxWatch))
+	}
+	slices.Sort(list)
+	a.Watch = watchList(list)
 	return nil
 }
+
+func watchList(list []string) core.Tags { return core.Tags(strings.Join(list, ",")) }
 
 func checkCode(a *core.App) error {
 	if err := checkFolder(a); err != nil {
