@@ -15,6 +15,7 @@ import (
 
 type createBody struct {
 	Name        string        `json:"name"`
+	Slug        string        `json:"slug"` // the short name it must get; without it one is made from the name
 	Source      string        `json:"source"`
 	Driver      string        `json:"driver"`
 	ServerID    string        `json:"serverId"` // "" = this machine
@@ -57,6 +58,7 @@ type draft struct {
 	vols     []core.Volume
 	template *catalog.Template
 	fields   map[string]string
+	slug     string // it gets this one or none
 	guess    bool   // nobody said whether the app has a web page
 	upload   string // the code somebody sent for it
 }
@@ -100,7 +102,12 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return draft{}, err
 	}
 	now := core.Now()
-	d := draft{env: b.Env, vols: b.Volumes, guess: b.Web == nil, app: core.App{
+	if b.Slug != "" && slugFor(b.Slug) != b.Slug {
+		return draft{}, core.Bad("slug", "bad_slug", core.Tf(
+			"“%s” cannot be the short name of an app. Use small letters, digits and single dashes, at most %d. A few words such as panel and docker are taken.",
+			"“%s” bir uygulamanın kısa adı olamaz. Küçük harf, rakam ve tek tire kullanın, en fazla %d karakter. panel ve docker gibi birkaç sözcük ayrılmıştır.", cut(b.Slug, maxSlug), maxSlug))
+	}
+	d := draft{env: b.Env, vols: b.Volumes, slug: b.Slug, guess: b.Web == nil, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
 		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd, BeforeCmd: b.BeforeCmd,
 		Copies: 1, Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
@@ -279,8 +286,11 @@ func (s *Service) fromTemplate(ctx context.Context, d *draft, b createBody) erro
 
 // insert gives the app a free slug and saves it.
 func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
-	app, base := d.app, slugFor(d.app.Name)
-	for n := 1; n <= 50; n++ {
+	app, base, tries := d.app, slugFor(d.app.Name), 50
+	if d.slug != "" {
+		base, tries = d.slug, 1
+	}
+	for n := 1; n <= tries; n++ {
 		app.Slug = slugTry(base, n)
 		var taken bool
 		if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE slug=?)`, app.Slug).Scan(&taken); err != nil {
@@ -313,6 +323,9 @@ func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
 			}
 		}
 		return app, err
+	}
+	if d.slug != "" {
+		return app, core.Conflict("name_taken", core.Tf("There is already an app with the short name %s, perhaps one you may not see. Please choose another one.", "Kısa adı %s olan bir uygulama zaten var, belki de göremediğiniz bir uygulama. Lütfen başka bir ad seçin.", d.slug))
 	}
 	return app, core.Conflict("name_taken", core.T("There are already many apps with this name. Please choose another one.", "Bu adda zaten çok sayıda uygulama var. Lütfen başka bir ad seçin."))
 }

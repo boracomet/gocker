@@ -30,6 +30,8 @@ type web struct {
 	*bench
 	srv    *httptest.Server
 	people map[string]*core.Principal
+	as     string // who uses the command line, "" = owner
+	broken string // the end of a path that does not answer the command line
 }
 
 func newWeb(t *testing.T) *web {
