@@ -391,7 +391,7 @@ func explain(err error, goos string, installed bool) help {
 		return help{core.T("The DOCKER_HOST setting points to another machine, or to an address Gocker cannot use.", "DOCKER_HOST ayarı başka bir makineyi ya da Gocker'ın kullanamadığı bir adresi gösteriyor."),
 			core.T("Gocker needs Docker on the same machine. Remove DOCKER_HOST and restart Gocker.", "Gocker, Docker'ın aynı makinede olmasını gerektirir. DOCKER_HOST ayarını kaldırıp Gocker'ı yeniden başlatın."), where, ""}
 	case errors.Is(err, errWindowsContainers):
-		return help{core.T("Docker is set to Windows containers.", "Docker, Windows kapsayıcılarına ayarlı."),
+		return help{core.T("Docker is set to Windows containers.", "Docker, Windows konteynerlerine ayarlı."),
 			core.T("Right-click the Docker icon next to the clock and choose “Switch to Linux containers”.", "Saatin yanındaki Docker simgesine sağ tıklayıp “Switch to Linux containers” seçeneğini seçin."), where, ""}
 	case errors.Is(err, errOldEngine):
 		return help{core.T("The installed Docker version is too old.", "Kurulu Docker sürümü çok eski."),
@@ -421,8 +421,8 @@ func explain(err error, goos string, installed bool) help {
 		return help{core.T("Docker is installed but not running.", "Docker kurulu ama çalışmıyor."),
 			core.T("Open Docker Desktop and wait until it says it is running.", "Docker Desktop'ı açın ve çalıştığını söyleyene kadar bekleyin."), where, core.EngineStopped}
 	case "freebsd":
-		return help{core.T("No container engine answers on this machine.", "Bu makinede yanıt veren bir kapsayıcı motoru yok."),
-			core.T("Install Podman and start its service (service podman_service start), or run apps directly on this machine without containers.", "Podman'ı kurup hizmetini başlatın (service podman_service start) ya da uygulamaları kapsayıcı olmadan doğrudan bu makinede çalıştırın."), where, ""}
+		return help{core.T("No container engine answers on this machine.", "Bu makinede yanıt veren bir konteyner motoru yok."),
+			core.T("Install Podman and start its service (service podman_service start), or run apps directly on this machine without containers.", "Podman'ı kurup hizmetini başlatın (service podman_service start) ya da uygulamaları konteyner olmadan doğrudan bu makinede çalıştırın."), where, ""}
 	}
 	if missing {
 		return help{core.T("Docker is not installed on this server.", "Bu sunucuda Docker kurulu değil."),

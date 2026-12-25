@@ -223,6 +223,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker wake` | bring a panel back that rests because it moved to another computer, or because its standby took over |
 | `gocker takeover` | on a standby: become the panel now |
 
+An installed Gocker takes a new setting with the command that installed it: `sudo GOCKER_HTTP=:8081 gocker service install`. What you do not name stays.
+
 | Variable | Default | |
 |---|---|---|
 | `GOCKER_ADDR` | `127.0.0.1:7878` | where the panel listens |

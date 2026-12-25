@@ -45,7 +45,7 @@ var (
 		core.T("Use the https:// address, and add --checksum=sha256:… if you know the file's checksum.",
 			"https:// adresini kullanın; dosyanın sağlama toplamını biliyorsanız --checksum=sha256:… ekleyin.")}
 	ruleRoot = dockerRule{"root", Low,
-		core.T("The app runs as administrator inside its container", "Uygulama kapsayıcının içinde yönetici olarak çalışıyor"),
+		core.T("The app runs as administrator inside its container", "Uygulama konteynerin içinde yönetici olarak çalışıyor"),
 		core.T("The Dockerfile does not choose a user, or chooses root. If somebody breaks into the app, they can do more damage that way.",
 			"Dockerfile bir kullanıcı seçmiyor ya da root'u seçiyor. Biri uygulamaya sızarsa bu yüzden daha çok zarar verebilir."),
 		core.T("Create a normal user in the Dockerfile and add a line such as USER app before CMD. Many base images already have one, for example node.",
@@ -59,7 +59,7 @@ var (
 	ruleChmod = dockerRule{"chmod-777", Low,
 		core.T("Files that everyone may change", "Herkesin değiştirebileceği dosyalar"),
 		core.T("chmod 777 lets every program in the container change these files, also the ones that are run.",
-			"chmod 777, kapsayıcıdaki her programın bu dosyaları değiştirmesine izin verir; çalıştırılan dosyalar da buna dahildir."),
+			"chmod 777, konteynerdeki her programın bu dosyaları değiştirmesine izin verir; çalıştırılan dosyalar da buna dahildir."),
 		core.T("Give only what is needed, for example chmod 755 for programs, or change the owner with COPY --chown.",
 			"Yalnızca gerekeni verin; örneğin programlar için chmod 755 kullanın ya da sahibini COPY --chown ile değiştirin.")}
 )

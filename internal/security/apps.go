@@ -53,7 +53,7 @@ func (s *Service) appChecks(ctx context.Context, p *core.Principal) ([]Check, er
 			open = append(open, a)
 		}
 	}
-	memory := okay(core.T("Running containers have a memory limit", "Çalışan kapsayıcıların bellek sınırı var"),
+	memory := okay(core.T("Running containers have a memory limit", "Çalışan konteynerlerin bellek sınırı var"),
 		core.T("One app cannot take all the memory from the others.", "Bir uygulama diğerlerinin belleğini tümüyle alamaz."))
 	if len(unlimited) > 0 {
 		list := names(unlimited)

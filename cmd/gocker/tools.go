@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,12 +148,21 @@ func printSetup(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
+// secondPort is a port for one's own computer when the usual one is taken there.
+func secondPort(port string) string {
+	if n, err := strconv.Atoi(port); err == nil && n < 50000 {
+		return strconv.Itoa(n + 10000)
+	}
+	return "17878"
+}
+
 func printWelcome(cfg config.Config, token string) {
 	addr := browserAddr(cfg.PanelAddr)
 	_, port, _ := net.SplitHostPort(addr)
-	fmt.Printf("\n  %s\n\n    http://%s/#/setup?token=%s\n\n  %s\n\n    ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER\n\n  %s\n\n",
+	fmt.Printf("\n  %s\n\n    http://%s/#/setup?token=%s\n\n  %s\n\n    ssh -o ExitOnForwardFailure=yes -L %s:127.0.0.1:%s YOUR-USER@YOUR-SERVER\n\n  %s\n\n  %s\n\n",
 		say("Open this address in your browser to create your account:", "Hesabınızı oluşturmak için bu adresi tarayıcınızda açın:"), addr, url.QueryEscape(token),
 		say("Is this a remote server? Run this on your own computer first and keep it open:", "Uzak bir sunucu mu? Önce kendi bilgisayarınızda bunu çalıştırıp açık bırakın:"), port, port,
+		fmt.Sprintf(say("Is port %[1]s in use on your own computer, for example by a Gocker there? Then write -L %[2]s:127.0.0.1:%[1]s, and in the address %[2]s instead of %[1]s.", "%[1]s numaralı port kendi bilgisayarınızda dolu mu, örneğin orada da Gocker mı var? O zaman -L %[2]s:127.0.0.1:%[1]s yazın, adreste de %[1]s yerine %[2]s kullanın."), port, secondPort(port)),
 		say("Does the address not open? Write 127.0.0.1 instead of gocker.localhost.", "Adres açılmıyor mu? gocker.localhost yerine 127.0.0.1 yazın."))
 }
 
@@ -160,7 +170,10 @@ func printWelcome(cfg config.Config, token string) {
 func waitAndPrintSetup(cfg config.Config) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	for healthcheck(ctx, cfg) != nil {
+	for { // not with healthcheck: another program, or another Gocker, may answer on that port
+		if _, err := findRunning(ctx, cfg); err == nil {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			return errors.New(say("the service was installed but the panel does not answer yet; try: gocker service status", "servis kuruldu ama panel henüz yanıt vermiyor; deneyin: gocker service status"))

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -146,6 +147,35 @@ func TestMistakesInTheFile(t *testing.T) {
 	}
 	if a, err := b.st.App(bg, app.ID); err != nil || a.Port != 80 || a.FromFile != "" {
 		t.Errorf("%+v %v", a, err)
+	}
+}
+
+func TestFileThatKeepsTheCodeItself(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	for folder, want := range map[string]bool{"/app": true, "/app/uploads": false} {
+		b.git.set("volumes:\n  data: " + folder)
+		log, err := os.ReadFile(b.logPath(b.live(app.ID).ID))
+		if err != nil || strings.Contains(string(log), "holds the code of the app") != want {
+			t.Errorf("%s: %v %s", folder, err, log)
+		}
+	}
+}
+
+func TestCodeMustNotMoveIntoAFolderThatStays(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	app.BuildMethod = core.BuildDockerfile
+	if err := errors.Join(b.st.UpdateApp(t.Context(), app), b.st.SetVolumes(t.Context(), app.ID, []core.Volume{{Name: "data", Path: "/app"}})); err != nil {
+		t.Fatal(err)
+	}
+	auto, name, admin := core.BuildAuto, "two", &core.Principal{Caps: []core.Cap{core.CapAll}}
+	var e *core.Error
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{BuildMethod: &auto}); !errors.As(err, &e) || e.Code != "code_folder" {
+		t.Errorf("new code would never arrive: %v", err)
+	}
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{Name: &name}); err != nil {
+		t.Error(err)
 	}
 }
 

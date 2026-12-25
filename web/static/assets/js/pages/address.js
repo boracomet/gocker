@@ -3,9 +3,10 @@ import { get, put } from '../api.js';
 import { t, tx } from '../i18n.js';
 import { h, card, form, field, check, choices, note, toast, fill } from '../ui.js';
 
-// addressCard is for the settings. now.zones: the domains at Cloudflare that Gocker can make records for.
-export function addressCard(now, refresh) {
-  const { zones } = now;
+// addressCard is for the settings. now.zones: the domains at Cloudflare that Gocker can make records for. ips: the
+// addresses of this machine that are reachable from outside.
+export function addressCard(now, refresh, ips = []) {
+  const { zones } = now, ip = ips.find((x) => /^[\d.]+$/.test(x));
   const said = h('div');
   const host = field('host', t('Name', 'Ad'), { mono: true, required: false, value: now.host, placeholder: zones[0] || 'apps.example.com', help: ' ', oninput: () => show() }), text = host.querySelector('.help');
   const via = zones.length > 0 && h('fieldset', { class: 'bare', hidden: true }, choices('via', t('How visitors get here', 'Ziyaretçiler nasıl gelsin'), [
@@ -16,7 +17,7 @@ export function addressCard(now, refresh) {
     const name = host.querySelector('input').value.trim().toLowerCase().replace(/^\*\./, ''), covered = zones.some((z) => name === z || name.endsWith('.' + z));
     if (via) via.hidden = via.disabled = !covered;
     const way = covered && (v ?? via.querySelector('[name=via]').value), shown = name || zones[0] || 'apps.example.com';
-    text.textContent = t('An app called “blog” then opens at {0}.', '“blog” adlı bir uygulama {0} adresinde açılır.', 'blog.' + shown) + (way ? '' : ' ' + t('Make one DNS record for this at your domain provider: type A, name {0}, value the public IP address of this machine.', 'Bunun için alan adı sağlayıcınızda tek bir DNS kaydı oluşturun: tür A, ad {0}, değer bu makinenin dış IP adresi.', '*.' + shown));
+    text.textContent = t('An app called “blog” then opens at {0}.', '“blog” adlı bir uygulama {0} adresinde açılır.', 'blog.' + shown) + (way ? '' : ' ' + (ip ? t('Make one DNS record for this at your domain provider: type A, name {0}, value {1}, the address of this machine.', 'Bunun için alan adı sağlayıcınızda tek bir DNS kaydı oluşturun: tür A, ad {0}, değer {1}. Bu, makinenin adresidir.', '*.' + shown, ip) : t('Make one DNS record for this at your domain provider: type A, name {0}, value the public IP address of this machine.', 'Bunun için alan adı sağlayıcınızda tek bir DNS kaydı oluşturun: tür A, ad {0}, değer bu makinenin dış IP adresi.', '*.' + shown)));
   };
   show();
   return card(t('Address for new apps', 'Yeni uygulamaların adresi'), form({ class: 'narrow', onsubmit: async (v) => {

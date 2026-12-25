@@ -14,6 +14,11 @@ export const keyHelp = (panel) => h('p', { class: 'small muted' }, panel === 'co
   ? t('You make the key in Coolify under Keys & Tokens → API tokens, with the permissions read and read:sensitive. The API has to be switched on in its settings.', 'Anahtarı Coolify’da Keys & Tokens → API tokens bölümünde, read ve read:sensitive izinleriyle oluşturursunuz. API’nin ayarlardan açılmış olması gerekir.')
   : t('You make the key in Dokploy under Settings → Profile → API/CLI Keys. Leave the limit of requests switched off there.', 'Anahtarı Dokploy’da Settings → Profile → API/CLI Keys bölümünde oluşturursunuz. Oradaki istek sınırını kapalı bırakın.'));
 
+// What came over stays in this browser until the person is done with it: the commands for the data are in no other place.
+const KEY = 'gocker.movein';
+const kept = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v?.list) && Array.isArray(v.keys) ? v : null; } catch { return null; } };
+const keep = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch { /* not kept */ } };
+
 export default async function movein({ signal }) {
   const [{ items: machines }, here] = await Promise.all([get('/drivers', { signal }), lookTakeover(signal)]), docker = machines.find((d) => d.name === 'docker');
   const body = h('div', { class: 'stack-l' });
@@ -72,7 +77,11 @@ export default async function movein({ signal }) {
       const r = come.length ? await post('/movein/bring', { ...from, items: come.map((i) => ({ id: i.id, repoId: i.repoId || '' })) }, { signal }) : { items: [] };
       const out = list.map((i) => failed.has(i.id) ? { ...i, notes: [], steps: [], domains: [], appId: '', problem: failed.get(i.id) } : { ...r.items.find((x) => x.id === i.id) }).filter((i) => i.id);
       if (out.some((i) => i.appId)) from.key = '';
-      done(out, [...known.values()].filter((x) => !x.ready), items);
+      const old = kept(), keys = [...known.values()].filter((x) => !x.ready);
+      const every = [...(old?.list || []).filter((x) => x.appId && !out.some((i) => i.id === x.id)), ...out];
+      const all = [...(old?.keys || []).filter((x) => !keys.some((k) => k.id === x.id)), ...keys.map((k) => ({ id: k.id, fullName: k.fullName }))];
+      if (every.some((i) => i.appId)) keep({ list: every, keys: all });
+      done(every, all, out.length < items.length);
     }
     const all = (on) => { for (const b of boxes.values()) if (!b.disabled) b.checked = on; count(); };
     fill(body, back, about.map((n) => note('warn', tx(n))),
@@ -84,7 +93,7 @@ export default async function movein({ signal }) {
     scrollTo(0, 0);
   }
 
-  function done(list, keys, before) {
+  function done(list, keys, more) {
     const came = list.filter((i) => i.appId), bad = list.filter((i) => !i.appId), steps = came.filter((i) => i.steps.length), names = came.flatMap((i) => i.domains);
     const one = (i) => h('div', { style: 'align-items:flex-start' }, icon(kinds[i.kind]?.[0] || 'rocket'), h('div', { class: 'grow', style: 'min-width:0' },
       h('div', { class: 'row', style: 'gap:.5rem' }, i.appId ? h('a', { class: 'break', href: '#/apps/' + i.appId, target: '_blank' }, h('strong', null, i.name)) : h('strong', { class: 'break' }, i.name), i.appId ? i.error ? status('warn', t('Please look at it', 'Bir bakın')) : i.kind === 'database' ? status('ok', t('Starting', 'Başlıyor')) : status('', t('Waits for you', 'Sizi bekliyor')) : status('bad', t('Did not come', 'Gelmedi'))),
@@ -98,13 +107,14 @@ export default async function movein({ signal }) {
         keys.length > 0 && step(t('Let Gocker read the code', 'Gocker’ın kodu okumasına izin verin'), h('p', { class: 'muted' }, t('Add the key of these repositories on their Git server:', 'Şu depoların anahtarını Git sunucularına ekleyin:'), ' ', keys.map((r, n) => [n > 0 && ', ', h('a', { href: '#/repos/' + r.id, target: '_blank' }, r.fullName)]))),
         steps.length > 0 && step(t('Bring the data', 'Verileri taşıyın'), h('p', { class: 'muted' }, t('Best at a quiet hour: what people write in the old apps after that does not come along. The passwords are not in these commands.', 'En iyisi sakin bir saatte yapmak: bundan sonra eski uygulamalara yazılanlar gelmez. Bu komutlarda parola bulunmaz.')),
           steps.map((i) => h('details', null, h('summary', { class: 'break' }, i.name), h('div', { class: 'stack' }, i.steps.map((s) => command(s.command, tx(s.title))))))),
-        came.some((i) => i.kind !== 'database') && step(t('Look through the apps and publish them', 'Uygulamalara göz atıp yayınlayın'), h('p', { class: 'muted' }, t('Open each app above, look at its variables and press “Publish”. Leave this page open until you are done: the commands are only here.', 'Yukarıdaki her uygulamayı açın, değişkenlerine bakın ve “Yayınla”ya basın. İşiniz bitene kadar bu sayfayı açık bırakın: komutlar yalnızca burada.'))),
+        came.some((i) => i.kind !== 'database') && step(t('Look through the apps and publish them', 'Uygulamalara göz atıp yayınlayın'), h('p', { class: 'muted' }, t('Open each app above, look at its variables and press “Publish”. This list stays in this browser until you say that you are done.', 'Yukarıdaki her uygulamayı açın, değişkenlerine bakın ve “Yayınla”ya basın. Bu liste, işinizin bittiğini söyleyene kadar bu tarayıcıda kalır.'))),
         names.length > 0 && step(t('Lead the addresses here', 'Adresleri buraya yönlendirin'), h('p', { class: 'muted' }, t('When an app works here, change the DNS record of its address. Under “Addresses” of the app you see where it has to lead:', 'Bir uygulama burada çalışınca adresinin DNS kaydını değiştirin. Nereye yönleneceğini uygulamanın “Adresler” bölümünde görürsünüz:')), h('p', { class: 'small break' }, names.join(', '))),
         step(t('Switch the old ones off', 'Eskileri kapatın'), h('p', { class: 'muted' }, t('Only when visitors arrive here. Two apps that do the same work, such as sending mails, should not run side by side for long. Then delete the key in the old panel.', 'Ancak ziyaretçiler buraya gelmeye başlayınca. Aynı işi yapan iki uygulama, örneğin e-posta gönderenler, uzun süre yan yana çalışmamalı. Sonra eski paneldeki anahtarı silin.'))))),
-      h('div', { class: 'row' }, btn(t('To the apps', 'Uygulamalara git'), null, { href: '#/apps', kind: 'primary' }), list.length < before.length && btn(t('Bring more', 'Başkalarını da getir'), ask)));
+      h('div', { class: 'row' }, btn(t('To the apps', 'Uygulamalara git'), null, { href: '#/apps', kind: 'primary' }), more && btn(t('Bring more', 'Başkalarını da getir'), ask), btn(t('I am done with this list', 'Bu listeyle işim bitti'), () => { keep(null); ask(); })));
     scrollTo(0, 0);
   }
 
-  ask();
+  const before = kept();
+  if (before) done(before.list, before.keys, true); else ask();
   return [head(t('Move in from another panel', 'Başka bir panelden taşın'), t('Bring your apps, databases, variables and addresses from Coolify or Dokploy.', 'Uygulamalarınızı, veritabanlarınızı, değişkenlerinizi ve adreslerinizi Coolify ya da Dokploy’dan getirin.'), null, ['#/apps/new', t('New app', 'Yeni uygulama')]), body];
 }

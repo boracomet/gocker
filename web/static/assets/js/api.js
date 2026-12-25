@@ -23,7 +23,7 @@ async function request(method, path, body, opt = {}) {
     });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, { code: 'offline', message: { en: 'The panel is not answering. Is Gocker still running?', tr: 'Panel yanıt vermiyor. Gocker hâlâ çalışıyor mu?' } });
+    throw new ApiError(0, { code: 'offline', message: { en: 'The panel is not answering. If you reach it through an SSH window or a tunnel, check that it is still open. Otherwise see whether Gocker still runs.', tr: 'Panel yanıt vermiyor. Ona bir SSH penceresi ya da tünel üzerinden ulaşıyorsanız hâlâ açık olduğuna bakın. Değilse Gocker’ın çalışıp çalışmadığını kontrol edin.' } });
   }
   return answer(r.status, await r.json().catch(() => ({})), path, opt, (o) => request(method, path, body, o));
 }

@@ -67,6 +67,12 @@ func (r *rollout) follow(ctx context.Context, text string) error {
 	if err := checkEnv(f.WithEnv(r.env)); err != nil {
 		return inFile(err)
 	}
+	if r.app.FromFile.Has("volumes") { // said, not refused: a Dockerfile in the code may use this folder for data only
+		var e *core.Error
+		if errors.As(checkCodeFolder(r.app, r.vols), &e) {
+			r.say(e.Message)
+		}
+	}
 	r.say(core.Tf("Settings from gocker.yaml: %s", "gocker.yaml dosyasından alınan ayarlar: %s", strings.Join(names, ", ")))
 	return r.s.st.SetVersionSettings(ctx, r.d.ID, text)
 }
