@@ -5,6 +5,7 @@ import { h, fill, btn, card, head, note, form, field, choices, command, empty, s
 import { icon } from '../icons.js';
 import { can } from '../main.js';
 import { lookTakeover, takeoverCard } from '../parts.js';
+import { dataCard } from './movedata.js';
 
 export const kinds = { database: ['database', () => t('Database', 'Veritabanı')], app: ['rocket', () => t('App', 'Uygulama')], compose: ['stack', () => t('Several containers', 'Birkaç konteyner')] };
 export const kind = (i) => (kinds[i.kind] || kinds.app)[1]();
@@ -28,7 +29,7 @@ export default async function movein({ signal }) {
     const how = h('div');
     const tell = (panel) => fill(how, keyHelp(panel));
     tell(from.panel);
-    fill(body, takeoverCard(here, true), !docker?.available && note('warn', tx(docker?.problem) || t('Docker was not found. Apps from another panel need it.', 'Docker bulunamadı. Başka bir panelden gelen uygulamalar ona ihtiyaç duyar.')),
+    fill(body, takeoverCard(here, true), dataCard(signal), !docker?.available && note('warn', tx(docker?.problem) || t('Docker was not found. Apps from another panel need it.', 'Docker bulunamadı. Başka bir panelden gelen uygulamalar ona ihtiyaç duyar.')),
       card(null, form({ class: 'narrow', label: t('Show what is there', 'Orada ne var, göster'), onsubmit: async (v) => {
         from = { panel: v.panel, url: v.url.trim(), key: v.key.trim() };
         pick(await post('/movein/look', from, { signal }));
@@ -45,7 +46,7 @@ export default async function movein({ signal }) {
     if (!items.length) return fill(body, back, card(null, empty(t('Nothing there', 'Orada bir şey yok'), t('This key sees no apps in that panel.', 'Bu anahtar o panelde hiçbir uygulama görmüyor.'))));
     const boxes = new Map(), places = new Map();
     for (const i of items) { const p = [i.project, i.environment].filter(Boolean).join(' / '); places.set(p, [...(places.get(p) || []), i]); }
-    const foreign = (i) => i.source === 'git' && !i.repoId;
+    const foreign = (i) => i.source === 'git' && !i.repoId, far = items.some((i) => !i.blocked && !i.near && (i.volumes || i.kind === 'database'));
     const row = (i) => {
       const box = h('input', { type: 'checkbox', checked: !i.blocked && !i.here, disabled: !!i.blocked, onchange: count });
       boxes.set(i, box);
@@ -54,7 +55,7 @@ export default async function movein({ signal }) {
         h('div', { class: 'row', style: 'gap:.5rem' }, icon(kinds[i.kind]?.[0] || 'rocket'), h('strong', { class: 'break' }, i.name), h('span', { class: 'small muted' }, kind(i))),
         h('div', { class: 'small muted break' }, [i.from, ...holds].filter(Boolean).join(' · ')),
         i.domains.length > 0 && h('div', { class: 'small break' }, i.domains.join(', ')),
-        i.blocked ? h('p', { class: 'small', style: 'margin:.3rem 0 0' }, status('warn', t('Stays there', 'Orada kalır')), ' ', tx(i.blocked)) : notes([...(i.here ? [t('An app with this name is here already.', 'Bu adla bir uygulama zaten burada.')] : []), ...i.notes, ...(foreign(i) ? [can('repos.manage') ? t('Its repository gets connected here too. If it is private, connect it under “Code” first and come back.', 'Deposu da buraya bağlanır. Özel bir depoysa önce “Kodlar” bölümünden bağlayıp buraya dönün.') : t('Its repository is not connected here yet. An administrator can do that under “Code”.', 'Deposu henüz buraya bağlı değil. Bir yönetici bunu “Kodlar” bölümünden yapabilir.')] : [])])));
+        i.blocked ? h('p', { class: 'small', style: 'margin:.3rem 0 0' }, status('warn', t('Stays there', 'Orada kalır')), ' ', tx(i.blocked)) : notes([...(i.here ? [t('An app with this name is here already.', 'Bu adla bir uygulama zaten burada.')] : []), ...(i.near?.copies ? [t('It runs on {0}, which Gocker reaches. Its data can be copied for you afterwards.', '{0} üzerinde çalışıyor ve Gocker oraya ulaşabiliyor. Verileri sonrasında sizin için kopyalanabilir.', tx(i.near.name))] : []), ...i.notes, ...(foreign(i) ? [can('repos.manage') ? t('Its repository gets connected here too. If it is private, connect it under “Code” first and come back.', 'Deposu da buraya bağlanır. Özel bir depoysa önce “Kodlar” bölümünden bağlayıp buraya dönün.') : t('Its repository is not connected here yet. An administrator can do that under “Code”.', 'Deposu henüz buraya bağlı değil. Bir yönetici bunu “Kodlar” bölümünden yapabilir.')] : [])])));
     };
     const label = h('span'), go = btn(label, bring, { kind: 'primary', icon: 'flow' });
     const chosen = () => [...boxes].filter(([, b]) => b.checked).map(([i]) => i);
@@ -86,6 +87,7 @@ export default async function movein({ signal }) {
     }
     const all = (on) => { for (const b of boxes.values()) if (!b.disabled) b.checked = on; count(); };
     fill(body, back, about.map((n) => note('warn', tx(n))),
+      far && can('host.run') && note('info', h('p', null, t('Shall Gocker copy the data by itself too? Add the old machine under “Servers” first, then look again. Otherwise you get the commands for it.', 'Verileri de Gocker mı kopyalasın? Önce eski makineyi “Sunucular” bölümünde ekleyin, sonra yeniden bakın. Yoksa bunun için komutları alırsınız.')), h('a', { href: '#/servers', target: '_blank' }, t('To the servers', 'Sunuculara git'))),
       h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Choose what comes along. Databases start at once. Apps wait until you publish them, because their data has to come first.', 'Neyin geleceğini seçin. Veritabanları hemen başlar. Uygulamalar siz yayınlayana kadar bekler, çünkü önce verilerinin gelmesi gerekir.')),
         h('div', { class: 'row' }, btn(t('All', 'Hepsi'), () => all(true), { kind: 's quiet' }), btn(t('None', 'Hiçbiri'), () => all(false), { kind: 's quiet' }))),
       [...places].map(([place, list]) => h('section', { class: 'card flush' }, place && h('h2', null, place), h('div', { class: 'list' }, list.map(row)))),
@@ -95,7 +97,7 @@ export default async function movein({ signal }) {
   }
 
   function done(list, keys, more) {
-    const came = list.filter((i) => i.appId), bad = list.filter((i) => !i.appId), steps = came.filter((i) => i.steps.length), names = came.flatMap((i) => i.domains);
+    const came = list.filter((i) => i.appId), bad = list.filter((i) => !i.appId), steps = came.filter((i) => i.steps.length && !i.copies), copies = came.filter((i) => i.copies), names = came.flatMap((i) => i.domains);
     const one = (i) => h('div', { style: 'align-items:flex-start' }, icon(kinds[i.kind]?.[0] || 'rocket'), h('div', { class: 'grow', style: 'min-width:0' },
       h('div', { class: 'row', style: 'gap:.5rem' }, i.appId ? h('a', { class: 'break', href: '#/apps/' + i.appId, target: '_blank' }, h('strong', null, i.name)) : h('strong', { class: 'break' }, i.name), i.appId ? i.error ? status('warn', t('Please look at it', 'Bir bakın')) : i.kind === 'database' ? status('ok', t('Starting', 'Başlıyor')) : status('', t('Waits for you', 'Sizi bekliyor')) : status('bad', t('Did not come', 'Gelmedi'))),
       (i.error || i.problem) && h('p', { class: 'small', style: 'margin:.2rem 0 0' }, i.error ? tx(i.error) : i.problem), notes(i.notes)));
@@ -104,13 +106,15 @@ export default async function movein({ signal }) {
       came.length ? note(bad.length ? 'warn' : 'ok', h('strong', null, t(came.length === 1 ? '1 app is here now.' : '{0} apps are here now.', '{0} uygulama artık burada.', came.length), bad.length > 0 && [' ', t(bad.length === 1 ? '1 did not come.' : '{0} did not come.', '{0} tanesi gelmedi.', bad.length)]), h('p', null, t('In the old panel nothing has changed. Everything there keeps running until you switch it off yourself.', 'Eski panelde hiçbir şey değişmedi. Siz kapatana kadar oradaki her şey çalışmaya devam eder.')))
         : note('bad', t('Nothing could be brought over.', 'Hiçbir şey getirilemedi.')),
       h('section', { class: 'card flush' }, h('div', { class: 'list' }, [...bad, ...came].map(one))),
+      copies.length > 0 && dataCard(signal, new Map(copies.map((i) => [i.appId, i.steps]))),
       came.length > 0 && card(t('What is left to do', 'Geriye kalanlar'), h('ol', { class: 'steps' },
         keys.length > 0 && step(t('Let Gocker read the code', 'Gocker’ın kodu okumasına izin verin'), h('p', { class: 'muted' }, t('Add the key of these repositories on their Git server:', 'Şu depoların anahtarını Git sunucularına ekleyin:'), ' ', keys.map((r, n) => [n > 0 && ', ', h('a', { href: '#/repos/' + r.id, target: '_blank' }, r.fullName)]))),
+        copies.length > 0 && step(t('Copy the data', 'Verileri kopyalayın'), h('p', { class: 'muted' }, t('Press the button for it above. Databases of apps with several containers come after you published the app here.', 'Bunun için yukarıdaki düğmeye basın. Birkaç konteynerli uygulamaların veritabanları, siz uygulamayı burada yayınladıktan sonra gelir.'))),
         steps.length > 0 && step(t('Bring the data', 'Verileri taşıyın'), h('p', { class: 'muted' }, t('Best at a quiet hour: what people write in the old apps after that does not come along. The passwords are not in these commands.', 'En iyisi sakin bir saatte yapmak: bundan sonra eski uygulamalara yazılanlar gelmez. Bu komutlarda parola bulunmaz.')),
           steps.some((i) => i.kind === 'database') && h('p', { class: 'muted' }, t('For PostgreSQL, MySQL and MariaDB they copy the one database that is named in the settings. Other databases on the same server stay behind.', 'PostgreSQL, MySQL ve MariaDB için yalnızca ayarlarda adı yazan veritabanını kopyalarlar. Aynı sunucudaki öteki veritabanları gelmez.')),
           steps.map((i) => h('details', null, h('summary', { class: 'break' }, i.name), h('div', { class: 'stack' }, i.steps.map((s) => command(s.command, tx(s.title))))))),
         came.some((i) => i.kind !== 'database') && step(t('Look through the apps and publish them', 'Uygulamalara göz atıp yayınlayın'), h('p', { class: 'muted' }, t('Open each app above, look at its variables and press “Publish”. This list stays in this browser until you say that you are done.', 'Yukarıdaki her uygulamayı açın, değişkenlerine bakın ve “Yayınla”ya basın. Bu liste, işinizin bittiğini söyleyene kadar bu tarayıcıda kalır.'))),
-        names.length > 0 && step(t('Lead the addresses here', 'Adresleri buraya yönlendirin'), h('p', { class: 'muted' }, t('When an app works here, change the DNS record of its address. Under “Addresses” of the app you see where it has to lead:', 'Bir uygulama burada çalışınca adresinin DNS kaydını değiştirin. Nereye yönleneceğini uygulamanın “Adresler” bölümünde görürsünüz:')), h('p', { class: 'small break' }, names.join(', '))),
+        names.length > 0 && step(t('Lead the addresses here', 'Adresleri buraya yönlendirin'), copies.length > 0 && h('p', { class: 'muted' }, t('Copy the data once more right before that. You find it again under “New app → Bring them over”.', 'Bundan hemen önce verileri bir kez daha kopyalayın. Bunu yine “Yeni uygulama → Buraya getirin” altında bulursunuz.')), h('p', { class: 'muted' }, t('When an app works here, change the DNS record of its address. Under “Addresses” of the app you see where it has to lead:', 'Bir uygulama burada çalışınca adresinin DNS kaydını değiştirin. Nereye yönleneceğini uygulamanın “Adresler” bölümünde görürsünüz:')), h('p', { class: 'small break' }, names.join(', '))),
         step(t('Switch the old ones off', 'Eskileri kapatın'), h('p', { class: 'muted' }, t('Only when visitors arrive here. Two apps that do the same work, such as sending mails, should not run side by side for long. Then delete the key in the old panel.', 'Ancak ziyaretçiler buraya gelmeye başlayınca. Aynı işi yapan iki uygulama, örneğin e-posta gönderenler, uzun süre yan yana çalışmamalı. Sonra eski paneldeki anahtarı silin.'))))),
       h('div', { class: 'row' }, btn(t('To the apps', 'Uygulamalara git'), null, { href: '#/apps', kind: 'primary' }), more && btn(t('Bring more', 'Başkalarını da getir'), ask), btn(t('I am done with this list', 'Bu listeyle işim bitti'), () => { keep(null); ask(); })));
     scrollTo(0, 0);

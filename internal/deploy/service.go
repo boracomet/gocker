@@ -116,7 +116,8 @@ type Service struct {
 
 	soon chan struct{} // the periodic check should look now
 
-	taken takeover // the conversion of another panel on this machine
+	taken takeover  // the conversion of another panel on this machine
+	data  movedData // of apps that came from another machine
 
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
@@ -182,6 +183,7 @@ func (s *Service) Run(ctx context.Context) {
 
 	s.recover(ctx)
 	s.resumeTakeover(ctx)
+	s.resumeMoved(ctx)
 	close(s.ready)
 	s.reconcile(ctx)
 	s.spawn(s.watchChanges)
@@ -277,6 +279,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/command/read", httpx.Need(core.CapAppsCreate), s.readCommand)
 	api.POST("/movein/look", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.lookMove)
 	api.POST("/movein/bring", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.bringMove)
+	s.movedRoutes(api)
 	s.takeoverRoutes(api)
 	api.GET("/compose/found", httpx.Need(core.CapHostRun), s.foundProjects)
 	api.GET("/apps/:id/compose", s.getCompose)

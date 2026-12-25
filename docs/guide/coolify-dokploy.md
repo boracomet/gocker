@@ -68,7 +68,30 @@ Is the old panel on another machine? Choose **New app → Bring them over**, typ
 
 You then choose the apps. Variables, domains and scheduled tasks come along. Everything in the old panel keeps running until you switch it off yourself.
 
-**The data does not come along by itself.** Where Gocker knows how to copy it, it shows you the commands at the end:
+### Let Gocker copy the data
+
+Add the old machine under **Servers** first, then look at its apps. Gocker finds their containers there and copies the data when you press **Copy the data**. Nothing of the old apps is changed or stopped. To read stored files, Gocker starts a small helper container there that can only read, and removes it right after.
+
+| What is stored there | How it comes |
+|---|---|
+| PostgreSQL, MySQL, MariaDB, MongoDB | The old database writes its data out while it runs, the new one reads it |
+| Files of an app | Copied while the old app runs. The app here stands still meanwhile |
+| Redis and Valkey made in the old panel | Not copied. They begin empty |
+| Another database inside an app, such as Redis or ClickHouse | Only after you stopped it on the old machine. A copy of a running one could be damaged |
+
+An app with several containers gets its files first. Its databases come after you published the app here, because the new database has to run for that.
+
+Files that change at the very moment they are copied can arrive damaged, above all an SQLite database. Stop such an app on the old machine before the last copy.
+
+**Shortly before you change the DNS records, copy once more.** What the old apps wrote in between comes along then. This replaces what the apps have stored here, so Gocker asks first. It also asks before a first copy when you published the apps here already, and stops to ask when you publish them while the copy still waits. You find it again under **New app → Bring them over**.
+
+When a copy breaks off, the page says so, and whether the data here may be incomplete. Copy again then. The same holds when Gocker was restarted in between.
+
+This needs the right to run things on the machines themselves, which administrators have.
+
+### Copy it yourself
+
+When the old machine is not in the list of servers, you get the commands to copy the data by hand. What the commands cover:
 
 | In the old panel | Its data |
 |---|---|
