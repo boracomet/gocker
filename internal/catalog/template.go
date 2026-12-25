@@ -38,7 +38,7 @@ type Template struct {
 	Service string `json:"-"`
 
 	Before string        `json:"-"` // becomes App.BeforeCmd
-	like   string        // the ID of ours that a saved one goes back to
+	Like   string        `json:"-"` // the ID of ours that a saved one goes back to: apps made from it are such apps
 	fixed  []core.EnvVar // go into the app as they are, even when {{ stands in one
 }
 
@@ -50,6 +50,7 @@ type Field struct {
 	Secret    bool      `json:"secret"`
 	Generated bool      `json:"generated"` // left empty, Gocker makes a strong random value
 	Default   string    `json:"default"`
+	Lines     bool      `json:"lines"` // the value may have several lines
 
 	rule *rule // what a typed value must look like; nil = anything
 }
@@ -90,8 +91,10 @@ func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, 
 			return nil, core.Bad(f.Key, "bad_field", f.rule.hint)
 		}
 	}
-	v["address"] = strings.TrimSuffix(v["address"], "/") // some apps refuse to start with it
-	v["https"] = strconv.FormatBool(strings.HasPrefix(v["address"], "https://"))
+	if t.From == "" { // the fields of others are variables, which stay as they were typed
+		v["address"] = strings.TrimSuffix(v["address"], "/") // some apps refuse to start with it
+		v["https"] = strconv.FormatBool(strings.HasPrefix(v["address"], "https://"))
+	}
 	env := make([]core.EnvVar, len(t.Env))
 	for i, e := range t.Env {
 		var err error

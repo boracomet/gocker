@@ -257,7 +257,7 @@ func TestListRoute(t *testing.T) {
 			t.Fatalf("%v: fields must be a list, never null", item["id"])
 		}
 		for _, f := range fields {
-			if got := keys(f.(map[string]any)); !reflect.DeepEqual(got, []string{"default", "generated", "help", "key", "label", "secret"}) {
+			if got := keys(f.(map[string]any)); !reflect.DeepEqual(got, []string{"default", "generated", "help", "key", "label", "lines", "secret"}) {
 				t.Fatalf("field keys %v", got)
 			}
 		}

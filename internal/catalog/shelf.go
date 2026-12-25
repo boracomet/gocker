@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -212,7 +211,7 @@ func (s *Shelf) save(c *gin.Context) {
 		return
 	}
 	id := core.NewID(strings.TrimSuffix(ownPrefix, "_"))
-	t, err := r.template(id, "own")
+	t, err := r.check(id, "own")
 	if err == nil {
 		err = s.insert(ctx, s.o.Store.DB, id, r, 0, p.UserID)
 	}
@@ -230,7 +229,7 @@ func (s *Shelf) from(ctx context.Context, app core.App, b saveBody) (recipe, err
 		Port: app.Port, Inside: !app.Web, Health: app.HealthPath, Like: app.TemplateID,
 	}
 	if own, ok := s.Get(app.TemplateID); ok {
-		r.Icon, r.Memory, r.Like = own.Icon, max(r.Memory, own.MemoryMB), cmp.Or(own.like, r.Like)
+		r.Icon, r.Memory, r.Minutes = own.Icon, max(r.Memory, own.MemoryMB), int(own.StartTime/time.Minute)
 	}
 	switch app.Source {
 	case core.SourceImage, core.SourceTemplate:
@@ -269,7 +268,7 @@ func (s *Shelf) from(ctx context.Context, app core.App, b saveBody) (recipe, err
 		if e.Value == "" && !e.Secret && e.Shared == "" && !slices.Contains(slices.Concat(b.Make, b.Ask), e.Key) {
 			continue // the same as if it were not there, and nobody should have to fill it in
 		}
-		v := variable{Name: e.Key, Secret: e.Secret, Make: slices.Contains(b.Make, e.Key)}
+		v := variable{Name: e.Key, Secret: e.Secret, Make: slices.Contains(b.Make, e.Key), Lines: strings.Contains(e.Value, "\n")}
 		v.Ask = !v.Make && (e.Secret || e.Shared != "" || slices.Contains(b.Ask, e.Key))
 		if !e.Secret && !v.Make && e.Shared == "" {
 			v.Value = scalar(e.Value)

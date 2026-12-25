@@ -163,7 +163,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	case core.SourceImage:
 		a.Image = b.Image
 	case core.SourceTemplate:
-		if err := s.fromTemplate(&d, b); err != nil {
+		if err := s.fromTemplate(ctx, &d, b); err != nil {
 			return d, err
 		}
 	default:
@@ -204,7 +204,7 @@ func (s *Service) usableRepo(ctx context.Context, p *core.Principal, id string) 
 }
 
 // fromTemplate fills the draft from the catalog. Entries of env named like a field answer that field.
-func (s *Service) fromTemplate(d *draft, b createBody) error {
+func (s *Service) fromTemplate(ctx context.Context, d *draft, b createBody) error {
 	var t catalog.Template
 	ok := false
 	if s.o.Template != nil {
@@ -216,6 +216,11 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 	d.template = &t
 	a := &d.app
 	a.TemplateID, a.Image, a.RunCmd, a.BeforeCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, cmp.Or(a.BeforeCmd, t.Before), t.Port, t.Web, t.HealthPath
+	if t.Like != "" {
+		a.TemplateID = t.Like // so that backups know a database, also after the saved one was removed
+	} else if t.From != "" {
+		a.Source = core.SourceImage
+	}
 	if t.Compose != "" {
 		if a.MemoryMB != 0 || a.CPUMilli != 0 {
 			return errComposeLimits
@@ -225,6 +230,11 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 		}
 		if err := s.checkPlace(core.DriverCompose, a.ServerID); err != nil {
 			return err
+		}
+		if drv := s.o.Drivers.Get(core.Place(core.DriverCompose, a.ServerID)); drv != nil {
+			if st := drv.Status(ctx); st.Engine == "Podman" && !st.Available {
+				return core.Unavailable("needs_docker", st.Problem)
+			}
 		}
 		// Never trusted, wherever it comes from: what reaches beyond its containers is refused before it starts.
 		a.Source, a.Driver, a.Compose = core.SourceCompose, core.DriverCompose, core.Compose{Service: t.Service, Text: t.Compose}
@@ -248,7 +258,7 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 			extra = append(extra, v)
 			continue
 		}
-		if len(v.Value) > maxEnvValue || hasControl(v.Value) {
+		if len(v.Value) > maxEnvValue || t.From == "" && hasControl(v.Value) {
 			return core.Bad(v.Key, "bad_field", core.T("Please use one line of normal text here.", "Lütfen buraya tek satır normal metin yazın."))
 		}
 		d.fields[v.Key] = v.Value

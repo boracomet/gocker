@@ -104,7 +104,7 @@ apps:
       - {name: DB_PASSWORD, make: true}
 ```
 
-An app can also have `command`, `before` (a command that runs before a new version goes live), `icon` and `minutes` (how long its first start may take). A variable can have a `label` and a `help` sentence. A list may hold 500 apps and 2 MB.
+An app can also have `command`, `before` (a command that runs before a new version goes live), `icon` and `minutes` (how long its first start may take). A variable can have a `label` and a `help` sentence, and `lines: true` when its value has several lines, such as a key file. A list may hold 500 apps and 2 MB.
 
 Gocker reads the list when somebody opens the page, at most once an hour. If the address does not answer, the apps from the last time stay. An app with a mistake is left out, and the page says why. Apps that are already running are not changed by the list.
 

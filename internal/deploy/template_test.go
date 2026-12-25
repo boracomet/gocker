@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -38,5 +39,44 @@ func TestTemplateOfSeveralContainers(t *testing.T) {
 		`"volumes":[{"name":"x","path":"/x"}]`: "own_storage",
 	} {
 		w.refuse("dev", "POST", "/apps", `{"name":"Blog","source":"template","templateId":"wordpress",`+body+`}`, code)
+	}
+}
+
+// An app from a saved recipe is a normal one: what it goes back to is ours or its image, not the recipe, which may be
+// gone tomorrow. Backups tell a database by one of the two.
+func TestTemplateSavedHere(t *testing.T) {
+	w := newWeb(t)
+	pg, _ := catalog.Get("postgresql")
+	pg.ID, pg.From, pg.Like = "own_1", "own", "postgresql"
+	other := catalog.Template{ID: "list_1", From: "list", Image: "postgres:18", Fields: []catalog.Field{{Key: "KEY", Secret: true, Lines: true}}, Env: []core.EnvVar{{Key: "KEY", Value: "{{KEY}}", Secret: true}}}
+	w.o.Template = func(id string) (catalog.Template, bool) {
+		return map[string]catalog.Template{"own_1": pg, "list_1": other}[id], id == "own_1" || id == "list_1"
+	}
+	for id, want := range map[string][2]string{"own_1": {core.SourceTemplate, "postgresql"}, "list_1": {core.SourceImage, "list_1"}} {
+		env := `[]`
+		if id == "list_1" {
+			env = `[{"key":"KEY","value":"one\ntwo"}]`
+		}
+		out := w.ok("dev", "POST", "/apps", `{"name":"Data","source":"template","templateId":"`+id+`","env":`+env+`}`)
+		app, err := w.st.App(bg, item(out, "item", "id").(string))
+		if err != nil || app.Source != want[0] || app.TemplateID != want[1] {
+			t.Errorf("%s: %v %s %s", id, err, app.Source, app.TemplateID)
+		}
+	}
+}
+
+type podman struct{ core.Driver }
+
+func (podman) Status(context.Context) core.DriverStatus {
+	return core.DriverStatus{Engine: "Podman", Problem: core.T("This machine uses Podman.", "Bu makinede Podman var.")}
+}
+
+func TestTemplateOfSeveralContainersNeedsDocker(t *testing.T) {
+	w := newWeb(t)
+	w.o.Template = catalog.Get
+	w.o.Drivers.Set(core.DriverCompose, podman{w.o.Drivers.Get(core.DriverCompose)})
+	w.refuse("dev", "POST", "/apps", `{"name":"Blog","source":"template","templateId":"wordpress"}`, "needs_docker")
+	if apps, err := w.st.Apps(bg); err != nil || len(apps) != 0 {
+		t.Errorf("an app that can never start was left behind: %v %v", apps, err)
 	}
 }

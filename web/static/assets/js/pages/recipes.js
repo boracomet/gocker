@@ -16,7 +16,7 @@ export function saveCard(a) {
       close(await post('/catalog', { appId: a.id, name: v.name, description: v.description, ask: those('ask'), make: those('make') }));
     } },
     h('p', { class: 'muted' }, t('Everybody who may create apps here can then start one like it. It takes the image or compose file, the settings and the folders, but no data, no domain and no secret value.', 'Burada uygulama oluşturabilen herkes sonra bunun gibi bir tane başlatabilir. İmajı ya da compose dosyasını, ayarları ve klasörleri alır; verileri, alan adlarını ve gizli değerleri almaz.')),
-    a.driver === 'compose' && note('warn', t('Passwords that stand in the compose file itself go along. Move them into variables first.', 'Doğrudan compose dosyasında yazan şifreler de alınır. Önce onları değişkenlere taşıyın.')),
+    (a.driver === 'compose' || a.runCmd || a.beforeCmd) && note('warn', t('Passwords that stand in the compose file or in a command go along. Move them into variables first.', 'Doğrudan compose dosyasında ya da bir komutta yazan şifreler de alınır. Önce onları değişkenlere taşıyın.')),
     field('name', t('Name', 'Ad'), { value: a.name, maxlength: 60 }),
     field('description', t('What it is for', 'Ne işe yarar'), { rows: 2, maxlength: 1000 }),
     vars.length > 0 && h('details', { open: vars.some((v) => v.secret) }, h('summary', null, t('Variables', 'Değişkenler')), h('div', { class: 'form' }, vars.map(pick)))));
@@ -27,7 +27,7 @@ export function saveCard(a) {
 
 // listCard is for the people who look after this panel. changed is called when other apps are on offer now.
 export function listCard(signal, changed) {
-  const box = h('div', { class: 'stack' }), owner = state.me.roleId === 'role_owner';
+  const box = h('div', { class: 'stack' }), owner = state.me.roleId === 'owner';
   const draw = (l) => fill(box,
     h('p', { class: 'muted' }, t('A list of your own, for example the apps your company approved. It is a file at an https address that everybody can open. Gocker reads it when somebody opens this page, at most once an hour.', 'Size ait bir liste, örneğin şirketinizin onayladığı uygulamalar. Herkesin açabildiği bir https adresinde duran bir dosyadır. Gocker onu biri bu sayfayı açınca okur, en fazla saatte bir.')),
     l.url && h('p', { class: 'small break' }, l.url, ' · ', l.readAt ? t('last read {0}', 'son okuma: {0}', ago(l.readAt)) : t('not read yet', 'henüz okunmadı')),

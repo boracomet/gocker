@@ -89,7 +89,7 @@ func Peek(text []byte) (Outline, error) {
 		s := doc.Services[name]
 		p := Part{Name: name, Ports: []int{}}
 		if s["build"] == nil {
-			p.Image = settled(fmt.Sprint(cmp.Or(s["image"], any(""))))
+			p.Image = settled(word(s["image"]))
 		}
 		for _, key := range []string{"ports", "expose"} {
 			list, _ := s[key].([]any)
@@ -130,15 +130,24 @@ var variable = lazyre.New(`\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-([^{}]*))?[^{}]*\}`)
 // settled puts the default of every variable in its place, which is all that is known before a project runs.
 func settled(s string) string { return variable.ReplaceAllString(s, "$1") }
 
+// word writes a single value. Lists and maps do not count: with a few aliases one can grow to gigabytes.
+func word(v any) string {
+	switch v.(type) {
+	case nil, []any, map[string]any:
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
 // target is the port inside the container that an entry of "ports" or "expose" stands for, 0 when it is not TCP.
 func target(v any) int {
 	if m, ok := v.(map[string]any); ok {
-		if p := fmt.Sprint(m["protocol"]); m["protocol"] != nil && p != "tcp" {
+		if p := word(m["protocol"]); m["protocol"] != nil && p != "tcp" {
 			return 0
 		}
 		v = m["target"]
 	}
-	s, proto, _ := strings.Cut(settled(fmt.Sprint(v)), "/")
+	s, proto, _ := strings.Cut(settled(word(v)), "/")
 	if proto != "" && proto != "tcp" {
 		return 0
 	}

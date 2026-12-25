@@ -3,6 +3,7 @@ package compose
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -290,5 +291,18 @@ func TestWithin(t *testing.T) {
 		if rel, ok := Within(x.dir, x.p); ok != x.ok || (ok && rel != x.rel) {
 			t.Errorf("%s in %s: %q %v", x.p, x.dir, rel, ok)
 		}
+	}
+}
+
+// A few lines of aliases stand for gigabytes of text. Nobody may fill the memory of the panel with them.
+func TestPeekDoesNotGrow(t *testing.T) {
+	text := "x0: &x0 [a, a, a, a, a, a, a, a, a, a]\n"
+	for i := range 12 {
+		one := fmt.Sprintf("*x%d", i)
+		text += fmt.Sprintf("x%d: &x%d [%s]\n", i+1, i+1, strings.Join(slices.Repeat([]string{one}, 10), ", "))
+	}
+	o, err := Peek([]byte(text + "services:\n  web: {image: *x12, ports: [*x12, {target: *x12, protocol: *x12}, 80]}\n"))
+	if err != nil || len(o.Services) != 1 || o.Services[0].Image != "" || !slices.Equal(o.Services[0].Ports, []int{80}) {
+		t.Errorf("%+v %v", o, err)
 	}
 }

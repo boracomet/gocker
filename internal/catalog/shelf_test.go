@@ -155,10 +155,13 @@ func TestSavedDatabaseStaysOne(t *testing.T) {
 		if !ok || err != nil || tpl.Category != categoryDatabase || tpl.Web || len(tpl.Connect("db", env)) != 6 {
 			t.Fatalf("%v %v %+v", ok, err, tpl)
 		}
+		if tpl.Like != "postgresql" { // backups write a database out only when they know it
+			t.Errorf("it forgot what it is: %q", tpl.Like)
+		}
 		if tpl.Port != 5432 {
 			t.Error("the port is lost, so nobody would notice whether it works")
 		}
-		like = saved.Item.ID
+		like = tpl.Like // what an app that is made from it says it is
 	}
 }
 
@@ -393,5 +396,34 @@ func TestListInTheGuide(t *testing.T) {
 		if _, err := tpl.Render("x", values); err != nil {
 			t.Errorf("%s: %v", r.ID, err)
 		}
+	}
+}
+
+// What a variable of somebody else is called has no meaning here, and its value stays as it was typed.
+func TestVariablesOfOthersStayAsTheyAre(t *testing.T) {
+	r := recipe{Name: "x", Image: "x:1", Variables: []variable{{Name: "address", Ask: true}, {Name: "https", Ask: true}}}
+	tpl, err := r.template("list_x", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := tpl.Render("x", map[string]string{"address": "https://a.example.com/", "https": "on"})
+	if err != nil || value(env, "address") != "https://a.example.com/" || value(env, "https") != "on" {
+		t.Errorf("%v %+v", err, env)
+	}
+}
+
+// A copy of one from the list keeps its time to start, and a key of several lines can be typed again.
+func TestSavedAgain(t *testing.T) {
+	p := newPanel(t)
+	r := recipe{ID: "slow", Name: "Slow", Image: "slow:1", Minutes: 20}
+	if err := p.s.replace(context.Background(), list{}, []recipe{r}); err != nil {
+		t.Fatal(err)
+	}
+	app := p.app(core.App{Source: core.SourceImage, TemplateID: "list_slow", Image: "slow:1"}, []core.EnvVar{{Key: "KEY", Value: "one\ntwo", Secret: true}}, nil)
+	var saved struct{ Item Template }
+	p.call("POST", "/catalog", fmt.Sprintf(`{"appId":%q,"name":"Ours"}`, app.ID), &saved)
+	tpl, _ := p.s.Get(saved.Item.ID)
+	if tpl.StartTime.Minutes() != 20 || len(tpl.Fields) != 1 || !tpl.Fields[0].Lines || tpl.Like != "" {
+		t.Errorf("%+v", tpl)
 	}
 }

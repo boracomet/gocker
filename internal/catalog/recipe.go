@@ -59,8 +59,9 @@ type variable struct {
 	Help   words  `json:"help,omitzero"`
 	Value  scalar `json:"value,omitempty"`
 	Secret bool   `json:"secret,omitempty"`
-	Ask    bool   `json:"ask,omitempty"`  // the person may change the value
-	Make   bool   `json:"make,omitempty"` // every new app gets a random one
+	Ask    bool   `json:"ask,omitempty"`   // the person may change the value
+	Make   bool   `json:"make,omitempty"`  // every new app gets a random one
+	Lines  bool   `json:"lines,omitempty"` // it has several lines, such as a key file
 }
 
 // words are one sentence for everybody, or one in English and one in Turkish.
@@ -120,9 +121,8 @@ func (r recipe) template(id, from string) (Template, error) {
 	if !slices.Contains(icons, t.Icon) {
 		t.Icon = "box"
 	}
-	t.like = r.Like
 	if own, ok := Get(r.Like); ok {
-		t.Category, t.Connection, t.StartTime = own.Category, own.Connection, own.StartTime
+		t.Like, t.Category, t.Connection, t.StartTime = own.ID, own.Category, own.Connection, own.StartTime
 	}
 	if n := utf8.RuneCountInString(t.Name); n == 0 || n > 60 {
 		return t, wrong(core.T("Its name must have 1 to 60 characters.", "Adı 1 ile 60 karakter arasında olmalı."))
@@ -134,19 +134,26 @@ func (r recipe) template(id, from string) (Template, error) {
 		return t, wrong(core.T("It needs either an image or a compose file, not both. A command and volumes only go with an image.",
 			"Ya bir imaj ya da bir compose dosyası gerekir, ikisi birden olmaz. Komut ve klasörler yalnızca imajla yazılır."))
 	}
-	if t.Compose != "" {
-		o, err := compose.Peek([]byte(t.Compose))
-		if err != nil {
-			return t, err
-		}
-		if (t.Port > 0 || t.Service != "") && !slices.ContainsFunc(o.Services, func(p compose.Part) bool { return p.Name == t.Service }) {
-			return t, wrong(core.T("“service” must name the part of the compose file that answers visitors.", "“service”, compose dosyasında ziyaretçilere yanıt veren bölümün adı olmalı."))
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(r.Volumes)) {
 		t.Volumes = append(t.Volumes, volume(name, r.Volumes[name]))
 	}
 	return t, r.fill(&t)
+}
+
+// check looks into the compose file as well. That takes longer, so it is done once, before the recipe is kept.
+func (r recipe) check(id, from string) (Template, error) {
+	t, err := r.template(id, from)
+	if err != nil || t.Compose == "" {
+		return t, err
+	}
+	o, err := compose.Peek([]byte(t.Compose))
+	if err != nil {
+		return t, err
+	}
+	if (t.Port > 0 || t.Service != "") && !slices.ContainsFunc(o.Services, func(p compose.Part) bool { return p.Name == t.Service }) {
+		return t, wrong(core.T("“service” must name the part of the compose file that answers visitors.", "“service”, compose dosyasında ziyaretçilere yanıt veren bölümün adı olmalı."))
+	}
+	return t, nil
 }
 
 // fill takes over the variables: those with a value of their own as they are, all others as questions.
@@ -165,7 +172,7 @@ func (r recipe) fill(t *Template) error {
 			t.fixed = append(t.fixed, e)
 			continue
 		}
-		f := Field{Key: v.Name, Label: v.Label.text(), Help: v.Help.text(), Secret: e.Secret, Generated: v.Make}
+		f := Field{Key: v.Name, Label: v.Label.text(), Help: v.Help.text(), Secret: e.Secret, Generated: v.Make, Lines: v.Lines}
 		if f.Label.EN == "" {
 			f.Label = core.Plain(v.Name)
 		}
@@ -204,7 +211,7 @@ func readList(raw []byte) (good []recipe, problems []core.Text, err error) {
 			err = wrong(core.T("The list has this id twice.", "Listede bu id iki kez var."))
 		}
 		if err == nil {
-			_, err = r.template(r.ID, "list")
+			_, err = r.check(r.ID, "list")
 		}
 		if err != nil {
 			name := tidy(fmt.Sprint(app["id"]))
