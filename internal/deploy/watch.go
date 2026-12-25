@@ -50,7 +50,10 @@ func (w *watch) observe(now time.Time, inst core.Instance, steady time.Duration)
 		if died > 0 { // this death may be among them
 			w.restarts = inst.Restarts
 		} else if w.up {
-			died, w.restarts = 1, inst.Restarts+1 // the driver may count it later: the same death
+			died = 1
+			if inst.Restarts >= 0 {
+				w.restarts = inst.Restarts + 1 // the driver may count it later: the same death
+			}
 		}
 		w.up = false
 	case died > 0 || !w.up:

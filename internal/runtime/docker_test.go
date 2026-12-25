@@ -763,13 +763,28 @@ func TestPanelNameIsKept(t *testing.T) {
 
 	// With the name in the database, a damaged file is no reason to stand still.
 	d = f.driver(dir)
-	d.opts.Store = oneSetting{}
-	d.keepName(st.Panel)
+	d.opts.Store = oneSetting{settingPanel: st.Panel}
 	if name, err := d.PanelName(); err != nil || name != st.Panel {
 		t.Fatalf("%q %v", name, err)
 	}
 	if name, err := f.driver(dir).PanelName(); err != nil || name != st.Panel {
 		t.Errorf("the file was not repaired: %q %v", name, err)
+	}
+	kept := oneSetting{}
+	d = f.driver(dir)
+	d.opts.Store = kept
+	if _, err := d.PanelName(); err != nil || kept[settingPanel] != st.Panel {
+		t.Errorf("no second copy: %q %v", kept, err)
+	}
+
+	// The file of another machine only repeats the name.
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d = f.driver(dir)
+	d.opts.Panel = func() (string, error) { return "pnl_main", nil }
+	if name, err := d.PanelName(); err != nil || name != "pnl_main" {
+		t.Errorf("%q %v", name, err)
 	}
 }
 

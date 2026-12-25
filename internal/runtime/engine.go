@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,8 @@ type engine struct {
 	down    func() // called when the engine cannot be reached any more
 
 	quick, slow time.Duration
+
+	mute *sync.Map // containers that did not tell their state the last time, so that the log says it once
 }
 
 // dialError means that the engine cannot be reached. The systems' own errors for that are too different:
@@ -123,7 +126,7 @@ func engineOver(host string, open func(ctx context.Context) (net.Conn, error)) *
 		}
 		return c, err
 	}
-	return &engine{host: host, quick: quickTime, slow: slowTime, dial: dial, http: &http.Client{
+	return &engine{host: host, quick: quickTime, slow: slowTime, mute: &sync.Map{}, dial: dial, http: &http.Client{
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableCompression: true, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second},
 		// The engine never redirects; following one could send data elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

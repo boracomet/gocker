@@ -290,14 +290,19 @@ func (e *engine) look(ctx context.Context, list []listed, exact bool) ([]contain
 	}
 	out := got[:0]
 	for i, c := range got {
-		if hasStatus(errs[i], http.StatusNotFound) {
+		id, err := list[i].Id, errs[i]
+		if err == nil || hasStatus(err, http.StatusNotFound) {
+			e.mute.Delete(id)
+		}
+		switch {
+		case hasStatus(err, http.StatusNotFound):
 			continue
-		}
-		if errs[i] != nil && exact {
-			return nil, errs[i]
-		}
-		if errs[i] != nil {
-			slog.Warn("docker: a container does not tell its state, going by the list", "container", list[i].Id, "err", errs[i])
+		case err != nil && exact:
+			return nil, err
+		case err != nil:
+			if _, told := e.mute.LoadOrStore(id, true); !told {
+				slog.Warn("docker: a container does not tell its state, going by the list", "container", id, "err", err)
+			}
 			c = list[i].container()
 		}
 		out = append(out, c)

@@ -454,6 +454,10 @@ func TestAFileThatCannotBeReadIsNoFolder(t *testing.T) {
 	if err := Settle(t.Context(), moody{&oldServer{}, silent}, made()); !errors.Is(err, silent) {
 		t.Errorf("an engine that is away: %v", err)
 	}
+	broken := errors.New("unexpected EOF")
+	if err := Settle(t.Context(), moody{&oldServer{}, broken}, made()); !errors.Is(err, broken) {
+		t.Errorf("an answer that breaks off: %v", err)
+	}
 	all := made()
 	if err := Settle(t.Context(), moody{&oldServer{}, core.Conflict("file_too_large", core.T("large", "büyük"))}, all); err != nil || len(all[0].Volumes) != 0 || len(all[0].Notes) != 1 {
 		t.Errorf("a large file: %+v %v", all[0], err)

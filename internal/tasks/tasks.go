@@ -162,7 +162,7 @@ func (s *Service) Run(ctx context.Context) {
 						s.start(t, false, "")
 					} else {
 						at := p.at.UnixMilli()
-						s.save(ctx, t, record{ID: core.NewID("run"), Status: runSkipped, Problem: textMissed, StartedAt: at, EndedAt: at})
+						s.finish(ctx, ended{t.ID, record{ID: core.NewID("run"), Status: runSkipped, Problem: textMissed, StartedAt: at, EndedAt: at}, ""})
 					}
 					p.at = time.Time{}
 				}
@@ -437,7 +437,7 @@ func (t *tail) String() string {
 	return text
 }
 
-// save writes down a new run. It is not an error when the task was deleted meanwhile.
+// save writes down that a run begins or is left out. It is not an error when the task was deleted meanwhile.
 func (s *Service) save(ctx context.Context, t task, r record) {
 	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO task_runs (id, task_id, status, by_hand, code, problem, output, started_at, ended_at) VALUES (?,?,?,?,?,?,'',?,?)`,
 		r.ID, t.ID, r.Status, r.ByHand, r.Code, r.Problem.JSON(), r.StartedAt, r.EndedAt)

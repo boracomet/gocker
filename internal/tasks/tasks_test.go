@@ -312,12 +312,14 @@ func TestOnTime(t *testing.T) {
 	set(time.Date(2026, 5, 4, 10, 10, 1, 0, time.UTC))
 	w.until("the second run", func() bool { return ran() == 2 })
 	set(time.Date(2026, 5, 4, 18, 2, 0, 0, time.UTC)) // the machine slept
-	time.Sleep(50 * time.Millisecond)
+	var h struct{ Runs []record }
+	w.until("an entry about it", func() bool {
+		w.do("GET", "/apps/a/tasks/"+id+"/runs", "", &h)
+		return len(h.Runs) == 3
+	})
 	if ran() != 2 {
 		t.Errorf("%d runs: what was missed is not made up for", ran())
 	}
-	var h struct{ Runs []record }
-	w.do("GET", "/apps/a/tasks/"+id+"/runs", "", &h)
 	if r := h.Runs[0]; r.Status != runSkipped || r.Problem.EN != textMissed.EN || r.StartedAt != time.Date(2026, 5, 4, 10, 15, 0, 0, time.UTC).UnixMilli() {
 		t.Errorf("nobody can see what was missed: %+v", r)
 	}
@@ -559,4 +561,22 @@ func TestOneUnreadableCommandDoesNotStopTheOthers(t *testing.T) {
 	if r, _ := w.byHand(broken); r.Status != runFailed || r.Problem.EN != textUnreadable.EN {
 		t.Errorf("%+v", r)
 	}
+}
+
+// On a machine that is off every night only entries about missed runs come together. They may not pile up either.
+func TestMissedRunsDoNotPileUp(t *testing.T) {
+	w := setup(t)
+	id := w.add("dump")
+	for i := range keepRuns + 3 {
+		w.s.save(t.Context(), task{ID: id}, record{ID: core.NewID("run"), Status: runSkipped, StartedAt: int64(i), EndedAt: int64(i)})
+	}
+	if _, err := w.s.st.DB.Exec(`UPDATE app_tasks SET next_at=? WHERE id=?`, time.Now().Add(-time.Hour).UnixMilli(), id); err != nil {
+		t.Fatal(err)
+	}
+	w.begin()
+	var n int
+	w.until("only the newest are kept", func() bool {
+		err := w.s.st.DB.QueryRow(`SELECT COUNT(*) FROM task_runs WHERE task_id=?`, id).Scan(&n)
+		return err == nil && n == keepRuns
+	})
 }

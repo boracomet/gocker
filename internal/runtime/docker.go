@@ -96,6 +96,13 @@ func (d *Docker) loadState() (*panelState, error) {
 		d.state = &panelState{Panel: sharedPanel}
 		return d.state, nil
 	}
+	name := d.secondName()
+	if d.opts.Panel != nil {
+		var err error
+		if name, err = d.opts.Panel(); err != nil {
+			return nil, err
+		}
+	}
 	raw, err := os.ReadFile(d.stateFile())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, errPanelFile.With(err)
@@ -104,10 +111,10 @@ func (d *Docker) loadState() (*panelState, error) {
 	if err == nil {
 		if err := json.Unmarshal(raw, &st); err != nil || !idPattern.MatchString(st.Panel) {
 			// Making up a new name would orphan every running app.
-			if st = (panelState{Panel: d.secondName()}); st.Panel == "" {
+			if st = (panelState{Panel: name}); name == "" {
 				return nil, errPanelFile.With(errors.New("docker.json has no valid panel name"))
 			}
-			slog.Warn("docker: docker.json was damaged and is written again with the name from the database")
+			slog.Warn("docker: docker.json was damaged and is written again", "file", d.stateFile())
 			if err := d.saveState(&st); err != nil {
 				return nil, errPanelFile.With(err)
 			}
@@ -118,13 +125,12 @@ func (d *Docker) loadState() (*panelState, error) {
 			return nil, errPanelFile.With(err)
 		}
 	}
-	d.keepName(st.Panel)
 	if d.opts.Panel != nil {
-		name, err := d.opts.Panel()
-		if err != nil {
-			return nil, err
-		}
 		st.Panel = name
+	} else if d.opts.Store != nil && st.Panel != name {
+		if err := d.opts.Store.SetSetting(context.Background(), settingPanel, st.Panel); err != nil {
+			slog.Warn("docker: no second copy of the panel's name", "err", err)
+		}
 	}
 	d.state = &st
 	return d.state, nil
@@ -141,15 +147,6 @@ func (d *Docker) secondName() (name string) {
 		return ""
 	}
 	return name
-}
-
-func (d *Docker) keepName(name string) {
-	if d.opts.Store == nil || d.secondName() == name {
-		return
-	}
-	if err := d.opts.Store.SetSetting(context.Background(), settingPanel, name); err != nil {
-		slog.Warn("docker: no second copy of the panel's name", "err", err)
-	}
 }
 
 // PanelName is what this panel marks its containers with.

@@ -35,10 +35,10 @@ func Settle(ctx context.Context, e Engine, all []Holding) error {
 	return nil
 }
 
-// lookAtFiles turns storage that is a single file into a file of the app. It gives up when the engine does not answer:
-// taken for a folder, a settings file would become empty storage.
+// lookAtFiles turns storage that is a single file into a file of the app. It gives up when that cannot be told: taken
+// for a folder, a settings file would become empty storage.
 func (h *Holding) lookAtFiles(ctx context.Context, e Engine) error {
-	var silent error
+	var unclear error
 	h.Copies = slices.DeleteFunc(slices.Clone(h.Copies), func(c Copy) bool {
 		if c.From.Kind != core.MountBind || c.Into != "" {
 			return false
@@ -47,11 +47,16 @@ func (h *Holding) lookAtFiles(ctx context.Context, e Engine) error {
 		var known *core.Error
 		large := errors.As(err, &known) && known.Code == "file_too_large"
 		switch {
-		case known != nil && known.Status == 503:
-			silent = err
-			return false
-		case err != nil && !large:
+		case err == nil || large:
+		case known != nil && known.Status < 500:
 			return false // a folder
+		case known != nil:
+			unclear = err
+			return false
+		default:
+			unclear = core.Unavailable("file_unclear", core.Tf("Docker could not read %s of the app “%s”. Try again in a moment.",
+				"Docker, “%[2]s” uygulamasının %[1]s dosyasını okuyamadı. Biraz sonra yeniden deneyin.", c.From.Path, h.Name)).With(err)
+			return false
 		}
 		h.Volumes = slices.DeleteFunc(h.Volumes, func(v core.Volume) bool { return v.Path == c.From.Path })
 		note := noteFolder(c.From.Path, c.From.Source)
@@ -63,8 +68,8 @@ func (h *Holding) lookAtFiles(ctx context.Context, e Engine) error {
 		h.Files = append(h.Files, core.ConfigFile{Path: c.From.Path, Content: string(raw), Secret: true})
 		return true
 	})
-	if silent != nil {
-		return silent
+	if unclear != nil {
+		return unclear
 	}
 	// The panel here does not keep files inside of storage: they go into the storage itself.
 	h.Files = slices.DeleteFunc(h.Files, func(f core.ConfigFile) bool {

@@ -72,6 +72,8 @@ type certs struct {
 type pause struct {
 	Asked   time.Time `json:"asked,omitzero"`
 	Settled time.Time `json:"settled,omitzero"`
+	Code    string    `json:"code"` // of what went wrong, and the words for the owner
+	Why     core.Text `json:"why"`
 }
 
 // certState is what we know about one host.
@@ -143,9 +145,15 @@ func (c *certs) of(host string) *certState { // c.mu is held
 // Gocker again wants to see at once whether it helped.
 func (c *certs) resume(host string, s *certState) { // c.mu is held
 	p, now := c.pauses[host], c.now()
+	if later(p.Asked, p.Settled).After(now.Add(longestPause)) {
+		return // the clock was wrong then
+	}
 	s.asked, s.settled = p.Asked, p.Settled
-	if next := later(s.asked, s.affordable()); next.After(now) && next.Before(now.Add(longestPause)) { // else the clock was wrong
+	if next := later(s.asked, s.affordable()); next.After(now) {
 		s.next, s.last, s.cause = next, now, errLimited
+		if p.Code != "" {
+			s.cause = core.Unavailable(p.Code, p.Why)
+		}
 	}
 }
 
@@ -154,7 +162,10 @@ func (c *certs) keepPause(host string, s *certState) { // c.mu is held
 	now := c.now()
 	was := len(c.pauses)
 	maps.DeleteFunc(c.pauses, func(_ string, p pause) bool { return !p.Asked.After(now) && !p.Settled.After(now) })
-	p := pause{s.asked, s.settled}
+	p := pause{Asked: s.asked, Settled: s.settled}
+	if s.cause != nil {
+		p.Code, p.Why = s.cause.Code, s.cause.Message
+	}
 	if p.Asked.After(now) || p.Settled.After(now) {
 		c.pauses[host] = p
 	} else if len(c.pauses) == was {
