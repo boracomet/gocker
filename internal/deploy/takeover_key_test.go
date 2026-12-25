@@ -38,7 +38,10 @@ func (o *coolifyTown) Neighbors(context.Context) ([]core.Neighbor, error) {
 	return []core.Neighbor{{ID: "c-panel", Name: "coolify", Image: "coolify:4.0.1", Running: true, Ports: []core.NeighborPort{{HostIP: "127.0.0.1", HostPort: o.port, Port: 8080, Protocol: "tcp"}}}}, nil
 }
 
-func (o *coolifyTown) AskNeighbor(_ context.Context, _ string, _ io.Reader, cmd ...string) (string, error) {
+func (o *coolifyTown) AskNeighbor(ctx context.Context, _ string, _ io.Reader, cmd ...string) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.deaf > 0 {
@@ -131,6 +134,18 @@ func TestTheOldPanelIsLeftAsItWas(t *testing.T) {
 	})
 	if _, err := c.readOld(context.Background(), takeBody{Panel: movein.Coolify}); err == nil || asked == 0 {
 		t.Fatalf("the panel was asked %d times: %v", asked, err)
+	}
+	if !town.clean() || len(c.written()) != 0 || c.taken.tidy.Load() {
+		t.Errorf("something is left: %+v", c.written())
+	}
+}
+
+func TestSomebodyClosesThePageWhileTheOldPanelIsRead(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	c, town := newCoolifyTown(t, func(http.ResponseWriter, *http.Request) { leave() })
+	if _, err := c.readOld(ctx, takeBody{Panel: movein.Coolify}); err == nil || ctx.Err() == nil {
+		t.Fatalf("it was read to the end: %v", err)
 	}
 	if !town.clean() || len(c.written()) != 0 || c.taken.tidy.Load() {
 		t.Errorf("something is left: %+v", c.written())
