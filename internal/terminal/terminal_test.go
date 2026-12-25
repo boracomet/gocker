@@ -263,12 +263,16 @@ func TestLimitAndIdle(t *testing.T) {
 	w.settled()
 }
 
-// chatty is a machine whose shell prints a lot and then ends.
-type chatty struct{ text string }
+// chatty is a machine whose shell is quiet for a while, prints a lot and then ends.
+type chatty struct {
+	text  string
+	quiet time.Duration
+}
 
 func (chatty) Name(string) string                       { return "far" }
 func (chatty) Machine(string) (core.MachineState, bool) { return core.MachineState{}, false }
 func (m chatty) Shell(ctx context.Context, _ string, s core.ExecSpec) (int, error) {
+	time.Sleep(m.quiet)
 	if _, err := io.WriteString(s.Stdout, m.text); err != nil {
 		return -1, err
 	}
@@ -280,15 +284,15 @@ type nobody struct{}
 func (nobody) Record(context.Context, *core.Principal, string, string, string, map[string]any) {}
 
 // asleep opens a terminal whose page takes nothing for a while, as when a phone puts it to sleep, and tells what it
-// hears after that.
-func asleep(t *testing.T, text string, pause time.Duration, meanwhile func(*websocket.Conn)) (heard string, end *bye) {
+// hears after that. A proxy in between cuts what is quiet for patience.
+func asleep(t *testing.T, shell chatty, patience, pause time.Duration, meanwhile func(*websocket.Conn)) (heard string, end *bye) {
 	who := &core.Principal{UserID: "u", SessionID: "s", Caps: []core.Cap{core.CapAll}, Locale: "en"}
-	s := New(Options{Servers: chatty{text}, Audit: nobody{}})
+	s := New(Options{Servers: shell, Audit: nobody{}})
 	s.tickets["t"] = ticket{user: "u", session: "s", server: "far", until: time.Now().Add(ticketLife)}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/", func(c *gin.Context) { httpx.SetUser(c, who) }, s.serve)
-	dial := sockettest.Serve(t, r, 24*time.Hour)
+	dial := sockettest.Serve(t, r, patience)
 	c, _, err := websocket.Dial(t.Context(), "http://panel/", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}}})
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +321,7 @@ func asleep(t *testing.T, text string, pause time.Duration, meanwhile func(*webs
 func TestPageAsleep(t *testing.T) {
 	text := strings.Repeat("0123456789abcdef", 1<<14) // 256 KB
 	synctest.Test(t, func(t *testing.T) {
-		heard, end := asleep(t, text, 10*time.Minute, func(c *websocket.Conn) {
+		heard, end := asleep(t, chatty{text: text}, 24*time.Hour, 10*time.Minute, func(c *websocket.Conn) {
 			for range 20 { // some programs ask whether we are there
 				ctx, done := context.WithTimeout(t.Context(), 20*time.Second)
 				_ = c.Ping(ctx)
@@ -329,8 +333,21 @@ func TestPageAsleep(t *testing.T) {
 		}
 	})
 	synctest.Test(t, func(t *testing.T) {
-		if _, end := asleep(t, text, idle+socket.Pulse+time.Second, func(*websocket.Conn) {}); end == nil || !strings.Contains(end.End, "half an hour") {
+		heard, end := asleep(t, chatty{text: text}, 24*time.Hour, idle+socket.Pulse+time.Second, func(*websocket.Conn) {})
+		if end == nil || !strings.Contains(end.End, "half an hour") {
 			t.Errorf("after more than half an hour the page heard %+v", end)
+		}
+		if strings.HasSuffix(heard, text) {
+			t.Error("the shell went on for a page that slept for more than half an hour")
+		}
+	})
+}
+
+func TestQuietShell(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		heard, end := asleep(t, chatty{"done", 10 * time.Minute}, time.Minute, 0, func(*websocket.Conn) {})
+		if !strings.HasSuffix(heard, "done") || end == nil || end.Code != 3 {
+			t.Errorf("a proxy came between: the page heard %q, and then %+v", heard, end)
 		}
 	})
 }

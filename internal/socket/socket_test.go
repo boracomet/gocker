@@ -213,8 +213,12 @@ func TestMayNo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				to, app := net.Pipe()
-				go func() { _, _ = app.Write(big) }()
-				begin, over := time.Now(), make(chan struct{})
+				begin, over, cut := time.Now(), make(chan struct{}), make(chan time.Duration, 1)
+				go func() {
+					_, _ = app.Write(big)
+					_, _ = app.Read(make([]byte, 1))
+					cut <- time.Since(begin)
+				}()
 				c := pair(t, time.Hour, func(ctx context.Context, c *Conn) {
 					defer close(over)
 					if err := c.Join(ctx, to, Pulse, func() bool { return time.Since(begin) < 2*Pulse }); !errors.Is(err, errMayNot) {
@@ -231,6 +235,9 @@ func TestMayNo(t *testing.T) {
 					}
 				}
 				<-over
+				if took := <-cut; took > 2*Pulse {
+					t.Errorf("the app was in reach for %s", took)
+				}
 				if took := time.Since(begin); took > 2*Pulse+10*time.Second {
 					t.Errorf("it took %s", took)
 				}
@@ -258,4 +265,36 @@ func TestGone(t *testing.T) {
 			t.Error("the app talks on to somebody who is gone")
 		}
 	})
+}
+
+// TestGoneMeanwhile has the other side vanish while the app takes nothing, so that only a sign of life can find out.
+func TestGoneMeanwhile(t *testing.T) {
+	for name, pause := range map[string]time.Duration{"and the app goes on": 2 * time.Minute, "and the app never goes on": 0} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				to, app := net.Pipe()
+				over := make(chan error, 1)
+				c := pair(t, time.Hour, func(ctx context.Context, c *Conn) { over <- c.Join(ctx, to, Pulse, nil) })
+				if err := c.Write(t.Context(), websocket.MessageBinary, []byte("hello")); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				_ = c.line.Conn.Close()
+				if pause > 0 {
+					time.Sleep(pause)
+					hear(t, app, []byte("hello"))
+				}
+				select {
+				case err := <-over:
+					if err == nil {
+						t.Error("the connection broke and nobody noticed")
+					}
+				case <-time.After(long):
+					t.Error("the app is still held by somebody who is gone")
+					_ = app.Close()
+					<-over
+				}
+			})
+		})
+	}
 }

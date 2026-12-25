@@ -13,6 +13,10 @@ import (
 
 var errMayNot = errors.New("rights changed")
 
+// farewell is how many pulses to may stand still after the other side has vanished: what was said before is still for
+// it, but it must not hold the place for ever.
+const farewell = 12
+
 type writer func([]byte) (int, error)
 
 func (w writer) Write(p []byte) (int, error) { return w(p) }
@@ -50,6 +54,7 @@ func (c *Conn) Join(ctx context.Context, to net.Conn, pulse time.Duration, may f
 	}()
 	tick := time.NewTicker(pulse)
 	defer tick.Stop()
+	gone := 0
 	for last := int64(-1); ; {
 		select {
 		case err := <-over:
@@ -59,15 +64,21 @@ func (c *Conn) Join(ctx context.Context, to net.Conn, pulse time.Duration, may f
 		case <-tick.C:
 		}
 		if may != nil && !may() {
-			_ = to.Close() // so that nothing keeps us from hearing the goodbye
+			_ = to.Close() // first, because the goodbye can take seconds
 			_ = c.Close(websocket.StatusPolicyViolation, errMayNot.Error())
 			return errMayNot
 		}
 		now := moved.Load()
 		// The server gives the signs of life. A client only has to while it takes nothing itself, since then the server cannot
 		// get a word through. Otherwise it keeps still, because the system finds a broken connection sooner that way.
-		if now == last && (!c.client || held.Load()) {
-			_ = c.Nudge(websocket.MessageBinary, nil)
+		if now != last {
+			gone = 0
+		} else if !c.client || held.Load() {
+			if err := c.Nudge(websocket.MessageBinary, nil); err != nil {
+				if gone++; gone == farewell {
+					return err
+				}
+			}
 		}
 		last = now
 	}
