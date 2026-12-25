@@ -283,6 +283,7 @@ func TestCompanyWithoutServers(t *testing.T) {
 	if where != "https://b.example" {
 		t.Error(where)
 	}
+	d.want("PATCH", "/rent/accounts/"+got.Item.ID, form{"key": form{"token": "token-of-anna-2"}}, nil, 200, "")
 	d.want("GET", "/rent/accounts/"+got.Item.ID+"/offers", nil, nil, 409, "no_servers")
 	d.want("POST", "/rent/orders", wants(got.Item.ID, "shop", "once-for-shop"), nil, 409, "no_servers")
 	if base := d.s.base(d.kinds[0], d.kinds[0].Base); base != "http://127.0.0.1:9" {
