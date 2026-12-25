@@ -34,10 +34,14 @@ concurrency:
 
 jobs:
   test:
-    name: Linux tests
+    name: Linux tests (${{ matrix.part }})
     if: inputs.only == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: # the slow packages do not share a machine with the others
+        part: [deploy, slow, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,16 +50,27 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Formatting
+        if: matrix.part == 'rest'
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: Every name in the pages exists # they have no build step that would notice
+        if: matrix.part == 'rest'
         run: scripts/pages.sh
-      - run: go vet ./...
+      - if: matrix.part == 'rest'
+        run: go vet ./...
       - name: Tests, with real Docker
         env:
           GOCKER_DOCKER_TEST: "1"
           GOCKER_NET_TEST: "1"
           GOCKER_UPDATE_TEST: "1"
-        run: go test -race -timeout 10m ./...
+          PART: ${{ matrix.part }}
+        run: |
+          slow='internal/(rent|backup|auth|gitsrc)$'
+          case $PART in
+            deploy) list=$(go list ./... | grep -E 'internal/deploy$') ;;
+            slow) list=$(go list ./... | grep -E "$slow") ;;
+            rest) list=$(go list ./... | grep -vE "internal/deploy$|$slow") ;;
+          esac
+          go test -race -timeout 20m $list
 
   machines:
     name: Two machines

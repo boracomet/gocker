@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -23,6 +25,7 @@ type porkbunCopy struct {
 	list    []porkbunCopyLine
 	last    int
 	wrote   []map[string]any // bodies of dns/create
+	mu      sync.Mutex       // of domains, ns and asked: a question that never got an answer may still be at work when the test goes on
 	asked   []string
 	race    func() // happens just before a line is deleted
 	silent  string // for this domain getNs never gets an answer
@@ -54,6 +57,8 @@ func newPorkbunCopy(t *testing.T) *porkbunCopy {
 
 func (c *porkbunCopy) own(domain string, access int, ns ...string) map[string]any {
 	d := map[string]any{"domain": domain, "status": "ACTIVE", "tld": "com", "autoRenew": 1, "apiAccess": access, "notLocal": 0}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.domains = append(c.domains, d)
 	c.ns[domain] = ns
 	return d
@@ -78,8 +83,20 @@ func (c *porkbunCopy) lines(zone string) (out []string) {
 	return out
 }
 
+// questions returns what was asked since the last time.
+func (c *porkbunCopy) questions() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	asked := c.asked
+	c.asked = nil
+	return asked
+}
+
 func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
 	c.asked = append(c.asked, r.Method+" "+r.URL.Path)
+	domains, servers := slices.Clone(c.domains), maps.Clone(c.ns)
+	c.mu.Unlock()
 	say := func(status int, v map[string]any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -137,8 +154,8 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "domain/listAll":
 		from, _ := strconv.Atoi(r.URL.Query().Get("start"))
-		from = min(from, len(c.domains))
-		page := c.domains[from:min(from+1000, len(c.domains))]
+		from = min(from, len(domains))
+		page := domains[from:min(from+1000, len(domains))]
 		yes(map[string]any{"count": len(page), "domains": page})
 		return
 	}
@@ -147,12 +164,12 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	zone := part[2]
-	i := slices.IndexFunc(c.domains, func(d map[string]any) bool { return d["domain"] == zone })
+	i := slices.IndexFunc(domains, func(d map[string]any) bool { return d["domain"] == zone })
 	if i < 0 {
 		no(400, "INVALID_DOMAIN", "Invalid domain.", "account", "somebody")
 		return
 	}
-	if c.domains[i]["apiAccess"] != 1 {
+	if domains[i]["apiAccess"] != 1 {
 		no(400, "API_ACCESS_DISABLED", "Domain is not opted in to API access.", "account", "somebody")
 		return
 	}
@@ -160,11 +177,11 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if zone == c.silent {
 			panic(http.ErrAbortHandler)
 		}
-		if len(c.ns[zone]) == 0 {
+		if len(servers[zone]) == 0 {
 			no(400, "DOMAIN_NOT_ACTIVE", "The registry does not answer for this domain.")
 			return
 		}
-		yes(map[string]any{"ns": c.ns[zone]})
+		yes(map[string]any{"ns": servers[zone]})
 		return
 	}
 	switch what {
@@ -277,7 +294,7 @@ func TestPorkbunKey(t *testing.T) {
 			t.Errorf("%s: %v", code, e)
 		}
 	}
-	for _, q := range c.asked {
+	for _, q := range c.questions() {
 		if strings.HasPrefix(q, "POST") {
 			t.Errorf("try sent %s", q)
 		}
@@ -308,17 +325,20 @@ func TestPorkbunZones(t *testing.T) {
 	}
 
 	// A registry that is silent for one domain does not hide the others, and nobody waits for it again and again.
-	c.silent, c.asked = "example.org", nil
-	if got, err = b.zones(t.Context()); err != nil || !slices.Contains(got, "example.com") || !slices.Contains(got, "example.org") || slices.Contains(c.asked, "GET /domain/getNs/shop.example.com") {
-		t.Errorf("%v %v after %q", got, err, c.asked)
+	c.silent = "example.org"
+	c.questions()
+	got, err = b.zones(t.Context())
+	if asked := c.questions(); err != nil || !slices.Contains(got, "example.com") || !slices.Contains(got, "example.org") || slices.Contains(asked, "GET /domain/getNs/shop.example.com") {
+		t.Errorf("%v %v after %q", got, err, asked)
 	}
 
 	for i := range 2100 {
 		c.own(fmt.Sprintf("d%04d.example", i), 1, "maceio.ns.porkbun.com")
 	}
-	c.asked = nil
-	if got, err = b.zones(t.Context()); err != nil || !slices.Contains(got, "d2099.example") || slices.Contains(got, "outside.example") || len(c.asked) != 3 {
-		t.Errorf("%d domains with %d questions: %v", len(got), len(c.asked), err)
+	c.questions()
+	got, err = b.zones(t.Context())
+	if asked := c.questions(); err != nil || !slices.Contains(got, "d2099.example") || slices.Contains(got, "outside.example") || len(asked) != 3 {
+		t.Errorf("%d domains with %d questions: %v", len(got), len(asked), err)
 	}
 }
 
