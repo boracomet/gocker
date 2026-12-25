@@ -67,7 +67,7 @@ export const get = (path, opt) => request('GET', path, undefined, opt);
 export const post = (path, body = {}, opt) => request('POST', path, body, opt);
 export const put = (path, body, opt) => request('PUT', path, body, opt);
 export const patch = (path, body, opt) => request('PATCH', path, body, opt);
-export const del = (path, opt) => request('DELETE', path, undefined, opt);
+export const del = (path, opt) => request('DELETE', path, opt?.body, opt);
 
 // live opens a server-sent stream until signal aborts or the server sends "end". Short interruptions are repaired
 // by the browser itself. When the server refuses it, "error" is called (without one the page says that it may be

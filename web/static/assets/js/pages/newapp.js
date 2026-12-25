@@ -32,7 +32,7 @@ export default async function newapp({ query, signal, refresh }) {
   }
 
   // Where it runs is only a question when there is more than one machine.
-  const machine = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
+  const machine = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value: value ?? query.get('on'), options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
   let into = query.get('in') || '', named = true;
   const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; } }), address.host && web && addressField()];
