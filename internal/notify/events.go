@@ -30,6 +30,7 @@ var offered = []struct {
 	{core.EventTaskFailed, core.T("A scheduled task failed, or logs cannot be sent", "Zamanlanmış bir görev başarısız oldu ya da günlükler gönderilemiyor")},
 	{core.EventServerDown, core.T("A server cannot be reached", "Bir sunucuya ulaşılamıyor")},
 	{core.EventServerUp, core.T("A server can be reached again", "Bir sunucu yeniden erişilebilir")},
+	{core.EventServerOrder, core.T("A server opened at a company is ready or needs your help", "Bir şirkette açılan sunucu hazır ya da yardımınızı bekliyor")},
 	{core.EventUpdate, core.T("A new version of Gocker is out or was installed", "Gocker'ın yeni bir sürümü çıktı ya da kuruldu")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
 	{core.EventCertificate, core.T("A certificate could not be renewed or ends soon", "Bir sertifika yenilenemedi ya da süresi yakında doluyor")},
