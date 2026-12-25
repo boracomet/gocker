@@ -58,7 +58,6 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
 | `internal/ignore` | understands `.gitignore` files |
 | `internal/prom` | writes numbers in the text format of Prometheus |
-| `internal/s3` | keeps files in storage that speaks S3 |
 | `internal/startup` | whether Gocker starts together with the computer |
 | `cmd/gocker` | command line and wiring |
 | `web` | the panel's pages: plain HTML, CSS and ES modules, no build step, embedded in the binary |

@@ -209,7 +209,11 @@ func TestRealStartup(t *testing.T) {
 	t.Setenv("GOCKER_ALLOW_PRIVATE_GIT", "1")
 	run(program, "service", "install") // again: it takes the new setting and keeps the answer from before
 	b.call("GET", "/startup", nil, &v, 200)
-	kept, err := os.ReadFile(filepath.Join(lasting, config.ServiceFile))
+	settings := lasting
+	if runtime.GOOS == "windows" { // the data stayed where it was, the settings belong to the machine
+		settings = config.SystemDataDir()
+	}
+	kept, err := os.ReadFile(filepath.Join(settings, config.ServiceFile))
 	if v.On || !v.Service || !strings.Contains(string(kept), "GOCKER_ALLOW_PRIVATE_GIT=1") {
 		t.Fatalf("a changed setting: %+v %q %v", v, kept, err)
 	}

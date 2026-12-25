@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -553,6 +554,9 @@ func TestVultrKeyStays(t *testing.T) {
 
 // The ports are opened where ufw is, and the script goes on in any case.
 func TestVultrPorts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the script runs on the new server, which is a Linux")
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no shell here")

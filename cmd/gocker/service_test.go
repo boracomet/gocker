@@ -64,6 +64,9 @@ func TestTerminalThatEndsWithTheService(t *testing.T) {
 }
 
 func TestSettingsOutliveAFailedChange(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root keeps them in the folder of the machine, where a Gocker may be installed")
+	}
 	home := t.TempDir()
 	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(k, home)
