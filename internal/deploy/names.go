@@ -31,6 +31,13 @@ var errNotShared = &core.Error{Status: http.StatusForbidden, Code: "domain_not_s
 	"You may not use this domain for your apps yet. An administrator can allow it under Settings → Domains.",
 	"Bu alan adını uygulamalarınız için henüz kullanamazsınız. Bir yönetici buna Ayarlar → Alan adları bölümünden izin verebilir.")}
 
+// errLeadsAway is what a Namer says about a name with a record that somebody else made. Only its code counts here.
+var errLeadsAway = &core.Error{Code: "record_exists"}
+
+var errLeadsElsewhere = &core.Error{Status: http.StatusForbidden, Code: "record_not_yours", Field: "host", Message: core.T(
+	"This name already leads somewhere else. Only people who may change the panel’s settings can replace that. Ask an administrator, or choose another name.",
+	"Bu ad zaten başka bir yere götürüyor. Bunu yalnızca panelin ayarlarını değiştirebilenler değiştirebilir. Bir yöneticiye sorun ya da başka bir ad seçin.")}
+
 // zones are the domains a person may use without going to the domain provider. It is empty for everybody else.
 func (s *Service) zones(p *core.Principal) []string {
 	switch {
@@ -126,7 +133,8 @@ func (s *Service) leadAgain(app core.App) {
 // LeadHere makes the names of an app lead to this machine that Gocker looks after. The app came here with the panel.
 func (s *Service) LeadHere(app core.App) { s.leadAgain(app) }
 
-// leadNoLonger removes what we made for names that are gone. That may fail: a record without an app harms nobody.
+// leadNoLonger removes what we made for names that are gone. When that fails, accounts at other companies try again by
+// themselves; at Cloudflare the record stays.
 func (s *Service) leadNoLonger(gone []core.Domain) {
 	if s.o.Names == nil {
 		return
@@ -141,9 +149,26 @@ func (s *Service) leadNoLonger(gone []core.Domain) {
 			if err := s.o.Names.Forget(ctx, d.Host); err != nil {
 				slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
 			}
+			s.leadBack(ctx, d.Host)
 		}
 		s.o.Names.Wake()
 	})
+}
+
+// leadBack makes the record of a name again that an app got while the one from before was being removed.
+func (s *Service) leadBack(ctx context.Context, host string) {
+	names, err := s.st.Domains(ctx, "")
+	i := slices.IndexFunc(names, func(d core.Domain) bool { return d.Host == host && d.Via != "" })
+	if err != nil || i < 0 {
+		return
+	}
+	app, err := s.st.App(ctx, names[i].AppID)
+	if err == nil {
+		err = s.lead(ctx, app, names[i], false)
+	}
+	if err != nil {
+		slog.Warn("a name that came back may lead nowhere", "host", host, "err", err)
+	}
 }
 
 func (s *Service) tunnelResult(d core.Domain) dnsResult {

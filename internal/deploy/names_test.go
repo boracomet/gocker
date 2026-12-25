@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ type fakeNamer struct {
 	open     bool
 	problem  core.Text
 	woken    int
+	leaving  func() // runs before a record is forgotten
 }
 
 func (f *fakeNamer) Zones() []string { return append([]string{"example.com"}, f.more...) }
@@ -50,6 +52,9 @@ func (f *fakeNamer) Through(_ context.Context, host string, replace bool) error 
 	return f.set(host, "tunnel", replace)
 }
 func (f *fakeNamer) Forget(_ context.Context, host string) error {
+	if f.leaving != nil {
+		f.leaving()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.at, host)
@@ -160,6 +165,64 @@ func TestWhoMayMakeNames(t *testing.T) {
 	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel, "a.example.com") != nil {
 		t.Error("the switch does nothing")
 	}
+}
+
+// Whoever only manages an app may use the domains, but not take a site of somebody else offline.
+func TestOnlyAdministratorsReplaceRecords(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{"www.example.com": "198.51.100.1"}, everyone: true, fail: core.Conflict("record_exists", core.T("taken", "dolu"))}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := w.addApp(nil, nil, nil)
+	dev := &core.Principal{UserID: "d"}
+	for _, via := range []string{core.ViaRecord, core.ViaTunnel} {
+		want := core.Domain{Host: "www.example.com", Via: via, HTTPS: true}
+		_, err := w.attach(bg, dev, app, want, true)
+		if e := (*core.Error)(nil); !errors.As(err, &e) || e.Code != "record_not_yours" || e.Status != 403 {
+			t.Errorf("%s: %v", via, err)
+		}
+	}
+	if got := n.all(); got != "map[www.example.com:198.51.100.1]" {
+		t.Error(got)
+	}
+	admin := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}
+	if _, err := w.attach(bg, admin, app, core.Domain{Host: "www.example.com", Via: core.ViaRecord, HTTPS: true}, true); err != nil {
+		t.Error(err)
+	}
+}
+
+// A name goes from one app to another while the record of the first one is still being removed.
+func TestANameThatComesBackKeepsItsRecord(t *testing.T) {
+	w := newWeb(t)
+	inside, on := make(chan struct{}, 9), make(chan struct{})
+	n := &fakeNamer{at: map[string]string{}, leaving: func() { inside <- struct{}{}; <-on }}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	one, two := w.addApp(nil, nil, nil), w.addApp(nil, nil, nil)
+	w.live(one.ID)
+	w.live(two.ID)
+	w.ok("owner", "POST", "/apps/"+one.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
+	ds, _ := w.st.Domains(bg, one.ID)
+	w.ok("owner", "DELETE", "/apps/"+one.ID+"/domains/"+ds[0].ID, "")
+	<-inside
+	w.ok("owner", "POST", "/apps/"+two.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
+	close(on)
+	woken := func() int { n.mu.Lock(); defer n.mu.Unlock(); return n.woken }
+	w.until("the first one to be forgotten", func() bool { return woken() > 0 })
+	if got := n.all(); got != "map[a.example.com:203.0.113.7]" {
+		t.Error("the name of the second app leads nowhere:", got)
+	}
+}
+
+// Something broke off in the middle, so a record may be there although the app did not get the name.
+func TestAFailedNameIsForgotten(t *testing.T) {
+	w := newWeb(t)
+	var forgotten atomic.Int32
+	n := &fakeNamer{at: map[string]string{}, fail: core.Unavailable("company_away", core.T("away", "yok")), leaving: func() { forgotten.Add(1) }}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := w.addApp(nil, nil, nil)
+	if _, code, _ := w.call("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"a.example.com","via":"record"}`); code != "company_away" {
+		t.Error(code)
+	}
+	w.until("what may be there to be removed", func() bool { return forgotten.Load() == 1 })
 }
 
 // Every account decides for itself who may use its domains, and a name belongs to the longest domain.

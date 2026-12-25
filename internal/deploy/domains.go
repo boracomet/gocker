@@ -132,13 +132,21 @@ func (s *Service) attach(ctx context.Context, p *core.Principal, app core.App, w
 	if err := s.mayLead(p, want.Via, want.Host); err != nil {
 		return core.Domain{}, err
 	}
-	return s.give(ctx, p, app, want, replace)
+	admin := p.Can(core.CapSettings)
+	d, err := s.give(ctx, p, app, want, replace && admin)
+	if !admin && errors.Is(err, errLeadsAway) {
+		err = errLeadsElsewhere.With(err)
+	}
+	return d, err
 }
 
 func (s *Service) give(ctx context.Context, p *core.Principal, app core.App, want core.Domain, replace bool) (core.Domain, error) {
 	d, err := s.newDomain(ctx, app, want)
 	if err == nil && d.Via != "" {
 		if err = s.lead(ctx, app, d, replace); err != nil {
+			if !errors.Is(err, errLeadsAway) { // it broke off, so something may be there
+				defer s.leadNoLonger([]core.Domain{d})
+			}
 			err = errors.Join(err, s.st.DeleteDomain(context.WithoutCancel(ctx), app.ID, d.ID))
 		}
 	}
