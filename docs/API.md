@@ -55,7 +55,7 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `POST /me/passkeys` *confirm* | `{ticket, passkey: Proof}` → `{item, recoveryCodes: [string]}`; codes only with the first second step. 409 `passkey_known` |
 | `DELETE /me/passkeys/:id` *confirm* | → `{}`; 409 `last_way` for the only second step |
 | `POST /me/2fa/recovery` *confirm* | → `{recoveryCodes: [string]}` |
-| `GET /me/oidc` | → `{name, connected: bool, email, createdAt, lastUsedAt}`; `name` is `""` when the panel has no sign-in provider |
+| `GET /me/oidc` | → `{name, connected: bool, email, createdAt, lastUsedAt, onlyWay: bool}`; `onlyWay` when it cannot be disconnected; `name` is `""` when the panel has no sign-in provider |
 | `POST /me/oidc/start` *confirm*, `POST /me/oidc` | connect the own account: as `/auth/oidc/start` and `/auth/oidc/finish`, but while signed in; `state` then starts with `link.`. 409 `other_identity`, `identity_taken` |
 | `DELETE /me/oidc` *confirm* | → `{}`; 409 `no_password` when it is the only way in |
 | `POST /me/oidc/confirm/start`, `POST /me/oidc/confirm` | how somebody without a password (`hasPassword: false`) confirms a sensitive step: as `/auth/oidc/start` and `/auth/oidc/finish`, with a `state` that starts with `sure.`. 409 `has_password`, 400 `other_identity` |

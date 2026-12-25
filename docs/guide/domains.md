@@ -77,6 +77,8 @@ Under **Settings → Panel → Who gives out the certificates** you can enter th
 
 > A server that receives its visitors itself signs up there on its own. Many authorities accept an account key only once and refuse it, so such a server goes on with Let's Encrypt when that happens. If you entered a root certificate, it always does. Let's Encrypt puts every name it gives a certificate for on a public list.
 
+The backup of the panel holds the certificates you added yourself, but not the account at the authority. When you move the panel to another machine, Gocker signs up again. If the authority took your account key only once, make a new one there and enter it in the settings.
+
 ## Decide who can open an app
 
 Under **Who can open it** you choose between everybody, people who know a password, people with an account of your company, and certain addresses. Your code does not change.

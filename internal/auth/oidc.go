@@ -475,11 +475,17 @@ func (s *Service) getLink(c *gin.Context) {
 		Email      string `json:"email"`
 		CreatedAt  int64  `json:"createdAt"`
 		LastUsedAt int64  `json:"lastUsedAt"`
+		OnlyWay    bool   `json:"onlyWay"` // it cannot be taken away
 	}{Name: p.title(), Connected: true}
 	err = s.store.DB.QueryRowContext(ctx, `SELECT email, created_at, last_used_at FROM user_identities WHERE user_id = ? AND issuer = ?`, httpx.User(c).UserID, p.Issuer).
 		Scan(&out.Email, &out.CreatedAt, &out.LastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		out.Connected, err = false, nil
+	}
+	if err == nil && out.Connected {
+		var who person
+		who, err = personByID(ctx, s.store.DB, httpx.User(c).UserID)
+		out.OnlyWay = err == nil && who.onlyThere(p)
 	}
 	if err != nil {
 		httpx.Fail(c, err)

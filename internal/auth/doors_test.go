@@ -110,6 +110,9 @@ func TestLinkWithoutPassword(t *testing.T) {
 			t.Error("a mail speaks of a password that does not exist")
 		}
 	}
+	if v.want(200, "", "GET", "/me/oidc", nil).body["onlyWay"] != true {
+		t.Error("the page offers to take away the only way in")
+	}
 	v.want(409, "no_password", "DELETE", "/me/oidc", nil)
 	if e.scan(`SELECT count(*) FROM user_identities`) != 1 {
 		t.Error("the only way in is gone")
