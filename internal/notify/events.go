@@ -25,15 +25,15 @@ var offered = []struct {
 	{core.EventAlertFiring, core.T("A warning started", "Bir uyarı başladı")},
 	{core.EventAlertResolved, core.T("A warning ended", "Bir uyarı sona erdi")},
 	{core.EventSignIn, core.T("Sign-in from a new device or address", "Yeni bir cihazdan ya da adresten giriş")},
-	{core.EventSiteDown, core.T("A checked site cannot be reached", "Kontrol edilen bir site açılmıyor")},
-	{core.EventSiteUp, core.T("A checked site works again", "Kontrol edilen bir site yeniden çalışıyor")},
-	{core.EventTaskFailed, core.T("A scheduled task failed", "Zamanlanmış bir görev başarısız oldu")},
+	{core.EventSiteDown, core.T("A checked site cannot be reached, or the Cloudflare tunnel is down", "Kontrol edilen bir site açılmıyor ya da Cloudflare tüneli kapalı")},
+	{core.EventSiteUp, core.T("A checked site or the Cloudflare tunnel works again", "Kontrol edilen bir site ya da Cloudflare tüneli yeniden çalışıyor")},
+	{core.EventTaskFailed, core.T("A scheduled task failed, or logs cannot be sent", "Zamanlanmış bir görev başarısız oldu ya da günlükler gönderilemiyor")},
 	{core.EventServerDown, core.T("A server cannot be reached", "Bir sunucuya ulaşılamıyor")},
 	{core.EventServerUp, core.T("A server can be reached again", "Bir sunucu yeniden erişilebilir")},
 	{core.EventUpdate, core.T("A new version of Gocker is out or was installed", "Gocker'ın yeni bir sürümü çıktı ya da kuruldu")},
 	{core.EventBackupFailed, core.T("A backup failed", "Bir yedekleme başarısız oldu")},
 	{core.EventCertificate, core.T("A certificate could not be renewed or ends soon", "Bir sertifika yenilenemedi ya da süresi yakında doluyor")},
-	{core.EventAttack, core.T("An app may be under attack", "Bir uygulama saldırı altında olabilir")},
+	{core.EventAttack, core.T("An app may be under attack, or the firewall does not work", "Bir uygulama saldırı altında olabilir ya da güvenlik duvarı çalışmıyor")},
 	{core.EventScanFound, core.T("A serious problem was found in an app's code", "Bir uygulamanın kodunda ciddi bir sorun bulundu")},
 }
 
@@ -93,7 +93,9 @@ func (s *Service) link(path string) string {
 	return base + "/#" + path
 }
 
+var openPanel = core.T("Open Gocker", "Gocker'ı aç")
+
 func (s *Service) asMail(e core.Event, to, locale string) core.Mail {
 	return core.Mail{To: to, Locale: locale, Subject: e.Title, Heading: e.Title, Body: e.Body,
-		Button: core.T("Open Gocker", "Gocker'ı aç"), Link: s.link(e.Link)}
+		Button: openPanel, Link: s.link(e.Link)}
 }

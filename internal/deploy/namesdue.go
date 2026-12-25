@@ -18,9 +18,12 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+// dueAgain keeps a name that is noted while its record is being changed: that change came too early.
+const dueAgain = `ON CONFLICT (host) DO UPDATE SET turn=names_due.turn+1`
+
 // due notes the names of an app whose records Gocker makes.
 func (s *Service) due(ctx context.Context, db execer, appID string) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO names_due (host) SELECT host FROM domains WHERE app_id=? AND via=? ON CONFLICT DO NOTHING`, appID, core.ViaRecord)
+	_, err := db.ExecContext(ctx, `INSERT INTO names_due (host) SELECT host FROM domains WHERE app_id=? AND via=? `+dueAgain, appID, core.ViaRecord)
 	return err
 }
 
@@ -38,33 +41,49 @@ func (s *Service) leadDue() {
 	if len(hosts) == 0 {
 		return
 	}
-	names, err := s.st.Domains(s.base, "")
-	if err != nil {
-		return
-	}
 	for _, host := range hosts {
-		err = nil
-		ctx, cancel := context.WithTimeout(s.base, time.Minute)
-		i := slices.IndexFunc(names, func(d core.Domain) bool { return d.Host == host })
-		if i >= 0 {
-			err = s.leadOne(ctx, names[i])
-		} else if !s.panelName(host) {
-			err = s.o.Names.Forget(ctx, host)
-		}
-		cancel()
+		err := s.settleName(host)
 		if s.base.Err() != nil {
 			return
 		}
 		if err != nil {
 			slog.Warn("a DNS record could not be changed, trying again later", "host", host, "err", err)
-			if i < 0 || !isCode(err, "record_exists") { // that one a person has changed, and only a person may change it back
-				continue
-			}
-		}
-		if _, err := s.st.DB.ExecContext(s.base, `DELETE FROM names_due WHERE host=?`, host); err != nil {
-			slog.Warn("note about a DNS record not removed", "host", host, "err", err)
 		}
 	}
+}
+
+// settleName leads one of them to its app, or removes its record when no app has it any more.
+func (s *Service) settleName(host string) error {
+	ctx, cancel := context.WithTimeout(s.base, time.Minute)
+	defer cancel()
+	var turn int64
+	if err := s.st.DB.QueryRowContext(ctx, `SELECT turn FROM names_due WHERE host=?`, host).Scan(&turn); err != nil {
+		return err
+	}
+	d, used, err := s.user(ctx, host)
+	if err == nil && !used && !s.panelName(host) {
+		if err = s.o.Names.Forget(ctx, host); err == nil {
+			d, used, err = s.user(ctx, host) // an app that got it meanwhile needs the record
+		}
+	}
+	if err == nil && used {
+		err = s.leadOne(ctx, d)
+	}
+	if err != nil && !isCode(err, "record_exists") { // that one a person has changed, and only a person may change it back
+		return err
+	}
+	_, err = s.st.DB.ExecContext(ctx, `DELETE FROM names_due WHERE host=? AND turn=?`, host, turn)
+	return err
+}
+
+// user is the name as an app has it.
+func (s *Service) user(ctx context.Context, host string) (d core.Domain, used bool, err error) {
+	names, err := s.st.Domains(ctx, "")
+	i := slices.IndexFunc(names, func(d core.Domain) bool { return d.Host == host })
+	if i < 0 {
+		return d, false, err
+	}
+	return names[i], true, err
 }
 
 func (s *Service) leadOne(ctx context.Context, d core.Domain) error {

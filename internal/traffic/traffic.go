@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -282,6 +281,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.flush(ctx)
 		if s.now().Sub(cleaned) >= time.Hour {
 			cleaned = s.now()
+			s.forget(ctx)
 			for _, q := range []string{`DELETE FROM traffic WHERE at < ?`, `DELETE FROM traffic_versions WHERE at < ?`} {
 				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
 					slog.Warn("old visits not removed", "err", err)
@@ -293,27 +293,83 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) flush(ctx context.Context) {
 	s.mu.Lock()
-	waiting, versions := map[string]map[int64]*sum{}, map[string]map[int64]*sum{}
+	waiting, versions, owner := map[string]map[int64]*sum{}, map[string]map[int64]*sum{}, map[string]string{}
 	for id, l := range s.apps {
 		if len(l.waiting) > 0 {
 			waiting[id], l.waiting = l.waiting, map[int64]*sum{}
 		}
-		maps.Copy(versions, l.versions)
+		for v, slots := range l.versions {
+			versions[v], owner[v] = slots, id
+		}
 		clear(l.versions)
 	}
 	s.mu.Unlock()
-	s.saveAll(ctx, "traffic", "app_id", waiting)
-	s.saveAll(ctx, "traffic_versions", "deployment_id", versions)
+	waiting = s.saveAll(ctx, "traffic", "app_id", waiting)
+	versions = s.saveAll(ctx, "traffic_versions", "deployment_id", versions)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, slots := range waiting {
+		if l := s.apps[id]; l != nil {
+			putBack(l.waiting, slots)
+		}
+	}
+	for id, slots := range versions {
+		if l := s.apps[owner[id]]; l != nil {
+			if l.versions[id] == nil {
+				l.versions[id] = map[int64]*sum{}
+			}
+			putBack(l.versions[id], slots)
+		}
+	}
 }
 
-func (s *Service) saveAll(ctx context.Context, table, key string, waiting map[string]map[int64]*sum) {
+func putBack(into, slots map[int64]*sum) {
+	for at, v := range slots {
+		if into[at] == nil {
+			into[at] = &sum{}
+		}
+		into[at].merge(*v)
+	}
+}
+
+// forget drops the counters of apps that were deleted.
+func (s *Service) forget(ctx context.Context) {
+	s.mu.Lock()
+	gone := map[string]bool{}
+	for id := range s.apps {
+		gone[id] = true
+	}
+	s.mu.Unlock()
+	apps, err := s.st.Apps(ctx)
+	if err != nil {
+		return
+	}
+	for _, a := range apps {
+		delete(gone, a.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range gone {
+		delete(s.apps, id)
+	}
+}
+
+// saveAll returns what could not be written now, so that it is tried again.
+func (s *Service) saveAll(ctx context.Context, table, key string, waiting map[string]map[int64]*sum) map[string]map[int64]*sum {
+	var trouble error
 	for id, slots := range waiting {
 		for at, v := range slots {
 			if err := s.save(ctx, table, key, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
-				slog.Warn("visits not saved", key, id, "err", err)
+				trouble = err
+				continue
 			}
+			delete(slots, at)
 		}
 	}
+	if trouble != nil && ctx.Err() == nil {
+		slog.Warn("visits not saved, trying again in a minute", "err", trouble)
+	}
+	return waiting
 }
 
 // save adds to what a table has for these five minutes. table and key are names from this file.

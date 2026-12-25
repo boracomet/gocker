@@ -169,3 +169,19 @@ func TestWhatAnInterruptedVersionSays(t *testing.T) {
 		}
 	}
 }
+
+// Two requests of one app can both be waiting in the database when Gocker is killed between two steps.
+func TestOnlyTheNewestRequestComesBack(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	old := b.cutShort(app, core.TriggerPush, core.DeployQueued, nil) // it waited for its second try
+	b.onceMore(bg, old)
+	next := b.cutShort(app, core.TriggerPush, core.DeployQueued, func(d *core.Deployment) { d.StartedAt = 0 })
+	b.again()
+	if d := b.wait(next.ID); d.Status != core.DeployLive {
+		t.Errorf("%+v", d)
+	}
+	if d := b.wait(old.ID); d.Status != core.DeploySuperseded && d.Status != core.DeployReplaced {
+		t.Errorf("%+v", d)
+	}
+}

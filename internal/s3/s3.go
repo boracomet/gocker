@@ -60,6 +60,8 @@ type Object struct {
 
 const (
 	attempts = 4
+	stubborn = 11     // attempts for a piece of a large file, about six minutes: a line that comes back must not cost all of it
+	longest  = 32     // of the first pause, so a minute
 	maxParts = 10_000 // of the protocol
 	maxReply = 8 << 20
 )
@@ -110,17 +112,21 @@ func (b *Bucket) send(ctx context.Context, method, key string, q url.Values, hea
 	if err != nil {
 		return nil, err
 	}
+	most := attempts
+	if q.Has("partNumber") {
+		most = stubborn
+	}
 	pause := b.Pause
 	if pause == 0 {
 		pause = 2 * time.Second
 	}
 	for try := 1; ; try++ {
 		res, err := b.once(ctx, method, u, header, size, body)
-		if err == nil || try == attempts || ctx.Err() != nil || !worthAnother(err) {
+		if err == nil || try == most || ctx.Err() != nil || !worthAnother(err) {
 			return res, err
 		}
 		select {
-		case <-time.After(pause << (try - 1)):
+		case <-time.After(min(pause<<(try-1), longest*pause)):
 		case <-ctx.Done():
 			return nil, err
 		}
@@ -233,6 +239,7 @@ func (b *Bucket) put(ctx context.Context, key string, size, piece int64, part fu
 	for size > piece*(maxParts-1) {
 		piece *= 2
 	}
+	b.Tidy(ctx, key)
 	var begun struct{ UploadId string }
 	if _, err := b.ask(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, []byte{}, &begun); err != nil {
 		return err
@@ -273,6 +280,23 @@ func (b *Bucket) put(ctx context.Context, key string, size, piece int64, part fu
 	}
 	_, err = b.ask(ctx, http.MethodPost, key, url.Values{"uploadId": {begun.UploadId}}, raw, nil)
 	return err
+}
+
+// Tidy gives up uploads of the same file that an earlier program began and never ended. Their pieces cost money. A storage
+// that does not want to list them is no reason not to send the file.
+func (b *Bucket) Tidy(ctx context.Context, key string) {
+	var open struct {
+		XMLName xml.Name `xml:"ListMultipartUploadsResult"`
+		Upload  []struct{ Key, UploadId string }
+	}
+	if _, err := b.ask(ctx, http.MethodGet, "", url.Values{"uploads": {""}, "prefix": {key}}, nil, &open); err != nil {
+		return
+	}
+	for _, u := range open.Upload {
+		if u.Key == key {
+			_, _ = b.ask(ctx, http.MethodDelete, key, url.Values{"uploadId": {u.UploadId}}, nil, nil)
+		}
+	}
 }
 
 func drain(res *http.Response) error {

@@ -209,6 +209,57 @@ func TestNamesFollowLater(t *testing.T) {
 	}
 }
 
+// slowNamer does something else in the middle of a change.
+type slowNamer struct {
+	*fakeNamer
+	meanwhile func()
+}
+
+func (n *slowNamer) during() {
+	if do := n.meanwhile; do != nil {
+		n.meanwhile = nil
+		do()
+	}
+}
+func (n *slowNamer) Lead(ctx context.Context, host string, ips []string, replace bool) error {
+	n.during()
+	return n.fakeNamer.Lead(ctx, host, ips, replace)
+}
+func (n *slowNamer) Forget(ctx context.Context, host string) error {
+	n.during()
+	return n.fakeNamer.Forget(ctx, host)
+}
+
+// A name can be deleted or given to another app in the very moment its record is being changed.
+func TestNamesChangeWhileTheirRecordsDo(t *testing.T) {
+	b := newBench(t)
+	n := &slowNamer{fakeNamer: &fakeNamer{at: map[string]string{}}}
+	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := b.addApp(nil, nil, nil)
+	name := core.Domain{ID: "dom_a", AppID: app.ID, Host: "a.example.com", Via: core.ViaRecord, Status: domainActive}
+	b.must(b.st.AddDomain(bg, name))
+	b.must(b.due(bg, b.st.DB, app.ID))
+	n.meanwhile = func() {
+		b.must(b.st.DeleteDomain(bg, app.ID, name.ID))
+		b.leadNoLonger([]core.Domain{name})
+	}
+	b.leadDue()
+	b.until("the record of the deleted name to go", func() bool { return n.all() == "map[]" })
+	b.wg.Wait()
+
+	b.leading.Lock() // so that only the look below does it
+	b.leadNoLonger([]core.Domain{name})
+	n.meanwhile = func() {
+		b.must(b.st.AddDomain(bg, name))
+		b.must(n.fakeNamer.Lead(bg, name.Host, []string{"203.0.113.7"}, false))
+	}
+	b.leading.Unlock()
+	b.wg.Wait()
+	if got := n.all(); got != "map[a.example.com:203.0.113.7]" {
+		t.Error("the new app lost its record:", got)
+	}
+}
+
 func TestNameWithoutLockIsLookedUpAgain(t *testing.T) {
 	b := newBench(t)
 	app := b.addApp(nil, nil, nil)

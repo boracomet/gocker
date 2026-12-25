@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -27,7 +28,12 @@ func (s *Service) runBackup(ctx context.Context, r *record, app core.App, patien
 		if notBack != nil && err != nil {
 			err = explain(err, textNotBack)
 		} else if notBack != nil {
-			r.Note = textNotBack
+			r.Note = join(r.Note, textNotBack)
+		}
+	}
+	if notBack == nil && r.CreatedBy == "" && hasCode(err, errNothingStored.Code) {
+		if _, had := s.newest(ctx, app.ID); !had { // nothing to copy yet is no reason to wake anybody
+			return errors.Join(err, s.forget(context.WithoutCancel(ctx), r.ID))
 		}
 	}
 	err = s.finish(ctx, r, err)
@@ -38,9 +44,18 @@ func (s *Service) runBackup(ctx context.Context, r *record, app core.App, patien
 		s.tellFailed(bg, r.Kind, app, messageOf(err), notBack != nil)
 	case notBack != nil:
 		s.tellNotBack(bg, app)
+	case r.Note.EN == textFilesInstead.EN && r.CreatedBy == "" && !s.saidBefore(bg, *r):
+		s.notify(bg, core.Event{Severity: core.SeverityWarning, AppID: app.ID, Body: r.Note,
+			Title: core.Tf("%s has to stop for its backup", "%s yedeklenirken durmak zorunda kalıyor", app.Name)})
 	}
 	logIf("old entries not removed", s.tidy(bg, r.Kind, r.AppID), "kind", r.Kind, "app", r.AppID)
 	return err
+}
+
+// saidBefore tells whether the daily backup before this one had the same note.
+func (s *Service) saidBefore(ctx context.Context, r record) bool {
+	all, err := s.records(ctx, `WHERE kind=? AND app_id=? AND id<>? AND status='done' AND created_by='' ORDER BY rowid DESC LIMIT 1`, r.Kind, r.AppID, r.ID)
+	return err == nil && len(all) == 1 && strings.HasPrefix(all[0].Note.EN, r.Note.EN)
 }
 
 // finish writes down how a backup ended. It returns err, or why a good backup cannot be kept.

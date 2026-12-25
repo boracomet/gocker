@@ -446,3 +446,33 @@ func TestCertificateProblemsAreExplained(t *testing.T) {
 		}
 	}
 }
+
+// A panel that starts again and again must not use up what the authority allows.
+func TestTheAuthorityIsLeftAloneAfterARestart(t *testing.T) {
+	b := newBench(t, "a.example.com", "b.example.com")
+	b.fail = failure(5, "connection")
+	b.after(t, 0)
+	next := newBench(t, "a.example.com", "b.example.com")
+	next.files, next.pauses = b.files, b.files.pauses()
+	if n := next.after(t, time.Minute); n != 0 {
+		t.Fatalf("%d tries right after the restart", n)
+	}
+	if _, err := next.obtain(t.Context(), "a.example.com"); !errors.Is(err, errNotReached) {
+		t.Errorf("the owner has to read what to repair: %v", err)
+	}
+	if l := next.list(); l[0].Error.TR != errNotReached.Message.TR {
+		t.Errorf("%+v", l)
+	}
+	if n := next.after(t, forgivenIn*perTry); n != 2 {
+		t.Errorf("%d tries when the authority has forgiven enough", n)
+	}
+
+	wrong := newBench(t, "a.example.com")
+	wrong.fail = failure(2, "connection")
+	wrong.pauses["a.example.com"] = pause{Asked: wrong.clock.AddDate(9, 0, 0)}
+	wrong.after(t, 0)
+	wrong.retry("a.example.com")
+	if n := wrong.after(t, time.Hour); n != 1 {
+		t.Errorf("%d tries: a wait from a clock that was wrong still counts", n)
+	}
+}

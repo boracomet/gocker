@@ -228,7 +228,7 @@ func (s *Service) checkLimits(a core.App) error {
 			"Sınırlar yalnızca konteynerde çalışan uygulamalarda geçerlidir. Bellek ve işlemci için 0 yazın ya da bu uygulamayı Docker ile çalıştırın."))
 	}
 	total, cores := int(s.memTotal>>20), runtime.NumCPU()
-	if a.ServerID != "" {
+	if a.ServerID != "" && (a.MemoryMB != 0 || a.CPUMilli != 0) {
 		total, cores = 0, 1024 // when it does not answer: its engine lowers what is too much
 		ctx, cancel := context.WithTimeout(s.base, 5*time.Second)
 		defer cancel()

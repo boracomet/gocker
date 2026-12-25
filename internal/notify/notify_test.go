@@ -72,6 +72,13 @@ func newInbox(t *testing.T) *inbox {
 	return in
 }
 
+// newPlainInbox answers without TLS on this machine and writes into in.
+func newPlainInbox(t *testing.T, in *inbox) string {
+	plain := httptest.NewServer(in.Config.Handler)
+	t.Cleanup(plain.Close)
+	return plain.URL
+}
+
 func (in *inbox) got() []hit {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -155,7 +162,7 @@ func TestPublicAddr(t *testing.T) {
 func TestInsideAddressesAreRefused(t *testing.T) {
 	s, _ := newService(t)
 	in := newInbox(t)
-	if err := s.post(context.Background(), in.URL+"/secret", []byte("{}"), ""); err == nil || explain(err).EN != explain(errBlocked).EN {
+	if err := s.post(context.Background(), config{}, in.URL+"/secret", []byte("{}")); err == nil || explain(err).EN != explain(errBlocked).EN {
 		t.Fatalf("got %v", err)
 	}
 	for _, c := range []struct{ kind, url string }{
@@ -163,7 +170,7 @@ func TestInsideAddressesAreRefused(t *testing.T) {
 		{kindWebhook, "https://[::1]/x"}, {kindWebhook, "https://169.254.169.254/latest"}, {kindWebhook, "https://u:p@example.com/"},
 		{kindSlack, "https://evil.example.com/services/x"}, {kindDiscord, "https://discord.com.evil.net/api/webhooks/1"},
 	} {
-		if s.checkURL(c.kind, c.url) == nil {
+		if s.checkURL(c.kind, config{URL: c.url}) == nil {
 			t.Errorf("%s %s was accepted", c.kind, c.url)
 		}
 	}

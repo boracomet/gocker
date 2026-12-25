@@ -43,7 +43,7 @@ func TestNewer(t *testing.T) {
 type github struct {
 	*httptest.Server
 	tag, program, sum, token string
-	asked, unchanged         int
+	asked, unchanged, loads  int
 }
 
 func newGitHub(t *testing.T, tag, program, token string) *github {
@@ -68,6 +68,7 @@ func newGitHub(t *testing.T, tag, program, token string) *github {
 		case "/program":
 			http.Redirect(w, r, "/storage", http.StatusFound)
 		case "/storage":
+			g.loads++
 			_, _ = io.WriteString(w, g.program)
 		case "/sums":
 			_, _ = io.WriteString(w, strings.Repeat("0", 64)+"  another\n"+g.sum+"  "+programName()+"\n")
@@ -234,7 +235,7 @@ func TestVersionThatDoesNotComeUp(t *testing.T) {
 				w.t.Error(err)
 			}
 		},
-		"it is gone without a word": func(w *world) { w.begin("two"); w.begin("two") },
+		"it is gone without a word": func(w *world) { w.begin("two"); w.begin("two"); w.begin("two") },
 		"it cannot even be started": nil,
 	} {
 		t.Run(how, func(t *testing.T) {
@@ -252,6 +253,64 @@ func TestVersionThatDoesNotComeUp(t *testing.T) {
 				t.Error(g.st)
 			}
 		})
+	}
+}
+
+// A power cut right after the restart says nothing about the new version.
+func TestPowerCutDuringTheFirstStart(t *testing.T) {
+	w := newWorld(t)
+	w.handOver("one", "two")
+	w.begin("two")
+	g := w.begin("two")
+	w.has(w.exe, "two")
+	if !g.Fresh() || w.starts != 1 {
+		t.Fatal(g.st, w.starts)
+	}
+	if err := g.confirm(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateThatIsPutOffForLong(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the new program is a shell script")
+	}
+	w := newWorld(t)
+	st, err := store.Open(w.source, w.box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	g := newGitHub(t, "v1.1.0", fmt.Sprintf("#!/bin/sh\necho gocker v1.1.0 test/test schema %d\n", store.Steps()), "")
+	told, noRoom := &notes{}, errors.New("no room")
+	s := New(Options{Store: st, Audit: st, Notify: told, Version: "v1.0.0", Guard: w.begin("v1.0.0"), API: g.URL,
+		Backup: func(context.Context, io.Writer) error { return noRoom }, Restart: func(*Next) {}})
+	if err := s.check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	busy := core.T("Somebody works in a terminal.", "Biri terminalde çalışıyor.")
+	s.late(t.Context(), busy)
+	s.late(t.Context(), busy)
+	if len(told.events) != 0 {
+		t.Fatal("told at once", told.events)
+	}
+	if err := st.SetSetting(t.Context(), settingWait, delay{Tag: "v1.1.0", Since: time.Now().Add(-25 * time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	s.late(t.Context(), busy)
+	s.late(t.Context(), busy)
+	if len(told.events) != 1 || told.events[0].Body.EN != busy.EN {
+		t.Error(told.events)
+	}
+
+	// Without room for the copy the program is downloaded once, not at every attempt.
+	for range 2 {
+		if err := s.install(t.Context(), nil); !errors.Is(err, errNotKept) {
+			t.Fatal(err)
+		}
+	}
+	if g.loads != 1 {
+		t.Errorf("downloaded %d times", g.loads)
 	}
 }
 

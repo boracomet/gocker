@@ -88,7 +88,7 @@ func (s *Service) leadNoLonger(gone []core.Domain) {
 		if d.Via == "" {
 			continue
 		}
-		if _, err := s.st.DB.ExecContext(s.base, `INSERT INTO names_due (host) VALUES (?) ON CONFLICT DO NOTHING`, d.Host); err != nil {
+		if _, err := s.st.DB.ExecContext(s.base, `INSERT INTO names_due (host) VALUES (?) `+dueAgain, d.Host); err != nil {
 			slog.Warn("a DNS record stays although its app is gone", "host", d.Host, "err", err)
 		}
 	}

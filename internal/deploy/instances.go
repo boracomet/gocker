@@ -93,6 +93,10 @@ var textNotStarted = core.T(
 
 // Restart implements core.Deployer. A stopped app is started.
 func (s *Service) Restart(ctx context.Context, appID string) error {
+	ctx, err := s.fetch(ctx, appID)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
 		if s.held(app.ID) {
 			return errHeld
@@ -119,6 +123,10 @@ func (s *Service) Restart(ctx context.Context, appID string) error {
 
 // Start implements core.Deployer.
 func (s *Service) Start(ctx context.Context, appID string) error {
+	ctx, err := s.fetch(ctx, appID)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
 		if s.held(app.ID) {
 			return errHeld
@@ -356,9 +364,6 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 		if eerr != nil {
 			return inst, eerr
 		}
-		if err := s.fetch(ctx, drv, app, cur.Artifact); err != nil {
-			return inst, err
-		}
 		if inst, err = s.launch(ctx, drv, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}); err != nil {
 			return inst, err
 		}
@@ -367,20 +372,36 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 	return inst, nil
 }
 
-// fetch downloads the image of an app again when somebody cleaned it away. That may take far longer than a start.
-func (s *Service) fetch(ctx context.Context, drv core.Driver, app core.App, image string) error {
+// fetch downloads the image of the live version again when somebody cleaned it away. That may take far longer than a
+// start, so it comes before the time for that begins to run, and before anything is stopped.
+func (s *Service) fetch(ctx context.Context, appID string) (context.Context, error) {
+	app, err := s.st.App(ctx, appID)
+	if err != nil || app.CurrentID == "" || app.HasCode() || app.Driver != core.DriverDocker {
+		return ctx, err
+	}
+	cur, err := s.st.Deployment(ctx, app.CurrentID)
+	if err != nil {
+		return ctx, err
+	}
+	drv := s.o.Drivers.Get(app.Place())
 	m, ok := drv.(mover)
-	if !ok || app.HasCode() || app.Driver != core.DriverDocker {
-		return nil
+	if !ok {
+		return ctx, nil
 	}
-	if has, err := m.HasImage(ctx, image); err != nil || has {
-		return nil // starting it says what is wrong
+	ask, stop := context.WithTimeout(ctx, s.tm.ask)
+	defer stop()
+	if inst, err := s.find(ask, drv, cur.InstanceID); err != nil || inst != nil {
+		return ctx, nil // it needs no image, or starting it says what is wrong
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.tm.build)
+	if has, err := m.HasImage(ask, cur.Artifact); err != nil || has {
+		return ctx, nil
+	}
+	ctx = context.WithoutCancel(ctx) // the app starts even when the browser goes away meanwhile
+	pull, cancel := context.WithTimeout(ctx, s.tm.build)
 	defer cancel()
 	defer context.AfterFunc(s.base, cancel)()
-	_, err := drv.Pull(ctx, image, io.Discard)
-	return err
+	_, err = drv.Pull(pull, cur.Artifact, io.Discard)
+	return ctx, err
 }
 
 // The containers of a compose app are changed in place and do not say which version they are from. When Gocker ends in
@@ -553,7 +574,7 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	}
 	slices.Sort(later)
 	later = slices.Compact(later)
-	if _, err := s.st.DB.ExecContext(ctx, `UPDATE left_behind SET driver=? WHERE app_id=?`, app.Driver, app.ID); err != nil {
+	if _, err := s.st.DB.ExecContext(ctx, `UPDATE left_behind SET driver=?, drop_data=0 WHERE app_id=?`, app.Driver, app.ID); err != nil {
 		return nil, err
 	}
 	s.noteGone(ctx, app, later, withData) // first: nobody could tell any more afterwards

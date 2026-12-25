@@ -115,6 +115,11 @@ func (s *Service) findPublic(ctx context.Context, git *gitHost, a address) (core
 			return core.Repo{}, err
 		}
 	}
+	if l.Default == "" && len(l.Branches) > 0 && a.Provider == providerGitHub {
+		if g, err := s.gh.repo(ctx, "", a.FullName); err == nil { // else the likeliest one is taken
+			l.Default = g.DefaultBranch
+		}
+	}
 	b, err := mainBranch(l)
 	return core.Repo{Provider: a.Provider, FullName: a.FullName, CloneURL: a.URL, DefaultBranch: b}, err
 }

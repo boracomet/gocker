@@ -72,10 +72,7 @@ func writeJSON(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(name+".tmp", raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(name+".tmp", name)
+	return replaceFile(name, raw)
 }
 
 // TakeOverNow asks the Gocker of a data folder to become the panel. It returns false when it does not stand by.

@@ -218,7 +218,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	stopHold := context.AfterFunc(ctx, process.HoldRestarts) // the system may stop the apps at the same moment
 	defer stopHold()
 	var signIns *registry.Service // needs the driver, and the driver needs it
-	docker := gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir, Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) }})
+	docker := gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir, Store: st, Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) }})
 	signIns = registry.New(registry.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Try: docker.TryLogin})
 	drivers := core.NewDrivers(map[string]core.Driver{
 		core.DriverDocker:  docker,
@@ -256,7 +256,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	var shares *share.Service
 	private := func() string { name, _ := tun.PrivateName(); return name }
 	names := cloudflare.New(cloudflare.Options{
-		Store: st, Audit: st, Confirm: auth.RequireConfirm(), Changed: func() { apps.TunnelsChanged() }, API: os.Getenv("GOCKER_CLOUDFLARE_API"),
+		Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Changed: func() { apps.TunnelsChanged() }, API: os.Getenv("GOCKER_CLOUDFLARE_API"),
 		Keep: func(ctx context.Context, name, token string, connected func(bool)) error {
 			return shares.Keep(ctx, name, token, connected)
 		},
@@ -298,7 +298,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	jobs = tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
 	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
 	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Session: auth.SessionOnly, Still: people.Still, DataDir: cfg.DataDir})
-	forward := drain.New(drain.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
+	forward := drain.New(drain.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
 	copies := backup.New(backup.Options{
 		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(),

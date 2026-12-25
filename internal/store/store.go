@@ -248,9 +248,22 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
   secret_enc TEXT NOT NULL DEFAULT '', host_key TEXT NOT NULL DEFAULT '', -- how the server proves itself the first time, and how it is known since
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
 ) STRICT;
+ALTER TABLE app_tasks ADD COLUMN next_at INTEGER NOT NULL DEFAULT 0; -- when it was to run next, so that a restart does not swallow it
+CREATE TABLE messages ( -- the last things Gocker had to tell, also those nobody was told
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, event_enc TEXT NOT NULL,
+  channels INTEGER NOT NULL -- how many wanted to hear it
+) STRICT;
+CREATE TABLE message_waits ( -- channels that did not get a message yet, or never did
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  lost INTEGER NOT NULL DEFAULT 0, -- 1: given up
+  PRIMARY KEY (message_id, channel_id)
+) STRICT;
+DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its place
+ALTER TABLE remote_copies ADD COLUMN tried TEXT NOT NULL DEFAULT ''; -- how it went when the copy was last read from there, as JSON
 ALTER TABLE deployments ADD COLUMN again INTEGER NOT NULL DEFAULT 0; -- it was tried once more by itself
 CREATE TABLE names_due ( -- names whose DNS record still has to follow: to where the app is now, or away when nobody uses the name
-  host TEXT PRIMARY KEY
+  host TEXT PRIMARY KEY,
+  turn INTEGER NOT NULL DEFAULT 1 -- higher each time it is noted anew
 ) STRICT;
 ALTER TABLE left_behind ADD COLUMN driver TEXT NOT NULL DEFAULT 'docker'; -- what ran the app there, once the app itself is deleted
 ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the app was deleted with its data`

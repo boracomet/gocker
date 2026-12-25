@@ -31,6 +31,7 @@ const (
 type Options struct {
 	Store   *store.Store
 	Audit   core.Auditor
+	Notify  core.Notifier // may be nil
 	Confirm gin.HandlerFunc
 	// Follow hands on every line an app writes until ctx ends. deploy.Service.Follow is the real one.
 	Follow func(ctx context.Context, appID string, emit func(service, line string))
@@ -65,6 +66,8 @@ type timing struct {
 	collect    time.Duration // lines are sent together that come within this time
 	first, max time.Duration // pauses after a failure
 	look       time.Duration // how often we look for new apps
+	patience   time.Duration // how long a place may take nothing before people hear of it
+	refused    time.Duration // the pause for the activity list after every entry was refused
 }
 
 // Service implements httpx.Module.
@@ -80,7 +83,7 @@ type Service struct {
 
 func New(o Options) *Service {
 	return &Service{o: o, send: newSender().send, wake: make(chan struct{}, 1), queues: map[string]*queue{},
-		tm: timing{collect: 2 * time.Second, first: time.Second, max: time.Minute, look: 30 * time.Second, report: 15 * time.Second}}
+		tm: timing{collect: 2 * time.Second, first: time.Second, max: time.Minute, look: 30 * time.Second, report: 15 * time.Second, patience: 30 * time.Minute, refused: 10 * time.Minute}}
 }
 
 // queue holds the lines that wait for one target.
@@ -94,6 +97,10 @@ type queue struct {
 	lines   []line
 	state   State
 	failing int
+	since   time.Time // of the first failure in a row
+	told    bool
+
+	next time.Time // when the activity list is tried again; only report uses it
 }
 
 // State tells how the sending goes.
@@ -141,9 +148,39 @@ func (q *queue) giveBack(lines []line) {
 	q.lines = append(lines, q.lines...)
 }
 
-func (q *queue) note(n int, err error) {
+func isRefused(err error) bool {
 	var r refused
-	q.noteLost(n, err, errors.As(err, &r))
+	return errors.As(err, &r)
+}
+
+// note remembers how the sending of n lines went, and lets people know when a place took nothing for a long time.
+func (s *Service) note(ctx context.Context, q *queue, n int, err error, lost bool) {
+	q.noteLost(n, err, lost)
+	q.mu.Lock()
+	if err != nil && q.since.IsZero() {
+		q.since = time.Now()
+	}
+	tell := err == nil && q.told || err != nil && !q.told && time.Since(q.since) >= s.tm.patience
+	if q.told = err != nil && (q.told || tell); err == nil {
+		q.since = time.Time{}
+	}
+	q.mu.Unlock()
+	if !tell || s.o.Notify == nil {
+		return
+	}
+	s.mu.Lock()
+	t := q.t
+	s.mu.Unlock()
+	s.o.Store.SetTold(ctx, scope(t.ID), err != nil)
+	e := core.Event{Kind: core.EventTaskFailed, Severity: core.SeverityWarning, Link: "/settings/logs", Key: t.ID,
+		Title: core.Tf("%s takes no logs", "%s günlükleri almıyor", t.Name),
+		Body: core.T("Gocker has not been able to send logs there for half an hour. Lines of apps get lost if this goes on. Settings, Logs and numbers shows what the service answers.",
+			"Gocker yarım saattir oraya günlük gönderemiyor. Böyle sürerse uygulamaların satırları kaybolur. Hizmetin ne yanıt verdiği Ayarlar, Günlükler ve ölçümler sayfasında yazar.")}
+	if err == nil {
+		e.Severity, e.Body = core.SeverityInfo, core.Text{}
+		e.Title = core.Tf("%s takes logs again", "%s günlükleri yeniden alıyor", t.Name)
+	}
+	s.o.Notify.Notify(ctx, e)
 }
 
 func (q *queue) noteLost(n int, err error, lost bool) {
@@ -187,9 +224,8 @@ func (s *Service) run(ctx context.Context, q *queue, to target) {
 				q.giveBack(lines)
 				break
 			}
-			q.note(len(lines), err)
-			var r refused
-			if err == nil || errors.As(err, &r) {
+			s.note(ctx, q, len(lines), err, isRefused(err))
+			if err == nil || isRefused(err) {
 				pause = s.tm.first
 				continue
 			}
@@ -316,7 +352,7 @@ func (s *Service) arrange(ctx context.Context, targets []target) {
 			continue
 		}
 		qctx, cancel := context.WithCancel(ctx)
-		q := &queue{t: t, cancel: cancel, done: make(chan struct{}), more: make(chan struct{}, 1)}
+		q := &queue{t: t, cancel: cancel, done: make(chan struct{}), more: make(chan struct{}, 1), told: s.o.Store.Told(ctx, scope(t.ID))}
 		s.queues[t.ID] = q
 		go s.run(qctx, q, t)
 	}
@@ -509,6 +545,7 @@ func (s *Service) delete(c *gin.Context) {
 		return
 	}
 	s.again()
+	s.o.Store.SetTold(ctx, scope(id), false)
 	s.o.Audit.Record(ctx, httpx.User(c), "logs.target_delete", "settings", id, map[string]any{"name": name})
 	httpx.OK(c, nil)
 }

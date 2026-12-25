@@ -269,6 +269,9 @@ func TestSubmodulesFromGitHub(t *testing.T) {
 	}
 	madeUp := archive(t, file{name: "r/", kind: tar.TypeDir}, file{name: "r/.gitmodules", body: long})
 	private := map[string]bool{"acme/hidden": true, "acme/blog": true}
+	b.s.git = newGitHost(roundTrip(func(r *http.Request) (*http.Response, error) { // strangers may not read them
+		return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	}), false, nil)
 	var used []string
 	asked := 0
 	b.gh.set(func() {

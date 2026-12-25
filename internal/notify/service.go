@@ -1,4 +1,4 @@
-// Package notify tells people about things that happened: by mail, webhook, Slack, Discord or Telegram.
+// Package notify tells people about things that happened: by mail, in a chat, through a webhook or an on-call service.
 package notify
 
 import (
@@ -25,7 +25,7 @@ type Options struct {
 
 const (
 	queueSize    = 128
-	lineSize     = 32 // messages waiting for one channel
+	lineSize     = 200 // messages waiting for one channel
 	repeatWindow = time.Minute
 	testWindow   = 10 * time.Second
 	testsPerHour = 20 // for each person
@@ -51,29 +51,30 @@ type Service struct {
 	tests, channelTests *mail.Pace
 
 	mu      sync.Mutex
-	seen    map[string]time.Time // recently accepted events, to say each thing once
-	lines   map[string][]message // for each channel ID with work to do, oldest first; the first one is being sent
-	stopped bool                 // Run has ended
+	seen    map[string]time.Time     // recently accepted events, to say each thing once
+	lines   map[string][]message     // for each channel ID with work to do, oldest first; the first one is being sent
+	pokes   map[string]chan struct{} // for the same IDs: ends a long pause
+	stopped bool                     // Run has ended
 
 	// replaced by tests
-	now      func() time.Time
-	allow    func(netip.Addr) bool
-	delays   []time.Duration
-	telegram string
-	machine  string
+	now                           func() time.Time
+	allow                         func(netip.Addr) bool
+	delays                        []time.Duration
+	machine                       string
+	telegram, pagerduty, pushover string
 }
 
 // New returns a service; Run delivers what Notify queues.
 func New(o Options) *Service {
 	s := &Service{
 		store: o.Store, mail: o.Mail, audit: o.Audit, panelURL: o.PanelURL,
-		queue: make(chan message, queueSize), seen: map[string]time.Time{}, lines: map[string][]message{},
+		queue: make(chan message, queueSize), seen: map[string]time.Time{}, lines: map[string][]message{}, pokes: map[string]chan struct{}{},
 		tests: mail.NewPace(testsPerHour, time.Hour), channelTests: mail.NewPace(1, testWindow),
 		now: time.Now, allow: publicAddr,
-		delays:   []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second},
-		telegram: "https://api.telegram.org", machine: mail.MachineName(),
+		delays:   []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute, 30 * time.Minute},
+		telegram: "https://api.telegram.org", pagerduty: "https://events.pagerduty.com", pushover: "https://api.pushover.net", machine: mail.MachineName(),
 	}
-	s.client = s.newClient()
+	s.client = newClient(func(ip netip.Addr) bool { return s.allow(ip) })
 	return s
 }
 

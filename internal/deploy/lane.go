@@ -369,15 +369,15 @@ func (s *Service) work(l *lane) {
 		again := d.Status == core.DeployQueued
 		s.mu.Lock()
 		l.running = nil
-		newer := l.waiting != nil
-		if again && !newer && !s.closed && !l.deleted {
+		over := l.waiting != nil || l.deleted
+		if again && !over && !s.closed {
 			l.waiting = &job{id: d.ID, d: d, builds: j.builds, done: make(chan struct{}), after: s.now().Add(s.tm.again)}
 			l.waiting.ctx, l.waiting.cancel = context.WithCancelCause(s.base)
 		}
 		s.mu.Unlock()
 		close(j.done)
 		if again {
-			if newer {
+			if over {
 				j.d = d
 				s.settle(context.WithoutCancel(s.base), j, core.DeploySuperseded)
 			}
@@ -428,7 +428,7 @@ func (s *Service) Cancel(ctx context.Context, d core.Deployment) error {
 // recover goes on after an earlier run of Gocker: what ran is over, what only waited gets its place back.
 // Instances are sorted out by reconcile.
 func (s *Service) recover(ctx context.Context) {
-	rows, err := s.ids(ctx, `SELECT id FROM deployments WHERE status IN (?,?,?)`, core.DeployQueued, core.DeployBuilding, core.DeployStarting)
+	rows, err := s.ids(ctx, `SELECT id FROM deployments WHERE status IN (?,?,?) ORDER BY number`, core.DeployQueued, core.DeployBuilding, core.DeployStarting)
 	if err != nil {
 		slog.Error("unfinished deployments not read", "err", err)
 	}
@@ -456,6 +456,7 @@ func (s *Service) recover(ctx context.Context) {
 		}
 	}
 	s.sweepWork(mine)
+	s.sweepVersions(ctx)
 }
 
 // unasked tells whether nobody will ask for a version a second time: a push is reported only once.
@@ -512,7 +513,10 @@ func (s *Service) requeue(ctx context.Context, d core.Deployment) error {
 			return err
 		}
 	}
-	_, err = s.put(l, j)
+	older, err := s.put(l, j)
+	if older != nil {
+		s.settle(ctx, older, core.DeploySuperseded)
+	}
 	return err
 }
 

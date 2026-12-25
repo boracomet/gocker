@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -362,6 +363,58 @@ func TestStartDownloadsTheImageAgain(t *testing.T) {
 	b.must(b.Start(bg, app.ID))
 	if h := here.history(); !strings.HasPrefix(h, "pull") || !strings.Contains(h, "start") {
 		t.Errorf("%s: %s", d.Artifact, h)
+	}
+
+	// While it is there, nobody needs the image, nor the registry. And a missing one is there before anything is stopped.
+	here.with(func() { clear(here.artifacts); here.calls = nil })
+	b.must(b.Restart(bg, app.ID))
+	if h := here.history(); strings.Contains(h, "pull") {
+		t.Error(h)
+	}
+}
+
+// slowPull is an engine whose download takes longer than a start may take.
+type slowPull struct {
+	*farDriver
+	leave context.CancelFunc // the person closes the browser meanwhile
+	left  time.Duration
+}
+
+func (p *slowPull) Pull(ctx context.Context, image string, w io.Writer) (string, error) {
+	p.leave()
+	end, _ := ctx.Deadline()
+	p.left = time.Until(end)
+	return p.farDriver.Pull(ctx, image, w)
+}
+
+func TestSlowDownloadDoesNotUseUpTheTimeForTheStart(t *testing.T) {
+	b, here, _, _ := twoMachines(t)
+	app := b.addApp(nil, nil, nil)
+	b.live(app.ID)
+	b.must(b.Stop(bg, app.ID))
+	here.with(func() { clear(here.inst); clear(here.artifacts) })
+	ctx, leave := context.WithCancel(bg)
+	defer leave()
+	p := &slowPull{farDriver: here, leave: leave}
+	b.o.Drivers.Set(core.DriverDocker, p)
+	b.must(b.Start(ctx, app.ID))
+	if a, _ := b.st.App(bg, app.ID); a.Desired != core.StateRunning || p.left < 10*time.Minute {
+		t.Errorf("%s, %s for the download", a.Desired, p.left)
+	}
+}
+
+// Somebody deletes an app with its data, that fails halfway, and then decides to keep the data.
+func TestTheLastWordAboutDataCounts(t *testing.T) {
+	b, _, there, _ := twoMachines(t)
+	app := b.addApp(nil, nil, []core.Volume{{Name: "data", Path: "/data"}})
+	there.volumes[app.ID+"/data"] = map[string]string{"a": "1"}
+	b.live(app.ID)
+	b.noteGone(bg, app, []string{"srv_far"}, true)
+	_, err := b.deleteIt(app.ID, false, false)
+	b.must(err)
+	b.until("the note to be done with", func() bool { b.reconcile(bg); return b.leftNotes() == 0 })
+	if !there.hasVolume(app.ID + "/data") {
+		t.Error("data that was to be kept is gone")
 	}
 }
 

@@ -33,6 +33,12 @@ type DockerOptions struct {
 	Panel   func() (string, error)
 	Forward func(addr string) string
 	Socket  func() string // of that engine, on its own machine
+
+	// Store holds a second copy of the panel's name, for a damaged file. It may be nil.
+	Store interface {
+		Setting(ctx context.Context, key string, v any) (bool, error)
+		SetSetting(ctx context.Context, key string, v any) error
+	}
 }
 
 // Docker runs apps in containers, with Docker or anything that speaks its API.
@@ -90,6 +96,13 @@ func (d *Docker) loadState() (*panelState, error) {
 		d.state = &panelState{Panel: sharedPanel}
 		return d.state, nil
 	}
+	name := d.secondName()
+	if d.opts.Panel != nil {
+		var err error
+		if name, err = d.opts.Panel(); err != nil {
+			return nil, err
+		}
+	}
 	raw, err := os.ReadFile(d.stateFile())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, errPanelFile.With(err)
@@ -98,7 +111,13 @@ func (d *Docker) loadState() (*panelState, error) {
 	if err == nil {
 		if err := json.Unmarshal(raw, &st); err != nil || !idPattern.MatchString(st.Panel) {
 			// Making up a new name would orphan every running app.
-			return nil, errPanelFile.With(errors.New("docker.json has no valid panel name"))
+			if st = (panelState{Panel: name}); name == "" {
+				return nil, errPanelFile.With(errors.New("docker.json has no valid panel name"))
+			}
+			slog.Warn("docker: docker.json was damaged and is written again", "file", d.stateFile())
+			if err := d.saveState(&st); err != nil {
+				return nil, errPanelFile.With(err)
+			}
 		}
 	} else {
 		st.Panel = core.NewID("pnl")
@@ -107,14 +126,27 @@ func (d *Docker) loadState() (*panelState, error) {
 		}
 	}
 	if d.opts.Panel != nil {
-		name, err := d.opts.Panel()
-		if err != nil {
-			return nil, err
-		}
 		st.Panel = name
+	} else if d.opts.Store != nil && st.Panel != name {
+		if err := d.opts.Store.SetSetting(context.Background(), settingPanel, st.Panel); err != nil {
+			slog.Warn("docker: no second copy of the panel's name", "err", err)
+		}
 	}
 	d.state = &st
 	return d.state, nil
+}
+
+const settingPanel = "docker.panel"
+
+// secondName reads the panel's name from the database, "" when that does not know it.
+func (d *Docker) secondName() (name string) {
+	if d.opts.Store == nil {
+		return ""
+	}
+	if _, err := d.opts.Store.Setting(context.Background(), settingPanel, &name); err != nil || !idPattern.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 // PanelName is what this panel marks its containers with.
@@ -147,7 +179,15 @@ func writeJSON(name string, v any) error {
 		return err
 	}
 	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Sync() // or a power cut can leave an empty file under the name
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp, name)

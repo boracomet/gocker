@@ -61,6 +61,15 @@ var (
 	errDisturbed = core.Conflict("app_started_meanwhile", core.T(
 		"The app was started while its data was being copied, so the copy could not be trusted. Please try again.",
 		"Verileri kopyalanırken uygulama başlatıldı, bu yüzden kopyaya güvenilemezdi. Lütfen yeniden deneyin."))
+	errNoAnswer = core.Unavailable("no_answer", core.T(
+		"The server of this app, or Docker on it, did not answer at the backup hour, nor in the hours after it. So its data was not copied.",
+		"Bu uygulamanın sunucusu ya da oradaki Docker, yedek saatinde ve sonraki birkaç saatte yanıt vermedi. Bu yüzden verileri kopyalanmadı."))
+	errUnreadable = core.Conflict("file_unreadable", core.T(
+		"The file of this backup could not be read on this machine, so it cannot be sent. Delete it and make a new backup.",
+		"Bu yedeğin dosyası bu makinede okunamadı, bu yüzden gönderilemiyor. Onu silip yeni bir yedek alın."))
+	errNotWhole = core.Unavailable("storage_incomplete", core.T(
+		"The storage did not keep the whole file.",
+		"Depolama dosyanın tamamını saklamadı."))
 	errStalled = core.Unavailable("copy_stalled", core.T(
 		"No data arrived for several minutes, so the copy was given up. Check that Docker is working and try again.",
 		"Dakikalarca hiç veri gelmediği için kopyalama bırakıldı. Docker'ın çalıştığını kontrol edip yeniden deneyin."))
@@ -83,8 +92,8 @@ var (
 		"There are already %d backups here that only you can delete. Delete some you no longer need, then try again.",
 		"Burada yalnızca sizin silebileceğiniz %d yedek var. Artık gerekmeyen birkaçını silip yeniden deneyin.", maxByHand))
 	errNotYourSchedule = &core.Error{Status: 403, Code: "forbidden", Message: core.T(
-		"The hour, the number of copies and the panel backup can only be changed by somebody who may do everything. You can choose which of your apps are backed up.",
-		"Saati, saklanacak kopya sayısını ve panel yedeğini yalnızca her şeye yetkisi olan biri değiştirebilir. Siz hangi uygulamalarınızın yedekleneceğini seçebilirsiniz.")}
+		"The hour, the number of copies, new apps and the panel backup can only be changed by somebody who may do everything. You can choose which of your apps are backed up.",
+		"Saati, saklanacak kopya sayısını, yeni uygulamaları ve panel yedeğini yalnızca her şeye yetkisi olan biri değiştirebilir. Siz hangi uygulamalarınızın yedekleneceğini seçebilirsiniz.")}
 	errUploadStopped = &core.Error{Status: 400, Code: "upload_stopped", Message: core.T(
 		"The file did not arrive completely: the connection ended or nothing came for a minute. Please send it again.",
 		"Dosyanın tamamı gelmedi: bağlantı kesildi ya da bir dakika boyunca hiç veri gelmedi. Lütfen yeniden gönderin.")}
@@ -122,6 +131,12 @@ var (
 	textInterrupted = core.T(
 		"Gocker was stopped before this backup was done. Please make a new one.",
 		"Bu yedek bitmeden Gocker durduruldu. Lütfen yeni bir yedek alın.")
+	textInterruptedAgain = core.T(
+		"Gocker was stopped before this backup was done. It makes a new one by itself.",
+		"Bu yedek bitmeden Gocker durduruldu. Yenisini kendiliğinden alır.")
+	textFilesInstead = core.T(
+		"The database did not write its data out, so the app was stopped while its files were copied. Often the password in the app's variables is not the right one any more; the details are in Gocker's log.",
+		"Veritabanı verilerini dışarı yazmadı, bu yüzden dosyaları kopyalanırken uygulama durduruldu. Çoğu zaman uygulamanın değişkenlerindeki parola artık doğru değildir; ayrıntılar Gocker günlüğünde.")
 	textNotBack = core.T(
 		"The app was stopped for this and did not start again. Open the app and start it.",
 		"Uygulama bunun için durdurulmuştu ve yeniden başlamadı. Uygulamanın sayfasını açıp başlatın.")

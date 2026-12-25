@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -248,21 +249,69 @@ func (c *Compose) Build(ctx context.Context, r core.BuildRequest, log io.Writer)
 	if err != nil || !slugPattern.MatchString(r.App.Slug) || r.Number < 1 {
 		return "", errBuildFailed.With(errInvalidSpec)
 	}
-	if err := pack(ctx, r.Dir, base+".tar.gz", log); err != nil {
-		return "", err
+	var images packed
+	if err = pack(ctx, r.Dir, base+".tar.gz", log); err == nil {
+		images, err = c.build(ctx, r, base, log)
 	}
-	images, err := c.build(ctx, r, base, log)
+	if err == nil {
+		err = writeJSON(base+".json", images)
+	}
 	if err != nil {
-		_ = os.Remove(base + ".tar.gz")
-		for _, name := range images.Built { // some may be there already
-			_ = c.d.RemoveArtifact(context.WithoutCancel(ctx), images.Images[name])
+		if left := c.discard(context.WithoutCancel(ctx), base, images); left != nil {
+			slog.Warn("compose: parts of a failed version stay, trying again at the next start", "version", artifact, "err", left)
 		}
 		return "", err
 	}
-	if err := writeJSON(base+".json", images); err != nil {
-		return "", err
-	}
 	return artifact, nil
+}
+
+// Versions lists what is stored here, for the apps of every machine, also versions that were never finished.
+func (c *Compose) Versions() []string {
+	files, _ := filepath.Glob(filepath.Join(c.o.Dir, "*", "*"))
+	var out []string
+	for _, file := range files {
+		id := filepath.Base(file)
+		for _, end := range []string{".tmp", ".json", ".tar.gz"} {
+			id = strings.TrimSuffix(id, end)
+		}
+		if a := composeArtifact(filepath.Base(filepath.Dir(file)), id); artifactPattern.MatchString(a) && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Discard removes a version whose making was cut off, with the images that were built for it so far.
+func (c *Compose) Discard(ctx context.Context, artifact string) error {
+	base, err := c.stored(artifact)
+	if err != nil {
+		return err
+	}
+	var v packed
+	if raw, err := os.ReadFile(base + ".json"); err == nil {
+		_ = json.Unmarshal(raw, &v)
+	}
+	return c.discard(ctx, base, v)
+}
+
+// discard keeps the list of the images when one of them could not be removed.
+func (c *Compose) discard(ctx context.Context, base string, v packed) error {
+	_ = os.Remove(base + ".tar.gz")
+	_ = os.Remove(base + ".json.tmp")
+	var failed []error
+	for _, name := range v.Built { // some may never have been made
+		if err := c.d.RemoveArtifact(ctx, v.Images[name]); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, errArtifactInUse) {
+			failed = append(failed, err)
+		}
+	}
+	if err := errors.Join(failed...); err != nil {
+		return err
+	}
+	if err := os.Remove(base + ".json"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(base)) // only when it was the last one
+	return nil
 }
 
 func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, log io.Writer) (packed, error) {
@@ -336,6 +385,9 @@ func (c *Compose) build(ctx context.Context, r core.BuildRequest, base string, l
 	}
 	if len(builds) == 0 {
 		return v, nil
+	}
+	if err := writeJSON(base+".json", v); err != nil { // so that the images are found again when Gocker is ended meanwhile
+		return v, err
 	}
 	if err := f.Wire(compose.Setup{Literal: true, Kept: true, Images: v.Images, Service: labelService,
 		BuildLabels: labels{labelImagePanel: panel, labelImageApp: r.App.ID, labelImageDeployment: r.DeploymentID}}); err != nil {
@@ -798,10 +850,12 @@ func (c *Compose) Bring(ctx context.Context, from *Compose, app core.App, artifa
 			return "", err
 		}
 	}
-	if err := copyVersion(base+".tar.gz", to+".tar.gz"); err != nil {
+	if err := errors.Join(copyVersion(base+".tar.gz", to+".tar.gz"), writeJSON(to+".json", v)); err != nil {
+		_ = os.Remove(to + ".tar.gz")
+		_ = os.Remove(to + ".json")
 		return "", err
 	}
-	return next, writeJSON(to+".json", v)
+	return next, nil
 }
 
 // Unpack lays the files of a version into dir, so that it can be built again.

@@ -109,6 +109,9 @@ func TestTrialOpensForEverybody(t *testing.T) {
 	before, err := b.st.Deployment(bg, second.ID)
 	b.must(err)
 	time.Sleep(5 * time.Millisecond)
+	b.mu.Lock()
+	b.laneLocked(app.ID).w2.restarts = -1 // the engine did not tell the number when it was last looked at
+	b.mu.Unlock()
 	d, err := b.OpenTrial(bg, app.ID)
 	b.must(err)
 	if d.FinishedAt != before.FinishedAt {

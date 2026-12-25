@@ -1,6 +1,6 @@
 import { get, post, put, del, upload, ensureConfirmed } from '../api.js';
 import { t, bytes, ago, dateTime, percent } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, check, dialog, confirm, empty, status, toast } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, command, dialog, confirm, empty, status, toast } from '../ui.js';
 import { icon } from '../icons.js';
 import { can } from '../main.js';
 import { remoteCard } from './backups-remote.js';
@@ -27,6 +27,16 @@ export default async function backups({ signal, refresh }) {
       target([own || { id: '', name: t('Choose…', 'Seçin…') }, ...others], t('Into which app', 'Hangi uygulamaya'), t('Another app needs storage folders with the same names.', 'Başka bir uygulamada aynı adlı depolama klasörleri olmalı.')));
   });
 
+  // The panel cannot replace the database it is working with, so this happens in the terminal.
+  const restorePanel = (i) => dialog(t('Restore the panel', 'Paneli geri yükle'), (close) => h('div', { class: 'stack' },
+    h('p', { class: 'muted' }, t('This brings back the settings, people and apps as they were on {0}. It is done in the terminal of the machine, because Gocker has to stop for it. What is there now is kept beside it.', 'Bu, ayarları, kişileri ve uygulamaları {0} tarihindeki hâliyle geri getirir. Gocker bunun için durmak zorunda olduğundan makinenin terminalinde yapılır. Şu anki veriler yanında saklanır.', dateTime(i.createdAt))),
+    note('info', t('Download the backup first. On a new computer, install Gocker there and copy the file to it.', 'Önce yedeği indirin. Yeni bir bilgisayarda oraya Gocker’ı kurup dosyayı kopyalayın.')),
+    command('sudo gocker service stop', t('1. Stop Gocker', '1. Gocker’ı durdurun')),
+    command('sudo gocker restore ' + i.file, t('2. Put the file back, in the folder where it lies', '2. Dosyanın bulunduğu klasörde onu geri yükleyin')),
+    command('sudo gocker service start', t('3. Start Gocker again', '3. Gocker’ı yeniden başlatın')),
+    h('p', { class: 'small muted' }, t('On Windows leave out “sudo” and open the terminal as administrator.', 'Windows’ta “sudo” yazmayın ve terminali yönetici olarak açın.')),
+    h('div', { class: 'dlg-foot' }, btn(t('Download', 'İndir'), () => download(i)), btn(t('Close', 'Kapat'), () => close(), { kind: 'primary' }))));
+
   const bring = () => dialog(t('Upload a backup', 'Yedek yükle'), (close) => {
     const stop = new AbortController(), fillBar = h('i'), text = h('span', { class: 'small muted num' });
     signal.addEventListener('abort', () => { stop.abort(); close(); }, { signal: stop.signal });
@@ -46,9 +56,16 @@ export default async function backups({ signal, refresh }) {
   const list = h('div'), running = (items) => items.some((i) => i.status === 'running');
   const drawList = (items) => fill(list, items.length ? h('section', { class: 'card flush' }, h('div', { class: 'list' }, items.map((i) => h('div', null, icon('archive'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, i.kind === 'panel' ? t('Panel', 'Panel') : i.appName || i.appId), h('div', { class: 'small muted break' }, [ago(i.createdAt), i.size && bytes(i.size), i.remote === 'done' && t('also in the storage', 'depolamada da var'), i.error].filter(Boolean).join(' · ')), i.tried && h('div', { class: 'small muted break', style: i.tried.bad ? 'color:var(--bad)' : '' }, t('Tried {0}: {1}', 'Denendi, {0}: {1}', ago(i.tried.at), i.tried.text))), status(...(i.status === 'done' && i.tried?.bad ? ['bad', t('Does not work', 'Çalışmıyor')] : st[i.status])),
       i.status === 'done' && btn(t('Try it', 'Dene'), () => tryOut(i), { kind: 's' }),
-      i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && i.kind === 'app' && btn(t('Restore', 'Geri yükle'), () => restore(i), { kind: 's' }),
+      i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && btn(t('Restore', 'Geri yükle'), () => (i.kind === 'app' ? restore(i) : restorePanel(i)), { kind: 's' }),
       i.status !== 'running' && btn('', async () => { if (await confirm(t('Delete this backup?', 'Bu yedek silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/backups/' + i.id); reload(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))))
       : h('div', { class: 'card' }, empty(t('No backups yet', 'Henüz yedek yok'), t('Make the first one now, it takes a few seconds.', 'İlkini şimdi alın, birkaç saniye sürer.'))));
+  // Before anybody chose something, every app is ticked and new ones too: nobody thinks of the backup on the day they add a database.
+  const fresh = all && !b.planned;
+  const saveSchedule = async (v) => {
+    const others = b.schedule.apps.filter((id) => !mine.some((a) => a.id === id)), on = mine.filter((a) => v['app_' + a.id]).map((a) => a.id);
+    await put('/backups/schedule', { panel: v.panel ?? b.schedule.panel, hour: all ? Number(v.hour) : b.schedule.hour, keep: all ? v.keep : b.schedule.keep, try: v.try ?? b.schedule.try, all: v.all ?? b.schedule.all, apps: [...others, ...on], skip: mine.map((a) => a.id).filter((id) => !on.includes(id)) });
+    toast(t('Saved', 'Kaydedildi')); refresh();
+  };
   let timer;
   // Only the list is drawn again, so a half-changed schedule stays as it is.
   async function reload() {
@@ -63,7 +80,11 @@ export default async function backups({ signal, refresh }) {
   if (running(b.items)) timer = setTimeout(reload, 3000);
   return [
     head(t('Backups', 'Yedekler'), t('Copies for the day something goes wrong.', 'Bir şey ters gittiğinde elinizde bir kopya olsun.'), [mine.length > 0 && btn(t('Upload a backup', 'Yedek yükle'), bring), (all || mine.length > 0) && btn(t('Back up now', 'Şimdi yedekle'), now, { kind: 'primary', icon: 'archive' })]),
-    card(t('Every day, by itself', 'Her gün, kendiliğinden'), form({ class: 'narrow', onsubmit: async (v) => { await put('/backups/schedule', { panel: v.panel ?? b.schedule.panel, hour: all ? Number(v.hour) : b.schedule.hour, keep: all ? v.keep : b.schedule.keep, try: v.try ?? b.schedule.try, apps: [...b.schedule.apps.filter((id) => !mine.some((a) => a.id === id)), ...mine.filter((a) => v['app_' + a.id]).map((a) => a.id)] }); toast(t('Saved', 'Kaydedildi')); refresh(); } }, all && check('panel', t('The panel', 'Panel'), b.schedule.panel, t('Settings, people, the list of apps and their variables.', 'Ayarlar, kişiler, uygulama listesi ve değişkenleri.')), mine.map((a) => check('app_' + a.id, a.name, b.schedule.apps.includes(a.id))),
+    card(t('Every day, by itself', 'Her gün, kendiliğinden'), form({ class: 'narrow', onsubmit: saveSchedule },
+      fresh && h('p', { class: 'muted' }, t('Nothing is backed up every day yet. Choose and save.', 'Henüz hiçbir şey her gün yedeklenmiyor. Seçip kaydedin.')),
+      b.left.length > 0 && note('warn', t('These apps keep data and are in no daily backup: {0}', 'Bu uygulamalar veri saklıyor ama hiçbir günlük yedekte yok: {0}', b.left.map((a) => a.name).join(', '))),
+      all && check('panel', t('The panel', 'Panel'), b.schedule.panel, t('Settings, people, the list of apps and their variables.', 'Ayarlar, kişiler, uygulama listesi ve değişkenleri.')), mine.map((a) => check('app_' + a.id, a.name, b.schedule.apps.includes(a.id) || fresh)),
+      all && check('all', t('New apps too', 'Yeni uygulamalar da'), b.schedule.all || fresh, t('Every app with stored data that you add later is backed up as well.', 'Sonradan eklediğiniz, veri saklayan her uygulama da yedeklenir.')),
       all && h('div', { class: 'cols' }, field('hour', t('At', 'Saat'), { value: b.schedule.hour, options: Array.from({ length: 24 }, (_, i) => [i, String(i).padStart(2, '0') + ':00']) }), field('keep', t('Keep the newest', 'Son kaç yedek kalsın'), { type: 'number', min: 1, max: 60, value: b.schedule.keep })),
       all && check('try', t('Try the backups once a week', 'Yedekleri haftada bir dene'), b.schedule.try, t('Gocker opens the newest one away from everything in use, and a database reads it into a copy that is deleted afterwards. You only hear from us when one does not work.', 'Gocker en yenisini kullanımdaki her şeyden uzakta açar; veritabanı yedeği, sonra silinen bir kopyaya yüklenir. Yalnızca biri çalışmazsa haber veririz.')),
       !all && h('p', { class: 'small muted' }, t('Every day at {0}:00. The newest {1} are kept.', 'Her gün saat {0}:00. Son {1} yedek saklanır.', String(b.schedule.hour).padStart(2, '0'), b.schedule.keep)))),

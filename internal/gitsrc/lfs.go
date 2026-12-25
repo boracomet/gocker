@@ -698,6 +698,9 @@ func (g *gather) loadLarge(ctx context.Context, from lfsServer, o lfsObject, f p
 	defer os.Remove(tmp.Name()) // nothing is there any more when it worked
 	sum, src := sha256.New(), &readErr{r: io.LimitReader(&alive{r: resp.Body, t: quiet}, f.size+1)}
 	n, err := io.Copy(io.MultiWriter(tmp, sum), src)
+	if err == nil {
+		err = tmp.Sync() // later only its size is looked at
+	}
 	err = errors.Join(err, tmp.Close())
 	switch {
 	case src.err != nil:

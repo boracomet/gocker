@@ -16,20 +16,24 @@ func (s *Service) remoteRoutes(g *gin.RouterGroup) {
 	r.GET("", s.getRemote)
 	r.PUT("", s.o.Person, s.putRemote) // copies of the whole panel go there
 	r.DELETE("", s.o.Confirm, s.deleteRemote)
+	r.POST("/look", s.lookRemote)
 	r.POST("/scan", s.scanRemote)
 	r.POST("/copies/:id/fetch", s.o.Confirm, s.fetchCopy)
 	r.POST("/copies/:id/retry", s.retryCopy)
+	r.POST("/copies/:id/try", s.tryCopy)
 	r.DELETE("/copies/:id", s.o.Confirm, s.deleteCopy)
 }
 
 type remoteView struct {
 	Endpoint  string `json:"endpoint"`
+	HostKey   string `json:"hostKey"`
 	Region    string `json:"region"`
 	Bucket    string `json:"bucket"`
 	Folder    string `json:"folder"`
 	AccessKey string `json:"accessKey"`
 	Apps      bool   `json:"apps"`
 	Keep      int    `json:"keep"`
+	Try       bool   `json:"try"`
 }
 
 type copyView struct {
@@ -41,7 +45,8 @@ type copyView struct {
 	Error     string `json:"error"`
 	CreatedAt int64  `json:"createdAt"`
 	NextAt    int64  `json:"nextAt"`
-	Here      bool   `json:"here"` // the file is on this machine too
+	Here      bool   `json:"here"`  // the file is on this machine too
+	Tried     *tried `json:"tried"` // null when nobody has read it there yet
 }
 
 func (s *Service) getRemote(c *gin.Context) {
@@ -67,11 +72,11 @@ func (s *Service) getRemote(c *gin.Context) {
 	}
 	copies := make([]copyView, 0, len(all))
 	for _, v := range all {
-		copies = append(copies, copyView{v.ID, v.Kind, v.AppName, v.Size, v.Status, v.Error.In(p.Locale), v.CreatedAt, v.NextAt, here[v.ID]})
+		copies = append(copies, copyView{v.ID, v.Kind, v.AppName, v.Size, v.Status, v.Error.In(p.Locale), v.CreatedAt, v.NextAt, here[v.ID], v.Tried.seen(p)})
 	}
 	out := gin.H{"on": on, "copies": copies}
 	if on {
-		out["settings"] = remoteView{r.Endpoint, r.Region, r.Bucket, r.Folder, r.AccessKey, r.Apps, r.Keep}
+		out["settings"] = remoteView{r.Endpoint, r.HostKey, r.Region, r.Bucket, r.Folder, r.AccessKey, r.Apps, r.Keep, r.Try}
 	}
 	httpx.OK(c, out)
 }
@@ -93,15 +98,15 @@ func (s *Service) putRemote(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	next := remote{Endpoint: in.Endpoint, Region: in.Region, Bucket: in.Bucket, Folder: in.Folder, AccessKey: in.AccessKey, Apps: in.Apps, Keep: in.Keep, Secret: old.Secret, Pass: old.Pass, Salt: old.Salt}
+	next := remote{Endpoint: in.Endpoint, HostKey: in.HostKey, Region: in.Region, Bucket: in.Bucket, Folder: in.Folder, AccessKey: in.AccessKey, Apps: in.Apps, Keep: in.Keep, Try: in.Try, Secret: old.Secret, Pass: old.Pass, Salt: old.Salt}
 	if err := checkRemote(&next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	if in.Secret = strings.TrimSpace(in.Secret); in.Secret != "" {
 		next.Secret = s.st.Box.Seal(settingRemote+":secret", in.Secret)
-	} else if next.Secret == "" || next.Endpoint != old.Endpoint || next.AccessKey != old.AccessKey { // never sign for another address with a key that nobody typed again
-		httpx.Fail(c, core.Bad("secret", "bad_secret", core.T("Type the secret key.", "Gizli anahtarı yazın.")))
+	} else if next.Secret == "" || next.Endpoint != old.Endpoint || next.HostKey != old.HostKey || next.AccessKey != old.AccessKey { // never sign for another address with a key that nobody typed again
+		httpx.Fail(c, core.Bad("secret", "bad_secret", askSecret(next)))
 		return
 	}
 	switch {
@@ -123,9 +128,39 @@ func (s *Service) putRemote(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	_, err = s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=?`, sentWaiting)
+	logIf("waiting copies not hurried", err)
 	s.audit(ctx, p, "backup.storage", "", map[string]any{"endpoint": next.Endpoint, "bucket": next.Bucket, "new": !on})
 	s.poke()
 	httpx.OK(c, nil)
+}
+
+func askSecret(r remote) core.Text {
+	if r.isBox() {
+		return core.T("Type the password.", "Parolayı yazın.")
+	}
+	return core.T("Type the secret key.", "Gizli anahtarı yazın.")
+}
+
+// lookRemote shows how a computer proves itself, so that somebody can compare it before a password is sent there.
+func (s *Service) lookRemote(c *gin.Context) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	addr, err := boxAddr(strings.TrimRight(strings.TrimSpace(in.Endpoint), "/"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	key, err := lookAt(c.Request.Context(), addr)
+	if err != nil {
+		httpx.Fail(c, storageError(err))
+		return
+	}
+	httpx.OK(c, gin.H{"hostKey": key})
 }
 
 // deleteRemote forgets the storage. The files in it stay, and with the same settings a scan finds them again.
@@ -221,6 +256,44 @@ func (s *Service) fetchCopy(c *gin.Context) {
 	httpx.OK(c, nil)
 }
 
+// tryCopy reads a copy in the storage to its end and keeps nothing of it.
+func (s *Service) tryCopy(c *gin.Context) {
+	v, ok := s.copyOf(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	to, on, err := s.remote(ctx)
+	switch {
+	case err == nil && !on:
+		err = errNoRemote
+	case err == nil && v.Status != sentDone:
+		err = errNotReady
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	select {
+	case s.upload <- struct{}{}:
+	default:
+		httpx.Fail(c, errBusy)
+		return
+	}
+	end := s.hold(v.ID)
+	done := func() { end(); <-s.upload }
+	if !s.launch(func(ctx context.Context) {
+		defer done()
+		s.openCopy(ctx, to, v)
+	}) {
+		done()
+		httpx.Fail(c, errClosing)
+		return
+	}
+	s.audit(ctx, httpx.User(c), "backup.try_copy", v.ID, map[string]any{"kind": v.Kind, "app": v.AppName})
+	httpx.OK(c, nil)
+}
+
 func (s *Service) retryCopy(c *gin.Context) {
 	v, ok := s.copyOf(c)
 	if !ok {
@@ -252,7 +325,7 @@ func (s *Service) deleteCopy(c *gin.Context) {
 		err = errNoRemote
 	}
 	if err == nil {
-		b, berr := s.bucket(to)
+		b, berr := s.depot(to, s.tm.retry)
 		if err = berr; err == nil {
 			err = storageError(b.Delete(ctx, to.key(v.File)))
 		}

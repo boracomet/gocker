@@ -37,6 +37,7 @@ const (
 type Options struct {
 	Store   *store.Store
 	Audit   core.Auditor
+	Notify  core.Notifier // may be nil
 	Confirm gin.HandlerFunc
 	Keep    func(ctx context.Context, name, token string, connected func(bool)) error // runs one tunnel until ctx ends or it breaks
 	Changed func()                                                                    // called when a tunnel comes up or goes down; may be nil
@@ -72,6 +73,7 @@ func (t tunnel) token(account string) string {
 type timing struct {
 	spread, look time.Duration // how long and how often we look for a new record
 	pause        time.Duration // before a broken tunnel is opened again, at first
+	patience     time.Duration // how long a tunnel may be closed before people hear of it
 }
 
 // Service implements httpx.Module.
@@ -97,6 +99,9 @@ type running struct {
 	done    chan struct{}
 	status  string
 	problem core.Text
+
+	alarm *time.Timer // set while the tunnel is not open
+	told  bool
 }
 
 func New(o Options) *Service {
@@ -104,7 +109,7 @@ func New(o Options) *Service {
 		o.API = endpoint
 	}
 	s := &Service{o: o, http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		tm: timing{spread: 90 * time.Second, look: 2 * time.Second, pause: 5 * time.Second}, visible: seen, wake: make(chan struct{}, 1), open: map[string]*running{}}
+		tm: timing{spread: 90 * time.Second, look: 2 * time.Second, pause: 5 * time.Second, patience: 5 * time.Minute}, visible: seen, wake: make(chan struct{}, 1), open: map[string]*running{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := s.load(ctx); err != nil { // the panel works without it
@@ -289,11 +294,23 @@ func (s *Service) keep(ctx context.Context, r *running, token string) {
 		s.mu.Lock()
 		changed := r.status != status || r.problem.EN != problem.EN
 		r.status, r.problem = status, problem
+		s.watch(ctx, r)
 		s.mu.Unlock()
 		if changed && ctx.Err() == nil && s.o.Changed != nil {
 			s.o.Changed()
 		}
 	}
+	s.mu.Lock()
+	r.told = s.o.Store.Told(ctx, "tunnel "+r.id)
+	s.watch(ctx, r) // Keep says nothing while a tunnel does not come up at all
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if r.alarm != nil {
+			r.alarm.Stop()
+		}
+	}()
 	for pause := s.tm.pause; ; pause = min(2*pause, 5*time.Minute) {
 		begin := time.Now()
 		err := s.o.Keep(ctx, r.id, token, func(up bool) {
@@ -319,6 +336,41 @@ func (s *Service) keep(ctx context.Context, r *running, token string) {
 		case <-ctx.Done():
 			return
 		case <-time.After(pause):
+		}
+	}
+}
+
+// watch tells people when a tunnel stays closed, and when it is open again. The lock of the service is held.
+func (s *Service) watch(ctx context.Context, r *running) {
+	if s.o.Notify == nil {
+		return
+	}
+	switch {
+	case r.status != statusOpen && r.alarm == nil:
+		r.alarm = time.AfterFunc(s.tm.patience, func() {
+			s.mu.Lock()
+			late, why := ctx.Err() == nil && r.status != statusOpen && !r.told, r.problem
+			r.told = r.told || late
+			s.mu.Unlock()
+			if late {
+				s.o.Store.SetTold(ctx, "tunnel "+r.id, true)
+				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteDown, Severity: core.SeverityCritical, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
+					Title: core.T("The Cloudflare tunnel is down", "Cloudflare tüneli kapalı"),
+					Body:  core.Join(" ", core.T("Visitors who come through it cannot reach your apps.", "Tünelden gelen ziyaretçiler uygulamalarınıza ulaşamıyor."), why)})
+			}
+		})
+	case r.status == statusOpen:
+		if r.alarm != nil {
+			r.alarm.Stop()
+			r.alarm = nil
+		}
+		if r.told {
+			r.told = false
+			go func() {
+				s.o.Store.SetTold(ctx, "tunnel "+r.id, false)
+				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteUp, Severity: core.SeverityInfo, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
+					Title: core.T("The Cloudflare tunnel is open again", "Cloudflare tüneli yeniden açık")})
+			}()
 		}
 	}
 }
