@@ -284,7 +284,11 @@ ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the 
 CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
   server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
   public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
-) STRICT;`
+) STRICT;
+ALTER TABLE sessions ADD COLUMN ends_at INTEGER NOT NULL DEFAULT 0; -- it never lasts longer than this, 0 = as long as it is used
+ALTER TABLE user_identities ADD COLUMN role_id TEXT NOT NULL DEFAULT ''; -- the role a group at the provider gave, '' = none did
+ALTER TABLE users ADD COLUMN closed INTEGER NOT NULL DEFAULT 0; -- 1: the provider turned the account off, so it may turn it on again
+ALTER TABLE app_guards ADD COLUMN people_enc TEXT NOT NULL DEFAULT ''; -- core.People as JSON, '' = nobody has to sign in`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

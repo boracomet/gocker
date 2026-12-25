@@ -105,6 +105,8 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	own.POST("/me/oidc/start", confirm, s.slowDown, s.postLinkStart)
 	own.POST("/me/oidc", s.slowDown, s.postLink)
 	own.DELETE("/me/oidc", confirm, s.deleteLink)
+	own.POST("/me/oidc/confirm/start", s.slowDown, s.postSureStart)
+	own.POST("/me/oidc/confirm", s.slowDown, s.postSure)
 	own.GET("/me/sessions", s.getSessions)
 	own.DELETE("/me/sessions/:id", s.deleteSession)
 	own.POST("/me/sessions/end-others", s.slowDown, s.postEndOthers)

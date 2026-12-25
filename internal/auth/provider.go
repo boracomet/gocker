@@ -31,6 +31,7 @@ const (
 	providerTimeout = 15 * time.Second
 	maxProviderBody = 1 << 20
 	knowEndpoints   = time.Hour
+	knowFailure     = 10 * time.Second
 	clockSlack      = 2 * time.Minute // clocks of two machines never agree
 	minRSABits      = 2048
 )
@@ -49,6 +50,7 @@ type endpoints struct {
 	Token         string   `json:"token_endpoint"`
 	Keys          string   `json:"jwks_uri"`
 	TokenAuth     []string `json:"token_endpoint_auth_methods_supported"`
+	Scopes        []string `json:"scopes_supported"`
 }
 
 // identity is a person as the provider knows them.
@@ -56,14 +58,50 @@ type identity struct {
 	issuer, subject string
 	email           string
 	verified        bool // the provider checked that the address belongs to them
+	unsaid          bool // it says nothing about that, neither yes nor no
+	believed        bool // verified only because the owner of this panel says that its addresses are right
+	workspace       bool // the account belongs to a company at Google
+	name, locale    string
+	groups          []string  // and roles
+	manyGroups      bool      // more groups than fit into the token, so none are named
+	at              time.Time // when they last proved who they are, zero when it does not say
+}
+
+const google = "https://accounts.google.com"
+
+// domain is the one of the address, when having an account there means belonging to it. Google gives accounts to
+// everybody who once received mail at an address, and such an account stays when they leave the company.
+func (w identity) domain() string {
+	_, domain, _ := strings.Cut(w.email, "@")
+	if !w.verified || w.issuer == google && !w.workspace {
+		return ""
+	}
+	return domain
+}
+
+// openToWorld tells that everybody can make an account at a provider.
+func openToWorld(issuer string) bool {
+	switch hostOf(issuer) {
+	case "accounts.google.com", "gitlab.com", "appleid.apple.com", "www.linkedin.com", "api.login.yahoo.com", "id.twitch.tv", "access.line.me", "www.facebook.com", "slack.com":
+		return true
+	}
+	return strings.Contains(issuer, "/9188040d-6c67-4c5b-b112-36a304b66dad/") // private accounts at Microsoft
 }
 
 type providerClient struct {
 	http *http.Client
 	now  func() time.Time
 
-	mu    sync.Mutex // one question at a time
-	known map[string]knownProvider
+	mu     sync.Mutex // one question at a time
+	known  map[string]knownProvider
+	failed failedProvider
+}
+
+// failedProvider lets nobody wait again for a provider that did not answer a moment ago.
+type failedProvider struct {
+	issuer string
+	at     time.Time
+	err    error
 }
 
 type knownProvider struct {
@@ -101,6 +139,20 @@ func (p *providerClient) find(ctx context.Context, issuer string, fresh bool) (e
 	if k, ok := p.known[issuer]; ok && !fresh && p.now().Sub(k.asked).Abs() < knowEndpoints {
 		return k.endpoints, nil
 	}
+	if f := p.failed; f.issuer == issuer && !fresh && p.now().Sub(f.at).Abs() < knowFailure {
+		return endpoints{}, f.err
+	}
+	e, err := p.look(context.WithoutCancel(ctx), issuer) // somebody who leaves is no failure of the provider
+	if err != nil {
+		p.failed = failedProvider{issuer, p.now(), err}
+		return e, err
+	}
+	clear(p.known) // there is only one provider; an older one is of no use any more
+	p.known[e.Issuer], p.failed = knownProvider{e, p.now()}, failedProvider{}
+	return e, nil
+}
+
+func (p *providerClient) look(ctx context.Context, issuer string) (endpoints, error) {
 	if _, ok := safeURL(issuer); !ok {
 		return endpoints{}, badProvider("the address must start with https://")
 	}
@@ -121,8 +173,6 @@ func (p *providerClient) find(ctx context.Context, issuer string, fresh bool) (e
 			return e, badProvider("it names an address that is not https: %q", shorten(raw))
 		}
 	}
-	clear(p.known) // there is only one provider; an older one is of no use any more
-	p.known[e.Issuer] = knownProvider{e, p.now()}
 	return e, nil
 }
 
@@ -177,6 +227,9 @@ type trip struct {
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Redirect string `json:"redirect"`
+
+	groups bool // ask for the groups of the person, where the provider only names them then
+	again  bool // they have to prove who they are, also when the provider still knows them
 }
 
 // address is where the browser goes to sign in.
@@ -185,9 +238,15 @@ func (e endpoints) address(cl oidcClient, t trip) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	q := u.Query()
+	q, scope := u.Query(), "openid email profile"
+	if t.groups && slices.Contains(e.Scopes, "groups") {
+		scope += " groups"
+	}
+	if t.again {
+		q.Set("max_age", "60")
+	}
 	for k, v := range map[string]string{
-		"response_type": "code", "client_id": cl.id, "redirect_uri": t.Redirect, "scope": "openid email profile",
+		"response_type": "code", "client_id": cl.id, "redirect_uri": t.Redirect, "scope": scope,
 		"state": t.State, "nonce": t.Nonce, "code_challenge": challengeS256(t.Verifier), "code_challenge_method": "S256",
 	} {
 		q.Set(k, v)
@@ -260,7 +319,20 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 type truth bool
 
 func (t *truth) UnmarshalJSON(b []byte) error {
-	*t = string(b) == "true" || string(b) == `"true"`
+	*t = slices.Contains([]string{"true", `"true"`, "1", `"1"`}, strings.ToLower(string(b)))
+	return nil
+}
+
+// someWords reads a list that some providers send as one word.
+type someWords []string
+
+func (w *someWords) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		*w = someWords{one}
+		return nil
+	}
+	_ = json.Unmarshal(b, (*[]string)(w)) // anything else names no group, and is no reason to keep somebody out
 	return nil
 }
 
@@ -288,15 +360,24 @@ func readIDToken(token string, keys []webKey, issuer, client, nonce string, now 
 		return who, badProvider("the signature of its ID token (%s) does not fit any of its keys", shorten(head.Alg))
 	}
 	var c struct {
-		Issuer   string   `json:"iss"`
-		Subject  string   `json:"sub"`
-		Audience audience `json:"aud"`
-		Party    string   `json:"azp"`
-		Expires  float64  `json:"exp"`
-		Issued   float64  `json:"iat"`
-		Nonce    string   `json:"nonce"`
-		Email    string   `json:"email"`
-		Verified truth    `json:"email_verified"`
+		Issuer   string          `json:"iss"`
+		Subject  string          `json:"sub"`
+		Audience audience        `json:"aud"`
+		Party    string          `json:"azp"`
+		Expires  float64         `json:"exp"`
+		Issued   float64         `json:"iat"`
+		Nonce    string          `json:"nonce"`
+		Email    string          `json:"email"`
+		Verified *truth          `json:"email_verified"`
+		EntraOwn truth           `json:"xms_edov"` // Entra ID: the domain of the address was proven
+		Google   string          `json:"hd"`       // Google: the company the account belongs to
+		Name     string          `json:"name"`
+		Locale   json.RawMessage `json:"locale"` // LinkedIn sends more than a word
+
+		Groups   someWords       `json:"groups"`
+		Roles    someWords       `json:"roles"`
+		Aside    json.RawMessage `json:"_claim_names"` // what Entra ID left out because it was too much
+		ProvedAt float64         `json:"auth_time"`
 	}
 	if err := json.Unmarshal(raw[1], &c); err != nil {
 		return who, badProvider("its ID token is not readable")
@@ -314,7 +395,15 @@ func readIDToken(token string, keys []webKey, issuer, client, nonce string, now 
 	case c.Subject == "" || len(c.Subject) > 255:
 		return who, badProvider("its ID token names nobody")
 	}
-	return identity{issuer: c.Issuer, subject: c.Subject, email: normalEmail(c.Email), verified: bool(c.Verified) && c.Email != ""}, nil
+	who = identity{issuer: c.Issuer, subject: c.Subject, email: normalEmail(c.Email), name: c.Name, workspace: c.Google != "", groups: slices.Concat(c.Groups, c.Roles)}
+	who.verified = c.Email != "" && (c.Verified != nil && bool(*c.Verified) || c.Verified == nil && bool(c.EntraOwn))
+	who.unsaid = c.Verified == nil && !who.verified
+	_ = json.Unmarshal(c.Locale, &who.locale)
+	who.manyGroups = bytes.Contains(c.Aside, []byte(`"groups"`))
+	if c.ProvedAt > 0 {
+		who.at = at(c.ProvedAt)
+	}
+	return who, nil
 }
 
 // signed reports whether one of the keys made the signature. Only algorithms with a public key count: with "none" or
