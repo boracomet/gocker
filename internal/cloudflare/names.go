@@ -98,18 +98,52 @@ func (s *Service) settle(ctx context.Context, host string, want []record, replac
 			"At Cloudflare this name already leads to %s. Replacing that takes whatever is there offline under this name.",
 			"Cloudflare'de bu ad zaten %s adresine götürüyor. Değiştirirseniz orada ne varsa bu adla artık açılmaz.", strings.Join(strange, ", ")))
 	}
-	for _, r := range drop {
-		if err := c.dropRecord(ctx, z.ID, r.ID); err != nil {
-			return known(err)
-		}
-	}
+	var add []record
 	for _, r := range want {
 		r.Name, r.TTL, r.Comment = host, 1, s.sign()
-		if _, err := c.addRecord(ctx, z.ID, r); err != nil {
+		i := slices.IndexFunc(drop, func(d record) bool { return d.Type == r.Type })
+		if i < 0 {
+			add = append(add, r)
+			continue
+		}
+		if err := c.changeRecord(ctx, z.ID, drop[i].ID, r); err != nil {
 			return known(err)
+		}
+		drop = slices.Delete(drop, i, i+1)
+	}
+	alias := func(r record) bool { return r.Type == "CNAME" }
+	if !slices.ContainsFunc(add, alias) && !slices.ContainsFunc(drop, alias) {
+		if err := c.addRecords(ctx, z.ID, add); err != nil {
+			return known(err)
+		}
+		add = nil
+	}
+	for i, r := range drop {
+		if err := c.dropRecord(ctx, z.ID, r.ID); err != nil {
+			return known(errors.Join(err, c.putBack(ctx, z.ID, drop[:i])))
+		}
+	}
+	// A CNAME stands alone, so here the old one had to go first.
+	if err := c.addRecords(ctx, z.ID, add); err != nil {
+		return known(errors.Join(err, c.putBack(ctx, z.ID, drop)))
+	}
+	return nil
+}
+
+func (c *client) addRecords(ctx context.Context, zone string, list []record) error {
+	for _, r := range list {
+		if _, err := c.addRecord(ctx, zone, r); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// putBack makes records again that were dropped for others that could not be made.
+func (c *client) putBack(ctx context.Context, zone string, list []record) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return c.addRecords(ctx, zone, list)
 }
 
 // Forget removes the records we made for a name. Others stay.

@@ -637,7 +637,7 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 		r.discard(ctx, inst.ID)
 		return err
 	}
-	tried, err := r.s.makeLive(ctx, r.d)
+	tried, err := r.s.makeLive(ctx, r.d, r.moved(ctx)...)
 	if err != nil {
 		r.discard(ctx, inst.ID)
 		return err

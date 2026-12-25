@@ -440,7 +440,7 @@ func (s *Service) dropImages(app core.App, server, keep string) {
 
 func (s *Service) noteGone(ctx context.Context, appID string, servers []string) {
 	for _, server := range servers {
-		if err := s.noteLeft(ctx, appID, server); err != nil {
+		if err := noteLeft(ctx, s.st.DB, appID, server); err != nil {
 			slog.Error("copies of a deleted app on a machine that is away not noted", "app", appID, "server", server, "err", err)
 		}
 	}
@@ -480,7 +480,7 @@ func (s *Service) endGone(ctx context.Context, drv core.Driver, appID, server st
 	if len(found) > 0 {
 		return // the next look tells whether that worked
 	}
-	if err := s.forgetLeft(ctx, appID, server); err != nil {
+	if err := forgetLeft(ctx, s.st.DB, appID, server); err != nil {
 		slog.Warn("note about a deleted app not removed", "app", appID, "err", err)
 	}
 }

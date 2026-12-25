@@ -98,6 +98,7 @@ type Service struct {
 
 	saving   sync.Mutex // one change of settings at a time, so that none undoes another
 	domainMu sync.Mutex // the same for the status of domains
+	leading  sync.Mutex // and for DNS records
 
 	mu       sync.Mutex
 	closed   bool
@@ -189,7 +190,8 @@ func (s *Service) Run(ctx context.Context) {
 	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	var thawed time.Time
+	thawed, named := time.Time{}, s.now()
+	s.spawn(s.leadDue)
 	for {
 		select {
 		case <-ctx.Done():
@@ -199,6 +201,10 @@ func (s *Service) Run(ctx context.Context) {
 			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
 				thawed = now
 				s.thaw(ctx)
+			}
+			if now := s.now(); now.Sub(named).Abs() >= roamTime {
+				named = now
+				s.spawn(func() { s.leadDue(); s.lookAgain() })
 			}
 		case <-s.soon:
 			s.reconcile(ctx)

@@ -36,6 +36,7 @@ type fakeAPI struct {
 	tunnels map[string]string // id → secret
 	refuse  int               // answer changes with this status
 	calls   []string
+	fail    func(call string) bool // whether this one goes wrong
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,9 +67,13 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer(f.refuse, nil)
 			return
 		}
+		if f.fail != nil && f.fail(r.Method) {
+			answer(502, nil)
+			return
+		}
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if r.Method == "POST" && parts[0] == "zones" {
+	if r.Method != "GET" && parts[0] == "zones" {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 	} else if r.Method == "POST" {
 		_ = json.NewDecoder(r.Body).Decode(&tunnel)
@@ -94,6 +99,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.n++
 		in.ID = fmt.Sprintf("r%d", f.n)
 		f.records = append(f.records, in)
+		answer(200, in)
+	case parts[0] == "zones" && r.Method == "PUT":
+		in.ID = parts[3]
+		for i := range f.records {
+			if f.records[i].ID == in.ID {
+				f.records[i] = in
+			}
+		}
 		answer(200, in)
 	case parts[0] == "zones" && r.Method == "DELETE":
 		f.records = slices.DeleteFunc(f.records, func(x record) bool { return x.ID == parts[3] })
@@ -280,6 +293,41 @@ func TestRecords(t *testing.T) {
 	b.api.with(func() { b.api.refuse = 502 })
 	if err := b.Lead(ctx, "new.example.com", []string{"203.0.113.5"}, false); code(err) != "cloudflare_away" {
 		t.Error(err)
+	}
+}
+
+// A name must lead somewhere at every moment, also when Cloudflare goes away in the middle.
+func TestChangingARecordLeavesNoGap(t *testing.T) {
+	b := newBench(t, nil)
+	b.connect()
+	const host = "blog.example.com"
+	lead := func(ips ...string) error { return b.Lead(t.Context(), host, ips, true) }
+	if err := lead("203.0.113.5"); err != nil {
+		t.Fatal(err)
+	}
+	b.api.with(func() { b.api.calls = nil })
+	if err := lead("203.0.113.9"); err != nil || b.api.list(host) != "A 203.0.113.9 false" {
+		t.Fatal(err, b.api.list(host))
+	}
+	if len(b.api.calls) != 1 || !strings.HasPrefix(b.api.calls[0], "PUT ") {
+		t.Errorf("not in one step: %v", b.api.calls)
+	}
+
+	b.api.with(func() { b.api.fail = func(call string) bool { return call == "POST" } })
+	if err := lead("2001:db8::5"); err == nil || b.api.list(host) != "A 203.0.113.9 false" {
+		t.Errorf("another kind: %v, %s", err, b.api.list(host))
+	}
+
+	n := 0
+	b.api.with(func() {
+		b.api.records = []record{{ID: "c", Type: "CNAME", Name: host, Content: "old.example.net"}}
+		b.api.fail = func(call string) bool { n++; return n == 2 } // DELETE, POST, and POST to put it back
+	})
+	if err := lead("203.0.113.5"); err == nil || b.api.list(host) != "CNAME old.example.net false" {
+		t.Errorf("a CNAME: %v, %s", err, b.api.list(host))
+	}
+	if err := lead("203.0.113.5"); err != nil || b.api.list(host) != "A 203.0.113.5 false" {
+		t.Errorf("%v, %s", err, b.api.list(host))
 	}
 }
 

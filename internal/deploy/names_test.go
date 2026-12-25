@@ -44,6 +44,9 @@ func (f *fakeNamer) Through(_ context.Context, host string, replace bool) error 
 func (f *fakeNamer) Forget(_ context.Context, host string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail != nil {
+		return f.fail
+	}
 	delete(f.at, host)
 	return nil
 }
@@ -151,6 +154,76 @@ func TestWhoMayMakeNames(t *testing.T) {
 	b.o.Names.(*fakeNamer).everyone = true
 	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel) != nil {
 		t.Error("the switch does nothing")
+	}
+}
+
+// The DNS company can be away in the very moment an app moves or a name is deleted.
+func TestNamesFollowLater(t *testing.T) {
+	b, _, _, _ := twoMachines(t)
+	n := &fakeNamer{at: map[string]string{"a.example.com": "203.0.113.7", "old.example.com": "203.0.113.7"}, fail: errors.New("away")}
+	b.o.Names, b.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := b.addApp(nil, nil, stored)
+	b.must(b.st.AddDomain(bg, core.Domain{ID: "dom_a", AppID: app.ID, Host: "a.example.com", Via: core.ViaRecord, Status: domainActive}))
+	b.live(app.ID)
+	if d := b.move(app.ID, "srv_far"); d.Status != core.DeployLive {
+		t.Fatalf("%+v", d)
+	}
+	b.leadNoLonger([]core.Domain{{Host: "old.example.com", Via: core.ViaRecord}, {Host: "panel.example.com", Via: core.ViaRecord}})
+	b.o.PanelNames = func() []string { return []string{"panel.example.com"} } // it has another use now
+	text := func() string {
+		all, err := b.st.Domains(bg, app.ID)
+		b.must(err)
+		if all[0].Status != domainActive {
+			t.Errorf("%+v", all[0])
+		}
+		return all[0].LastError
+	}
+	b.until("people to be told", func() bool { return strings.Contains(text(), "keeps trying") })
+	b.shutdown()
+	b.wg.Wait()
+
+	fronts, names, panel := b.o.Fronts, b.o.Names, b.o.PanelNames
+	n.mu.Lock()
+	n.fail, n.at["panel.example.com"] = nil, "203.0.113.7"
+	n.mu.Unlock()
+	b.Service = b.open(b.st, b.o.DataDir)
+	b.o.Fronts, b.o.Names, b.o.PanelNames = fronts, names, panel
+	b.leadDue()
+	if got := n.all(); got != "map[a.example.com:203.0.113.99 panel.example.com:203.0.113.7]" || text() != "" {
+		t.Errorf("%s, %q", got, text())
+	}
+	var due int
+	b.must(b.st.DB.QueryRow(`SELECT COUNT(*) FROM names_due`).Scan(&due))
+	if due != 0 {
+		t.Errorf("%d names are still due", due)
+	}
+
+	n.mu.Lock()
+	n.fail = core.Conflict("record_exists", core.T("somebody changed it", "biri değiştirdi"))
+	n.mu.Unlock()
+	b.must(b.due(bg, b.st.DB, app.ID))
+	b.leadDue()
+	b.must(b.st.DB.QueryRow(`SELECT COUNT(*) FROM names_due`).Scan(&due))
+	if due != 0 || !strings.Contains(text(), "somebody changed it") || strings.Contains(text(), "keeps trying") {
+		t.Errorf("%d due, %q", due, text())
+	}
+}
+
+func TestNameWithoutLockIsLookedUpAgain(t *testing.T) {
+	b := newBench(t)
+	app := b.addApp(nil, nil, nil)
+	for _, d := range []core.Domain{{Host: "new.example.com", CreatedAt: core.Now()}, {Host: "old.example.com", CreatedAt: 1}} {
+		d.ID, d.AppID, d.Status = core.NewID("dom"), app.ID, domainPending
+		b.must(b.st.AddDomain(bg, d))
+	}
+	b.o.LookupHost = func(context.Context, string) ([]string, error) { return []string{"203.0.113.7"}, nil }
+	b.lookAgain()
+	all, err := b.st.Domains(bg, app.ID)
+	b.must(err)
+	for _, d := range all {
+		if want := map[string]string{"new.example.com": domainActive, "old.example.com": domainPending}[d.Host]; d.Status != want {
+			t.Errorf("%s is %s", d.Host, d.Status)
+		}
 	}
 }
 
