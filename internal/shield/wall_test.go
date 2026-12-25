@@ -454,4 +454,19 @@ func TestPeopleHearThatTheRulesAreNotInForce(t *testing.T) {
 	if len(n.events) != 4 || n.events[2].Severity != core.SeverityInfo || n.events[2].Key != n.events[0].Key || s.wall.problem != nil {
 		t.Fatalf("%+v %v", n.events, s.wall.problem)
 	}
+
+	// The restart that ends the problem must not hide that it is over.
+	k.refuse = errors.New("nft is gone")
+	minutes(10)
+	k.refuse = nil
+	next, err := New(s.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.now, next.geo = s.now, s.geo
+	next.warn(t.Context())
+	next.warn(t.Context())
+	if len(n.events) != 6 || n.events[5].Severity != core.SeverityInfo || n.events[5].Key != n.events[4].Key {
+		t.Errorf("%+v", n.events[4:])
+	}
 }

@@ -507,7 +507,9 @@ func TestOneRefusedEntry(t *testing.T) {
 
 func TestPeopleHearThatAPlaceTakesNothing(t *testing.T) {
 	n := &told{}
-	s, q, no := New(Options{Notify: n}), &queue{t: target{ID: "log_1", Name: "siem"}}, errors.New("401 no")
+	s, no := newBench(t).Service, errors.New("401 no")
+	s.o.Notify, s.tm.patience = n, time.Minute
+	q := &queue{t: target{ID: "log_1", Name: "siem"}}
 	s.note(t.Context(), q, 1, no, false)
 	s.note(t.Context(), q, 1, no, false)
 	if len(n.events) != 0 {
@@ -516,6 +518,9 @@ func TestPeopleHearThatAPlaceTakesNothing(t *testing.T) {
 	q.since = q.since.Add(-time.Hour)
 	s.note(t.Context(), q, 1, no, false)
 	s.note(t.Context(), q, 1, no, false)
+	s.arrange(t.Context(), []target{{ID: "log_1", Name: "siem", Enabled: true}}) // as after a restart
+	q = s.queues["log_1"]
+	defer s.arrange(t.Context(), nil)
 	s.note(t.Context(), q, 1, nil, false)
 	s.note(t.Context(), q, 1, nil, false)
 	if len(n.events) != 2 || n.events[0].Severity != core.SeverityWarning || n.events[1].Severity != core.SeverityInfo {

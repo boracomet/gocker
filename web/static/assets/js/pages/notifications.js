@@ -17,7 +17,7 @@ export default async function notifications({ params, signal, refresh }) {
     await ({ mail: account, outbox, dns, channels, messages }[tab] || account)()];
 
   async function account() {
-    const [s, presets, told] = await Promise.all([get('/mail/settings', { signal }), get('/mail/presets', { signal }), alerts ? get('/channels', { signal }) : null]);
+    const [s, presets, told] = await Promise.all([get('/mail/settings', { signal }), get('/mail/presets', { signal }), alerts && can('*') ? get('/channels', { signal }) : null]);
     const nobody = told && !told.items.length;
     const help = h('div'), tryIt = btn(t('Send a test', 'Deneme gönder'), test, { icon: 'mail' });
     const save = async (v) => { const { preset, tellMe, ...b } = v; await put('/mail/settings', { ...b, password: b.password || (s.hasPassword ? null : '') }); if (tellMe) await post('/channels', { kind: 'mail', name: '', config: { to: state.me.email }, events: usual(told.events), enabled: true }); toast(t('Saved', 'Kaydedildi')); refresh(); };

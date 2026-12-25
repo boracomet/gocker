@@ -300,6 +300,10 @@ func (s *Service) keep(ctx context.Context, r *running, token string) {
 			s.o.Changed()
 		}
 	}
+	s.mu.Lock()
+	r.told = s.o.Store.Told(ctx, "tunnel "+r.id)
+	s.watch(ctx, r) // Keep says nothing while a tunnel does not come up at all
+	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -345,21 +349,28 @@ func (s *Service) watch(ctx context.Context, r *running) {
 	case r.status != statusOpen && r.alarm == nil:
 		r.alarm = time.AfterFunc(s.tm.patience, func() {
 			s.mu.Lock()
-			late, why := ctx.Err() == nil && r.status != statusOpen, r.problem
+			late, why := ctx.Err() == nil && r.status != statusOpen && !r.told, r.problem
 			r.told = r.told || late
 			s.mu.Unlock()
 			if late {
+				s.o.Store.SetTold(ctx, "tunnel "+r.id, true)
 				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteDown, Severity: core.SeverityCritical, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
 					Title: core.T("The Cloudflare tunnel is down", "Cloudflare tüneli kapalı"),
 					Body:  core.Join(" ", core.T("Visitors who come through it cannot reach your apps.", "Tünelden gelen ziyaretçiler uygulamalarınıza ulaşamıyor."), why)})
 			}
 		})
-	case r.status == statusOpen && r.alarm != nil:
-		r.alarm.Stop()
-		if r.alarm = nil; r.told {
+	case r.status == statusOpen:
+		if r.alarm != nil {
+			r.alarm.Stop()
+			r.alarm = nil
+		}
+		if r.told {
 			r.told = false
-			go s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteUp, Severity: core.SeverityInfo, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
-				Title: core.T("The Cloudflare tunnel is open again", "Cloudflare tüneli yeniden açık")})
+			go func() {
+				s.o.Store.SetTold(ctx, "tunnel "+r.id, false)
+				s.o.Notify.Notify(ctx, core.Event{Kind: core.EventSiteUp, Severity: core.SeverityInfo, Link: "/settings/cloudflare", Key: "tunnel " + r.id,
+					Title: core.T("The Cloudflare tunnel is open again", "Cloudflare tüneli yeniden açık")})
+			}()
 		}
 	}
 }

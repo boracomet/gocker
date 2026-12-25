@@ -180,6 +180,7 @@ func New(o Options) (*Service, error) {
 		bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]int{}, counts: map[string]int64{}}
 	_, _ = rand.Read(s.key)
 	ctx := context.Background()
+	s.open.told, s.everywhere.told = o.Store.Told(ctx, "firewall ports"), o.Store.Told(ctx, "firewall countries")
 	s.set = usual()
 	saved := usual()
 	if ok, err := o.Store.Setting(ctx, settingShield, &saved); err != nil {
@@ -510,6 +511,7 @@ func (s *Service) watch(ctx context.Context, t *trouble, key string, why, title,
 		if !told {
 			return
 		}
+		s.o.Store.SetTold(ctx, "firewall "+key, false)
 		e.Severity, e.Title = core.SeverityInfo, over
 	case t.since.IsZero():
 		t.since = now
@@ -518,6 +520,7 @@ func (s *Service) watch(ctx context.Context, t *trouble, key string, why, title,
 		return
 	default:
 		t.told = true
+		s.o.Store.SetTold(ctx, "firewall "+key, true)
 	}
 	if s.o.Notify != nil {
 		s.o.Notify.Notify(ctx, e)
@@ -539,9 +542,9 @@ func (s *Service) warn(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	s.watch(ctx, &s.open, "ports", ports, core.T("The firewall rules are not in force", "Güvenlik duvarı kuralları yürürlükte değil"),
-		core.T("The firewall rules are in force again", "Güvenlik duvarı kuralları yeniden yürürlükte"))
+		core.T("The problem with the firewall rules is over", "Güvenlik duvarı kurallarındaki sorun bitti"))
 	s.watch(ctx, &s.everywhere, "countries", countries, core.T("The rules for countries are not in force", "Ülke kuralları yürürlükte değil"),
-		core.T("The rules for countries are in force", "Ülke kuralları yürürlükte"))
+		core.T("The problem with the rules for countries is over", "Ülke kurallarındaki sorun bitti"))
 }
 
 // tell writes down attacks and lets people know.

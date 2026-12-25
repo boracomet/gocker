@@ -311,3 +311,65 @@ func TestMoreServices(t *testing.T) {
 		t.Errorf("a test: %+v", try)
 	}
 }
+
+// slow makes the service wait for an hour once the quick repeats are over.
+func slow(s *Service) { s.delays = append(s.delays[:quick:quick], time.Hour) }
+
+func TestNewsEndsALongPause(t *testing.T) {
+	s, _ := newService(t)
+	in := newInbox(t)
+	trust(s, in)
+	slow(s)
+	in.answer(503)
+	add(t, s, kindSlack, config{URL: in.URL + "/slack"}, core.EventSiteDown)
+	defer run(s)()
+	s.Notify(context.Background(), core.Event{Kind: core.EventSiteDown, Title: core.T("The shop is down", "")})
+	until(t, "not tried", func() bool { return len(in.got()) > quick })
+	in.answer(200)
+	s.Notify(context.Background(), core.Event{Kind: core.EventSiteDown, Title: core.T("The blog is down", "")})
+	until(t, "both wait although the service is back", func() bool { return waiting(t, s) == 0 && len(read(t, s, owner)) == 2 })
+}
+
+func TestARepairedChannelIsTriedAtOnce(t *testing.T) {
+	s, _ := newService(t)
+	in := newInbox(t)
+	trust(s, in)
+	slow(s)
+	in.answer(503)
+	c := add(t, s, kindWebhook, config{URL: in.URL + "/hook"}, core.EventSiteDown)
+	defer run(s)()
+	s.Notify(context.Background(), core.Event{Kind: core.EventSiteDown, Title: core.T("The shop is down", "")})
+	until(t, "not tried", func() bool { return len(in.got()) > quick })
+	in.answer(200)
+	if code, answer := request(s, owner, "POST", "/channels/"+c.id+"/test", ""); code != 200 {
+		t.Fatal(code, answer)
+	}
+	until(t, "it still waits", func() bool { return waiting(t, s) == 0 })
+}
+
+// While a service falls over one message, news must get through at once, and that message is not given up yet.
+func TestNewsPassesARefusedMessage(t *testing.T) {
+	s, _ := newService(t)
+	in := newInbox(t)
+	trust(s, in)
+	slow(s)
+	in.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var hook struct{ Title string }
+		_ = json.NewDecoder(r.Body).Decode(&hook)
+		in.mu.Lock()
+		in.hits = append(in.hits, hit{path: hook.Title})
+		in.mu.Unlock()
+		if hook.Title == "bad" {
+			w.WriteHeader(500)
+		}
+	})
+	add(t, s, kindWebhook, config{URL: in.URL}, core.EventSiteDown)
+	defer run(s)()
+	s.Notify(context.Background(), core.Event{Kind: core.EventSiteDown, Title: core.T("bad", "")})
+	until(t, "not tried", func() bool { return len(in.got()) > quick })
+	s.Notify(context.Background(), core.Event{Kind: core.EventSiteDown, Title: core.T("good", "")})
+	until(t, "the news waits", func() bool { list := read(t, s, owner); return len(list) == 2 && len(list[0].Waits) == 0 })
+	if list := read(t, s, owner); len(list[1].Lost) != 0 || len(list[1].Waits) != 1 {
+		t.Errorf("%+v", list[1])
+	}
+}

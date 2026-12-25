@@ -108,6 +108,7 @@ func (s *Service) write(c *gin.Context, ch channel, in channelInput, action stri
 		return
 	}
 	s.audit.Record(ctx, httpx.User(c), action, "channel", ch.id, map[string]any{"kind": ch.kind, "name": ch.name, "inside": ch.config.Inside})
+	s.poke(ch.id)
 	ch.lastError = ""
 	httpx.OK(c, gin.H{"item": ch.view(httpx.User(c).Locale)})
 }
@@ -176,6 +177,9 @@ func (s *Service) test(c *gin.Context) {
 	}}, user.Locale)
 	s.remember(context.WithoutCancel(ctx), ch.id, err)
 	s.audit.Record(ctx, user, "channel.test", "channel", ch.id, nil)
+	if err == nil {
+		s.poke(ch.id)
+	}
 	switch {
 	case err != nil:
 		httpx.OK(c, gin.H{"ok": false, "message": explain(err)})

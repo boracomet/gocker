@@ -455,19 +455,28 @@ func (n told) Notify(_ context.Context, e core.Event) { n <- e }
 
 func TestPeopleHearThatTheTunnelIsDown(t *testing.T) {
 	n, up := make(told, 10), make(chan bool)
-	s := &Service{tm: timing{pause: time.Millisecond, patience: time.Millisecond}, o: Options{Notify: n, Keep: func(ctx context.Context, _, _ string, connected func(bool)) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case v := <-up:
-				connected(v)
+	b := newBench(t, func(o *Options) {
+		o.Notify = n
+		o.Keep = func(ctx context.Context, _, _ string, connected func(bool)) error {
+			for {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case v := <-up:
+					connected(v)
+				}
 			}
 		}
-	}}}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); s.keep(ctx, &running{id: "t1"}, "x") }()
+	})
+	s := b.Service
+	s.tm.patience = time.Millisecond
+	begin := func() (end func()) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); s.keep(ctx, &running{id: "t1", status: statusStarting}, "x") }()
+		return func() { cancel(); <-done }
+	}
+	end := begin()
 	next := func() core.Event {
 		select {
 		case e := <-n:
@@ -477,20 +486,28 @@ func TestPeopleHearThatTheTunnelIsDown(t *testing.T) {
 		}
 		return core.Event{}
 	}
-	up <- true
-	up <- false
+	// It never came up, and Gocker starts again in between.
 	if e := next(); e.Kind != core.EventSiteDown || e.Severity != core.SeverityCritical {
 		t.Error(e)
 	}
+	for i := 0; !b.st.Told(t.Context(), "tunnel t1"); time.Sleep(time.Millisecond) {
+		if i++; i > 5000 {
+			t.Fatal("not remembered")
+		}
+	}
+	end()
+	end = begin()
 	up <- true
 	if e := next(); e.Kind != core.EventSiteUp {
 		t.Error(e)
 	}
+	end()
 	s.tm.patience = time.Hour
+	end = begin()
+	up <- true
 	up <- false
 	up <- true
-	cancel()
-	<-done
+	end()
 	if len(n) != 0 {
 		t.Error("a short break is no news", <-n)
 	}

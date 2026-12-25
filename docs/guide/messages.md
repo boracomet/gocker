@@ -25,9 +25,9 @@ PagerDuty only gets problems. When a site, a server or a warning is fine again, 
 
 ## When the line is down
 
-A message that cannot be delivered is tried again for a day, with longer and longer pauses, also after a restart. When it arrives late, it says when it happened.
+A message that cannot be delivered is tried again for a day, with longer and longer pauses, also after a restart. When something new happens, or you test or change the channel, Gocker tries at once. When it arrives late, it says when it happened.
 
-The tab **Last messages** keeps the newest 500 messages. You can read there what happened, also when no place was chosen or a place did not take a message.
+The tab **Last messages** keeps the newest 500 messages. You can read there what happened, also when no place was chosen or a place did not take a message. A mail counts as delivered once it waits to be sent; the tab **Sent mail** shows whether it really left.
 
 ## A service in your own network
 

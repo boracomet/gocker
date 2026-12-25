@@ -15,7 +15,7 @@ import (
 const (
 	newsLife = 24 * time.Hour   // older news would only confuse
 	late     = 10 * time.Minute // from then on a message says when it happened
-	holdUp   = time.Hour        // how long one message that a service refuses may keep the others waiting
+	holdUp   = time.Hour        // how long a message is tried that a service refuses while it takes others
 	quick    = 3                // so many repeats come soon; after them only a problem that can pass is worth another try
 )
 
@@ -74,13 +74,28 @@ func (s *Service) enqueue(ctx context.Context, workers *sync.WaitGroup, id strin
 		line = slices.Delete(line, 1, 2)
 	}
 	s.lines[id] = append(line, m)
-	s.mu.Unlock()
 	if !busy {
+		s.pokes[id] = make(chan struct{}, 1)
+	}
+	s.mu.Unlock()
+	if busy {
+		s.poke(id)
+	} else {
 		workers.Go(func() { s.work(ctx, id) })
 	}
 	if dropped.ID != "" {
 		slog.Warn("notification dropped: its channel does not keep up", "channel", id, "kind", dropped.Event.Kind)
 		s.finish(context.WithoutCancel(ctx), id, dropped, false)
+	}
+}
+
+// poke ends a long pause of a channel: with news, or after a repair, the next try must not wait half an hour.
+func (s *Service) poke(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case s.pokes[id] <- struct{}{}:
+	default:
 	}
 }
 
@@ -91,6 +106,7 @@ func (s *Service) work(ctx context.Context, id string) {
 		line := s.lines[id]
 		if len(line) == 0 {
 			delete(s.lines, id)
+			delete(s.pokes, id)
 			s.mu.Unlock()
 			return
 		}
@@ -109,6 +125,9 @@ func (s *Service) work(ctx context.Context, id string) {
 // the message is too old. It returns false when ctx ended before the message was delivered.
 func (s *Service) deliver(ctx context.Context, id string, m message) (done bool) {
 	keep := context.WithoutCancel(ctx)
+	s.mu.Lock()
+	poke := s.pokes[id]
+	s.mu.Unlock()
 	for attempt := 0; ; attempt++ {
 		// Read each time: somebody may repair the channel while a message waits.
 		c, err := s.channel(ctx, id)
@@ -119,13 +138,13 @@ func (s *Service) deliver(ctx context.Context, id string, m message) (done bool)
 			s.finish(keep, id, m, false) // removed or switched off in the meantime
 			return true
 		case err != nil:
-			slog.Error("notification lost: its channel could not be read", "channel", id, "err", err)
+			slog.Error("a notification waits for the next start: its channel could not be read", "channel", id, "err", err)
 			return true
 		}
 		locale, age := s.ownerLocale(ctx), s.now().Sub(time.UnixMilli(m.At))
 		err = s.send(ctx, c, m, locale)
-		if attempt >= quick && age > holdUp && refusedNow(err) && s.nextPasses(ctx, c, locale) {
-			if err = s.send(ctx, c, m, locale); err != nil {
+		if attempt >= quick && refusedNow(err) && s.othersPass(ctx, c, locale) {
+			if err = s.send(ctx, c, m, locale); refusedNow(err) && age > holdUp {
 				err = notThis{err}
 			}
 		}
@@ -144,9 +163,14 @@ func (s *Service) deliver(ctx context.Context, id string, m message) (done bool)
 			s.finish(keep, id, m, err == nil)
 			return true
 		}
+		var early chan struct{}
+		if attempt >= quick {
+			early = poke
+		}
 		select {
 		case <-ctx.Done():
 			return false
+		case <-early:
 		case <-time.After(s.delays[min(attempt, len(s.delays)-1)]):
 		}
 	}
@@ -175,7 +199,18 @@ func refusedNow(err error) bool {
 	return errors.As(err, &status) && status >= 500
 }
 
-// nextPasses sends the second message of a line, to learn whether the service refuses everything or only the first.
+// othersPass sends what waits behind the first message of a line until the service refuses that too. It reports whether
+// something got through.
+func (s *Service) othersPass(ctx context.Context, c channel, locale string) (some bool) {
+	if c.kind == kindPagerDuty {
+		return false // the end of a problem before its beginning would leave an incident open
+	}
+	for s.nextPasses(ctx, c, locale) {
+		some = true
+	}
+	return some
+}
+
 func (s *Service) nextPasses(ctx context.Context, c channel, locale string) bool {
 	s.mu.Lock()
 	line := s.lines[c.id]

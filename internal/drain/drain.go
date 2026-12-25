@@ -171,10 +171,11 @@ func (s *Service) note(ctx context.Context, q *queue, n int, err error, lost boo
 	s.mu.Lock()
 	t := q.t
 	s.mu.Unlock()
+	s.o.Store.SetTold(ctx, scope(t.ID), err != nil)
 	e := core.Event{Kind: core.EventTaskFailed, Severity: core.SeverityWarning, Link: "/settings/logs", Key: t.ID,
 		Title: core.Tf("%s takes no logs", "%s günlükleri almıyor", t.Name),
-		Body: core.T("Gocker has not been able to send logs there for half an hour. Lines of apps get lost if this goes on. The settings of the place show what it answers.",
-			"Gocker yarım saattir oraya günlük gönderemiyor. Böyle sürerse uygulamaların satırları kaybolur. Yerin ayarlarında ne yanıt verdiği görünür.")}
+		Body: core.T("Gocker has not been able to send logs there for half an hour. Lines of apps get lost if this goes on. Settings, Logs and numbers shows what the service answers.",
+			"Gocker yarım saattir oraya günlük gönderemiyor. Böyle sürerse uygulamaların satırları kaybolur. Hizmetin ne yanıt verdiği Ayarlar, Günlükler ve ölçümler sayfasında yazar.")}
 	if err == nil {
 		e.Severity, e.Body = core.SeverityInfo, core.Text{}
 		e.Title = core.Tf("%s takes logs again", "%s günlükleri yeniden alıyor", t.Name)
@@ -351,7 +352,7 @@ func (s *Service) arrange(ctx context.Context, targets []target) {
 			continue
 		}
 		qctx, cancel := context.WithCancel(ctx)
-		q := &queue{t: t, cancel: cancel, done: make(chan struct{}), more: make(chan struct{}, 1)}
+		q := &queue{t: t, cancel: cancel, done: make(chan struct{}), more: make(chan struct{}, 1), told: s.o.Store.Told(ctx, scope(t.ID))}
 		s.queues[t.ID] = q
 		go s.run(qctx, q, t)
 	}
@@ -544,6 +545,7 @@ func (s *Service) delete(c *gin.Context) {
 		return
 	}
 	s.again()
+	s.o.Store.SetTold(ctx, scope(id), false)
 	s.o.Audit.Record(ctx, httpx.User(c), "logs.target_delete", "settings", id, map[string]any{"name": name})
 	httpx.OK(c, nil)
 }
