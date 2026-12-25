@@ -31,18 +31,7 @@ const (
 	googleNamesAsked = 100 // so many domains are asked one by one whether the key may change them: 1200 questions a minute are allowed
 )
 
-var (
-	googleNamesSteps = []core.Text{
-		core.Tf("Choose the project that holds your domains under Cloud DNS, open %s and switch on the Cloud DNS API if it is still off.", "Alan adlarınızın Cloud DNS altında durduğu projeyi seçin, %s adresini açın ve kapalıysa Cloud DNS API hizmetini etkinleştirin.", googleNamesOn),
-		core.T("On the page Service accounts press \"Create service account\", type a name and press \"Create and continue\".", "Service accounts sayfasında \"Create service account\" düğmesine basın, bir ad yazın ve \"Create and continue\" düğmesine basın."),
-		core.T("For all domains of the project choose the role \"DNS Administrator\". For single domains choose \"DNS Reader\" here. Then press \"Continue\" and \"Done\".", "Projedeki bütün alan adları için \"DNS Administrator\" rolünü seçin. Yalnızca bazı alan adları için burada \"DNS Reader\" seçin. Ardından \"Continue\" ve \"Done\" düğmelerine basın."),
-		core.T("Only for single domains: on the page Cloud DNS zones select the domain, press \"Add principal\", paste the email address of the service account under \"New principals\", choose the role \"DNS Administrator\" and press \"Save\".", "Yalnızca bazı alan adları için: Cloud DNS zones sayfasında alan adını işaretleyin, \"Add principal\" düğmesine basın, \"New principals\" altına hizmet hesabının e-posta adresini yapıştırın, \"DNS Administrator\" rolünü seçin ve \"Save\" düğmesine basın."),
-		core.T("Click the new account on the page Service accounts, open \"Keys\", press \"Add key\" and \"Create new key\", choose \"JSON\" and press \"Create\". Open the file that is downloaded and copy everything in it.", "Service accounts sayfasında yeni hesaba tıklayın, \"Keys\" sekmesini açın, \"Add key\" ve \"Create new key\" seçeneklerine basın, \"JSON\" seçin ve \"Create\" düğmesine basın. İndirilen dosyayı açıp içindeki her şeyi kopyalayın."),
-	}
-	googleNamesNote = core.T("Only domains in the project of the service account are found, and only public ones. Many organizations forbid making keys (\"Disable service account key creation\"); an administrator there can make an exception for one project.", "Yalnızca hizmet hesabının projesindeki alan adları bulunur, onların da yalnızca herkese açık olanları. Birçok kuruluş anahtar oluşturmayı yasaklar (\"Disable service account key creation\"); oradaki bir yönetici tek bir proje için istisna tanımlayabilir.")
-
-	googleNamesProject = lazyre.New(`^[a-z0-9][a-z0-9.:-]*$`)
-)
+var googleNamesProject = lazyre.New(`^[a-z0-9][a-z0-9.:-]*$`)
 
 // googleBook is Cloud DNS. All values of one name and kind are one set there. A set is changed by deleting it exactly
 // as it was read and adding it anew in the same request, so a change of somebody else in between is noticed.

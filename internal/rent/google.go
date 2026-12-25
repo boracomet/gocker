@@ -32,6 +32,14 @@ const (
 	googleDisk = 40 // GB of the system disk: a machine type has none of its own
 )
 
+// These steps belong to every key.
+var (
+	googleStepAccount = core.T("On the page Service accounts press \"Create service account\", type a name and press \"Create and continue\".", "Service accounts sayfasında \"Create service account\" düğmesine basın, bir ad yazın ve \"Create and continue\" düğmesine basın.")
+	googleStepDone    = core.T("Press \"Continue\" and \"Done\".", "\"Continue\" ve \"Done\" düğmelerine basın.")
+	googleStepKey     = core.T("Click the new account on the page Service accounts, open \"Keys\", press \"Add key\" and \"Create new key\", choose \"JSON\" and press \"Create\". Open the file that is downloaded and copy everything in it.", "Service accounts sayfasında yeni hesaba tıklayın, \"Keys\" sekmesini açın, \"Add key\" ve \"Create new key\" seçeneklerine basın, \"JSON\" seçin ve \"Create\" düğmesine basın. İndirilen dosyayı açıp içindeki her şeyi kopyalayın.")
+	googleStepOff     = core.T("When Google Cloud says that making keys is disabled, a rule of your organization forbids it. Its administrator can switch off the rule \"Disable service account key creation\" for this project, under Organization policies.", "Google Cloud anahtar oluşturmanın kapalı olduğunu söylüyorsa kuruluşunuzun bir kuralı buna izin vermiyordur. Kuruluşun yöneticisi, Organization policies altında \"Disable service account key creation\" kuralını bu proje için kapatabilir.")
+)
+
 var googleCloud = &kind{
 	ID: "google", Name: googleName, Base: googleBase, Net: true, open: openGoogle,
 	Fields: []Field{{ID: "key", Secret: true, Long: true,
@@ -40,12 +48,23 @@ var googleCloud = &kind{
 	Make: "https://console.cloud.google.com/iam-admin/serviceaccounts",
 	Steps: []core.Text{
 		core.Tf("Choose a project that has a billing account, open %s and switch on the three services it names.", "Faturalandırma hesabı olan bir proje seçin, %s adresini açın ve orada yazan üç hizmeti etkinleştirin.", googleAPIs),
-		core.T("On the page Service accounts press \"Create service account\", type a name and press \"Create and continue\".", "Service accounts sayfasında \"Create service account\" düğmesine basın, bir ad yazın ve \"Create and continue\" düğmesine basın."),
-		core.T("Choose the roles \"Compute Instance Admin (v1)\" and \"Compute Security Admin\", then press \"Continue\" and \"Done\". The second one is for the firewall rule that lets visitors in.", "\"Compute Instance Admin (v1)\" ve \"Compute Security Admin\" rollerini seçin, ardından \"Continue\" ve \"Done\" düğmelerine basın. İkincisi, ziyaretçileri içeri alan güvenlik duvarı kuralı içindir."),
-		core.T("Click the new account in the list, open \"Keys\", press \"Add key\" and \"Create new key\", choose \"JSON\" and press \"Create\". Open the file that is downloaded and copy everything in it.", "Listede yeni hesaba tıklayın, \"Keys\" sekmesini açın, \"Add key\" ve \"Create new key\" seçeneklerine basın, \"JSON\" seçin ve \"Create\" düğmesine basın. İndirilen dosyayı açıp içindeki her şeyi kopyalayın."),
-		core.T("When Google Cloud says that making keys is disabled, a rule of your organization forbids it. Its administrator can switch off the rule \"Disable service account key creation\" for this project, under Organization policies.", "Google Cloud anahtar oluşturmanın kapalı olduğunu söylüyorsa kuruluşunuzun bir kuralı buna izin vermiyordur. Kuruluşun yöneticisi, Organization policies altında \"Disable service account key creation\" kuralını bu proje için kapatabilir."),
+		googleStepAccount,
+		core.T("For servers choose the roles \"Compute Instance Admin (v1)\" and \"Compute Security Admin\". The second one is for the firewall rule that lets visitors in.", "Sunucular için \"Compute Instance Admin (v1)\" ve \"Compute Security Admin\" rollerini seçin. İkincisi, ziyaretçileri içeri alan güvenlik duvarı kuralı içindir."),
+		googleStepDone, googleStepKey, googleStepOff,
 	},
 	Note: core.Tf("The price holds the server, a disk of %d GB and the public address. What the server sends to visitors costs extra for each GB. Prices are the public ones in US dollars; discounts and credits of your account are not in them.", "Fiyata sunucu, %d GB disk ve genel adres dahildir. Sunucunun ziyaretçilere gönderdiği veri için GB başına ayrıca ücret alınır. Fiyatlar ABD doları cinsinden herkese açık fiyatlardır; hesabınızın indirimleri ve kredileri hesaba katılmamıştır.", googleDisk),
+
+	names: googleNames,
+	NBase: googleNamesBase,
+	NSteps: []core.Text{
+		core.Tf("Choose the project that holds your domains under Cloud DNS, open %s and switch on the Cloud DNS API if it is still off.", "Alan adlarınızın Cloud DNS altında durduğu projeyi seçin, %s adresini açın ve kapalıysa Cloud DNS API hizmetini etkinleştirin.", googleNamesOn),
+		googleStepAccount,
+		core.T("For all domains of the project choose the role \"DNS Administrator\". For single domains choose \"DNS Reader\" here.", "Projedeki bütün alan adları için \"DNS Administrator\" rolünü seçin. Yalnızca bazı alan adları için burada \"DNS Reader\" seçin."),
+		googleStepDone,
+		core.T("Only for single domains: on the page Cloud DNS zones select the domain, press \"Add principal\", paste the email address of the service account under \"New principals\", choose the role \"DNS Administrator\" and press \"Save\".", "Yalnızca bazı alan adları için: Cloud DNS zones sayfasında alan adını işaretleyin, \"Add principal\" düğmesine basın, \"New principals\" altına hizmet hesabının e-posta adresini yapıştırın, \"DNS Administrator\" rolünü seçin ve \"Save\" düğmesine basın."),
+		googleStepKey, googleStepOff,
+	},
+	NNote: core.T("Only domains in the project of the service account are found, and only public ones.", "Yalnızca hizmet hesabının projesindeki alan adları bulunur, onların da yalnızca herkese açık olanları."),
 }
 
 // googleSeries are the machine series on offer, with the disk each of them starts from: the general purpose ones made

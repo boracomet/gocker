@@ -20,8 +20,8 @@ import (
 
 // hetznerNamesStep belongs to the steps for the token, hetznerNamesNote to what people should know before.
 var (
-	hetznerNamesStep = core.T("If Gocker should also look after your domains, make the token in the project that holds them. To let it reach only one domain, first give that domain a project of its own: in the list of zones, click the three dots, then “Transfer to Project”.",
-		"Gocker alan adlarınızla da ilgilenecekse token'ı onların bulunduğu projede oluşturun. Yalnızca tek bir alan adına erişmesi için önce o alan adına ayrı bir proje verin: zone listesinde üç noktaya, ardından “Transfer to Project” seçeneğine tıklayın.")
+	hetznerNamesStep = core.T("For domains it has to be the project that holds them. To let the token reach only one domain, first give that domain a project of its own: in the list of zones, click the three dots, then “Transfer to Project”.",
+		"Alan adları için bu, onların bulunduğu proje olmalıdır. Token'ın yalnızca tek bir alan adına erişmesi için önce o alan adına ayrı bir proje verin: zone listesinde üç noktaya, ardından “Transfer to Project” seçeneğine tıklayın.")
 	hetznerNamesNote = core.T("A token of the old DNS Console (dns.hetzner.com) no longer works. Make a new one in Hetzner Console.",
 		"Eski DNS Console'un (dns.hetzner.com) token'ı artık çalışmaz. Hetzner Console'da yeni bir tane oluşturun.")
 )

@@ -15,13 +15,6 @@ import (
 
 // The right "update" lets a key write and delete records, but not add or delete a whole domain. That takes "create" and
 // "delete", which is why nobody is asked for them.
-var digitaloceanNamesSteps = []core.Text{
-	core.T("Sign in at DigitalOcean, open Account and then API in the menu, and press Generate New Token.", "DigitalOcean'da oturum açın, menüden önce Account, sonra API sayfasını açın ve Generate New Token düğmesine basın."),
-	core.T("Type a name, such as Gocker. Under Expiration choose how long the token works. After that day Gocker can no longer change names there until you give it a new one.", "Gocker gibi bir ad yazın. Expiration altında anahtarın ne kadar süre çalışacağını seçin. O günden sonra siz yeni bir anahtar verene kadar Gocker orada adları değiştiremez."),
-	digitaloceanNamesScope,
-	core.T("Press Generate Token and copy the token. DigitalOcean shows it only once.", "Generate Token düğmesine basın ve anahtarı kopyalayın. DigitalOcean onu yalnızca bir kez gösterir."),
-}
-
 var digitaloceanNamesScope = core.T("Under Scopes choose Custom Scopes and tick read and update for domain. With these two Gocker can change the records of your domains, but not delete a domain.", "Scopes altında Custom Scopes seçeneğini seçin ve domain için read ve update kutularını işaretleyin. Bu ikisiyle Gocker alan adlarınızın kayıtlarını değiştirebilir ama bir alan adını silemez.")
 
 var digitaloceanNamesNote = core.T("The token works for all domains in the account. DigitalOcean cannot limit it to one of them.", "Anahtar hesaptaki tüm alan adları için geçerlidir. DigitalOcean onu tek bir alan adıyla sınırlayamaz.")

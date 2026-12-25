@@ -284,7 +284,8 @@ ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the 
 CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
   server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
   public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
-) STRICT;`
+) STRICT;
+ALTER TABLE rent_accounts ADD COLUMN servers INTEGER NOT NULL DEFAULT 1; -- 0: its key could not open any when it was last tried`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

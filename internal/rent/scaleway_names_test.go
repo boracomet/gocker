@@ -18,7 +18,7 @@ import (
 const scwNamesSecret = "11111111-2222-4333-8444-555555555555"
 
 var scalewayNamesTrial = namesTrial{
-	kind:  &kind{ID: "scaleway", Name: "Scaleway", Fields: []Field{{ID: "secret", Secret: true}}, names: scalewayNames},
+	kind:  scalewayKind,
 	good:  key{"secret": " " + scwNamesSecret + "\n"},
 	wrong: key{"secret": "99999999-2222-4333-8444-555555555555"},
 	serve: func(*testing.T) namesReplica { return scwNamesNew() },

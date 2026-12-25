@@ -23,7 +23,7 @@ const (
 // nothing against two writers, and two certificates are often proven under one name at the same moment.
 var gcoreNamesTurn = make(chan struct{}, 1)
 
-// gcoreNames needs only the field "token".
+// gcoreNames does without the project.
 func gcoreNames(k key, base string, c *http.Client) (book, error) {
 	token := strings.TrimSpace(k["token"])
 	return &gcoreBook{wire{name: "Gcore", base: base, http: c, words: gcoreNamesWords,

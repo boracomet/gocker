@@ -108,7 +108,11 @@ func (d *Domains) use() []keeper {
 	return all
 }
 
+// old leaves out an account that never told its domains: it was connected for servers, and nobody asked for more.
 func (d *Domains) old(k keeper) bool { // d.mu is held
+	if k.asked.UnixMilli() == 0 {
+		return false
+	}
 	since := k.asked
 	if t := d.tried[k.id]; t.After(since) {
 		since = t
@@ -216,6 +220,11 @@ func (d *Domains) refill(ctx context.Context, id string) error {
 	b, err := d.with(a)
 	if err != nil {
 		return err
+	}
+	if !a.Names { // it may only be allowed to look at them
+		if err := b.try(ctx); err != nil {
+			return err
+		}
 	}
 	zones, err := b.zones(ctx)
 	if err != nil {

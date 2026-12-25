@@ -15,20 +15,25 @@ import (
 )
 
 // hetzner is built from https://docs.hetzner.cloud/reference/cloud and the OpenAPI description behind it.
+// These steps belong to every key.
+var (
+	hetznerStepProject = core.T("Sign in to Hetzner Console and open a project. The token can change everything in this project and nothing outside it.",
+		"Hetzner Console'da oturum açın ve bir proje açın. Token bu projedeki her şeyi değiştirebilir, dışındaki hiçbir şeyi değiştiremez.")
+	hetznerStepOpen = core.T("Click “Security” in the menu on the left, then “API tokens” at the top, then “Generate API token”.",
+		"Soldaki menüde “Security”, ardından üstte “API tokens”, sonra “Generate API token” düğmesine tıklayın.")
+	hetznerStepType = core.T("Type a description, such as Gocker, and choose “Read & Write”. With “Read” Gocker can only look.",
+		"Gocker gibi bir açıklama yazın ve “Read & Write” seçin. “Read” ile Gocker yalnızca bakabilir.")
+	hetznerStepCopy = core.T("Copy the token right away and paste it here.", "Token'ı hemen kopyalayıp buraya yapıştırın.")
+)
+
 var hetzner = &kind{
 	ID: "hetzner", Name: "Hetzner Cloud",
 	Fields: []Field{{ID: "token", Label: core.T("API token", "API token"), Secret: true,
 		Help: core.T("Hetzner shows it once, right after you made it.", "Hetzner bunu yalnızca bir kez, oluşturduğunuz anda gösterir.")}},
 	Make: "https://console.hetzner.com/",
-	Steps: []core.Text{
-		core.T("Sign in to Hetzner Console and open a project. A new project just for this is best, because the token can change everything in its project and nothing outside it.",
-			"Hetzner Console'da oturum açın ve bir proje açın. En iyisi yalnızca bunun için yeni bir projedir, çünkü token kendi projesindeki her şeyi değiştirebilir, dışındaki hiçbir şeyi değiştiremez."),
-		core.T("Click “Security” in the menu on the left, then “API tokens” at the top, then “Generate API token”.",
-			"Soldaki menüde “Security”, ardından üstte “API tokens”, sonra “Generate API token” düğmesine tıklayın."),
-		core.T("Type a description, such as Gocker, and choose “Read & Write”. With “Read” no server can be opened.",
-			"Gocker gibi bir açıklama yazın ve “Read & Write” seçin. “Read” ile sunucu açılamaz."),
-		core.T("Copy the token right away and paste it here.", "Token'ı hemen kopyalayıp buraya yapıştırın."),
-	},
+	Steps: []core.Text{hetznerStepProject,
+		core.T("If the token is only for servers, a new project just for this is best.", "Token yalnızca sunucular içinse en iyisi yalnızca bunun için yeni bir projedir."),
+		hetznerStepOpen, hetznerStepType, hetznerStepCopy},
 	Note: core.T("Hetzner bills every started hour, but never more than the price of a month. A server that is switched off costs the same. Traffic beyond the included amount costs extra. When you delete a server here, its addresses and backups at Hetzner go with it. Volumes, floating IPs and snapshots that you made there yourself stay, and go on costing money.",
 		"Hetzner başlayan her saati ücretlendirir, ama hiçbir zaman bir aylık fiyattan fazlasını almaz. Kapalı bir sunucu da aynı ücrete tabidir. Dahil olan miktarı aşan trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde Hetzner'deki adresleri ve yedekleri de onunla birlikte silinir. Orada kendiniz oluşturduğunuz diskler (volume), ek adresler (floating IP) ve anlık görüntüler (snapshot) kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
@@ -36,6 +41,10 @@ var hetzner = &kind{
 	open: func(k key, base string, c *http.Client) (company, error) {
 		return hetznerAPI{&wire{name: "Hetzner", base: base, http: c, sign: bearer(strings.TrimSpace(k["token"])), words: hetznerWords, means: hetznerMeans}}, nil
 	},
+
+	names:  hetznerNames,
+	NSteps: []core.Text{hetznerStepProject, hetznerNamesStep, hetznerStepOpen, hetznerStepType, hetznerStepCopy},
+	NNote:  hetznerNamesNote,
 }
 
 const hetznerMark = "gocker" // the label with the mark of the order

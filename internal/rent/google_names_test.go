@@ -23,9 +23,6 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-var googleNamesKind = &kind{ID: "google", Name: "Google Cloud", NBase: googleNamesBase, names: googleNames, Steps: googleNamesSteps, Note: googleNamesNote,
-	Fields: []Field{{ID: "key", Secret: true, Long: true}}}
-
 var googleNamesKeys = sync.OnceValue(func() (out [2]*rsa.PrivateKey) {
 	for i := range out {
 		out[i], _ = rsa.GenerateKey(rand.Reader, 2048)
@@ -267,7 +264,7 @@ func (z *googleNamesZone) change(add, drop []googleNamesSet) (int, string) {
 }
 
 func TestGoogleNames(t *testing.T) {
-	namesTrial{kind: googleNamesKind, good: googleNamesFile(googleNamesKeys()[0]), wrong: googleNamesFile(googleNamesKeys()[1]), serve: googleNamesServe}.run(t)
+	namesTrial{kind: googleCloud, good: googleNamesFile(googleNamesKeys()[0]), wrong: googleNamesFile(googleNamesKeys()[1]), serve: googleNamesServe}.run(t)
 }
 
 func googleNamesOpen(t *testing.T) (*googleNamesCopy, book) {

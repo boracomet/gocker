@@ -22,9 +22,6 @@ const (
 	linodeBookNone = "c3c1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e11"
 )
 
-var linodeBookKind = &kind{ID: "linode", Name: "Akamai Cloud (Linode)", Fields: []Field{{ID: "token", Secret: true}},
-	Steps: linodeNamesSteps, Note: linodeNamesNote, names: linodeNames}
-
 type linodeBookCopyZone struct {
 	id               int64
 	name, kind, does string
@@ -260,7 +257,7 @@ func (c *linodeBookCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func linodeBookTrial(c *linodeBookCopy) namesTrial {
-	return namesTrial{kind: linodeBookKind, good: key{"token": " " + linodeBookGood + "\n"}, wrong: key{"token": "nobodys-key"},
+	return namesTrial{kind: linode, good: key{"token": " " + linodeBookGood + "\n"}, wrong: key{"token": "nobodys-key"},
 		serve: func(*testing.T) namesReplica { return c }}
 }
 

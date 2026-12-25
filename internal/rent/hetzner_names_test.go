@@ -336,7 +336,7 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 }
 
 var hetznerNamesTrial = namesTrial{
-	kind: &kind{ID: "hetzner", Name: "Hetzner", Fields: []Field{{ID: "token", Secret: true}}, Steps: []core.Text{hetznerNamesStep}, Note: hetznerNamesNote, names: hetznerNames},
+	kind: hetzner,
 	good: key{"token": hetznerNamesGood + "\n"}, wrong: key{"token": "wrong-token-of-somebody"},
 	serve: func(*testing.T) namesReplica { return newHetznerNamesCopy() },
 }

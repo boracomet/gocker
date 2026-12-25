@@ -20,13 +20,12 @@ import (
 const azureNamesSub = "11112222-3333-4444-5555-666677778888"
 
 var (
-	azureNamesKind = &kind{ID: "azure", Name: "Microsoft Azure", Base: azureBookBase, names: azureNames, Fields: []Field{{ID: "tenant"}, {ID: "client"}, {ID: "secret", Secret: true}, {ID: "subscription"}}}
 	azureNamesGood = key{"tenant": "aaaabbbb-0000-cccc-1111-dddd2222eeee", "client": "00001111-aaaa-2222-bbbb-3333cccc4444", "secret": "A1b~C2d+/&=", "subscription": azureNamesSub}
 )
 
 func azureNamesTrial(c *azureNamesCopy) namesTrial {
 	wrong := key{"tenant": azureNamesGood["tenant"], "client": azureNamesGood["client"], "secret": "wrong~secret", "subscription": azureNamesSub}
-	return namesTrial{kind: azureNamesKind, good: azureNamesGood, wrong: wrong, serve: func(*testing.T) namesReplica {
+	return namesTrial{kind: azureKind, good: azureNamesGood, wrong: wrong, serve: func(*testing.T) namesReplica {
 		if c != nil {
 			return c
 		}

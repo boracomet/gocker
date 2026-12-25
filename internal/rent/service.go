@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -159,22 +158,34 @@ func (s *Service) kind(id string) *kind {
 }
 
 type companyView struct {
-	ID      string      `json:"id"`
-	Name    string      `json:"name"`
-	Servers bool        `json:"servers"`
-	Names   bool        `json:"names"`
-	Fields  []Field     `json:"fields"`
-	Make    string      `json:"make"`
-	Steps   []core.Text `json:"steps"`
-	Note    core.Text   `json:"note"`
-	Net     bool        `json:"net"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Servers     bool      `json:"servers"`
+	Names       bool      `json:"names"`
+	Fields      []Field   `json:"fields"`
+	Make        string    `json:"make"`
+	Rights      string    `json:"rights"`
+	NamesRights string    `json:"namesRights"`
+	Steps       []step    `json:"steps"`
+	Note        core.Text `json:"note"`
+	NamesNote   core.Text `json:"namesNote"`
+	Net         bool      `json:"net"`
+}
+
+func (k *kind) view() companyView {
+	v := companyView{ID: k.ID, Name: k.Name, Servers: k.open != nil, Names: k.names != nil, Fields: filled(k.Fields), Make: k.Make, Rights: k.Rights[0], NamesRights: k.Rights[1],
+		Steps: k.steps(), Note: k.Note, NamesNote: k.NNote, Net: k.Net}
+	if k.open == nil {
+		v.NamesNote = k.Note
+	}
+	return v
 }
 
 func (s *Service) index(c *gin.Context) {
 	ctx, all := c.Request.Context(), httpx.User(c).Can(core.CapServers)
 	known := make([]companyView, 0, len(s.kinds))
 	for _, k := range s.kinds {
-		known = append(known, companyView{k.ID, k.Name, k.open != nil, k.names != nil, filled(k.Fields), k.Make, filled(k.Steps), k.Note, k.Net})
+		known = append(known, k.view())
 	}
 	accounts, err := s.accounts(ctx)
 	if err != nil {
@@ -212,6 +223,8 @@ type account struct {
 	ID        string   `json:"id"`
 	Company   string   `json:"company"`
 	Name      string   `json:"name"`
+	Servers   bool     `json:"servers"` // its key may open servers, as far as we know
+	Names     bool     `json:"names"`   // it told which domains it looks after
 	Zones     []string `json:"zones"`
 	Everyone  bool     `json:"everyone"` // whoever manages an app may use its domains
 	CreatedAt int64    `json:"createdAt"`
@@ -239,7 +252,7 @@ func (s *Service) openKey(a account) (k key, err error) {
 }
 
 func (s *Service) accounts(ctx context.Context) ([]account, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, id`)
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, servers, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -248,13 +261,13 @@ func (s *Service) accounts(ctx context.Context) ([]account, error) {
 	for rows.Next() {
 		var a account
 		var zones string
-		if err := rows.Scan(&a.ID, &a.Company, &a.Name, &zones, &a.zonesAt, &a.Everyone, &a.CreatedAt, &a.sealed); err != nil {
+		if err := rows.Scan(&a.ID, &a.Company, &a.Name, &a.Servers, &zones, &a.zonesAt, &a.Everyone, &a.CreatedAt, &a.sealed); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(zones), &a.Zones); err != nil {
 			return nil, err
 		}
-		a.Zones = filled(a.Zones)
+		a.Zones, a.Names = filled(a.Zones), a.zonesAt != 0
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -273,12 +286,16 @@ func (s *Service) account(ctx context.Context, id string) (account, error) {
 
 const maxKey = 16 << 10 // the longest are files of about 3 KB
 
-// fit checks what somebody typed against what the key of this company consists of.
-func (k *kind) fit(in map[string]string) (key, error) {
+// fit checks what somebody typed against what the key of this company consists of. names: it is meant for domains, so
+// what only servers need may be left out.
+func (k *kind) fit(in map[string]string, names bool) (key, error) {
 	out := key{}
 	for _, f := range k.Fields {
-		v := strings.TrimSpace(in[f.ID])
-		if v == "" {
+		v, sent := in[f.ID]
+		if !sent && names && f.Only == forServers {
+			continue
+		}
+		if v = strings.TrimSpace(v); v == "" {
 			return nil, core.Bad(f.ID, "key_missing", core.Tf("Please fill in “%s”.", "Lütfen “%s” alanını doldurun.", f.Label))
 		}
 		if len(v) > maxKey || !f.Long && strings.ContainsFunc(v, unicode.IsControl) {
@@ -298,6 +315,12 @@ func (k *kind) fit(in map[string]string) (key, error) {
 func (s *Service) speak(k *kind, words key, hushed ...string) (company, error) {
 	if k.open == nil {
 		return nil, errNoServers(k.Name)
+	}
+	for _, f := range k.Fields {
+		if f.Only == forServers && words[f.ID] == "" {
+			return nil, core.Bad(f.ID, "key_missing", core.Tf("This account was connected for domains. To open a server, Gocker also needs “%s”. Give the account another key and fill that in.",
+				"Bu hesap alan adları için bağlandı. Sunucu açmak için Gocker'a “%s” de gerekiyor. Hesaba başka bir anahtar verin ve bu alanı da doldurun.", f.Label))
+		}
 	}
 	q := quiet{name: k.Name, hushed: append(k.secrets(words), hushed...)}
 	c, err := k.open(words, s.base(k, k.Base), s.http)
@@ -370,47 +393,114 @@ func (s *Service) dial(ctx context.Context, id string, hushed ...string) (compan
 	return c, k, err
 }
 
-// try tells whether a key works. names: it is meant for domains, and may not even be allowed to open servers. zones are
-// the domains it looks after, nil when they were not asked for.
-func (s *Service) try(ctx context.Context, k *kind, words key, names bool) (zones []string, err error) {
-	if !names && k.open != nil {
-		c, err := s.speak(k, words)
-		if err == nil {
-			err = c.check(ctx)
-		}
-		return nil, err
+// able is what a key turned out to be good for: why it opens no servers and why it changes no names, nil when it does.
+type able struct {
+	forNames       bool // what it was meant for
+	servers, names error
+	zones          []string // the domains it looks after, nil when it may not or nobody knows
+}
+
+// errUnasked stands for a question nobody asked.
+var errUnasked = errors.New("rent: nobody asked")
+
+// unsure tells whether an error leaves open what a key may do.
+func unsure(err error) bool {
+	var e *core.Error
+	return err != nil && (!errors.As(err, &e) || e.Status >= 500)
+}
+
+// inWords is an error for people.
+func inWords(err error) core.Text {
+	var e *core.Error
+	if errors.As(err, &e) {
+		return e.Message
 	}
+	return core.Text{}
+}
+
+// try finds out what a key may do. names: it is meant for domains. servers: whoever asks may know whether it opens
+// servers. A key that can do only the other of the two is welcome too; one that can do neither is refused, with the
+// reason that belongs to what it was meant for.
+func (s *Service) try(ctx context.Context, k *kind, words key, names, servers bool) (able, error) {
+	can := able{forNames: names && k.names != nil || k.open == nil, servers: errUnasked, names: errUnasked}
+	first, second := s.tryServers, s.tryNames
+	if can.forNames {
+		first, second = second, first
+	}
+	err := first(ctx, k, words, &can)
+	if unsure(err) || k.open == nil || k.names == nil || !servers {
+		return can, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if other := second(ctx, k, words, &can); other == nil {
+		return can, nil
+	}
+	return can, err
+}
+
+func (s *Service) tryServers(ctx context.Context, k *kind, words key, can *able) error {
+	c, err := s.speak(k, words)
+	if err == nil {
+		err = c.check(ctx)
+	}
+	can.servers = err
+	return err
+}
+
+func (s *Service) tryNames(ctx context.Context, k *kind, words key, can *able) error {
 	b, err := s.book(k, words)
 	if err == nil {
 		err = b.try(ctx)
 	}
 	if err == nil {
-		zones, err = b.zones(ctx)
+		can.zones, err = b.zones(ctx)
 	}
-	if err == nil && len(zones) == 0 {
+	if err != nil {
+		can.zones = nil
+	} else if can.zones = filled(can.zones); len(can.zones) == 0 {
 		err = core.Bad("key", "no_zones", core.Tf("This key sees no domain at %s. Add a domain there first, or give the key access to one.", "Bu anahtar %s şirketinde hiçbir alan adı görmüyor. Önce oraya bir alan adı ekleyin ya da anahtara birine erişim verin.", k.Name))
 	}
-	return zones, err
+	can.names = err
+	return err
 }
 
-// learn writes down which domains an account looks after. With a key that was meant for servers it is no problem when
-// there are none.
-func (s *Service) learn(ctx context.Context, k *kind, a account, zones []string) {
-	if k.names == nil {
-		return
+// said tells people what their key can do, where that is a question at all. A reason stands there only when it cannot do
+// what it was meant for, or when nobody knows.
+func (a able) said(k *kind) []core.Text {
+	out := []core.Text{}
+	if k.open == nil || k.names == nil {
+		return out
 	}
-	var err error
-	if zones != nil {
-		err = s.names.keep(ctx, a, zones)
-	} else {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		err = s.names.refill(ctx, a.ID)
+	switch {
+	case a.servers == nil:
+		out = append(out, core.T("The key can open servers.", "Anahtar sunucu açabilir."))
+	case errors.Is(a.servers, errUnasked):
+	case unsure(a.servers):
+		out = append(out, core.T("Whether the key can open servers could not be checked.", "Anahtarın sunucu açıp açamadığı denetlenemedi."))
+	default:
+		out = append(out, core.T("The key cannot open servers.", "Anahtar sunucu açamaz."))
+		if !a.forNames {
+			out = append(out, inWords(a.servers))
+		}
 	}
-	s.names.changed()
-	if err != nil {
-		slog.Info("the domains of an account are not known", "company", k.Name, "err", err)
+	switch {
+	case a.names == nil:
+		out = append(out, core.T("The key can change the DNS of your domains there.", "Anahtar oradaki alan adlarınızın DNS kayıtlarını değiştirebilir."))
+	case errors.Is(a.names, errUnasked):
+	case unsure(a.names):
+		out = append(out, core.T("Whether the key can change the DNS of domains could not be checked.", "Anahtarın alan adlarının DNS kayıtlarını değiştirip değiştiremediği denetlenemedi."))
+	case a.zones != nil:
+		if a.forNames {
+			out = append(out, inWords(a.names))
+		}
+	default:
+		out = append(out, core.T("The key cannot change the DNS of domains.", "Anahtar alan adlarının DNS kayıtlarını değiştiremez."))
+		if a.forNames {
+			out = append(out, inWords(a.names))
+		}
 	}
+	return out
 }
 
 func (s *Service) connect(c *gin.Context) {
@@ -418,7 +508,7 @@ func (s *Service) connect(c *gin.Context) {
 		Company string            `json:"company"`
 		Name    string            `json:"name"`
 		Key     map[string]string `json:"key"`
-		Names   bool              `json:"names"` // it is for domains, so nobody asks whether it may open servers
+		Names   bool              `json:"names"` // it is meant for domains
 	}
 	if !httpx.Bind(c, &in) {
 		return
@@ -433,32 +523,29 @@ func (s *Service) connect(c *gin.Context) {
 		httpx.Fail(c, errUnread("company"))
 		return
 	}
-	words, err := k.fit(in.Key)
+	words, err := k.fit(in.Key, in.Names)
 	if err == nil && name != "" {
 		err = checkLabel(name)
 	}
-	var zones []string
+	var can able
 	if err == nil {
-		zones, err = s.try(ctx, k, words, in.Names)
+		can, err = s.try(ctx, k, words, in.Names, p.Can(core.CapServers))
 	}
 	var a account
 	if err == nil {
-		a, err = s.addAccount(ctx, p, k, name, words)
+		a, err = s.addAccount(ctx, p, k, name, words, can)
 	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.learn(ctx, k, a, zones)
-	if now, err := s.account(ctx, a.ID); err == nil {
-		a = now
-	}
+	s.names.changed()
 	s.o.Audit.Record(ctx, p, "rent.connect", "rent_account", a.ID, map[string]any{"name": a.Name, "company": k.Name})
-	httpx.OK(c, gin.H{"item": a})
+	httpx.OK(c, gin.H{"item": a, "can": can.said(k)})
 }
 
 // addAccount keeps an account whose key was tried. Without a name it is called as the company.
-func (s *Service) addAccount(ctx context.Context, p *core.Principal, k *kind, name string, words key) (account, error) {
+func (s *Service) addAccount(ctx context.Context, p *core.Principal, k *kind, name string, words key, can able) (account, error) {
 	s.saving.Lock()
 	defer s.saving.Unlock()
 	all, err := s.accounts(ctx)
@@ -474,11 +561,18 @@ func (s *Service) addAccount(ctx context.Context, p *core.Principal, k *kind, na
 			name = k.Name + " " + strconv.Itoa(n)
 		}
 	}
-	a := account{ID: core.NewID("rac"), Company: k.ID, Name: name, Zones: []string{}, CreatedAt: core.Now()}
+	a := account{ID: core.NewID("rac"), Company: k.ID, Name: name, Servers: can.servers == nil, Names: can.zones != nil, Zones: filled(can.zones), CreatedAt: core.Now()}
+	if a.Names {
+		a.zonesAt = s.now().UnixMilli()
+	}
+	zones, err := json.Marshal(a.Zones)
+	if err != nil {
+		return account{}, err
+	}
 	if a.sealed, err = s.sealKey(a.ID, words); err != nil {
 		return account{}, err
 	}
-	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO rent_accounts (id, company, name, key_enc, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`, a.ID, a.Company, a.Name, a.sealed, p.UserID, a.CreatedAt)
+	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO rent_accounts (id, company, name, key_enc, servers, zones, zones_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.ID, a.Company, a.Name, a.sealed, a.Servers, string(zones), a.zonesAt, p.UserID, a.CreatedAt)
 	if store.IsUnique(err) {
 		err = errAccountName
 	}
@@ -493,11 +587,19 @@ func (s *Service) unknown(all []account, k *kind, words key) error {
 		}
 		if had, err := s.openKey(a); err != nil {
 			slog.Warn("the key of an account cannot be read", "account", a.Name, "err", err)
-		} else if maps.Equal(had, words) {
+		} else if k.same(had, words) {
 			return core.Conflict("account_known", core.Tf("This key is connected already, as “%s”.", "Bu anahtar “%s” adıyla zaten bağlı.", a.Name))
 		}
 	}
 	return nil
+}
+
+// same tells whether two keys are the same one, also when what only servers need was left out of one of them.
+func (k *kind) same(a, b key) bool {
+	return !slices.ContainsFunc(k.Fields, func(f Field) bool {
+		x, y := a[f.ID], b[f.ID]
+		return x != y && (f.Only == "" || x != "" && y != "")
+	})
 }
 
 func (s *Service) change(c *gin.Context) {
@@ -518,8 +620,9 @@ func (s *Service) change(c *gin.Context) {
 		a.Name = strings.TrimSpace(*in.Name)
 		err = checkLabel(a.Name)
 	}
+	said := []core.Text{}
 	if err == nil && in.Key != nil {
-		err = s.changeKey(ctx, a, in.Key, in.Names || !httpx.User(c).Can(core.CapServers))
+		said, err = s.changeKey(ctx, a, in.Key, in.Names, httpx.User(c).Can(core.CapServers))
 	} else if err == nil {
 		_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=? WHERE id=?`, a.Name, a.ID)
 	}
@@ -534,59 +637,82 @@ func (s *Service) change(c *gin.Context) {
 		a = now
 	}
 	s.o.Audit.Record(ctx, httpx.User(c), "rent.update", "rent_account", a.ID, map[string]any{"name": a.Name, "key": in.Key != nil})
-	httpx.OK(c, gin.H{"item": a})
+	httpx.OK(c, gin.H{"item": a, "can": said})
 }
 
 // changeKey puts another key in the place of the one that is there, and keeps the name of a with it. It must open the
 // same account at the company: with the key of another one we would lose sight of our servers, and they would go on
-// costing money.
-func (s *Service) changeKey(ctx context.Context, a account, in map[string]string, names bool) error {
+// costing money. It must also go on changing the DNS records we made there. said is what the new key can do.
+func (s *Service) changeKey(ctx context.Context, a account, in map[string]string, names, servers bool) (said []core.Text, err error) {
 	k := s.kind(a.Company)
 	if k == nil {
-		return errUnknown(a.Company)
+		return nil, errUnknown(a.Company)
 	}
-	words, err := k.fit(in)
+	names = names || !servers
+	words, err := k.fit(in, names)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	before, err := s.settled(ctx, a.ID)
-	var zones []string
+	var can able
 	if err == nil {
-		zones, err = s.try(ctx, k, words, names && k.names != nil)
+		can, err = s.try(ctx, k, words, names, servers)
 	}
 	if err == nil {
 		err = s.belongs(ctx, before, k, words)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.saving.Lock()
 	defer s.saving.Unlock()
 	after, err := s.settled(ctx, a.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !slices.EqualFunc(before, after, func(a, b order) bool { return a.ID == b.ID && a.Remote == b.Remote && a.Offer.Asked == b.Offer.Asked }) {
-		return errOrdering // what we asked the company about is no longer all there is
+		return nil, errOrdering // what we asked the company about is no longer all there is
 	}
 	all, err := s.accounts(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	others := slices.DeleteFunc(all, func(o account) bool { return o.ID == a.ID })
 	if err := s.unknown(others, k, words); err != nil {
-		return err
+		return nil, err
 	}
 	sealed, err := s.sealKey(a.ID, words)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if _, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=?, key_enc=? WHERE id=?`, a.Name, sealed, a.ID); err == nil {
+	if can.names != nil && !unsure(can.names) {
+		made, err := s.names.entries(ctx, `account_id=?`, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(made) > 0 {
+			return nil, core.Conflict("names_in_use", core.Tf("Gocker made DNS records with this account, such as the one for %s, and could no longer change them with this key. %s",
+				"Gocker bu hesapla DNS kayıtları oluşturdu, örneğin %s için. Bu anahtarla onları artık değiştiremez. %s", made[0].Name, inWords(can.names))).With(can.names)
+		}
+	}
+	// What could not be found out stays as it was.
+	if !unsure(can.servers) {
+		a.Servers = can.servers == nil
+	}
+	if can.zones != nil {
+		a.Zones, a.zonesAt = can.zones, s.now().UnixMilli()
+	} else if !unsure(can.names) {
+		a.Zones, a.zonesAt = []string{}, 0
+	}
+	zones, err := json.Marshal(a.Zones)
+	if err == nil {
+		_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=?, key_enc=?, servers=?, zones=?, zones_at=? WHERE id=?`, a.Name, sealed, a.Servers, string(zones), a.zonesAt, a.ID)
+	}
+	if err == nil {
 		s.clear(a.ID)
-		a.sealed = sealed
-		s.learn(ctx, k, a, zones)
+		s.names.changed()
 	}
-	return err
+	return can.said(k), err
 }
 
 // settled returns the orders of an account when none of them is just making a server.
@@ -784,7 +910,16 @@ func (s *Service) offers(ctx context.Context, id string, fresh bool) (Offers, er
 }
 
 func (s *Service) ask(ctx context.Context, id string) (Offers, error) {
+	a, err := s.account(ctx, id)
+	if err != nil {
+		return Offers{}, err
+	}
 	c, _, err := s.dial(ctx, id)
+	if err == nil && !a.Servers { // it could not open any when it was connected; the company may have given it the right since
+		if err = c.check(ctx); err == nil {
+			_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET servers=1 WHERE id=? AND key_enc=?`, a.ID, a.sealed)
+		}
+	}
 	if err != nil {
 		return Offers{}, err
 	}
