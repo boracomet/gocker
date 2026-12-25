@@ -77,13 +77,17 @@ func (p *policy) listed(ip netip.Addr) bool {
 func (p *policy) tunnelOpen() bool { return p.network.IsValid() && p.private() }
 
 // hostAllowed accepts IP addresses (a rebinding attack needs a name) and the names the owner chose.
-// Other names under .localhost are refused on purpose: apps live there.
+// Other names under .localhost are refused on purpose: apps live there. So are the addresses of the doors: a browser
+// sends the panel's cookie to every port of an address, and other machines answer there.
 func (p *policy) hostAllowed(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	ip, err := netip.ParseAddr(host)
+	if err == nil && inBlocks(p.network, ip.Unmap()) {
+		return false
+	}
 	if host == "localhost" || host == ownName || p.hosts[host] {
 		return true
 	}
-	_, err := netip.ParseAddr(host)
 	return err == nil
 }
 

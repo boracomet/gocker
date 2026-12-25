@@ -63,6 +63,16 @@ func TestHostAllowed(t *testing.T) {
 			t.Errorf("%q: %v, want %v", host, got, want)
 		}
 	}
+	// Other machines answer at the addresses of the doors, and browsers send a cookie to every port of an address.
+	p, err = newPolicy(accessSettings{Mode: modeTunnel, Hosts: []string{"10.77.5.227"}}, netip.MustParsePrefix("10.77.5.0/24"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]bool{"10.77.5.1": true, "10.77.5.191": true, "10.77.5.226": false, "[::ffff:10.77.5.226]": false, "10.77.5.227": false, "10.77.5.194": false, "10.78.5.226": true} {
+		if got := p.hostAllowed(host); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
+	}
 }
 
 func TestSaveAccess(t *testing.T) {
@@ -259,16 +269,18 @@ func TestPermissions(t *testing.T) {
 	}{
 		{"GET", "/access", false}, {"PUT", "/access", true}, {"GET", "/tunnel", false}, {"POST", "/tunnel", true}, {"GET", "/tunnel/server-config", true},
 		{"POST", "/tunnel/peers", true}, {"DELETE", "/tunnel/peers/x", false}, {"GET", "/tunnel/guide?method=ssh", false},
+		{"GET", "/tunnel/servers", false}, {"PUT", "/tunnel/servers", true}, {"POST", "/tunnel/doors", true}, {"DELETE", "/tunnel/doors/x", false}, {"PATCH", "/tunnel/peers/x", true},
 	}
 	o := p.s.o
-	o.Confirm = nil
+	o.Confirm, o.Person = nil, nil
 	p.open(o)
 	for _, r := range routes {
 		if r.confirm {
 			p.refused(403, "confirm_required", "", r.method, r.path, obj{})
 		}
 	}
-	p.open(Options{Store: o.Store, Audit: o.Audit, PanelAddr: o.PanelAddr, Confirm: func(*gin.Context) { t.Error("asked for the password before the capability") }})
+	early := func(*gin.Context) { t.Error("asked for the password before the capability") }
+	p.open(Options{Store: o.Store, Audit: o.Audit, PanelAddr: o.PanelAddr, Confirm: early, Person: early})
 	p.user = &core.Principal{UserID: "user_1", Caps: slices.DeleteFunc(slices.Clone(core.AllCaps), func(c core.Cap) bool { return c == core.CapNetwork })}
 	for _, r := range routes {
 		p.refused(403, "forbidden", "", r.method, r.path, obj{})
@@ -299,6 +311,7 @@ func TestAddresses(t *testing.T) {
 		{"Tailscale", "127.0.0.1:7878", "http://100.70.1.2:7878", accessSettings{Mode: modeTunnel, Allow: []string{"100.64.0.0/10"}, PanelHost: "p.example.com"}, netip.Prefix{}, []string{"100.70.1.2:7878"}},
 		{"Tailscale with a name", "127.0.0.1:7878", "http://panel.tail1234.ts.net:7878", accessSettings{Mode: modeTunnel, Allow: []string{"100.64.0.0/10"}, Hosts: []string{"panel.tail1234.ts.net"}, PanelHost: "p.example.com"}, netip.Prefix{}, []string{"100.70.1.2:7878"}},
 		{"single devices", "127.0.0.1:7878", "http://100.70.1.2:7878", accessSettings{Mode: modeTunnel, Allow: []string{"192.168.1.50/32", "100.99.1.1/32"}}, netip.Prefix{}, []string{"100.70.1.2:7878", "192.168.1.10:7878"}},
+		{"a wide range", "127.0.0.1:7878", "http://10.77.0.1:7878", accessSettings{Mode: modeTunnel, Allow: []string{"10.0.0.0/8"}}, network, []string{"10.77.0.1:7878"}},
 		{"somebody on the internet", "0.0.0.0:7878", "http://p.example.com:7878", accessSettings{Mode: modeTunnel, Allow: []string{"203.0.113.7/32"}, PanelHost: "p.example.com"}, netip.Prefix{}, nil},
 	} {
 		s, err := New(Options{Store: newPanel(t, c.listen).s.o.Store, PanelAddr: c.listen})
@@ -306,7 +319,7 @@ func TestAddresses(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The machine also has a public address in an allowed range: the panel must not listen there.
-		s.interfaces = ifs("127.0.0.1/8", "192.168.1.10/24", "100.70.1.2/32", "8.8.8.7/24", "fe80::1/64")
+		s.interfaces = ifs("127.0.0.1/8", "192.168.1.10/24", "100.70.1.2/32", "8.8.8.7/24", "fe80::1/64", "10.77.0.193/32", "10.77.0.225/32", "10.77.0.226/32")
 		p, err := newPolicy(c.a, c.network)
 		if err != nil {
 			t.Fatal(err)

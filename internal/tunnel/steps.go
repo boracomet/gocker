@@ -141,8 +141,8 @@ func pageLink(c *gin.Context, page string) string {
 
 // splitTunnel says what a split tunnel is and why it is good.
 var splitTunnel = core.T(
-	"A split tunnel is a private, encrypted line that carries only the panel. Everything else your device does uses your normal internet at full speed and never passes through the server.",
-	"Bölünmüş tünel (split tunnel), yalnızca paneli taşıyan özel ve şifreli bir hattır. Cihazınızın yaptığı diğer her şey normal internetinizi tam hızda kullanır ve sunucudan hiç geçmez.")
+	"A split tunnel is a private, encrypted line that carries only the panel, and your servers if you switch that on. Everything else your device does uses your normal internet at full speed and never passes through the server.",
+	"Bölünmüş tünel (split tunnel), yalnızca paneli ve isterseniz sunucularınızı taşıyan özel ve şifreli bir hattır. Cihazınızın yaptığı diğer her şey normal internetinizi tam hızda kullanır ve sunucudan hiç geçmez.")
 
 var prepareStep = step(
 	core.T("Prepare the tunnel in the panel", "Tüneli panelde hazırlayın"),
@@ -171,6 +171,8 @@ func (s *Service) nextSteps(t tunnelSettings, running, outdated bool, peers int,
 	switch {
 	case !running:
 		steps = append(steps, s.serverSteps(s.host, t, settingsThere(s.host))...)
+	case s.lacksDoors():
+		steps = append(steps, giveAddressesStep(link))
 	case outdated:
 		steps = append(steps, tellServerStep(link))
 	}

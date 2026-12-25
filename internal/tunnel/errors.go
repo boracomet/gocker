@@ -42,6 +42,34 @@ var (
 
 	errNotSetUp = core.Conflict("tunnel_not_set_up", core.T("Set up the private tunnel first.", "Önce özel tüneli kurun."))
 
+	errOwnersServers = &core.Error{Status: 403, Code: "forbidden", Message: core.T("Only owners and administrators may let a device reach the servers.", "Bir cihazın sunuculara ulaşmasına yalnızca sahipler ve yöneticiler izin verebilir.")}
+
+	errTooSmall = core.Conflict("tunnel_too_small", core.T("The address range of the tunnel has no room for servers. It has to be /25 or larger, and no device may use its last 64 addresses.", "Tünelin adres aralığında sunucular için yer yok. Aralık /25 veya daha geniş olmalı ve hiçbir cihaz son 64 adresinden birini kullanmamalı."))
+
+	errTooManyServers = core.Conflict("too_many_servers", core.T("Up to 29 servers can have an address in the tunnel.", "Tünelde en fazla 29 sunucunun adresi olabilir."))
+
+	errTooManyDoors = core.Conflict("too_many_doors", core.T("100 doors are open. Close one you no longer need.", "100 kapı açık. Artık gerekmeyen birini kapatın."))
+
+	errDoorKind = core.Bad("kind", "bad_kind", core.T("Choose what you want to reach from the list.", "Neye ulaşmak istediğinizi listeden seçin."))
+
+	errDoorName = core.Bad("name", "bad_name", core.T("The name can have up to 60 characters.", "Ad en fazla 60 karakter olabilir."))
+
+	errTarget = core.Bad("target", "bad_target", core.T("The port is a number from 1 to 65535.", "Port, 1 ile 65535 arasında bir sayıdır."))
+
+	errDoorHost = core.Bad("host", "bad_host", core.T("Write an address such as 127.0.0.1 or 192.168.1.50.", "127.0.0.1 ya da 192.168.1.50 gibi bir adres yazın."))
+
+	errDoorToPanel = core.Bad("target", "door_to_panel", core.T("This is the panel itself. Your devices open it at its own address in the tunnel.", "Bu, panelin kendisi. Cihazlarınız onu tüneldeki kendi adresinden açar."))
+
+	errNoPort = core.Conflict("no_port", core.T("This app listens on no port, so there is nothing to connect to.", "Bu uygulama hiçbir portu dinlemiyor, bu yüzden bağlanılacak bir şey yok."))
+
+	errNoServer = core.Bad("serverId", "no_server", core.T("This server is not in the list any more.", "Bu sunucu artık listede yok."))
+
+	errNotRunning = core.Conflict("not_running", core.T("The app is not running. Start it and try again.", "Uygulama çalışmıyor. Başlatıp yeniden deneyin."))
+
+	errNoSSH = core.Conflict("no_ssh", core.T("There is no SSH server on this machine.", "Bu makinede SSH sunucusu yok."))
+
+	errTooMany = core.Conflict("too_many_connections", core.T("Too many connections are open. Close some in your program and try again.", "Çok fazla bağlantı açık. Programınızda birkaçını kapatıp yeniden deneyin."))
+
 	errPeerName = core.Bad("name", "bad_name", core.T("Give the device a short name with English letters, digits and dashes, for example ayse-phone.", "Cihaza İngilizce harfler, rakamlar ve tireden oluşan kısa bir ad verin, örneğin ayse-telefon."))
 
 	errPeerExists = core.Bad("name", "name_taken", core.T("A device with this name already exists. Choose another name.", "Bu adda bir cihaz zaten var. Başka bir ad seçin."))

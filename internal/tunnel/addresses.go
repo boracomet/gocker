@@ -126,13 +126,14 @@ func (s *Service) ExtraListen() []string {
 }
 
 // ownListed returns this machine's private addresses in a network that has somebody from the allow list in it.
-// The list may name a single device; the panel must then still answer in the network of that device.
+// The list may name a single device; the panel must then still answer in the network of that device. The addresses of
+// the doors are not the panel's, however wide the list is.
 func (s *Service) ownListed(p *policy) []netip.Addr {
 	if !p.private() || len(p.allow) == 0 {
 		return nil
 	}
 	return s.ownAddrs(func(a netip.Prefix) bool {
-		return isPrivate(a.Addr()) && slices.ContainsFunc(p.allow, networkOf(a).Overlaps)
+		return isPrivate(a.Addr()) && !inBlocks(p.network, a.Addr()) && slices.ContainsFunc(p.allow, networkOf(a).Overlaps)
 	})
 }
 

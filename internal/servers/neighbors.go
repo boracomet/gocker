@@ -7,9 +7,11 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +41,98 @@ func (s *Service) From(ctx context.Context, server, addr string) (net.Conn, erro
 	if errors.As(err, &refused) && refused.Reason == ssh.Prohibited {
 		return nil, v.link.forbids(err)
 	}
+	return conn, err
+}
+
+// IDs lists the servers in the order in which they were added.
+func (s *Service) IDs() []string {
+	all := s.list()
+	out := make([]string, len(all))
+	for i, v := range all {
+		out[i] = v.row.ID
+	}
+	return out
+}
+
+// User is the account the panel uses on a server.
+func (s *Service) User(id string) string {
+	v := s.get(id)
+	if v == nil {
+		return ""
+	}
+	return v.link.target().User
+}
+
+// Reach is From for people: every error is a sentence, and a server that belongs to another panel now is left alone.
+func (s *Service) Reach(ctx context.Context, server, addr string) (net.Conn, error) {
+	v := s.get(server)
+	if v == nil {
+		return nil, errGone
+	}
+	return v.link.reach(ctx, addr)
+}
+
+func (l *link) reach(ctx context.Context, addr string) (net.Conn, error) {
+	c, err := l.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	taken := l.taken
+	l.mu.Unlock()
+	if taken != nil {
+		return nil, taken
+	}
+	conn, err := dialOver(ctx, c, "tcp", addr)
+	var refused *ssh.OpenChannelError
+	switch {
+	case err == nil:
+		return conn, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &refused) && refused.Reason == ssh.Prohibited:
+		return nil, l.forbids(err)
+	case refused != nil, errors.Is(err, context.DeadlineExceeded):
+		return nil, offline("server_port_silent", core.Tf("Nothing answers at %s on the server %s.", "%[2]s sunucusunda %[1]s adresinde yanıt veren bir şey yok.", addr, l.name())).With(err)
+	}
+	return nil, explain(err, l.name(), l.target())
+}
+
+// SSH opens a connection to the SSH server of a server. It begins there, so that a wrong password counts against the
+// server's own address and never shuts out the panel.
+func (s *Service) SSH(ctx context.Context, server string) (net.Conn, error) {
+	v := s.get(server)
+	if v == nil {
+		return nil, errGone
+	}
+	l := v.link
+	l.mu.Lock()
+	entry, port := l.entry, l.at.Port
+	l.mu.Unlock()
+	if entry == "" {
+		// Where the panel came in, seen from there: behind a router that is not the address the panel knows.
+		var out bytes.Buffer
+		if err := l.run(ctx, `printf '%s' "${SSH_CONNECTION#* * }"`, &limited{w: &out, left: 256}); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, explain(err, l.name(), l.target())
+		}
+		entry = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if f := strings.Fields(out.String()); len(f) == 2 {
+			at, err := netip.ParseAddr(f[0])
+			if n, bad := strconv.ParseUint(f[1], 10, 16); err == nil && bad == nil && n > 0 {
+				entry = net.JoinHostPort(at.String(), f[1])
+			}
+		}
+	}
+	conn, err := l.reach(ctx, entry)
+	if err != nil {
+		entry = "" // its address may have changed
+	}
+	l.mu.Lock()
+	l.entry = entry
+	l.mu.Unlock()
 	return conn, err
 }
 

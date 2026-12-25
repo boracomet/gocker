@@ -58,34 +58,49 @@ func validKey(k string) bool {
 // serverAddr is the first address of the network.
 func serverAddr(network netip.Prefix) netip.Addr { return network.Masked().Addr().Next() }
 
-// freeAddress returns the lowest address no device has. The network and broadcast addresses
-// and the server's own are never given out.
-func freeAddress(network netip.Prefix, used map[netip.Addr]bool) (netip.Addr, bool) {
+// freeAddress returns the next address behind the last one given out, and begins again at the end. The address of a
+// removed device rests as long as possible: the running tunnel may still know its key. The network and broadcast
+// addresses and the server's own are never given out, and with doors neither are those of machines.
+func freeAddress(network netip.Prefix, used map[netip.Addr]bool, last netip.Addr, doors bool) (netip.Addr, bool) {
+	var lowest netip.Addr
 	for a := serverAddr(network).Next(); network.Contains(a) && network.Contains(a.Next()); a = a.Next() {
-		if !used[a] {
+		if used[a] || doors && inBlocks(network, a) {
+			continue
+		}
+		if last.Less(a) {
 			return a, true
 		}
+		if !lowest.IsValid() {
+			lowest = a
+		}
 	}
-	return netip.Addr{}, false
+	return lowest, lowest.IsValid()
 }
 
 type serverPeer struct {
 	name, publicKey, preshared, address string
 }
 
-// serverFile is the server's config. No NAT and no forwarding: devices only talk to the panel.
-func serverFile(private string, network netip.Prefix, port int, peers []serverPeer) string {
+// serverFile is the server's config. No NAT and no forwarding: devices only talk to this machine. It has all addresses
+// of the doors from the beginning, so that a server that comes later changes nothing here.
+func serverFile(private string, network, doors netip.Prefix, port int, peers []serverPeer) string {
+	addresses := fmt.Sprintf("%s/%d", serverAddr(network), network.Bits())
+	if doors.IsValid() {
+		for _, a := range blockAddrs(doors) {
+			addresses += ", " + a.String() + "/32"
+		}
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Written by Gocker. Replace the whole file after adding or removing a device.\n[Interface]\nPrivateKey = %s\nAddress = %s/%d\nListenPort = %d\n",
-		private, serverAddr(network), network.Bits(), port)
+	fmt.Fprintf(&b, "# Written by Gocker. Replace the whole file after adding or removing a device.\n[Interface]\nPrivateKey = %s\nAddress = %s\nListenPort = %d\n",
+		private, addresses, port)
 	for _, p := range peers {
 		fmt.Fprintf(&b, "\n# %s\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32\n", p.name, p.publicKey, p.preshared, p.address)
 	}
 	return b.String()
 }
 
-// deviceFile is a split tunnel: only the panel's address goes through it, and DNS stays as it is.
-func deviceFile(private, address, serverKey, preshared, endpoint string, port int, server netip.Addr) string {
-	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = %s/32\nPersistentKeepalive = %d\n",
-		private, address, serverKey, preshared, net.JoinHostPort(endpoint, strconv.Itoa(port)), server, keepalive)
+// deviceFile is a split tunnel: only the addresses of the panel and of the doors go through it, and DNS stays as it is.
+func deviceFile(private, address, serverKey, preshared, endpoint string, port int, allowed string) string {
+	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = %d\n",
+		private, address, serverKey, preshared, net.JoinHostPort(endpoint, strconv.Itoa(port)), allowed, keepalive)
 }

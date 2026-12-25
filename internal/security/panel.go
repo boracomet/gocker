@@ -104,6 +104,14 @@ func (s *Service) private(ctx context.Context) (p private, ok bool) {
 		return p, false
 	}
 	p.tunnel = tunnel.Port
+	if s.o.Doors != nil && s.o.Doors() != "" {
+		block, err := netip.ParsePrefix(s.o.Doors())
+		network, bad := netip.ParsePrefix(tunnel.Network)
+		if err != nil || bad != nil {
+			return p, false
+		}
+		p.doors, p.devices = block.String(), network.Masked().String()
+	}
 	if s.o.Access == nil || s.o.Access() != "tunnel" {
 		return p, s.o.Access != nil
 	}

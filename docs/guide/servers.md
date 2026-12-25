@@ -30,6 +30,10 @@ Gocker puts a small web server there, [Caddy](https://caddyserver.com). It goes 
 - It gets and renews the certificates by itself. Once a day the panel looks at them and tells you before one runs out.
 - It keeps blocked addresses and closed countries out too. [Security](security.md) says what works there and what does not.
 
+## Reach your servers from your phone and laptop
+
+SSH, a database or an admin page on a server can be opened from your own devices without a port to the internet. Your devices go through the tunnel of the panel, and one tunnel is enough for all servers. How it works stands under [Private access](private-access.md).
+
 ## Several copies of an app
 
 Under **How many copies run** an app gets more copies, and with **Run on several machines** they spread over your servers. The copies share the visitors, and when one stops, the others answer.

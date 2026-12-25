@@ -26,12 +26,13 @@ deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.Sou
 
 metrics.New(metrics.Options{Store, Drivers map[string]core.Driver, DataDir string}) *metrics.Service        // httpx.Module; Run(ctx); Latest() metrics.Sample
 alerts.New(alerts.Options{Store, Metrics *metrics.Service, Notify core.Notifier, Audit}) *alerts.Service     // httpx.Module; Run(ctx)
-security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Audit}) *security.Service   // httpx.Module
+security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Doors func() string /* tunnel.Doors */, Audit}) *security.Service   // httpx.Module
 
 mail.New(mail.Options{Store, Audit, PanelURL func() string}) *mail.Service       // httpx.Module, core.Mailer; Run(ctx)
 notify.New(notify.Options{Store, Mail core.Mailer, Audit, PanelURL func() string}) *notify.Service    // httpx.Module, core.Notifier; Run(ctx)
-tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm gin.HandlerFunc}) (*tunnel.Service, error)
+tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm, Person gin.HandlerFunc}) (*tunnel.Service, error)
     // httpx.Module, core.NetPolicy; Mode() string; PanelHost() string; PanelURL() string
+    // Machines (*servers.Service), Where func(appID string) string, HereSSH func(ctx) int: set before Run(ctx), which keeps the doors to the servers; Doors() string: their addresses, "" while switched off
     // ExtraListen() []string: private addresses the panel should also listen on; Changed() <-chan struct{}; Listened(addr string, err error): result of opening an address of ExtraListen
     // AllowedPlain(ip netip.Addr) bool: may this address use the panel without TLS
     // PublicIPs(ctx) []string: addresses of this machine that are reachable from outside, from its own interfaces only

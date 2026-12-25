@@ -31,6 +31,7 @@ type sshd struct {
 	noFiles  bool
 	tools    string // a folder with programs that come before those of this machine
 	engine   string // where a socket leads to, whichever was asked for
+	seen     string // SSH_CONNECTION, "" for a server that does not tell
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -240,7 +241,7 @@ func (d *sshd) session(n ssh.NewChannel, forced bool) {
 				line = "echo 'Please login as another user'; exit 142"
 			}
 			cmd := exec.Command("sh", "-c", line)
-			cmd.Env = []string{"HOME=" + d.home, "PATH=" + d.path(), "TMPDIR=" + d.home}
+			cmd.Env = []string{"HOME=" + d.home, "PATH=" + d.path(), "TMPDIR=" + d.home, "SSH_CONNECTION=" + d.seen}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 			go func() {
 				var bad *exec.ExitError

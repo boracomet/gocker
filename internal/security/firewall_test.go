@@ -93,6 +93,28 @@ func TestFirewallKeepsPrivateAccess(t *testing.T) {
 	f.goos, f.output = "windows", map[string]string{`powershell.exe -NoProfile -NonInteractive -Command Get-NetFirewallProfile | ForEach-Object { "$($_.Name)=$($_.Enabled)" }`: "Public=False\r\n"}
 	order("windows", firewall(ctx, f.env()), "-LocalPort 51820", "-RemoteAddress 10.77.0.0/24 -LocalPort 7878", "-Enabled True")
 
+	// The doors to the servers stay open too, but only while there are any.
+	for want, change := range map[string]func(){
+		"ufw allow in on gocker to 10.77.0.224/27 port 20001:65535 proto tcp": func() {
+			f.goos, f.programs, f.files = "linux", []string{"apt-get", "ufw"}, map[string]string{"/etc/ufw/ufw.conf": "", "/etc/ssh/sshd_config": ""}
+		},
+		`source address="10.77.0.0/24" destination address="10.77.0.224/27" port port="20001-65535" protocol="tcp" accept`: func() {
+			f.goos, f.programs, f.files = "linux", []string{"dnf", "firewall-cmd"}, map[string]string{"/etc/ssh/sshd_config": ""}
+		},
+		"pass in on gocker proto tcp to 10.77.0.224/27 port 20001:65535": func() {
+			f.goos, f.files = "freebsd", map[string]string{"/etc/rc.conf": "sshd_enable=YES\n", "/etc/ssh/sshd_config": ""}
+		},
+		"-LocalAddress 10.77.0.224/27 -LocalPort 20001-65535": func() { f.goos = "windows" },
+	} {
+		change()
+		f.private.doors, f.private.devices = "", ""
+		if all := commands(firewall(ctx, f.env())); strings.Contains(all, "20001") {
+			t.Errorf("a way to servers nobody asked for:\n%s", all)
+		}
+		f.private.doors, f.private.devices = "10.77.0.224/27", "10.77.0.0/24"
+		order(f.goos, firewall(ctx, f.env()), want)
+	}
+
 	// When the settings could not be read, a command may be missing: do not offer the last step.
 	e := f.env()
 	e.private = func(context.Context) (private, bool) { return private{}, false }
@@ -118,6 +140,15 @@ func TestPrivateAccessSettings(t *testing.T) {
 		t.Errorf("local mode: %+v %v", p, ok)
 	}
 	mode = "tunnel"
+	doors := "10.77.0.224/27"
+	s.o.Doors = func() string { return doors }
+	if p, ok := s.private(ctx); !ok || p.doors != doors || p.devices != "10.77.0.0/24" {
+		t.Errorf("doors: %+v %v", p, ok)
+	}
+	doors = ""
+	if p, ok := s.private(ctx); !ok || p.doors != "" {
+		t.Errorf("no doors: %+v %v", p, ok)
+	}
 	if p, ok := s.private(ctx); !ok || p.panel != "7878" || !slices.Equal(p.networks, []string{"10.77.0.0/24", "192.168.1.0/24"}) {
 		t.Errorf("tunnel mode: %+v %v", p, ok)
 	}

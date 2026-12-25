@@ -75,7 +75,7 @@ func TestSteps(t *testing.T) {
 		}
 		p.ok("GET", "/tunnel/server-config?os="+os, nil, &c)
 		checkSteps(t, "server "+os, c.Steps)
-		checkSteps(t, "refresh "+os, []Step{refreshStep(os), tellServerStep("http://x")})
+		checkSteps(t, "refresh "+os, append(doorsFirewallStep(os, p.s.inside.Load()), refreshStep(os), tellServerStep("http://x"), giveAddressesStep("http://x"), widenStep([]string{"a"}, "b")))
 		text := flat(t, c.Steps)
 		for _, want := range map[string][]string{
 			osLinux:   {"sudo ufw allow 4500/udp", "--add-port=4500/udp", "in on gocker to any port 9000 proto tcp", "/etc/wireguard/gocker.conf", "wg-quick@gocker"},
