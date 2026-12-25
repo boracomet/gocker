@@ -307,7 +307,7 @@ Lines of apps wait in memory, at most 5,000 per place. Entries of the activity l
 
 | Route | Body → answer |
 |---|---|
-| `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}` |
+| `GET /system` *(monitoring.view)* | → `{hostname, os, platform, arch, cpuModel, cores, memoryTotal, diskTotal, diskPath, fullUsed, fullTotal, uptimeSeconds, gockerMemory, gockerCpu, now: Sample}`; `fullUsed` and `fullTotal` are about the fullest disk, which is another one when Docker has its own |
 | `GET /metrics?range=1h\|24h\|7d\|30d&app=<id>` *(monitoring.view; with `app`: view on it)* | → `{stepSeconds, memoryTotal, diskTotal, points: [Sample]}`; with `app`, `memoryTotal` and `diskTotal` are 0 for people without *monitoring.view* |
 | `GET /metrics/apps` | → `{items: [{appId, name, cpuPercent, memoryBytes, memoryLimit, netRx, netTx, diskRead, diskWrite, noTraffic: bool}]}` only visible apps; `netRx` to `diskWrite` are bytes per second since the look before, `noTraffic` = nobody counts them, because the app runs without a container |
 | `GET /metrics/prometheus` *(monitoring.view)* | the text format of Prometheus, for other monitoring programs: `gocker_machine_*`, `gocker_self_*`, `gocker_app_*` (label `app` is the slug; only visible apps) and, with *alerts.manage*, `gocker_check_*`. Counters begin again when Gocker does. What was not measured is missing |
@@ -319,7 +319,7 @@ Lines of apps wait in memory, at most 5,000 per place. Entries of the activity l
 
 ## Checks of addresses — `internal/uptime`
 
-All *(alerts.manage)*. Gocker opens an address regularly and tells people through the channels when it stops answering, answers wrongly or its certificate ends soon. A site of this panel that asks for a password or shows its maintenance page counts as reachable. When an address in the internet does not answer, Gocker knocks at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (a connection, no data). When those are silent too, it is the panel's own line: the look counts neither way, and one message follows when the line is back. That is only done where these three were seen to answer once.
+All *(alerts.manage)*. Gocker opens an address regularly and tells people through the channels when it stops answering, answers wrongly or its certificate ends soon. A site of this panel that asks for a password or shows its maintenance page counts as reachable. When an address in the internet does not answer, Gocker knocks at 1.1.1.1, 8.8.8.8 and 9.9.9.9 (a connection, no data). When those are silent too, it is the panel's own line: the look counts neither way, and one message follows when the line is back. That is only done where at least one of the three was seen to answer.
 
 | Route | Body → answer |
 |---|---|

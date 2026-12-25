@@ -87,13 +87,37 @@ func TestSilentEngine(t *testing.T) {
 	b.setDown(far.Place(), core.Text{})
 	look(0, core.EventServerDown, core.EventServerUp)
 
-	online = false // that the server is away is told by somebody else
 	b.setDown(far.Place(), core.T("Away.", "Yok."))
+	look(0, core.EventServerDown, core.EventServerUp) // Docker is silent a moment before the server is
+	online = false                                    // that the server is away is told by somebody else
 	look(time.Hour, core.EventServerDown, core.EventServerUp)
 	look(time.Hour, core.EventServerDown, core.EventServerUp)
+
+	online = true // back again, but Docker there is only starting
+	look(time.Minute, core.EventServerDown, core.EventServerUp)
+	b.setDown(far.Place(), core.Text{})
+	look(time.Minute, core.EventServerDown, core.EventServerUp)
 
 	b.setDown(here.Place(), core.T("Away.", "Yok."))
 	here.Desired = core.StateStopped // nobody misses it
 	look(time.Hour, core.EventServerDown, core.EventServerUp)
 	look(time.Hour, core.EventServerDown, core.EventServerUp)
+}
+
+// Docker is still gone when the last app there is stopped, so nobody hears that all is well. A machine that holds only
+// a second copy of an app counts too.
+func TestSilentEngineOfACopy(t *testing.T) {
+	b, _, _, _ := twoMachines(t)
+	notes := &fakeNotifier{}
+	b.o.Notify = notes
+	app := core.App{ID: "a", Name: "Shop", Driver: core.DriverDocker, AlsoOn: "srv_far", CurrentID: "v", Desired: core.StateRunning}
+	now := time.Now()
+	b.setDown(core.Place(core.DriverDocker, "srv_far"), core.T("Docker is asleep.", "Docker uyuyor."))
+	b.tellSilence(context.Background(), []core.App{app}, now)
+	b.tellSilence(context.Background(), []core.App{app}, now.Add(silentFor))
+	app.Desired = core.StateStopped
+	b.tellSilence(context.Background(), []core.App{app}, now.Add(2*silentFor))
+	if got := notes.kinds(); !slices.Equal(got, []string{core.EventServerDown}) || !strings.Contains(notes.list[0].Title.EN, "Far") {
+		t.Errorf("%v", got)
+	}
 }

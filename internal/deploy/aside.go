@@ -65,32 +65,38 @@ type quiet struct {
 // tellSilence tells people once when the apps of a machine cannot be looked after, and once when that is over.
 // Only the check calls it.
 func (s *Service) tellSilence(ctx context.Context, apps []core.App, now time.Time) {
-	why, names := map[string]core.Text{}, map[string][]string{}
+	why, names, silent := map[string]core.Text{}, map[string][]string{}, map[string]bool{}
 	s.mu.Lock()
+	for place := range s.down {
+		silent[core.ServerOf(place)] = true
+	}
 	for _, a := range apps {
 		if a.CurrentID == "" || a.Desired != core.StateRunning {
 			continue
 		}
-		if text := s.down[a.Place()]; !text.IsZero() {
-			why[a.ServerID], names[a.ServerID] = text, append(names[a.ServerID], a.Name)
+		for _, server := range append([]string{a.ServerID}, a.Others()...) {
+			if text := s.down[core.Place(a.Driver, server)]; !text.IsZero() {
+				why[server], names[server] = text, append(names[server], a.Name)
+			}
 		}
 	}
 	s.mu.Unlock()
 	for server, text := range why {
-		if server != "" && s.o.Online != nil && !s.o.Online(server) {
-			continue // people hear that the server is away
-		}
 		q := s.quiets[server]
 		if q == nil {
 			q = &quiet{since: now}
 			s.quiets[server] = q
+		}
+		if server != "" && s.o.Online != nil && !s.o.Online(server) {
+			q.since = now // people hear that the server is away, and when it is back Docker needs a while to start
+			continue
 		}
 		if q.told || now.Sub(q.since) < silentFor {
 			continue
 		}
 		q.told = true
 		s.tellMachine(ctx, core.Event{Kind: core.EventServerDown, Severity: core.SeverityCritical, Key: "engine@" + server,
-			Title: core.Tf("%s: the apps cannot be checked", "%s: uygulamalar kontrol edilemiyor", s.whereText(server)),
+			Title: core.Tf("Apps cannot be checked: %s", "Uygulamalar kontrol edilemiyor: %s", s.whereText(server)),
 			Body:  core.Join("\n\n", text, core.Tf("Apps there: %s", "Oradaki uygulamalar: %s", strings.Join(names[server], ", ")))}, server)
 	}
 	for server, q := range s.quiets {
@@ -98,9 +104,9 @@ func (s *Service) tellSilence(ctx context.Context, apps []core.App, now time.Tim
 			continue
 		}
 		delete(s.quiets, server)
-		if q.told {
+		if q.told && !silent[server] { // it may only be that no app is left there
 			s.tellMachine(ctx, core.Event{Kind: core.EventServerUp, Severity: core.SeverityInfo, Key: "engine@" + server,
-				Title: core.Tf("%s: the apps can be checked again", "%s: uygulamalar yeniden kontrol edilebiliyor", s.whereText(server)),
+				Title: core.Tf("Apps can be checked again: %s", "Uygulamalar yeniden kontrol edilebiliyor: %s", s.whereText(server)),
 				Body:  core.T("Gocker looks after them again.", "Gocker onlarla yeniden ilgileniyor.")}, server)
 		}
 	}

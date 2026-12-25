@@ -42,6 +42,7 @@ type Reading struct {
 	CPUOK, MemOK, DiskOK, LoadOK bool
 	NetOK, IOOK                  bool
 	MemTotal, DiskTotal          uint64
+	FullUsed, FullTotal          uint64 // the fullest disk: that of Docker can be another one than DiskUsed, 0 = not measured
 	Cores                        int
 }
 

@@ -62,7 +62,7 @@ func (w *world) disk(t *testing.T, after time.Duration, pct int) {
 	t.Helper()
 	w.now = w.now.Add(after)
 	w.u.ok = pct >= 0
-	w.u.m = metrics.Reading{Sample: metrics.Sample{At: w.now.UnixMilli(), DiskUsed: uint64(max(pct, 0))}, DiskOK: true, DiskTotal: 100}
+	w.u.m = metrics.Reading{Sample: metrics.Sample{At: w.now.UnixMilli(), DiskUsed: 1}, DiskOK: true, DiskTotal: 100, FullUsed: uint64(max(pct, 0)), FullTotal: 100}
 	if err := w.s.check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func (w *world) look(total time.Duration, pct uint64) (last error) {
 	for range int(total / checkEvery) {
 		w.now = w.now.Add(checkEvery)
 		w.u.ok = true
-		w.u.m = metrics.Reading{Sample: metrics.Sample{At: w.now.UnixMilli(), DiskUsed: pct, MemUsed: pct}, DiskOK: true, DiskTotal: 100, MemOK: true, MemTotal: 100}
+		w.u.m = metrics.Reading{Sample: metrics.Sample{At: w.now.UnixMilli(), MemUsed: pct}, FullUsed: pct, FullTotal: 100, MemOK: true, MemTotal: 100}
 		last = w.s.check(context.Background())
 	}
 	return last

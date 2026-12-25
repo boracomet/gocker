@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	settingOnline = "uptime.online" // the doors answered once, so their silence means something
+	settingOnline = "uptime.online" // the doors answer from here, so their silence means something
 
 	askAgain = 15 * time.Second // checks that fail together ask only once
 	shortest = 2 * time.Minute  // nobody needs to hear of a shorter break
@@ -53,33 +53,40 @@ func knock(ctx context.Context) bool {
 	return false
 }
 
-// prove finds out, once and for good, whether the doors can be reached from here at all. In a network that keeps such
-// connections in, their silence would hide every outage.
+// prove finds out whether the doors can be reached from here at all, while something else in the internet answers. In
+// a network that keeps such connections in, their silence would hide every outage. It asks once after a start, since
+// the panel may have moved, again when the doors were silent, and every hour while they are.
 func (s *Service) prove(ctx context.Context) {
 	s.line.Lock()
 	defer s.line.Unlock()
-	if s.proved || s.asked {
+	if s.lost.IsZero() && !s.asked.IsZero() && (s.proved || s.now().Sub(s.asked).Abs() < time.Hour) {
 		return
 	}
-	if _, err := s.st.Setting(ctx, settingOnline, &s.proved); err != nil || s.proved {
+	open := s.knock(ctx)
+	if ctx.Err() != nil {
 		return
 	}
-	if s.asked = true; s.knock(ctx) {
-		if err := s.st.SetSetting(ctx, settingOnline, true); err != nil {
-			slog.Warn("setting not saved", "key", settingOnline, "err", err)
-		}
-		s.proved = true
+	s.asked, s.proved = s.now(), open
+	if err := s.st.SetSetting(ctx, settingOnline, open); err != nil {
+		slog.Warn("setting not saved", "key", settingOnline, "err", err)
 	}
+	if !open {
+		s.lost = time.Time{} // the line was never gone
+	}
+	s.backLocked(ctx)
 }
 
 // offline tells whether it is this machine that lost its line, and not the address that did not answer.
 func (s *Service) offline(ctx context.Context) bool {
 	s.line.Lock()
 	defer s.line.Unlock()
-	if !s.proved {
-		if _, err := s.st.Setting(ctx, settingOnline, &s.proved); err != nil || !s.proved {
+	if !s.proved && s.asked.IsZero() {
+		if _, err := s.st.Setting(ctx, settingOnline, &s.proved); err != nil {
 			return false
 		}
+	}
+	if !s.proved {
+		return false
 	}
 	now := s.now()
 	if now.Sub(s.knocked).Abs() < askAgain {
@@ -95,13 +102,6 @@ func (s *Service) offline(ctx context.Context) bool {
 		s.lost = now
 	}
 	return !open
-}
-
-// back notes that the internet can be reached.
-func (s *Service) back(ctx context.Context) {
-	s.line.Lock()
-	defer s.line.Unlock()
-	s.backLocked(ctx)
 }
 
 func (s *Service) backLocked(ctx context.Context) {

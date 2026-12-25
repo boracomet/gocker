@@ -190,7 +190,6 @@ func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error
 			return core.Bad("metric", "visitors_elsewhere", core.T("Visitors go straight to the server of this app, so Gocker does not see them and could never warn you.", "Ziyaretçiler doğrudan bu uygulamanın sunucusuna gider; Gocker onları görmediği için sizi hiçbir zaman uyaramaz."))
 		}
 		if r.Metric == metricCPU {
-			cores = 0
 			for _, m := range machinesOf(a, append([]core.MachineState{s.here(s.now())}, s.servers()...)) {
 				if m.Cores == 0 {
 					cores = unknownCores

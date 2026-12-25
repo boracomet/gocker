@@ -50,9 +50,7 @@ func (s *Service) here(now time.Time) core.MachineState {
 	if m.MemOK {
 		out.MemUsed, out.MemTotal = m.MemUsed, m.MemTotal
 	}
-	if m.DiskOK {
-		out.DiskUsed, out.DiskTotal = m.DiskUsed, m.DiskTotal
-	}
+	out.DiskUsed, out.DiskTotal = m.FullUsed, m.FullTotal
 	return out
 }
 

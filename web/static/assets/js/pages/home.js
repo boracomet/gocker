@@ -23,15 +23,15 @@ export default async function home({ signal, refresh }) {
   const lost = items.filter((a) => a.unchecked && a.state === 'running'), warned = alerts?.rules.some((r) => r.firing || r.servers.some((s) => s.firing));
   const saved = new Map(); // the newest backup of every app and of the panel, they come newest first
   for (const b of backups?.items || []) if (b.status !== 'running' && !saved.has(b.kind + b.appId)) saved.set(b.kind + b.appId, b);
-  const unsaved = [...saved.values()].some((b) => b.status === 'failed');
+  const unsaved = [...saved.values()].some((b) => b.status === 'failed' && (!b.appId || apps.items.some((x) => x.id === b.appId))); // nobody can make a new one of a deleted app
 
   const name = state.me.name.split(' ')[0];
   const [title, text] = !items.length ? [t('Hello {0}, what shall we put online?', 'Merhaba {0}, neyi yayına alalım?', name), t('Pick your code from GitHub or start with a ready-made app. Gocker does the rest.', "GitHub'daki kodunuzu seçin ya da hazır bir uygulamayla başlayın. Gerisini Gocker halleder.")]
     : bad.length ? [bad.length === 1 ? t('{0} needs your attention', '{0} ilginizi bekliyor', bad[0].name) : t('{0} apps need your attention', '{0} uygulama ilginizi bekliyor', bad.length), tx(bad[0].health) || t('Open it to see what happened.', 'Ne olduğunu görmek için açın.')]
       : lost.length ? [lost.length === 1 ? t('{0} cannot be checked', '{0} kontrol edilemiyor', lost[0].name) : t('{0} apps cannot be checked', '{0} uygulama kontrol edilemiyor', lost.length), tx(lost[0].health)]
       : busy.length ? [t('A new version is on its way', 'Yeni sürüm yolda'), busy.map((a) => a.name).join(', ')]
-        : warned ? [t('Your apps run, but there is a warning', 'Uygulamalarınız çalışıyor ama bir uyarı var'), t('Look under “Warn me when” on the page Resources.', 'Kaynaklar sayfasındaki “Şu durumda uyar” bölümüne bakın.')]
-        : unsaved ? [t('Your apps run, but a backup failed', 'Uygulamalarınız çalışıyor ama bir yedek alınamadı'), t('The page Backups says why.', 'Nedeni Yedekler sayfasında yazıyor.')]
+        : warned ? [t('There is a warning', 'Bir uyarı var'), t('Look under “Warn me when” on the page Resources.', 'Kaynaklar sayfasındaki “Şu durumda uyar” bölümüne bakın.')]
+        : unsaved ? [t('A backup failed', 'Bir yedek alınamadı'), t('The page Backups says why.', 'Nedeni Yedekler sayfasında yazıyor.')]
         : [t('All your apps are fine', 'Uygulamalarınızın hepsi iyi'), t('Nothing needs you right now.', 'Şu an yapmanız gereken bir şey yok.')];
   const lead = h('p', null, text), check = h('section', { class: 'card' }, h('h2', null, t('Security check', 'Güvenlik kontrolü')), skeleton());
   if (safety) safety.then((s) => {

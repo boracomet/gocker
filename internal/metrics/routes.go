@@ -34,6 +34,8 @@ type systemInfo struct {
 	MemoryTotal   uint64  `json:"memoryTotal"`
 	DiskTotal     uint64  `json:"diskTotal"`
 	DiskPath      string  `json:"diskPath"`
+	FullUsed      uint64  `json:"fullUsed"` // of the fullest disk, which is another one when Docker has its own
+	FullTotal     uint64  `json:"fullTotal"`
 	UptimeSeconds uint64  `json:"uptimeSeconds"`
 	GockerMemory  uint64  `json:"gockerMemory"`
 	GockerCPU     float64 `json:"gockerCpu"`
@@ -56,6 +58,7 @@ func (s *Service) info(ctx context.Context) systemInfo {
 	out.UptimeSeconds, _ = host.UptimeWithContext(ctx)
 	s.mu.Lock()
 	out.MemoryTotal, out.DiskTotal = s.latest.MemTotal, s.latest.DiskTotal
+	out.FullUsed, out.FullTotal = s.latest.FullUsed, s.latest.FullTotal
 	out.GockerMemory, out.GockerCPU = s.selfMem, s.selfCPU
 	out.Now = s.latest.Sample
 	s.mu.Unlock()

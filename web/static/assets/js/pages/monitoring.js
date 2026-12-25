@@ -11,16 +11,18 @@ export default async function monitoring({ signal, refresh }) {
   const [sys, usage, alerts, apps] = await Promise.all([get('/system', { signal }), get('/metrics/apps', { signal }), get('/alerts', { signal }), get('/apps', { signal })]);
   const now = h('div', { class: 'grid four' });
   const stat = (label, value, pct, sub) => h('div', { class: 'card stat stack-s' }, h('span', { class: 'label' }, label), h('span', { class: 'value' }, value), pct !== null && meter(pct, label), h('span', { class: 'small muted num' }, sub));
+  // Docker can have a disk of its own, and that one can be the fuller.
+  const full = sys.fullTotal ? sys.fullUsed / sys.fullTotal * 100 : 0, second = full > sys.now.diskUsed / sys.diskTotal * 100 + 1;
   const draw = (s) => fill(now,
     stat(t('Processor', 'İşlemci'), percent(s.cpu), s.cpu, t('{0} cores', '{0} çekirdek', sys.cores) + (s.load1 ? ' · ' + t('load {0}', 'yük {0}', num(s.load1, 1)) : '')),
     stat(t('Memory', 'Bellek'), percent(s.memUsed / sys.memoryTotal * 100), s.memUsed / sys.memoryTotal * 100, `${bytes(s.memUsed)} / ${bytes(sys.memoryTotal)}`),
-    stat(t('Disk', 'Disk'), percent(s.diskUsed / sys.diskTotal * 100), s.diskUsed / sys.diskTotal * 100, t('{0} free', '{0} boş', bytes(sys.diskTotal - s.diskUsed))),
+    stat(t('Disk', 'Disk'), percent(s.diskUsed / sys.diskTotal * 100), s.diskUsed / sys.diskTotal * 100, t('{0} free', '{0} boş', bytes(sys.diskTotal - s.diskUsed)) + (second ? ' · ' + t("Docker's disk: {0}", 'Docker diski: {0}', percent(full)) : '')),
     stat(t('Network', 'Ağ'), '↓ ' + bytes(s.netRx) + '/s', null, '↑ ' + bytes(s.netTx) + '/s'));
   draw(sys.now);
-  const used = sys.now.diskUsed / sys.diskTotal * 100;
+  const used = Math.max(full, sys.now.diskUsed / sys.diskTotal * 100 || 0);
   // Only Docker keeps leftovers that the panel cannot show or delete.
   const docker = used >= 85 && (await get('/drivers', { signal }).catch(() => null))?.items.some((d) => d.available && d.engine === 'Docker');
-  const full = used >= 85 && note(used >= 95 ? 'bad' : 'warn', h('strong', null, t('The disk is almost full.', 'Disk neredeyse dolu.')), ' ', t('Apps can stop when nothing fits any more. Delete what you no longer need: ', 'Yer kalmayınca uygulamalar durabilir. Artık gerekmeyenleri silin: '),
+  const almost = used >= 85 && note(used >= 95 ? 'bad' : 'warn', h('strong', null, t('The disk is almost full.', 'Disk neredeyse dolu.')), ' ', t('Apps can stop when nothing fits any more. Delete what you no longer need: ', 'Yer kalmayınca uygulamalar durabilir. Artık gerekmeyenleri silin: '),
     can('backups.manage') && [h('a', { href: '#/backups' }, t('backups', 'yedekler')), ', '], h('a', { href: '#/apps' }, t('apps', 'uygulamalar')), '.',
     docker && can('*') && h('div', { style: 'margin-top:.6rem' }, btn(t('Clean up after builds', 'Hazırlık kalıntılarını temizle'), async () => { await clean(''); refresh(); }, { kind: 's' })));
 
@@ -73,7 +75,7 @@ export default async function monitoring({ signal, refresh }) {
 
   return [
     head(t('Resources', 'Kaynaklar'), `${sys.hostname} · ${sys.platform || sys.os} · ${t('up for', 'açık kalma süresi:')} ${duration(sys.uptimeSeconds * 1000)}`),
-    full, now, h('div', { class: 'between' }, h('h2', null, t('History', 'Geçmiş')), picker), charts,
+    almost, now, h('div', { class: 'between' }, h('h2', null, t('History', 'Geçmiş')), picker), charts,
     h('section', { class: 'card flush' }, h('div', { class: 'between', style: 'margin-bottom:.6rem' }, h('h2', null, t('What each app uses', 'Uygulamaların kullandığı'))), h('div', { class: 'table-wrap' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('App', 'Uygulama')), h('th', { class: 'end' }, t('Processor', 'İşlemci')), h('th', { class: 'end' }, t('Memory', 'Bellek')), h('th', { class: 'end' }, t('Network', 'Ağ')), h('th', { class: 'end' }, t('Disk', 'Disk')))), h('tbody', null, usage.items.map((u) => h('tr', null, h('td', null, h('a', { href: '#/apps/' + u.appId }, u.name)), h('td', { class: 'end num' }, percent(u.cpuPercent)), h('td', { class: 'end num' }, bytes(u.memoryBytes), u.memoryLimit > 0 && h('span', { class: 'muted' }, ' / ' + bytes(u.memoryLimit))), u.noTraffic ? [0, 1].map(() => h('td', { class: 'end muted', title: t('Only measured for apps in containers', 'Yalnızca konteynerdeki uygulamalar için ölçülür') }, '–')) : [h('td', { class: 'end num nowrap' }, `↓ ${bytes(u.netRx)}/s ↑ ${bytes(u.netTx)}/s`), h('td', { class: 'end num nowrap' }, t('{0}/s read, {1}/s written', '{0}/s okuma, {1}/s yazma', bytes(u.diskRead), bytes(u.diskWrite)))])), h('tr', null, h('td', { class: 'muted' }, t('Gocker itself', "Gocker'ın kendisi")), h('td', { class: 'end num muted' }, percent(sys.gockerCpu)), h('td', { class: 'end num muted' }, bytes(sys.gockerMemory)), h('td', null), h('td', null)))))),
     h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Warn me when', 'Şu durumda uyar')), manage && btn(t('Add', 'Ekle'), () => edit(), { icon: 'plus', kind: 's' })), h('div', { class: 'list' }, alerts.rules.map((r) => h('div', null, h('div', { class: 'grow' }, sentence(r)), standing(r), manage && btn(t('Change', 'Değiştir'), () => edit(r), { kind: 's quiet' }), manage && btn('', async () => { await del('/alerts/' + r.id); refresh(); }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))), can('alerts.manage') && h('p', { class: 'small muted', style: 'padding:.2rem 1.25rem 1.1rem' }, h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')))),
     alerts.history.length > 0 && h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', null, t('Past warnings', 'Geçmiş uyarılar'))), h('div', { class: 'list' }, alerts.history.slice(0, 10).map((e) => h('div', null, h('span', { class: 'grow' }, metricName(e.metric) + (e.appId ? ' · ' + appName(e.appId) : e.server ? ' · ' + e.server : '')), h('span', { class: 'small muted' }, ago(e.startedAt) + (e.resolvedAt ? ' · ' + duration(e.resolvedAt - e.startedAt) : '')))))),

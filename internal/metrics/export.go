@@ -49,7 +49,7 @@ func (s *Service) machine(page *prom.Page) {
 		page.Gauge("gocker_machine_memory_total_bytes", "Memory of the machine.", float64(r.MemTotal))
 	}
 	if r.DiskOK {
-		page.Gauge("gocker_machine_disk_used_bytes", "Used space on the disk that holds the data of Gocker, or of Docker when that one is fuller.", float64(r.DiskUsed))
+		page.Gauge("gocker_machine_disk_used_bytes", "Used space on the disk that holds the data of Gocker.", float64(r.DiskUsed))
 		page.Gauge("gocker_machine_disk_total_bytes", "Size of that disk.", float64(r.DiskTotal))
 	}
 	if r.NetOK {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,7 +88,7 @@ type Service struct {
 	knock   func(context.Context) bool // whether the internet can be reached
 	line    sync.Mutex                 // guards what follows
 	proved  bool                       // see settingOnline
-	asked   bool                       // prove had its try
+	asked   time.Time                  // the last try of prove since the start
 	knocked time.Time
 	lost    time.Time // since when this machine has no internet
 }
@@ -327,6 +328,10 @@ func reason(err error, seconds int) core.Text {
 	case core.Refused(err):
 		return core.T("Nothing listens at this address.", "Bu adreste dinleyen bir program yok.")
 	}
+	var full *url.Error
+	if errors.As(err, &full) {
+		err = full.Err // without the address, which can hold a secret
+	}
 	slog.Debug("site check failed", "err", err)
 	return core.T("The connection failed.", "Bağlantı kurulamadı.")
 }
@@ -349,7 +354,6 @@ func (s *Service) look(ctx context.Context, c check) error {
 func (s *Service) settle(ctx context.Context, c check, r result) error {
 	if r.public {
 		s.prove(ctx)
-		s.back(ctx)
 	}
 	if r.away && c.Status != statusDown && s.offline(ctx) {
 		return s.hold(ctx, c)

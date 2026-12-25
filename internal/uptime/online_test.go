@@ -60,11 +60,12 @@ func TestOwnLineIsGone(t *testing.T) {
 	for range 5 {
 		settle(silent, "up", true, "")
 	}
+	open = true
 	settle(good, "up", false, core.EventSiteDown)
 	if e := w.notes.list[0]; e.Severity != core.SeverityWarning || !strings.Contains(e.Body.EN, "5 minutes") {
 		t.Errorf("%+v", e)
 	}
-	open = true // the line is fine, the site is not
+	// The line is fine, the site is not.
 	settle(silent, "down", true, core.EventSiteDown+" "+core.EventSiteDown)
 }
 
@@ -79,6 +80,49 @@ func TestClosedNetworkStillTells(t *testing.T) {
 	w.s.prove(t.Context())
 	if err := w.s.settle(t.Context(), c, result{away: true, why: core.T("No answer.", "Yanıt yok.")}); err != nil || w.notes.kinds() != core.EventSiteDown {
 		t.Fatal(err, w.notes.kinds())
+	}
+}
+
+// The panel moved into such a network, or it was closed later: what was known about the doors is no longer true.
+func TestNetworkThatWasClosedLater(t *testing.T) {
+	for name, restart := range map[string]bool{"moved": true, "closed while it runs": false} {
+		w := setup(t)
+		now, open := time.UnixMilli(1_700_000_000_000), true
+		w.s.now, w.s.knock = func() time.Time { return now }, func(context.Context) bool { return open }
+		if _, err := w.s.st.DB.Exec(`INSERT INTO checks (id, name, url, method, every, timeout, expect, keyword, fails, enabled, status, created_at) VALUES ('c','x','http://x.example','GET',60,10,0,'',1,1,'up',1)`); err != nil {
+			t.Fatal(err)
+		}
+		look := func(r result) {
+			t.Helper()
+			now = now.Add(time.Minute)
+			c, err := w.s.one(t.Context(), "c")
+			if err == nil {
+				err = w.s.settle(t.Context(), c, r)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		good, silent := result{public: true}, result{away: true, why: core.T("No answer.", "Yanıt yok.")}
+		look(good)
+		open = false
+		if restart {
+			again := New(w.s.o)
+			again.now, again.knock = w.s.now, w.s.knock
+			w.s = again
+		} else {
+			for range 3 {
+				look(silent) // here the doors are believed
+			}
+		}
+		look(good)
+		if w.notes.kinds() != "" {
+			t.Errorf("%s: a break that never was: %+v", name, w.notes.list)
+		}
+		look(silent)
+		if w.notes.kinds() != core.EventSiteDown || w.notes.list[0].Severity != core.SeverityCritical {
+			t.Errorf("%s: the outage stays hidden: %+v", name, w.notes.list)
+		}
 	}
 }
 

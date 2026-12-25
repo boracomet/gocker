@@ -416,11 +416,15 @@ func TestPageForOtherPrograms(t *testing.T) {
 
 func TestFullerDiskCounts(t *testing.T) {
 	var r raw
-	r.fuller(100, 1000)
-	r.fuller(90, 100)
-	r.fuller(500, 1000)
-	if !r.diskOK || r.diskUsed != 90 || r.diskTotal != 100 {
-		t.Errorf("%+v", r)
+	r.disk(100, 1000, true)
+	r.disk(90, 100, false)
+	r.disk(500, 1000, false)
+	got := compute(raw{}, r)
+	if got.FullUsed != 90 || got.FullTotal != 100 {
+		t.Errorf("%+v", got)
+	}
+	if !got.DiskOK || got.DiskUsed != 100 || got.DiskTotal != 1000 {
+		t.Errorf("the history has to stay with one disk: %+v", got)
 	}
 }
 
