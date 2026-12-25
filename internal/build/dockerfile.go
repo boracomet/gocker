@@ -170,6 +170,10 @@ func (p Plan) buildStage(w *writer, build string, custom bool, buildArgs []strin
 	if r.jdk != "" { // Gradle looks for JDKs in this folder
 		w.line("COPY --from=%s /opt/java/openjdk /usr/lib/jvm/extra", r.jdk)
 	}
+	if r.golang != "" {
+		w.line("COPY --from=%s /usr/local/go /usr/local/go", r.golang)
+		w.line("ENV PATH=/usr/local/go/bin:$PATH")
+	}
 	w.runs(r.prepare)
 	mounts, start := p.secretRun()
 	runs := func(lines []string) {

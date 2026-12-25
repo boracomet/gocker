@@ -31,7 +31,7 @@ func TestWorkspace(t *testing.T) {
 		{"old yarn", npm(`{"packages":["apps/**"]}`), core.App{RootDir: "apps/web"}, "apps/web"},
 		{"left out", npm(`["apps/*","!apps/web"]`), core.App{RootDir: "apps/web"}, ""},
 		{"no workspace", files{"package.json": "{}", "apps/web/package.json": webPackage}, core.App{RootDir: "apps/web"}, ""},
-		{"another language", files{"package.json": `{"workspaces":["apps/*"]}`, "apps/web/package.json": "{}", "apps/web/go.mod": "module x"}, core.App{RootDir: "apps/web"}, ""},
+		{"another language", files{"package.json": `{"workspaces":["apps/*"]}`, "apps/web/package.json": "{}", "apps/web/go.mod": "module x", "apps/web/main.go": "package main"}, core.App{RootDir: "apps/web"}, ""},
 		{"a workspace below the top", files{"js/package.json": `{"workspaces":["web"]}`, "js/web/package.json": webPackage}, core.App{RootDir: "js/web"}, "web"},
 		{"its own Dockerfile", files{"package.json": `{"workspaces":["apps/*"]}`, "apps/web/package.json": webPackage, "apps/web/Dockerfile": "FROM x"}, core.App{RootDir: "apps/web"}, ""},
 		{"its Dockerfile without containers", files{"package.json": `{"workspaces":["apps/*"]}`, "apps/web/package.json": webPackage, "apps/web/Dockerfile": "FROM x"},

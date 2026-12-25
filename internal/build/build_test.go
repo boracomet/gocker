@@ -48,6 +48,8 @@ var projects = []struct {
 		docker: []string{`COPY ["go.mod","go.sum","./"]`, "RUN go mod download", "ENV CGO_ENABLED=0"}, host: "./bin/app"},
 	{name: "go in cmd, PORT wins over a literal", files: files{"go.mod": "module x\nrequire github.com/mattn/go-sqlite3 v1\n", "cmd/tool/main.go": "package main", "cmd/server/main.go": "package main\nvar p = os.Getenv(\"PORT\")\nvar _ = http.ListenAndServe(\":3333\", nil)"},
 		lang: "go", label: "Go", port: 8080, build: "go build -o bin/app ./cmd/server", run: "./bin/app", docker: []string{"ENV CGO_ENABLED=1"}, host: "./bin/app"},
+	{name: "next with go handlers but no go program", files: files{"go.mod": "module x\n", "go.sum": "", "internal/shared/shared.go": "package shared", "src/app/api/hello/route.go": "package route", "package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
+		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start", host: "npx next start -H 127.0.0.1"},
 	{name: "next", files: files{"package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
 		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start",
 		docker: []string{`COPY ["package.json","package-lock.json","./"]`, "RUN npm ci", "FROM node:24-slim"}, host: "npx next start -H 127.0.0.1"},
@@ -184,6 +186,57 @@ func TestUnknownProject(t *testing.T) {
 	}
 	if _, run, _, err := p.OnHost("linux").Commands(core.App{RunCmd: "./start"}); err != nil || run != "./start" {
 		t.Errorf("got %q %v", run, err)
+	}
+}
+
+// A Go program in a folder of its own is built with the person's own command, so the project has to stay Go.
+// Without any program go.mod does not make it one: the other languages get their turn.
+func TestGoProgramInAnotherFolder(t *testing.T) {
+	const command = "go build -o bin/app ./server"
+	styles := `{"scripts":{"css":"tailwindcss -i a.css -o b.css"},"devDependencies":{"tailwindcss":"4"}}`
+	next := `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`
+	for name, c := range map[string]struct {
+		files files
+		lang  string
+	}{
+		"in a folder":                {files{"go.mod": "module x\n", "server/main.go": "package main"}, "go"},
+		"deeper":                     {files{"go.mod": "module x\n", "services/web/api/main.go": "package main"}, "go"},
+		"beside a package.json":      {files{"go.mod": "module x\n", "server/main.go": "package main", "package.json": styles}, "go"},
+		"only packages":              {files{"go.mod": "module x\n", "shop/shop.go": "package shop"}, ""},
+		"only helpers for go run":    {files{"go.mod": "module x\n", "tools/gen.go": "//go:build ignore\n\npackage main", "package.json": next}, "node"},
+		"only in packages of others": {files{"go.mod": "module x\n", "node_modules/a/main.go": "package main", "vendor/b/main.go": "package main", "a/testdata/main.go": "package main", "_old/main.go": "package main", "package.json": next}, "node"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := Detect(project(t, c.files))
+			if err != nil || p.Lang != c.lang {
+				t.Fatalf("got lang=%q, want %q (%v)", p.Lang, c.lang, err)
+			}
+			if c.lang != "go" {
+				return
+			}
+			text, err := p.Dockerfile(core.App{BuildCmd: command})
+			if err != nil || !strings.Contains(text, "FROM golang:") || !strings.Contains(text, command) {
+				t.Errorf("not built with the person's command: %v\n%s", err, text)
+			}
+		})
+	}
+}
+
+func TestSearchForGoProgramEnds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need extra rights on Windows")
+	}
+	dir := project(t, files{"go.mod": "module x\n", "a/a.go": "package a", "b/b.go": "package b"})
+	for _, link := range []string{"loop", "a/up", "b/up"} {
+		if err := os.Symlink(dir, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(".", filepath.Join(dir, "a", "self")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Detect(dir); err != nil || p.Lang != "" {
+		t.Errorf("got %q %v", p.Lang, err)
 	}
 }
 

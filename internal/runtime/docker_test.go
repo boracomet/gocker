@@ -397,7 +397,7 @@ func TestDockerUsesOwnDockerfile(t *testing.T) {
 	f := newFakeEngine(t)
 	f.images[appImage] = ownImage(sharedPanel, "app_1")
 	d := f.driver("")
-	src := writeFiles(t, t.TempDir(), map[string]string{"go.mod": "module x", "Dockerfile": "FROM top\nARG KEY\n", "docker/web.Dockerfile": "FROM web\n", ".dockerignore": "docker\n"})
+	src := writeFiles(t, t.TempDir(), map[string]string{"go.mod": "module x", "main.go": "package main", "Dockerfile": "FROM top\nARG KEY\n", "docker/web.Dockerfile": "FROM web\n", ".dockerignore": "docker\n"})
 	built := func(change func(*core.App)) string {
 		t.Helper()
 		r := core.BuildRequest{App: core.App{ID: "app_1", Slug: "blog"}, DeploymentID: "dep_1", Number: 3, Dir: src, Env: map[string]string{"KEY": "k", "OTHER": "o"}}

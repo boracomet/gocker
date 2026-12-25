@@ -220,6 +220,25 @@ STATIC_ROOT = BASE_DIR / "collected"
 		"global.json": `{"sdk":{"version":"10.0.100"}}`}, pages: []page{{"/", 200, "dotnet works"}, {"/site.css", 200, "a style"}}},
 	{name: "an old dotnet", files: files{"Shop.csproj": netProject("net6.0"), "Program.cs": netProgram, "appsettings.json": `{"Greeting":"dotnet 6 works"}`}, pages: []page{{"/", 200, "dotnet 6 works"}}},
 
+	{name: "next with a handler in Go", files: files{
+		"package.json":    `{"name":"shop","version":"1.0.0","private":true,"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16.5.3","react":"19.3.1","react-dom":"19.3.1"}}`,
+		"next.config.mjs": "export default { experimental: { goRoutes: true } }\n",
+		"app/layout.js":   "export default function Layout({ children }) { return <html><body>{children}</body></html> }\n",
+		"app/page.js":     "export default function Page() { return <p>next works</p> }\n",
+		"go.mod":          "module shop\n\ngo 1.24\n\nrequire github.com/google/uuid v1.6.0\n",
+		"go.sum":          "github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=\ngithub.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=\n",
+		"app/api/hello/route.go": `package route
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/google/uuid"
+)
+
+func GET(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "go in next works ", uuid.Nil) }
+`}, pages: []page{{"/", 200, "next works"}, {"/api/hello", 200, "go in next works 00000000-0000"}}},
+
 	{name: "pages", files: files{"index.html": "home", "404.html": "not here", "blog.html": "the blog", "blog/first.html": "first post", "docs/index.html": "the docs", ".env": "SECRET=x"},
 		pages: []page{{"/", 200, "home"}, {"/blog", 200, "the blog"}, {"/blog/first", 200, "first post"}, {"/docs", 302, "/docs/"}, {"/docs?a=b", 302, "/docs/?a=b"}, {"/docs/", 200, "the docs"}, {"/none", 404, "not here"}, {"/.env", 0, ""}}},
 }

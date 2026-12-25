@@ -16,6 +16,7 @@ import (
 const (
 	maxFile    = 512 << 10 // manifests and entry files are small; anything larger is not read
 	maxEntries = 2000      // directory entries looked at in one folder
+	maxFolders = 2000      // folders looked at when a whole project is searched
 )
 
 // SourceDir returns the folder rootDir inside dir. It refuses anything that would leave dir,
