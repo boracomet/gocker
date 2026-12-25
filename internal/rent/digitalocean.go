@@ -24,14 +24,14 @@ var digitalOcean = &kind{
 		Help: core.T("DigitalOcean calls it a personal access token. It begins with dop_v1_.", "DigitalOcean buna personal access token diyor. dop_v1_ ile başlar."),
 	}},
 	Steps: []core.Text{
-		core.T("Sign in at DigitalOcean, open API in the menu and press Generate New Token.", "DigitalOcean'da oturum açın, menüden API sayfasını açın ve Generate New Token düğmesine basın."),
+		core.T("Sign in at DigitalOcean, open Account and then API in the menu, and press Generate New Token.", "DigitalOcean'da oturum açın, menüden önce Account, sonra API sayfasını açın ve Generate New Token düğmesine basın."),
 		core.T("Type a name, such as Gocker. Under Expiration choose how long the token works. After that day Gocker can neither open nor delete servers there until you give it a new one.", "Gocker gibi bir ad yazın. Expiration altında anahtarın ne kadar süre çalışacağını seçin. O günden sonra siz yeni bir anahtar verene kadar Gocker orada sunucu açamaz ve silemez."),
 		core.T("Under Scopes choose Custom Scopes. Tick create, read and delete for droplet, and create and read for ssh_key and tag.", "Scopes altında Custom Scopes seçeneğini seçin. droplet için create, read ve delete; ssh_key ve tag için create ve read kutularını işaretleyin."),
-		core.T("Tick read and delete for block_storage, block_storage_snapshot, image, snapshot and reserved_ip. Gocker needs them so that nothing that costs money stays behind when you delete a server.", "block_storage, block_storage_snapshot, image, snapshot ve reserved_ip için read ve delete kutularını işaretleyin. Bir sunucuyu sildiğinizde geride para tutan bir şey kalmaması için Gocker'ın bunlara ihtiyacı var."),
+		core.T("Tick read and delete for block_storage, block_storage_snapshot, image, snapshot and reserved_ip. Gocker needs them so that nothing that costs money stays behind when you delete a server.", "block_storage, block_storage_snapshot, image, snapshot ve reserved_ip için read ve delete kutularını işaretleyin. Bir sunucuyu sildiğinizde geride ücretli bir şey kalmaması için Gocker'ın bunlara ihtiyacı var."),
 		core.T("When DigitalOcean says that a choice needs others, tick those too: update for block_storage, and read for actions, regions, sizes and vpc.", "DigitalOcean bir seçimin başkalarını da gerektirdiğini söylerse onları da işaretleyin: block_storage için update; actions, regions, sizes ve vpc için read."),
 		core.T("Press Generate Token and copy the token. DigitalOcean shows it only once.", "Generate Token düğmesine basın ve anahtarı kopyalayın. DigitalOcean onu yalnızca bir kez gösterir."),
 	},
-	Note: core.T("Traffic beyond what your servers include costs extra. When you delete a server here, its volumes, snapshots and reserved IPs at DigitalOcean are deleted too. Backups that you switched on there cost extra, and DigitalOcean keeps them until the day it shows next to them.", "Sunucularınıza dahil olandan fazla trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde DigitalOcean'daki volume, snapshot ve reserved IP'leri de silinir. Orada açtığınız yedekler ayrıca ücretlidir ve DigitalOcean onları yanlarında gösterdiği güne kadar saklar."),
+	Note: core.T("A server that is only switched off costs the same. Traffic beyond what your servers include costs extra. When you delete a server here, its volumes, snapshots and reserved IPs at DigitalOcean are deleted too. Backups that you switched on there cost extra, and DigitalOcean keeps them until the day it shows next to them.", "Yalnızca kapatılmış bir sunucu da aynı ücrete tabidir. Sunucularınıza dahil olandan fazla trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde DigitalOcean'daki volume, snapshot ve reserved IP'leri de silinir. Orada açtığınız yedekler ayrıca ücretlidir ve DigitalOcean onları yanlarında gösterdiği güne kadar saklar."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		put := bearer(strings.TrimSpace(k["token"]))
 		return &ocean{wire{name: "DigitalOcean", base: base, http: c, words: oceanWords, means: oceanMeans, sign: func(r *http.Request, body []byte) error {
@@ -71,19 +71,16 @@ func missing(err error) bool { return refused(err).Status == http.StatusNotFound
 
 // check reads one of everything remove has to see, and then asks for a server, a tag and an SSH key without any of the
 // fields they need. DigitalOcean cannot make anything of that, but it says when the token may not even ask. The last
-// question needs the right to delete servers and only reads.
+// question needs every right to delete that remove needs. It only repeats a deletion that failed before, and no server
+// has that number.
 func (o *ocean) check(ctx context.Context) error {
 	for _, path := range []string{"/droplets", "/tags", "/account/keys", "/volumes", "/snapshots", "/reserved_ips"} {
 		if err := o.do(ctx, "GET", path, url.Values{"per_page": {"1"}}, nil, nil); err != nil {
 			return err
 		}
 	}
-	for _, x := range [][2]string{{"POST", "/tags"}, {"POST", "/account/keys"}, {"POST", "/droplets"}, {"GET", "/droplets/1/destroy_with_associated_resources/status"}} {
-		var in any
-		if x[0] == "POST" {
-			in = struct{}{}
-		}
-		err := o.do(ctx, x[0], x[1], nil, in, nil)
+	for _, path := range []string{"/tags", "/account/keys", "/droplets", "/droplets/2147483647/destroy_with_associated_resources/retry"} {
+		err := o.do(ctx, "POST", path, nil, struct{}{}, nil)
 		var told *core.Error
 		if errors.As(err, &told) && (told.Code == "bad_key" || told.Code == "key_rights" || told.Code == "company_away") {
 			return err
@@ -368,19 +365,18 @@ func (o *ocean) remove(ctx context.Context, id string) error {
 	}
 	return until(ctx, func() (bool, error) {
 		var end oceanEnd
-		if err := o.do(ctx, "GET", path+"/status", nil, nil, &end); err != nil {
-			if missing(err) {
-				err = nil
-			}
+		err := o.do(ctx, "GET", path+"/status", nil, nil, &end)
+		left := end.left()
+		switch {
+		case missing(err): // the server goes last, so look below tells enough
+		case err != nil:
 			return false, err
-		}
-		if end.CompletedAt == "" || end.CompletedAt == before {
+		case end.CompletedAt == "", left != "" && end.CompletedAt == before:
 			return false, nil
-		}
-		if left := end.left(); left != "" {
+		case left != "":
 			return false, errRefused(o.name, left)
 		}
-		_, err := o.look(ctx, id)
+		_, err = o.look(ctx, id)
 		if errors.Is(err, errGone) {
 			return true, nil
 		}

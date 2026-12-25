@@ -1,14 +1,17 @@
 package rent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 	"golang.org/x/crypto/ssh"
@@ -29,6 +32,8 @@ type oceanCopy struct {
 	refuse   *oceanNo // the answer to a complete order
 	blind    bool     // the list of servers takes no notice of tag_name
 	retries  int
+	mute     bool // it never tells how far a deletion is
+	still    bool // every deletion ends at the same time
 }
 
 type oceanNo struct {
@@ -91,8 +96,7 @@ func newOceanCopy() *oceanCopy {
 		case d == nil:
 			oceanMissing(w)
 		default:
-			o.destroy(id)
-			w.WriteHeader(202)
+			o.destroy(w, id)
 		}
 	})
 	o.on("POST "+destroy+"/retry", all, func(w http.ResponseWriter, r *http.Request) {
@@ -101,9 +105,10 @@ func newOceanCopy() *oceanCopy {
 			oceanMissing(w)
 			return
 		}
-		o.retries++
-		o.destroy(id)
-		w.WriteHeader(202)
+		if o.ends[id]["told"].(bool) {
+			o.retries++
+		}
+		o.destroy(w, id)
 	})
 	o.on("GET "+destroy+"/status", "droplet:delete", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := o.droplet(r)
@@ -112,9 +117,14 @@ func newOceanCopy() *oceanCopy {
 			oceanMissing(w)
 			return
 		}
+		if o.mute {
+			oceanMissing(w)
+			o.finish(id)
+			return
+		}
 		// The first answer comes while it is still at it.
 		if !end["told"].(bool) {
-			end["told"] = true
+			o.finish(id)
 			oceanJSON(w, 200, map[string]any{"droplet": map[string]any{"id": strconv.Itoa(id), "name": "shop-1"}, "resources": map[string]any{}, "completed_at": nil, "failures": 0})
 			return
 		}
@@ -272,8 +282,18 @@ func (o *oceanCopy) show(id int) map[string]any {
 	return map[string]any{"id": id, "name": d.sent["name"], "status": status, "locked": false, "tags": d.tags, "size_slug": d.sent["size"], "networks": map[string]any{"v4": v4, "v6": []any{}}}
 }
 
-// destroy deletes a server with all that belongs to it, except what is stuck, and writes down how it went.
-func (o *oceanCopy) destroy(id int) {
+// destroy begins to delete a server. Only one deletion can be under way.
+func (o *oceanCopy) destroy(w http.ResponseWriter, id int) {
+	if end := o.ends[id]; end != nil && !end["told"].(bool) {
+		oceanSay(w, 409, "conflict", "The request could not be completed due to a conflict.")
+		return
+	}
+	o.ends[id] = map[string]any{"told": false}
+	w.WriteHeader(202)
+}
+
+// finish deletes a server with all that belongs to it, except what is stuck, and writes down how it went.
+func (o *oceanCopy) finish(id int) {
 	kinds, failures := map[string][]any{"reserved_ips": {}, "snapshots": {}, "volumes": {}, "volume_snapshots": {}}, 0
 	for x, name := range o.extras {
 		kind, own, _ := strings.Cut(x, "/")
@@ -288,8 +308,10 @@ func (o *oceanCopy) destroy(id int) {
 		kinds[kind] = append(kinds[kind], one)
 	}
 	delete(o.droplets, id)
-	o.next++
-	o.ends[id] = map[string]any{"told": false, "answer": map[string]any{
+	if !o.still {
+		o.next++
+	}
+	o.ends[id] = map[string]any{"told": true, "answer": map[string]any{
 		"droplet":   map[string]any{"id": strconv.Itoa(id), "name": "shop-1", "destroyed_at": "2020-04-01T18:11:49Z"},
 		"resources": kinds, "failures": failures, "completed_at": fmt.Sprintf("2020-04-01T18:11:49.%dZ", o.next),
 	}}
@@ -429,7 +451,8 @@ func TestDigitalOceanOffers(t *testing.T) {
 }
 
 func TestDigitalOceanRights(t *testing.T) {
-	for _, scope := range []string{"droplet:create", "droplet:delete", "droplet:read", "tag:create", "tag:read", "ssh_key:create", "ssh_key:read", "block_storage:read", "snapshot:read", "reserved_ip:read"} {
+	for _, scope := range []string{"droplet:create", "droplet:delete", "droplet:read", "tag:create", "tag:read", "ssh_key:create", "ssh_key:read", "block_storage:read", "snapshot:read", "reserved_ip:read",
+		"block_storage:delete", "block_storage_snapshot:delete", "image:delete", "reserved_ip:delete"} {
 		c, r := oceanTrial.open(t, oceanTrial.good, nil)
 		o := r.(*oceanCopy)
 		o.scopes = slices.DeleteFunc(slices.Clone(oceanScopes), func(s string) bool { return s == scope })
@@ -525,8 +548,32 @@ func TestDigitalOceanGoesOnRemoving(t *testing.T) {
 	}
 	// Somebody asked for it already, and it is not done yet.
 	id, _ := strconv.Atoi(m.ID)
-	r.(*oceanCopy).destroy(id)
+	r.(*oceanCopy).destroy(httptest.NewRecorder(), id)
 	if err := c.remove(t.Context(), m.ID); err != nil || r.(*oceanCopy).retries != 0 {
 		t.Error(err)
+	}
+}
+
+func TestDigitalOceanEnds(t *testing.T) {
+	for _, x := range []struct{ mute, still bool }{{mute: true}, {still: true}} {
+		c, r := oceanTrial.open(t, oceanTrial.good, nil)
+		o := r.(*oceanCopy)
+		m, err := c.create(t.Context(), oceanTrial.wish(t, c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.mute, o.still = x.mute, x.still
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if x.still {
+			o.extras, o.stuck = map[string]string{"volumes/ba49449a": "volume-nyc1-01"}, "volumes/ba49449a"
+			if err := c.remove(ctx, m.ID); oceanCode(err) != "company_refused" {
+				t.Fatal(err)
+			}
+			o.stuck = ""
+		}
+		if err := c.remove(ctx, m.ID); err != nil || len(r.costs()) > 0 {
+			t.Errorf("%+v: %v, still costs money: %v", x, err, r.costs())
+		}
 	}
 }
