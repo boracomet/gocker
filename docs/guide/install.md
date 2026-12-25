@@ -59,7 +59,7 @@ Later, [a private tunnel](private-access.md) lets your phone and your laptop in 
 
 ## What it needs
 
-- **Memory:** about 42 MB for Gocker itself. Your apps and Docker come on top. See [the measurements](benchmark.md).
+- **Memory:** about 45 MB for Gocker itself. Your apps and Docker come on top. See [the measurements](benchmark.md).
 - **Docker or Podman** for apps in containers. When it is missing, the panel shows a button for it. Nothing is installed before you press it.
 - **Without Docker**, for example on FreeBSD, apps can run directly on the machine.
 - **Ports 80 and 443** open to the internet, if you want to use your own domain with a certificate.

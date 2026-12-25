@@ -35,7 +35,7 @@ ELSEWHERE = {
 }
 SHIP = {"install": "install", "first-app": "blog", "coolify-dokploy": "moving", "versions": "v13", "domains": "https", "backups": "backup", "messages": "ntfy", "servers": "server",
         "private-access": "tunnel", "security": "firewall", "command-line": "gocker", "gocker-yaml": "yaml", "assistants": "claude",
-        "configuration": "settings", "benchmark": "42 MB", "good-to-know": "notes", "": "docs"}
+        "configuration": "settings", "benchmark": "45 MB", "good-to-know": "notes", "": "docs"}
 PAINT = {"Start": "#c4431f", "Every day": "#35558c", "Growing": "#2b7a75", "Tools": "#35558c", "Reference": "#c4431f"}
 
 

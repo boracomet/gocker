@@ -42,16 +42,16 @@ Uygulamalarınızı herkesin anlayabileceği bir web panelinden yayına alın. L
 
 ## Ne kadar bellek ister
 
-![Boştaki bellek: Gocker 42 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
+![Boştaki bellek: Gocker 45 MB, Dokploy 354 MB, Coolify 649 MB](docs/img/memory.svg)
 
-Boş Linux makinelerde ölçüldü (Ubuntu 24.04, Docker 28): Dokploy ve Coolify 22 Aralık 2026'da, Gocker 0.3 24 Aralık'ta. Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
+Boş Linux makinelerde ölçüldü (Ubuntu 24.04, Docker 28): Dokploy ve Coolify 22 Aralık 2026'da, Gocker 0.4 25 Aralık'ta. Her ürün kendi resmî komutuyla kuruldu; on dakika dinlenme, sonra beş dakika ölçüm:
 
 | Docker'lı Linux, boşta | Gocker | Dokploy 0.31.13 | Coolify 4.7.13 |
 |---|---:|---:|---:|
-| Tüm süreçlerinin belleği (PSS) | **42 MB** | 354 MB | 649 MB |
-| `docker stats` ölçüsüyle bellek | **12,3 MB** | 195 MB | 475 MB |
+| Tüm süreçlerinin belleği (PSS) | **45 MB** | 354 MB | 649 MB |
+| `docker stats` ölçüsüyle bellek | **13,0 MB** | 195 MB | 475 MB |
 | İşlemci, bir çekirdeğin yüzdesi | **%0,05** | %0,2 | %6 |
-| Kurulumdan sonra disk | **47 MB** | 2,1 GB | 1,8 GB |
+| Kurulumdan sonra disk | **50 MB** | 2,1 GB | 1,8 GB |
 
 Üçüne de WordPress, n8n ve Uptime Kuma'nın aynı sürümleri kurulduğunda hepsi birlikte (PSS):
 
