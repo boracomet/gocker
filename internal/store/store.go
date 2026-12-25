@@ -320,7 +320,12 @@ CREATE TABLE check_days ( -- check_history added up by days in UTC, and kept lon
 ALTER TABLE sessions ADD COLUMN ends_at INTEGER NOT NULL DEFAULT 0; -- it never lasts longer than this, 0 = as long as it is used
 ALTER TABLE user_identities ADD COLUMN role_id TEXT NOT NULL DEFAULT ''; -- the role a group at the provider gave, '' = none did
 ALTER TABLE users ADD COLUMN closed INTEGER NOT NULL DEFAULT 0; -- 1: the provider turned the account off, so it may turn it on again
-ALTER TABLE app_guards ADD COLUMN people_enc TEXT NOT NULL DEFAULT ''; -- core.People as JSON, '' = nobody has to sign in`
+ALTER TABLE app_guards ADD COLUMN people_enc TEXT NOT NULL DEFAULT ''; -- core.People as JSON, '' = nobody has to sign in
+CREATE TABLE recipes ( -- ready-made apps that do not come with Gocker
+  id TEXT PRIMARY KEY, body_enc TEXT NOT NULL, -- the description as JSON; its compose file can hold passwords
+  place INTEGER NOT NULL, -- in the list of the owner, which is replaced as a whole; 0 = saved here
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL
+) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

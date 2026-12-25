@@ -54,10 +54,14 @@ jobs:
         run: go test -count=1 -timeout 55m -v -run TestReal ./internal/build
 
   catalog:
-    name: Every ready-made app
+    name: Every ready-made app (${{ matrix.part }})
     if: inputs.only == '' || inputs.only == 'catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4] # all their images do not fit on one machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +72,7 @@ jobs:
       - name: Start, visit and restart
         env:
           GOCKER_TEMPLATE_TEST: "1"
+          GOCKER_TEMPLATE_PART: ${{ matrix.part }}
         run: go test -count=1 -timeout 85m -v -run TestReadyMadeApps ./cmd/gocker
 
   program:

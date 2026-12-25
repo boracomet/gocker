@@ -15,31 +15,6 @@ const slowStart = 10 * time.Minute
 
 var apps = []Template{
 	{
-		ID: "wordpress", Name: "WordPress", Category: categoryApp, Icon: "globe", Web: true, MemoryMB: 512,
-		Description: core.T(
-			"Build a website or blog without writing code. It needs a database: start MariaDB or MySQL first, then copy the values from that app's page into the fields here. The first visitor creates the administrator account, so open it right away.",
-			"Kod yazmadan web sitesi ya da blog kurun. Bir veritabanına ihtiyaç duyar: önce MariaDB ya da MySQL başlatın, sonra o uygulamanın sayfasındaki değerleri buradaki alanlara kopyalayın. İlk giren kişi yönetici hesabını oluşturur, bu yüzden hemen açın."),
-		Fields: []Field{
-			{Key: "host", Label: core.T("Database host", "Veritabanı sunucusu"), rule: hostRule,
-				Help: core.T("The line “Host” on the page of your database app, for example mariadb.", "Veritabanı uygulamanızın sayfasındaki “Sunucu” satırı, örneğin mariadb.")},
-			{Key: "database", Label: core.T("Database name", "Veritabanı adı"), Default: "app", rule: nameRule,
-				Help: core.T("The line “Database” on the same page.", "Aynı sayfadaki “Veritabanı” satırı.")},
-			{Key: "user", Label: core.T("Database user", "Veritabanı kullanıcısı"), Default: "app", rule: nameRule,
-				Help: core.T("The line “User” on the same page.", "Aynı sayfadaki “Kullanıcı” satırı.")},
-			{Key: "password", Label: core.T("Database password", "Veritabanı şifresi"), Secret: true,
-				Help: core.T("The line “Password” on the same page.", "Aynı sayfadaki “Şifre” satırı.")},
-		},
-		Image: "wordpress:7.2-php8.4-apache", Port: 80,
-		Env: []core.EnvVar{
-			plain("WORDPRESS_DB_HOST", "{{host}}"), plain("WORDPRESS_DB_NAME", "{{database}}"),
-			plain("WORDPRESS_DB_USER", "{{user}}"), secret("WORDPRESS_DB_PASSWORD", "{{password}}"),
-			// WordPress remembers the address it was installed at. Following the visitor's address instead
-			// means that a domain can be added later. Only names of this app ever reach it.
-			plain("WORDPRESS_CONFIG_EXTRA", `define('WP_HOME', (($_SERVER['HTTPS'] ?? '') === 'on' ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost')); define('WP_SITEURL', WP_HOME);`),
-		},
-		Volumes: []core.Volume{volume("site", "/var/www/html")},
-	},
-	{
 		ID: "n8n", Name: "n8n", Category: categoryApp, Icon: "flow", Web: true, MemoryMB: 1024,
 		Description: core.T(
 			"Let your tools work together: when something happens in one app, n8n does something in another. You draw the steps, no code needed. The first visitor creates the owner account, so open it right away. If you add a domain later, type its https address into the variable N8N_WEBHOOK_URL, or other services cannot reach your steps, and set N8N_SECURE_COOKIE to true.",
@@ -66,19 +41,6 @@ var apps = []Template{
 		Image:  "louislam/uptime-kuma:2", Port: 3001,
 		Env:     []core.EnvVar{plain("UPTIME_KUMA_DB_TYPE", "sqlite")},
 		Volumes: []core.Volume{volume("data", "/app/data")},
-	},
-	{
-		ID: "umami", Name: "Umami", Category: categoryApp, Icon: "chart", Web: true, MemoryMB: 512,
-		Description: core.T(
-			"Shows how many people visit your website, without cookies and without following them around. It needs a PostgreSQL database: start that first. Sign in with the name “admin” and the password “umami”, and change the password at once.",
-			"Web sitenizi kaç kişinin ziyaret ettiğini çerez kullanmadan ve kimseyi takip etmeden gösterir. Bir PostgreSQL veritabanı ister: önce onu başlatın. “admin” adı ve “umami” şifresiyle girin ve şifreyi hemen değiştirin."),
-		Fields: []Field{
-			{Key: "databaseUrl", Label: core.T("Database address", "Veritabanı adresi"), Secret: true, rule: postgresRule,
-				Help: core.T("Copy the line “Full address” from the page of your PostgreSQL app.", "PostgreSQL uygulamanızın sayfasındaki “Tam adres” satırını kopyalayın.")},
-			made("appSecret", core.T("Secret key", "Gizli anahtar"), core.T("Protects sign-ins. Leave it empty and we make one.", "Oturumları korur. Boş bırakın, bir tane üretilir.")),
-		},
-		Image: "umamisoftware/umami:3.5", Port: 3000, HealthPath: "/api/heartbeat",
-		Env: []core.EnvVar{secret("DATABASE_URL", "{{databaseUrl}}"), secret("APP_SECRET", "{{appSecret}}")},
 	},
 	{
 		ID: "gitea", Name: "Gitea", Category: categoryApp, Icon: "code", Web: true, MemoryMB: 512,
@@ -156,35 +118,6 @@ var apps = []Template{
 			plain("JAVA_OPTS", "-XX:MaxRAMPercentage=70"), // Java would use only a quarter of the memory it gets
 		},
 		Volumes: []core.Volume{volume("data", "/metabase-data")},
-	},
-	{
-		ID: "ghost", Name: "Ghost", Category: categoryApp, Icon: "note", Web: true, MemoryMB: 512,
-		Description: core.T(
-			"A blog or magazine with a calm editor, newsletters and members. It needs a MySQL database (not MariaDB): start that first. Then open the page /ghost right away, because its first visitor creates the owner account.",
-			"Sade bir düzenleyicisi, bültenleri ve üyeleri olan bir blog ya da dergi. Bir MySQL veritabanına ihtiyaç duyar (MariaDB değil): önce onu başlatın. Sonra /ghost sayfasını hemen açın, çünkü oraya ilk giren kişi sahip hesabını oluşturur."),
-		Fields: []Field{
-			{Key: "address", Label: core.T("Web address", "Web adresi"), rule: urlRule,
-				Help: core.T("The address your visitors will use. All links lead there, so it has to be right. If it changes later, type the new one into the variable url.", "Ziyaretçilerinizin kullanacağı adres. Tüm bağlantılar oraya gider, bu yüzden doğru olmalıdır. Sonradan değişirse yenisini url değişkenine yazın.")},
-			{Key: "host", Label: core.T("Database host", "Veritabanı sunucusu"), rule: hostRule,
-				Help: core.T("The line “Host” on the page of your MySQL app, for example mysql.", "MySQL uygulamanızın sayfasındaki “Sunucu” satırı, örneğin mysql.")},
-			{Key: "database", Label: core.T("Database name", "Veritabanı adı"), Default: "app", rule: nameRule,
-				Help: core.T("The line “Database” on the same page.", "Aynı sayfadaki “Veritabanı” satırı.")},
-			{Key: "user", Label: core.T("Database user", "Veritabanı kullanıcısı"), Default: "app", rule: nameRule,
-				Help: core.T("The line “User” on the same page.", "Aynı sayfadaki “Kullanıcı” satırı.")},
-			{Key: "password", Label: core.T("Database password", "Veritabanı şifresi"), Secret: true,
-				Help: core.T("The line “Password” on the same page.", "Aynı sayfadaki “Şifre” satırı.")},
-		},
-		Image: "ghost:6-alpine", Port: 2368, StartTime: slowStart,
-		Env: []core.EnvVar{
-			plain("url", "{{address}}"), plain("database__client", "mysql"), plain("database__connection__host", "{{host}}"),
-			plain("database__connection__database", "{{database}}"), plain("database__connection__user", "{{user}}"),
-			secret("database__connection__password", "{{password}}"),
-			// Ghost wants to mail a code to everybody who signs in on a new device. As long as no mail server is set
-			// up, that would lock out its owner.
-			plain("security__staffDeviceVerification", "false"),
-		},
-		Volumes:    []core.Volume{volume("content", "/var/lib/ghost/content")},
-		Connection: []Connection{line(core.T("Editor page", "Düzenleme sayfası"), "/ghost")},
 	},
 	{
 		ID: "directus", Name: "Directus", Category: categoryApp, Icon: "database", Web: true, MemoryMB: 1024,

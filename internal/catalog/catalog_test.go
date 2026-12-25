@@ -3,7 +3,6 @@ package catalog
 import (
 	"encoding/json"
 	"errors"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,15 +13,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
+	"github.com/goccy/go-yaml"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 )
 
 // examples fills in the fields that have neither a default nor a generated value.
 var examples = map[string]string{
 	"host": "mariadb", "server": "postgresql", "password": "p@ss word", "title": "Opening soon", "text": "Come back in May.",
-	"databaseUrl": "postgresql://app:abcdefghjkmn@postgresql:5432/app", "address": "https://blog.example.com", "email": "you@example.com",
+	"address": "https://blog.example.com", "email": "you@example.com",
 }
 
 func required(t Template) map[string]string {
@@ -45,9 +45,11 @@ func value(env []core.EnvVar, key string) string {
 }
 
 func TestEveryTemplate(t *testing.T) {
-	icons := []string{"database", "globe", "chart", "lock", "cloud", "note", "code", "rss", "flow", "pulse", "mail", "photo"}
-	image := regexp.MustCompile(`^[a-z0-9]+(/[a-z0-9-]+)?:v?[0-9]+[a-z0-9.-]*$`) // a version, not "latest" ...
-	const newest = "vaultwarden/server:latest-alpine"                            // ... except where an exact version would never get a security fix
+	icons := []string{"database", "globe", "chart", "lock", "cloud", "note", "code", "rss", "flow", "pulse", "mail", "photo", "archive", "bell", "check", "play", "stack"}
+	image := regexp.MustCompile(`^(ghcr\.io/)?[a-z0-9-]+(/[a-z0-9-]+)?:v?[0-9]+[a-z0-9.-]*$`) // a version, not "latest" ...
+	newest := []string{"vaultwarden/server:latest-alpine", "listmonk/listmonk:latest", "deluan/navidrome:latest", "actualbudget/actual-server:latest",
+		"stirlingtools/stirling-pdf:latest", "ghcr.io/open-webui/open-webui:main"} // ... except where an exact version would never get a security fix
+	good := func(s string) bool { return image.MatchString(s) || slices.Contains(newest, s) }
 	volumeName, envName := regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`), regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	ids := map[string]bool{}
 	for _, tpl := range All() {
@@ -59,8 +61,13 @@ func TestEveryTemplate(t *testing.T) {
 			if got, ok := Get(tpl.ID); !ok || got.Name != tpl.Name {
 				t.Error("Get does not find it")
 			}
-			if (!image.MatchString(tpl.Image) && tpl.Image != newest) || tpl.Port < 1 || tpl.Port > 65535 || tpl.MemoryMB < 64 || !slices.Contains(icons, tpl.Icon) {
-				t.Errorf("image %q, port %d, memory %d, icon %q", tpl.Image, tpl.Port, tpl.MemoryMB, tpl.Icon)
+			if tpl.Compose != "" {
+				composeFits(t, tpl, good)
+			} else if !good(tpl.Image) || tpl.Service != "" {
+				t.Errorf("image %q, service %q", tpl.Image, tpl.Service)
+			}
+			if tpl.Port < 1 || tpl.Port > 65535 || tpl.MemoryMB < 64 || !slices.Contains(icons, tpl.Icon) {
+				t.Errorf("port %d, memory %d, icon %q", tpl.Port, tpl.MemoryMB, tpl.Icon)
 			}
 			if (tpl.Category == categoryDatabase) == tpl.Web || (tpl.HealthPath != "" && (!tpl.Web || tpl.HealthPath[0] != '/')) {
 				t.Errorf("category %q, web %v, health %q", tpl.Category, tpl.Web, tpl.HealthPath)
@@ -133,7 +140,7 @@ func TestEveryTemplate(t *testing.T) {
 			}
 		})
 	}
-	if len(ids) < 15 {
+	if len(ids) < 30 {
 		t.Errorf("only %d templates", len(ids))
 	}
 }
@@ -157,7 +164,8 @@ func TestRender(t *testing.T) {
 		t.Errorf("%d lines after a variable was removed", n)
 	}
 
-	wp, _ := Get("wordpress")
+	adminer, _ := Get("adminer")
+	page, _ := Get("static")
 	directus, _ := Get("directus")
 	for _, c := range []struct {
 		tpl    Template
@@ -165,8 +173,8 @@ func TestRender(t *testing.T) {
 		field  string
 		code   string
 	}{
-		{wp, map[string]string{"host": "mariadb"}, "password", "missing_field"},
-		{wp, map[string]string{"host": "http://mariadb/", "password": "x"}, "host", "bad_field"},
+		{page, map[string]string{"title": "Soon"}, "text", "missing_field"},
+		{adminer, map[string]string{"server": "http://mariadb/"}, "server", "bad_field"},
 		{directus, map[string]string{"email": "me@home"}, "email", "bad_field"},
 		{pg, map[string]string{"nope": "x"}, "nope", "unknown_field"},
 		{pg, map[string]string{"password": "short"}, "password", "bad_field"},
@@ -183,8 +191,8 @@ func TestRender(t *testing.T) {
 		}
 	}
 	// A value is text, never a placeholder of its own.
-	env, err = wp.Render("x", map[string]string{"host": "mariadb", "password": "{{slug}}"})
-	if err != nil || value(env, "WORDPRESS_DB_PASSWORD") != "{{slug}}" {
+	env, err = page.Render("x", map[string]string{"title": "Soon", "text": "{{slug}}"})
+	if err != nil || value(env, "PAGE_TEXT") != "{{slug}}" {
 		t.Errorf("%v %v", env, err)
 	}
 	if _, ok := Get("nope"); ok {
@@ -192,19 +200,12 @@ func TestRender(t *testing.T) {
 	}
 }
 
-// The full address on PostgreSQL's page is what Umami asks for.
-func TestUmamiTakesTheAddressOfPostgreSQL(t *testing.T) {
-	pg, _ := Get("postgresql")
-	umami, _ := Get("umami")
-	env, _ := pg.Render("db", nil)
-	lines := pg.Connect("db", env)
-	if _, err := umami.Render("umami", map[string]string{"databaseUrl": lines[len(lines)-1].Value}); err != nil {
-		t.Error(err)
-	}
-	for _, bad := range []string{"db", "mysql://a:b@c/d", "postgresql://db:5432/app", "postgresql://app:x@db:5432"} {
-		if _, err := umami.Render("umami", map[string]string{"databaseUrl": bad}); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
+// ntfy refuses to start when its address ends with a slash.
+func TestAddressWithoutSlash(t *testing.T) {
+	ntfy, _ := Get("ntfy")
+	env, err := ntfy.Render("x", map[string]string{"address": "https://ntfy.example.com/"})
+	if err != nil || value(env, "NTFY_BASE_URL") != "https://ntfy.example.com" {
+		t.Errorf("%v %v", env, err)
 	}
 }
 
@@ -234,14 +235,10 @@ func TestSimplePageShowsTextAsTyped(t *testing.T) {
 }
 
 func TestListRoute(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	New().Routes(r.Group("/open"), r.Group("/api"))
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/catalog", nil))
+	p := newPanel(t)
 	var body struct{ Items []map[string]any }
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 || len(body.Items) != len(All()) {
-		t.Fatalf("%d %v %d items", w.Code, err, len(body.Items))
+	if code, _ := p.call("GET", "/catalog", "", &body); code != 200 || len(body.Items) != len(All()) {
+		t.Fatalf("%d with %d items", code, len(body.Items))
 	}
 	keys := func(m map[string]any) []string {
 		var out []string
@@ -252,7 +249,7 @@ func TestListRoute(t *testing.T) {
 		return out
 	}
 	for _, item := range body.Items {
-		if got := keys(item); !reflect.DeepEqual(got, []string{"category", "description", "fields", "icon", "id", "memoryMb", "name", "web"}) {
+		if got := keys(item); !reflect.DeepEqual(got, []string{"category", "description", "fields", "from", "icon", "id", "memoryMb", "name", "web"}) {
 			t.Fatalf("keys %v", got)
 		}
 		fields, ok := item["fields"].([]any)
@@ -260,9 +257,75 @@ func TestListRoute(t *testing.T) {
 			t.Fatalf("%v: fields must be a list, never null", item["id"])
 		}
 		for _, f := range fields {
-			if got := keys(f.(map[string]any)); !reflect.DeepEqual(got, []string{"default", "generated", "help", "key", "label", "secret"}) {
+			if got := keys(f.(map[string]any)); !reflect.DeepEqual(got, []string{"default", "generated", "help", "key", "label", "lines", "secret"}) {
 				t.Fatalf("field keys %v", got)
 			}
 		}
+	}
+}
+
+// composeFits checks a template of several containers the way the panel will: it reads every variable we give it and
+// no other, and reaches nothing outside of its own containers.
+func composeFits(t *testing.T, tpl Template, image func(string) bool) {
+	t.Helper()
+	if tpl.Image != "" || tpl.Command != "" || tpl.Before != "" || len(tpl.Volumes) > 0 {
+		t.Error("an app of several containers has its image, command and storage in the compose file")
+	}
+	o, err := compose.Peek([]byte(tpl.Compose))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(o.Services, func(p compose.Part) bool { return p.Name == tpl.Service }) {
+		t.Errorf("no service %q", tpl.Service)
+	}
+	for _, p := range o.Services {
+		if !image(p.Image) {
+			t.Errorf("%s: image %q", p.Name, p.Image)
+		}
+	}
+	var given []string
+	for _, e := range tpl.Env {
+		given = append(given, e.Key)
+	}
+	slices.Sort(given)
+	slices.Sort(o.Variables)
+	if !slices.Equal(given, o.Variables) {
+		t.Errorf("the file asks for %v and gets %v", o.Variables, given)
+	}
+
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(tpl.Compose), &doc); err != nil {
+		t.Fatal(err)
+	}
+	stores := doc["volumes"].(map[string]any)
+	used := map[string]bool{}
+	for name, s := range doc["services"].(map[string]any) {
+		service := s.(map[string]any)
+		list, _ := service["volumes"].([]any)
+		for i, v := range list { // Compose turns the short form into this one
+			from, to, _ := strings.Cut(v.(string), ":")
+			if _, ok := stores[from]; !ok || used[from] || !strings.HasPrefix(to, "/") {
+				t.Errorf("%s: storage %v", name, v)
+			}
+			used[from] = true
+			list[i] = map[string]any{"type": "volume", "source": from, "target": to}
+		}
+		if service["restart"] != "unless-stopped" {
+			t.Errorf("%s does not come back by itself", name)
+		}
+	}
+	if len(used) != len(stores) {
+		t.Errorf("storage %v, used %v", stores, used)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := compose.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := f.Reaches("/nowhere"); len(out) > 0 {
+		t.Errorf("it would not start: %v", out)
 	}
 }

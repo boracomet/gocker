@@ -31,9 +31,6 @@ var (
 	hostRule = &rule{lazyre.New(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`).MatchString, core.T(
 		"Write only the name of the database app, for example mysql. You find it on that app's page.",
 		"Yalnızca veritabanı uygulamasının adını yazın, örneğin mysql. Bu adı o uygulamanın sayfasında bulursunuz.")}
-	postgresRule = &rule{lazyre.New(`^postgres(ql)?://[^\s:@/]+:[^\s@/]+@[^\s@/]+/[^\s/?]+(\?\S*)?$`).MatchString, core.T(
-		"Copy the line “Full address” from the page of your PostgreSQL app. It starts with postgresql://",
-		"PostgreSQL uygulamanızın sayfasındaki “Tam adres” satırını kopyalayın. postgresql:// ile başlar.")}
 	urlRule = &rule{lazyre.New(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$`).MatchString, core.T(
 		"Write the address as you see it in the browser, for example https://app.example.com",
 		"Adresi tarayıcıda gördüğünüz gibi yazın, örneğin https://uygulama.example.com")}

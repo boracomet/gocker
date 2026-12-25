@@ -47,9 +47,66 @@ Your code lies in `/app`. Keep the data in a folder of its own: an app whose dat
 
 ## Ready-made apps and databases
 
-Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, n8n, Nextcloud, Gitea and Uptime Kuma. Passwords are made for you, and the data survives updates.
+Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, Nextcloud, Immich, Paperless-ngx, n8n, Odoo, Jellyfin and Uptime Kuma. Passwords are made for you, and the data survives updates.
+
+Apps that need a database or other helpers, such as WordPress, Ghost, Umami and Immich, bring them along and start as one app of several containers. These need Docker; with Podman they do not work.
 
 To put an existing dump into a database, open the app: **Bring your data along** shows the command for its kind. For the files of another app, such as an uploads folder, look under **Settings → Storage that stays**. The commands run on the machine of the app, next to your file. An administrator can upload the file under **Files** and run the command under **Terminal**, all in the panel.
+
+### Save an app as a ready-made one
+
+Is an app set up the way you like it? Under **Settings → As a ready-made app**, an administrator can offer it to everybody on the panel. It then stands under **New app → A ready-made app**, or under **A database** if it is one.
+
+The image or compose file, the settings and the folders come along. Data, domains and secret values do not. For each variable you choose: the same value in every new app, ask for it every time, or make a new random one. Passwords written into the compose file itself do come along, so move them into variables first.
+
+This works for apps from an image, a compose file or the list of ready-made apps, but not for those made from code, those with config files of their own, or those that may use the machine itself.
+
+### A list of your own
+
+An owner can enter the address of a list under **New app → A ready-made app**, at the bottom. It is a file at an `https://` address that everybody can open, for example in a public repository. Everybody who may create apps here can start what is in it, so only enter a list you trust. Apps from a list never get access to the machine itself.
+
+```yaml
+apps:
+  - id: notes                 # small letters, digits and -
+    name: Notes
+    description: Notes for the whole team.
+    image: ghcr.io/example/notes:3
+    port: 8080
+    health: /healthz          # may be left out
+    memory: 256               # what it needs in MB, only shown
+    volumes:
+      data: /app/data         # a name and the folder in the container
+    variables:
+      - {name: LIMIT, value: 50}                 # always the same
+      - {name: TITLE, value: Notes, ask: true}   # may be changed
+      - {name: ADMIN_PASSWORD, make: true}       # a random one for every app
+      - {name: LICENSE_KEY, secret: true}        # has to be filled in
+
+  - id: shop
+    name: Shop
+    description: {en: Our shop, tr: Mağazamız}
+    service: web              # the part that answers visitors
+    port: 80
+    compose: |
+      services:
+        web:
+          image: ghcr.io/example/shop:1
+          environment:
+            DB_PASSWORD: ${DB_PASSWORD}
+        db:
+          image: postgres:18-alpine
+          environment:
+            POSTGRES_PASSWORD: ${DB_PASSWORD}
+          volumes: [db:/var/lib/postgresql]
+      volumes:
+        db:
+    variables:
+      - {name: DB_PASSWORD, make: true}
+```
+
+An app can also have `command`, `before` (a command that runs before a new version goes live), `icon` and `minutes` (how long its first start may take). A variable can have a `label` and a `help` sentence, and `lines: true` when its value has several lines, such as a key file. A list may hold 500 apps and 2 MB.
+
+Gocker reads the list when somebody opens the page, at most once an hour. If the address does not answer, the apps from the last time stay. An app with a mistake is left out, and the page says why. Apps that are already running are not changed by the list.
 
 ## One app reaches another
 
