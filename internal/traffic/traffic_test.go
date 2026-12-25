@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -170,5 +171,45 @@ func TestVersionsAreCountedApart(t *testing.T) {
 	now = now.Add(2 * time.Hour)
 	if a := ask(""); len(a.Versions) != 0 {
 		t.Errorf("two hours later: %+v", a.Versions)
+	}
+}
+
+func TestNumbersSurviveAFailedWrite(t *testing.T) {
+	box, err := secret.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []string{"a", "b"} {
+		if err := st.CreateApp(t.Context(), core.App{ID: id, Slug: id, Name: id, Source: core.SourceImage, Driver: core.DriverDocker}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(st)
+	see := func(app string) {
+		s.Seen(proxy.Visit{AppID: app, Path: "/", Status: 200, Bytes: 10, Took: 8 * time.Millisecond})
+	}
+	see("a")
+	gone, cancel := context.WithCancel(t.Context())
+	cancel() // like a browser that leaves while the page is made, or a full disk
+	s.flush(gone)
+	see("a")
+	see("b")
+	s.flush(t.Context())
+	var n, bytes int64
+	if err := st.DB.QueryRow(`SELECT SUM(requests), SUM(bytes) FROM traffic WHERE app_id='a'`).Scan(&n, &bytes); err != nil || n != 2 || bytes != 20 {
+		t.Errorf("%d visits with %d bytes, %v", n, bytes, err)
+	}
+
+	if err := st.DeleteApp(t.Context(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	s.forget(t.Context())
+	if s.apps["a"] == nil || s.apps["b"] != nil {
+		t.Error("only what belongs to a deleted app is forgotten")
 	}
 }

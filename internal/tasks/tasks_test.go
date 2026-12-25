@@ -31,7 +31,11 @@ type box struct {
 	ran  []string
 }
 
-func (b *box) List(context.Context) ([]core.Instance, error) { return b.list, nil }
+func (b *box) List(context.Context) ([]core.Instance, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.list, nil
+}
 
 func (b *box) Exec(ctx context.Context, id string, s core.ExecSpec) (int, error) {
 	b.mu.Lock()
@@ -308,9 +312,16 @@ func TestOnTime(t *testing.T) {
 	set(time.Date(2026, 5, 4, 10, 10, 1, 0, time.UTC))
 	w.until("the second run", func() bool { return ran() == 2 })
 	set(time.Date(2026, 5, 4, 18, 2, 0, 0, time.UTC)) // the machine slept
-	time.Sleep(50 * time.Millisecond)
+	var h struct{ Runs []record }
+	w.until("an entry about it", func() bool {
+		w.do("GET", "/apps/a/tasks/"+id+"/runs", "", &h)
+		return len(h.Runs) == 3
+	})
 	if ran() != 2 {
 		t.Errorf("%d runs: what was missed is not made up for", ran())
+	}
+	if r := h.Runs[0]; r.Status != runSkipped || r.Problem.EN != textMissed.EN || r.StartedAt != time.Date(2026, 5, 4, 10, 15, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("nobody can see what was missed: %+v", r)
 	}
 }
 
@@ -451,4 +462,121 @@ func TestTasksOfAProject(t *testing.T) {
 			t.Errorf("%s got into a trusted project: %d", p.UserID, code)
 		}
 	}
+}
+
+// A task that was due while Gocker was away runs when that was only a moment ago. Otherwise people can read that it did not.
+func TestDueWhileGockerWasAway(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 5, 4, h, m, 0, 0, time.UTC) }
+	for back, want := range map[time.Time]string{at(3, 1): runOK, at(4, 0): runSkipped, at(2, 59): ""} {
+		w := setup(t)
+		var mu sync.Mutex
+		now := at(2, 0)
+		w.s.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+		w.s.again = time.Millisecond
+		id := w.add("dump")
+		w.do("PUT", "/apps/a/tasks/"+id, `{"command":"dump","schedule":"0 3 * * *"}`, nil)
+		end := w.begin()
+		next := func() (n int64) {
+			if err := w.s.st.DB.QueryRow(`SELECT next_at FROM app_tasks WHERE id=?`, id).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		w.until("the plan is saved", func() bool { return next() == at(3, 0).UnixMilli() })
+		end()
+
+		mu.Lock()
+		now = back
+		mu.Unlock()
+		w.b.mu.Lock()
+		w.b.list = nil // the whole machine was away, and the app needs a moment
+		w.b.mu.Unlock()
+		w.begin()
+		if want == runOK {
+			w.until("the task waits for its app", func() bool { return w.s.Busy() })
+			w.b.mu.Lock()
+			w.b.list = []core.Instance{{ID: "on", AppID: "a", Running: true}}
+			w.b.mu.Unlock()
+		}
+		var h struct{ Runs []record }
+		if want == "" {
+			w.until("the plan is read", func() bool { w.s.mu.Lock(); defer w.s.mu.Unlock(); return w.s.base != nil })
+			if w.do("GET", "/apps/a/tasks/"+id+"/runs", "", &h); len(h.Runs) != 0 || next() != at(3, 0).UnixMilli() {
+				t.Errorf("not due yet: %+v", h.Runs)
+			}
+			continue
+		}
+		w.until("the plan goes on", func() bool { return next() == at(3, 0).AddDate(0, 0, 1).UnixMilli() })
+		w.until("an entry", func() bool {
+			w.do("GET", "/apps/a/tasks/"+id+"/runs", "", &h)
+			return len(h.Runs) == 1 && h.Runs[0].EndedAt > 0
+		})
+		if h.Runs[0].Status != want {
+			t.Errorf("%s: %+v", back, h.Runs[0])
+		}
+	}
+}
+
+// A full disk is a common reason for a task to fail. The message goes out all the same, and the result is saved later.
+func TestResultThatCannotBeSaved(t *testing.T) {
+	storetest.FileOnly(t)
+	w := setup(t)
+	w.s.again = 5 * time.Millisecond
+	w.begin()
+	id := w.add("bad")
+	if _, err := w.s.st.DB.Exec(`CREATE TRIGGER full BEFORE UPDATE ON task_runs BEGIN INSERT INTO nowhere VALUES (1); END`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if r, out := w.byHand(id); r.Status != runFailed || out != "it broke" {
+			t.Errorf("%+v %q", r, out)
+		}
+	}
+	if n := w.notes.count(); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+	if _, err := w.s.st.DB.Exec(`DROP TRIGGER full`); err != nil {
+		t.Fatal(err)
+	}
+	w.until("both are saved", func() bool {
+		var n int
+		err := w.s.st.DB.QueryRow(`SELECT COUNT(*) FROM task_runs WHERE status='failed' AND output='it broke'`).Scan(&n)
+		return err == nil && n == 2 && !w.s.losing()
+	})
+}
+
+func TestOneUnreadableCommandDoesNotStopTheOthers(t *testing.T) {
+	w := setup(t)
+	w.begin()
+	broken, good := w.add("x"), w.add("y")
+	if _, err := w.s.st.DB.Exec(`UPDATE app_tasks SET command_enc='nonsense' WHERE id=?`, broken); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := w.s.list(t.Context(), `WHERE enabled=1`); err != nil || len(list) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if r, _ := w.byHand(good); r.Status != runOK {
+		t.Errorf("%+v", r)
+	}
+	if r, _ := w.byHand(broken); r.Status != runFailed || r.Problem.EN != textUnreadable.EN {
+		t.Errorf("%+v", r)
+	}
+}
+
+// On a machine that is off every night only entries about missed runs come together. They may not pile up either.
+func TestMissedRunsDoNotPileUp(t *testing.T) {
+	w := setup(t)
+	id := w.add("dump")
+	for i := range keepRuns + 3 {
+		w.s.save(t.Context(), task{ID: id}, record{ID: core.NewID("run"), Status: runSkipped, StartedAt: int64(i), EndedAt: int64(i)})
+	}
+	if _, err := w.s.st.DB.Exec(`UPDATE app_tasks SET next_at=? WHERE id=?`, time.Now().Add(-time.Hour).UnixMilli(), id); err != nil {
+		t.Fatal(err)
+	}
+	w.begin()
+	var n int
+	w.until("only the newest are kept", func() bool {
+		err := w.s.st.DB.QueryRow(`SELECT COUNT(*) FROM task_runs WHERE task_id=?`, id).Scan(&n)
+		return err == nil && n == keepRuns
+	})
 }

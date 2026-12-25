@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net"
@@ -237,22 +238,90 @@ func (d *Docker) LimitsMemory(ctx context.Context) (bool, error) {
 	return info.MemoryLimit, d.engineError(err)
 }
 
+// listed is what the list of all containers tells about one.
+type listed struct {
+	Id         string
+	Created    int64
+	State      string // running, paused, restarting, exited, …
+	Status     string // "Exited (1) 3 minutes ago"
+	Labels     labels
+	HostConfig struct{ NetworkMode string }
+	Ports      []struct {
+		IP, Type                string
+		PrivatePort, PublicPort int
+	}
+}
+
+// container is enough to leave an app alone whose container cannot be looked at more closely. How often it was
+// restarted is not known then, which is -1.
+func (l listed) container() container {
+	c := container{ID: l.Id, Created: time.Unix(l.Created, 0), RestartCount: -1}
+	c.Config.Labels, c.HostConfig.NetworkMode = l.Labels, l.HostConfig.NetworkMode
+	c.State.Restarting = l.State == "restarting"
+	c.State.Running = c.State.Restarting || l.State == "running" || l.State == "paused"
+	if !c.State.Running {
+		if _, err := fmt.Sscanf(l.Status, "Exited (%d)", &c.State.ExitCode); err != nil {
+			c.State.ExitCode = -1
+		}
+	}
+	c.NetworkSettings.Ports = map[string][]struct{ HostIp, HostPort string }{}
+	for _, p := range l.Ports {
+		if p.PublicPort > 0 {
+			inside := strconv.Itoa(p.PrivatePort) + "/" + p.Type
+			c.NetworkSettings.Ports[inside] = append(c.NetworkSettings.Ports[inside], struct{ HostIp, HostPort string }{p.IP, strconv.Itoa(p.PublicPort)})
+		}
+	}
+	return c
+}
+
+// look asks for many containers at once and leaves out those that are gone. One that hangs or is damaged must not
+// hide all the others, unless every detail counts because something is about to be changed.
+func (e *engine) look(ctx context.Context, list []listed, exact bool) ([]container, error) {
+	got, errs := make([]container, len(list)), make([]error, len(list))
+	limit := e.quick
+	if !exact {
+		limit = min(limit, oneLook)
+	}
+	each(len(list), func(i int) {
+		errs[i] = e.callWithin(ctx, limit, http.MethodGet, "/containers/"+list[i].Id+"/json", nil, nil, &got[i])
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := got[:0]
+	for i, c := range got {
+		id, err := list[i].Id, errs[i]
+		if err == nil || hasStatus(err, http.StatusNotFound) {
+			e.mute.Delete(id)
+		}
+		switch {
+		case hasStatus(err, http.StatusNotFound):
+			continue
+		case err != nil && exact:
+			return nil, err
+		case err != nil:
+			if _, told := e.mute.LoadOrStore(id, true); !told {
+				slog.Warn("docker: a container does not tell its state, going by the list", "container", id, "err", err)
+			}
+			c = list[i].container()
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
 // List returns this panel's containers.
 func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 	e, panel, err := d.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var found []struct {
-		Id      string
-		Created int64
-		Labels  labels
-	}
+	var found []listed
 	q := url.Values{"all": {"1"}, "filters": {`{"label":["` + labelManaged + `=true","` + labelPanel + `=` + panel + `"]}`}}
 	if err := e.call(ctx, http.MethodGet, "/containers/json", q, nil, &found); err != nil {
 		return nil, d.engineError(err)
 	}
-	out := make([]core.Instance, 0, len(found))
+	ours := make([]listed, 0, len(found))
 	there := make(map[string]bool, len(found))
 	for _, f := range found {
 		there[f.Id] = true
@@ -276,13 +345,14 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 			}
 			continue
 		}
-		c, err := e.inspect(ctx, f.Id)
-		if hasStatus(err, http.StatusNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, d.engineError(err)
-		}
+		ours = append(ours, f)
+	}
+	got, err := e.look(ctx, ours, false)
+	if err != nil {
+		return nil, d.engineError(err)
+	}
+	out := make([]core.Instance, 0, len(got))
+	for _, c := range got {
 		out = append(out, d.here(c.instance()))
 	}
 	d.keepStats(there)

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io/fs"
@@ -16,7 +17,11 @@ import (
 	"time"
 )
 
-const accountFile = "acme_account+key"
+// Host names have no + in them.
+const (
+	accountFile = "acme_account+key"
+	pauseFile   = "acme_pauses+json"
+)
 
 // certFiles is the folder with the account key and the certificates. The file of a host is called like the
 // host, with _ for a star, and holds its key and its certificates as PEM.
@@ -70,6 +75,30 @@ func (d certFiles) account() (*ecdsa.PrivateKey, error) {
 		return nil, err
 	}
 	return key, d.write(accountFile, data)
+}
+
+// pauses reads how long the authority wants to be left alone, by host.
+func (d certFiles) pauses() map[string]pause {
+	all := map[string]pause{}
+	data, err := os.ReadFile(d.path(pauseFile))
+	if err == nil {
+		err = json.Unmarshal(data, &all)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("the waits for certificates cannot be read", "err", err)
+	}
+	if all == nil {
+		all = map[string]pause{}
+	}
+	return all
+}
+
+func (d certFiles) keepPauses(all map[string]pause) error {
+	data, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	return d.write(pauseFile, data)
 }
 
 // setAside keeps a damaged file for people, but out of the way. A power cut can leave one behind.

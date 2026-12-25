@@ -233,7 +233,7 @@ func (s *Service) update(c *gin.Context) {
 		return
 	}
 	t.ID, t.AppID, t.CreatedAt = old.ID, old.AppID, old.CreatedAt
-	if _, err := s.st.DB.ExecContext(c.Request.Context(), `UPDATE app_tasks SET name=?, command_enc=?, schedule=?, timeout=?, enabled=?, service=? WHERE id=?`,
+	if _, err := s.st.DB.ExecContext(c.Request.Context(), `UPDATE app_tasks SET name=?, command_enc=?, schedule=?, timeout=?, enabled=?, service=?, next_at=0 WHERE id=?`,
 		t.Name, s.st.Box.Seal(commandScope(t.ID), t.Command), t.Schedule, t.Timeout, t.Enabled, t.Service, t.ID); err != nil {
 		httpx.Fail(c, err)
 		return
@@ -316,6 +316,7 @@ func (s *Service) records(c *gin.Context, id string, limit int) ([]record, error
 		if err != nil {
 			return nil, err
 		}
+		r, _ = s.fresh(r, "")
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -348,5 +349,6 @@ func (s *Service) output(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	r, text = s.fresh(r, text)
 	httpx.OK(c, gin.H{"run": r, "output": text})
 }

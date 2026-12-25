@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"sync"
 	"time"
@@ -16,10 +17,11 @@ import (
 )
 
 const (
-	patience   = 9 * time.Second // how long a visitor waits for a new certificate; the server ends handshakes after 10
-	checkEvery = time.Minute     // how often the certificates are looked at
-	tryTime    = 5 * time.Minute // for one try
-	soonest    = 5 * time.Minute // after a try that did not get as far as a check by the authority
+	patience     = 9 * time.Second    // how long a visitor waits for a new certificate; the server ends handshakes after 10
+	checkEvery   = time.Minute        // how often the certificates are looked at
+	tryTime      = 5 * time.Minute    // for one try
+	longestPause = 8 * 24 * time.Hour // no authority asks for more
+	soonest      = 5 * time.Minute    // after a try that did not get as far as a check by the authority
 
 	// Let's Encrypt allows 5 failed checks of a name and forgives one every 12 minutes. A try can cost two.
 	allowedChecks = 5
@@ -60,8 +62,18 @@ type certs struct {
 	lookup func(ctx context.Context, host string) ([]string, error)
 	now    func() time.Time
 
-	mu    sync.Mutex
-	state map[string]*certState
+	mu     sync.Mutex
+	state  map[string]*certState
+	pauses map[string]pause // as in the file
+}
+
+// pause is what the authority wants from us for a host. It outlives Gocker: one that starts again and again would
+// otherwise run into the limits.
+type pause struct {
+	Asked   time.Time `json:"asked,omitzero"`
+	Settled time.Time `json:"settled,omitzero"`
+	Code    string    `json:"code"` // of what went wrong, and the words for the owner
+	Why     core.Text `json:"why"`
 }
 
 // certState is what we know about one host.
@@ -86,6 +98,7 @@ func newCerts(o Options, needs certNeeds) *certs {
 		now: func() time.Time { return time.Now().Round(0) },
 	}
 	c.issue = c.issuer.issue
+	c.pauses = c.files.pauses()
 	c.life, c.end = context.WithCancel(context.Background())
 	return c
 }
@@ -123,8 +136,44 @@ func (c *certs) of(host string) *certState { // c.mu is held
 	if s == nil {
 		s = &certState{cert: c.files.cert(host, c.now())}
 		c.state[host] = s
+		c.resume(host, s)
 	}
 	return s
+}
+
+// resume goes on with a pause from before the start. It leaves the shorter waits out: who repairs something and starts
+// Gocker again wants to see at once whether it helped.
+func (c *certs) resume(host string, s *certState) { // c.mu is held
+	p, now := c.pauses[host], c.now()
+	if later(p.Asked, p.Settled).After(now.Add(longestPause)) {
+		return // the clock was wrong then
+	}
+	s.asked, s.settled = p.Asked, p.Settled
+	if next := later(s.asked, s.affordable()); next.After(now) {
+		s.next, s.last, s.cause = next, now, errLimited
+		if p.Code != "" {
+			s.cause = core.Unavailable(p.Code, p.Why)
+		}
+	}
+}
+
+// keepPause writes down what has to outlive Gocker, only when it changed.
+func (c *certs) keepPause(host string, s *certState) { // c.mu is held
+	now := c.now()
+	was := len(c.pauses)
+	maps.DeleteFunc(c.pauses, func(_ string, p pause) bool { return !p.Asked.After(now) && !p.Settled.After(now) })
+	p := pause{Asked: s.asked, Settled: s.settled}
+	if s.cause != nil {
+		p.Code, p.Why = s.cause.Code, s.cause.Message
+	}
+	if p.Asked.After(now) || p.Settled.After(now) {
+		c.pauses[host] = p
+	} else if len(c.pauses) == was {
+		return
+	}
+	if err := c.files.keepPauses(c.pauses); err != nil {
+		slog.Warn("the waits for certificates were not saved", "err", err)
+	}
 }
 
 // usable tells whether visitors can be sent to https.
@@ -160,6 +209,7 @@ func (c *certs) good(name string) bool { // c.mu is held
 		}
 		s = &certState{cert: cert}
 		c.state[name] = s
+		c.resume(name, s)
 	}
 	return s.cert != nil && c.now().Before(s.cert.Leaf.NotAfter)
 }
@@ -233,6 +283,7 @@ func (c *certs) try(host string, s *certState) {
 			slog.Error("a certificate could not be saved", "host", host, "err", full)
 		}
 	}
+	c.keepPause(host, s)
 	tell := c.news(host, s)
 	c.mu.Unlock()
 	tell()

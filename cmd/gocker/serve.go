@@ -218,7 +218,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	stopHold := context.AfterFunc(ctx, process.HoldRestarts) // the system may stop the apps at the same moment
 	defer stopHold()
 	var signIns *registry.Service // needs the driver, and the driver needs it
-	docker := gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir, Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) }})
+	docker := gruntime.NewDocker(gruntime.DockerOptions{Dir: cfg.DataDir, Store: st, Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) }})
 	signIns = registry.New(registry.Options{Store: st, Audit: st, Confirm: auth.RequireConfirm(), Try: docker.TryLogin})
 	drivers := core.NewDrivers(map[string]core.Driver{
 		core.DriverDocker:  docker,

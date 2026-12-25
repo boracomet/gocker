@@ -204,6 +204,20 @@ func TestWatch(t *testing.T) {
 	if n := see(2*time.Second, true, 11); !n.recovered || w.crashed {
 		t.Fatalf("not recovered: %+v", n)
 	}
+	deaths := w.deaths
+	see(15*time.Second, true, -1) // the engine did not tell the number once
+	if see(15*time.Second, true, 11); w.deaths != deaths {
+		t.Fatal("restarts that were counted already are counted again")
+	}
+	first := watching(core.Instance{ID: "i", Running: true, Restarts: -1}, now)
+	if n := first.observe(now, core.Instance{ID: "i", Running: true, Restarts: 7}, time.Minute); n.died {
+		t.Fatal("old restarts are not news, also when they are learned late")
+	}
+	dead := watching(core.Instance{ID: "i", Running: true, Restarts: -1}, now)
+	dead.observe(now, core.Instance{ID: "i", Restarts: -1}, time.Minute)
+	if dead.observe(now, core.Instance{ID: "i", Running: true, Restarts: 7}, time.Minute); dead.deaths != 1 {
+		t.Fatalf("one death counts as %d", dead.deaths)
+	}
 	for range 40 {
 		w.die(now, 1, 1)
 	}

@@ -108,6 +108,50 @@ func (s *Service) sweepWork(mine map[string]bool) {
 	}
 }
 
+// versionKeeper is a driver that keeps versions in files here, for the apps of every machine.
+type versionKeeper interface {
+	Versions() []string
+	Discard(ctx context.Context, artifact string) error
+}
+
+// sweepVersions removes what is left of versions whose making was cut off. A version the database does not know at all
+// stays: somebody may have gone back to an older copy of the database.
+func (s *Service) sweepVersions(ctx context.Context) {
+	k, ok := s.o.Drivers.Get(core.DriverCompose).(versionKeeper)
+	if !ok {
+		return
+	}
+	mine := s.queued()
+	servers := map[string]string{}
+	for _, artifact := range k.Versions() {
+		id := artifact[strings.LastIndex(artifact, "/")+1:]
+		found, err := s.ids(ctx, `SELECT server_id FROM deployments WHERE id=? AND artifact='' AND status IN (?,?,?)`, id, core.DeployFailed, core.DeployCanceled, core.DeploySuperseded)
+		if err != nil {
+			slog.Error("unfinished versions not looked up", "err", err)
+			return
+		}
+		if len(found) == 1 && !mine[id] {
+			servers[artifact] = found[0]
+		}
+	}
+	if len(servers) == 0 {
+		return
+	}
+	s.spawn(func() { // a machine far away may take its time
+		for artifact, server := range servers {
+			drv, ok := s.o.Drivers.Get(core.Place(core.DriverCompose, server)).(versionKeeper)
+			if !ok {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(s.base, s.tm.remove)
+			if err := drv.Discard(ctx, artifact); err != nil {
+				slog.Warn("unfinished version not removed, trying again at the next start", "artifact", artifact, "err", err)
+			}
+			cancel()
+		}
+	})
+}
+
 // removeTree is os.RemoveAll for folders some build tools leave write-protected.
 func removeTree(dir string) error {
 	if err := os.RemoveAll(dir); err == nil {

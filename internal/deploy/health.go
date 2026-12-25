@@ -44,6 +44,9 @@ func (s *Service) waitHealthy(ctx context.Context, drv core.Driver, app core.App
 			if now == nil {
 				return inst, diedError(-1)
 			}
+			if restarts < 0 { // it was not known before
+				restarts = now.Restarts
+			}
 			if !now.Running || now.Restarts > restarts {
 				last = diedError(now.ExitCode)
 				if !patient || time.Since(begin) > s.tm.sortOut {
