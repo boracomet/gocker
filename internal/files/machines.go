@@ -488,7 +488,8 @@ func (s *Machines) emptyTrash(c *gin.Context) {
 	httpx.OK(c, gin.H{})
 }
 
-// removeInside deletes everything in a folder. A link is deleted itself, never what it leads to.
+// removeInside deletes everything in a folder. A link is deleted itself, never what it leads to. What somebody else takes
+// away meanwhile does not keep the rest.
 func removeInside(ctx context.Context, d core.Disk, dir string) error {
 	for {
 		list, more, err := d.List(ctx, dir, shown)
@@ -499,11 +500,11 @@ func removeInside(ctx context.Context, d core.Disk, dir string) error {
 			p := path.Join(dir, f.Name)
 			if f.Kind == core.FileFolder {
 				_ = d.Dress(ctx, p, 0o700, 0) // some programs protect their folders from changes
-				if err := removeInside(ctx, d, p); err != nil {
+				if err := removeInside(ctx, d, p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 					return err
 				}
 			}
-			if err := d.Remove(ctx, p); err != nil {
+			if err := d.Remove(ctx, p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 		}

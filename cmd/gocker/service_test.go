@@ -47,6 +47,22 @@ func TestNoSecondGockerOfAnotherKind(t *testing.T) {
 	}
 }
 
+func TestTerminalThatEndsWithTheService(t *testing.T) {
+	for groups, want := range map[string]bool{
+		"0::/system.slice/gocker.service\n": true,
+		"12:cpu:/\n1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/gocker.service\n0::/\n": true,
+		"0::/system.slice/gocker.service/shell\n":                 true,
+		"0::/user.slice/user-0.slice/session-4.scope\n":           false,
+		"0::/system.slice/not-gocker.service\n":                   false,
+		"0::/system.slice/run-gocker.service-of-somebody.scope\n": false,
+		"": false,
+	} {
+		if endsWithService(groups) != want {
+			t.Errorf("%q", groups)
+		}
+	}
+}
+
 func TestSettingsOutliveAFailedChange(t *testing.T) {
 	home := t.TempDir()
 	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {

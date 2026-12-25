@@ -120,7 +120,7 @@ func TestCheckVolumesAndEnv(t *testing.T) {
 		app  core.App
 		path string
 		ok   bool
-	}{{auto, "/app", false}, {auto, "/app/apps/web", false}, {auto, "/app/apps/web/uploads", true}, {auto, "/data", true}, {own, "/app", true}, {image, "/app", true}} {
+	}{{auto, "/app", false}, {auto, "/app/apps/web", false}, {auto, "/app/apps", false}, {auto, "/app/apps/webshop", true}, {auto, "/app/apps/web/uploads", true}, {auto, "/data", true}, {own, "/app", true}, {image, "/app", true}} {
 		if err := checkCodeFolder(c.app, []core.Volume{{Name: "data", Path: c.path}}); (err == nil) != c.ok {
 			t.Errorf("%s of %s: %v", c.path, c.app.BuildMethod, err)
 		}

@@ -88,7 +88,12 @@ func (c Config) SaveServiceFile() error {
 		}
 		fmt.Fprintf(&b, "%s=%s\n", k, v)
 	}
-	return os.WriteFile(filepath.Join(dir, ServiceFile), []byte(b.String()), 0o600)
+	// In one step: half a file would lose GOCKER_DB, and the next start would show an empty panel.
+	to := filepath.Join(dir, ServiceFile)
+	if err := os.WriteFile(to+".new", []byte(b.String()), 0o600); err != nil {
+		return errors.Join(err, os.Remove(to+".new"))
+	}
+	return os.Rename(to+".new", to)
 }
 
 // RemoveServiceFile forgets them when the service is removed.

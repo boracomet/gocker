@@ -86,11 +86,20 @@ export function parseEnv(text) {
 
 // foldersFrom reads the folders that stay, one per line: "data:/app/data", or only the path, whose last part then is the
 // name. Without a container nothing can be mounted: a line is a name, and the path (from known) is only kept for the server.
-export const foldersFrom = (text, onHost, known = []) => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
-  if (!onHost && l.startsWith('/')) return { name: l.split('/').filter(Boolean).pop()?.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 32) || 'data' + (i + 1), path: l };
-  const [name, ...rest] = l.split(':').map((x) => x.trim());
-  return { name, path: rest.join(':') || (onHost ? known.find((v) => v.name === name)?.path || '/data/' + name : '') };
-});
+export function foldersFrom(text, onHost, known = []) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean), used = new Set(lines.map((l) => l.split(':')[0].trim()));
+  return lines.map((l) => {
+    if (l.startsWith('/')) {
+      const base = l.split('/').filter(Boolean).pop()?.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 28) || 'data';
+      let name = base;
+      for (let n = 2; used.has(name); n++) name = `${base}-${n}`; // two folders may end in the same word
+      used.add(name);
+      return { name, path: l };
+    }
+    const [name, ...rest] = l.split(':').map((x) => x.trim());
+    return { name, path: rest.join(':') || (onHost ? known.find((v) => v.name === name)?.path || '/data/' + name : '') };
+  });
+}
 export const folderVariable = (name) => 'GOCKER_VOLUME_' + name.toUpperCase().replaceAll('-', '_');
 
 // serviceFields ask which service of a compose file answers the visitors, and on which port.

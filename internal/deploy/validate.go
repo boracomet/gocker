@@ -333,14 +333,14 @@ func checkVolumes(vols []core.Volume) error {
 	return nil
 }
 
-// checkCodeFolder refuses to keep the folder in which Gocker puts the code of an app: the first version would stay
-// there for good. In an image with a Dockerfile of its own it may be anywhere.
+// checkCodeFolder refuses to keep a folder that holds the code Gocker put there: the first version would stay for good. In an image with a Dockerfile of its own it may be anywhere.
 func checkCodeFolder(a core.App, vols []core.Volume) error {
 	if !a.HasCode() || a.Driver != core.DriverDocker || a.BuildMethod == core.BuildDockerfile {
 		return nil
 	}
+	code := path.Join("/app", a.RootDir)
 	for _, v := range vols {
-		if v.Path == "/app" || a.RootDir != "" && v.Path == path.Join("/app", a.RootDir) {
+		if below(code, v.Path) {
 			return core.Bad("volumes", "code_folder", core.Tf(
 				"%s holds the code of the app. If it stayed, new code would never arrive. Choose a folder for the data alone, such as /data.",
 				"%s uygulamanın kodunu tutar. Saklanırsa yeni kod hiç ulaşmaz. Yalnızca veriler için bir klasör seçin, örneğin /data.", v.Path))

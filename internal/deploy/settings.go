@@ -182,6 +182,15 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 			return app, false, err
 		}
 	}
+	if app.BuildMethod != old.BuildMethod || app.RootDir != old.RootDir {
+		vols, err := s.st.Volumes(ctx, id)
+		if err != nil {
+			return app, false, err
+		}
+		if err := checkCodeFolder(app, vols); err != nil && checkCodeFolder(old, vols) == nil {
+			return app, false, err
+		}
+	}
 	if err := s.checkCopies(ctx, app); err != nil {
 		return app, false, err
 	}
@@ -406,7 +415,7 @@ func (s *Service) putVolumes(c *gin.Context) {
 	if was, err := s.st.Volumes(ctx, app.ID); err != nil {
 		httpx.Fail(c, err)
 		return
-	} else if err := checkCodeFolder(app, now); err != nil && checkCodeFolder(app, was) == nil {
+	} else if err := checkCodeFolder(app, now); err != nil && checkCodeFolder(app, was) == nil { // an older app may live with it
 		httpx.Fail(c, err)
 		return
 	}

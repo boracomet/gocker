@@ -162,6 +162,23 @@ func TestFileThatKeepsTheCodeItself(t *testing.T) {
 	}
 }
 
+func TestCodeMustNotMoveIntoAFolderThatStays(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	app.BuildMethod = core.BuildDockerfile
+	if err := errors.Join(b.st.UpdateApp(t.Context(), app), b.st.SetVolumes(t.Context(), app.ID, []core.Volume{{Name: "data", Path: "/app"}})); err != nil {
+		t.Fatal(err)
+	}
+	auto, name, admin := core.BuildAuto, "two", &core.Principal{Caps: []core.Cap{core.CapAll}}
+	var e *core.Error
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{BuildMethod: &auto}); !errors.As(err, &e) || e.Code != "code_folder" {
+		t.Errorf("new code would never arrive: %v", err)
+	}
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{Name: &name}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestFileTravelsWithTheApp(t *testing.T) {
 	b, here, there, _ := twoMachines(t)
 	app := b.addGitApp("one")

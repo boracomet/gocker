@@ -450,9 +450,18 @@ func installService(cfg config.Config, s service.Service, always bool) error {
 	return nil
 }
 
+// endsWithService tells from /proc/self/cgroup whether systemd ends this command together with the service. That is so in
+// the terminal of the panel: Gocker would be stopped, and nobody would be left to start it again.
+func endsWithService(groups string) bool {
+	return slices.ContainsFunc(strings.FieldsFunc(groups, func(r rune) bool { return r == '/' || r == '\n' }), func(part string) bool { return part == "gocker.service" })
+}
+
 // changeService gives the installed service the settings of this moment and starts it again. Those that were not named
 // stay: config.Load has read them from the file of the service. Whether it starts with the machine stays too.
 func changeService(cfg config.Config) error {
+	if groups, _ := os.ReadFile("/proc/self/cgroup"); endsWithService(string(groups)) { // only Linux has it
+		return errors.New(say("This terminal belongs to Gocker and closes together with it, so the change would stop halfway. Run the command on the machine itself or through SSH. Nothing was changed", "Bu terminal Gocker'a ait ve onunla birlikte kapanır; değişiklik yarıda kalırdı. Komutu makinenin kendisinde ya da SSH ile çalıştırın. Hiçbir şey değiştirilmedi"))
+	}
 	if where, err := config.ServiceDataDir(); err != nil {
 		return err
 	} else if !sameFolder(where, cfg.DataDir) {

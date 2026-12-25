@@ -157,7 +157,7 @@ type Certificate struct {
 	Host      string    `json:"host"`
 	ExpiresAt int64     `json:"expiresAt"` // unix milliseconds, 0 while there is none
 	Error     core.Text `json:"error"`     // why there is none, or why it is about to end
-	NextTry   int64     `json:"nextTry"`   // when Gocker asks for it again by itself, 0 while nothing is wrong
+	NextTry   int64     `json:"nextTry"`   // when Gocker asks for it again by itself, 0 while nothing is wrong or a try is due
 }
 
 // Certificates lists every host that should have a certificate, in alphabetical order.

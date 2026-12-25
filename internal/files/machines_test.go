@@ -354,6 +354,26 @@ func TestChanges(t *testing.T) {
 	}
 }
 
+// busyDisk shows one file more than there is, as when somebody takes it away right after the look.
+type busyDisk struct{ core.Disk }
+
+func (d busyDisk) List(ctx context.Context, dir string, limit int) ([]core.File, bool, error) {
+	list, more, err := d.Disk.List(ctx, dir, limit)
+	return append([]core.File{{Name: "gone", Kind: core.FileFolder}, {Name: "gone.txt", Kind: core.FileFile}}, list...), more, err
+}
+
+func TestTrashIsEmptiedWhileOthersUseIt(t *testing.T) {
+	d := newDesk(t)
+	d.put("bin/a/b.txt", "b")
+	d.put("bin/c.txt", "c")
+	if err := removeInside(t.Context(), busyDisk{local{t.TempDir()}}, d.home+"/bin"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _, err := (local{t.TempDir()}).List(t.Context(), d.home+"/bin", 10); err != nil || len(left) != 0 {
+		t.Errorf("still there: %v %v", left, err)
+	}
+}
+
 func TestDownload(t *testing.T) {
 	d := newDesk(t)
 	d.on()

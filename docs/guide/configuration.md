@@ -27,7 +27,7 @@ A service does not see the variables of your terminal. Give the setting to the c
 sudo GOCKER_FRONT="127.0.0.1" gocker service install
 ```
 
-Gocker writes it down and starts again; your sites are away for a few seconds. Settings you do not name stay as they are. Leave out `sudo` when Gocker runs only for you. On Windows, in PowerShell as administrator:
+Run it on the machine itself or through SSH, not in the terminal of the panel, which closes together with Gocker. Gocker writes the setting down and starts again; your sites are away for a few seconds. Settings you do not name stay as they are. Leave out `sudo` when Gocker runs only for you. On Windows, in PowerShell as administrator:
 
 ```powershell
 $env:GOCKER_FRONT = "127.0.0.1"; gocker service install
