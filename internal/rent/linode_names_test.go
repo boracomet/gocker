@@ -264,7 +264,7 @@ func linodeBookTrial(c *linodeBookCopy) namesTrial {
 		serve: func(*testing.T) namesReplica { return c }}
 }
 
-func TestLinodeNames(t *testing.T) {
+func TestLinodeBook(t *testing.T) {
 	x := linodeBookTrial(nil)
 	x.serve = func(*testing.T) namesReplica { return newLinodeBookCopy() }
 	x.run(t)

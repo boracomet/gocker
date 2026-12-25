@@ -418,7 +418,7 @@ func ownserverBook(t *testing.T, r *dnsReplica, more ...string) book {
 	return b
 }
 
-func told(err error) string {
+func ownserverTold(err error) string {
 	var e *core.Error
 	if errors.As(err, &e) {
 		return e.Code
@@ -465,18 +465,18 @@ func TestOwnserverKey(t *testing.T) {
 		"bad_key":      {"name", "other"},
 		"no_such_zone": {"zones", "example.com, www.example.com"},
 	} {
-		if got := told(ownserverBook(t, r, more...).try(t.Context())); got != want {
+		if got := ownserverTold(ownserverBook(t, r, more...).try(t.Context())); got != want {
 			t.Errorf("%v: %s", more, got)
 		}
 	}
-	if got := told(ownserverBook(t, r, "zones", "example.net").try(t.Context())); got != "no_such_zone" {
+	if got := ownserverTold(ownserverBook(t, r, "zones", "example.net").try(t.Context())); got != "no_such_zone" {
 		t.Error(got)
 	}
 	if all, err := ownserverBook(t, r, "zones", "Example.com. example.net,example.org;www.example.com").zones(t.Context()); err != nil || !slices.Equal(all, []string{"example.com", "example.org"}) {
 		t.Error(all, err)
 	}
 	for _, algo := range []string{"hmac-sha384", "hmac-sha512"} {
-		if got := told(ownserverBook(t, r, "algorithm", algo).try(t.Context())); got != "bad_key" {
+		if got := ownserverTold(ownserverBook(t, r, "algorithm", algo).try(t.Context())); got != "bad_key" {
 			t.Errorf("%s: %s", algo, got)
 		}
 		r.algo = algo
@@ -485,15 +485,15 @@ func TestOwnserverKey(t *testing.T) {
 		}
 	}
 	r.algo, r.locked = "hmac-sha256", "example.org"
-	if got := told(ownserverBook(t, r).try(t.Context())); got != "key_rights" {
+	if got := ownserverTold(ownserverBook(t, r).try(t.Context())); got != "key_rights" {
 		t.Error(got)
 	}
 	r.locked, r.late = "", 10*time.Minute
-	if got := told(ownserverBook(t, r).try(t.Context())); got != "clock_wrong" {
+	if got := ownserverTold(ownserverBook(t, r).try(t.Context())); got != "clock_wrong" {
 		t.Error(got)
 	}
 	r.late, r.plain = 0, true
-	if got := told(ownserverBook(t, r).try(t.Context())); got != "answer_unsigned" {
+	if got := ownserverTold(ownserverBook(t, r).try(t.Context())); got != "answer_unsigned" {
 		t.Error(got)
 	}
 	for field, bad := range map[string]string{"server": "", "zones": "bücher.example", "name": "a..b", "algorithm": "hmac-md5", "secret": "no base64!"} {
@@ -570,18 +570,18 @@ func TestOwnserverLeavesOthersAlone(t *testing.T) {
 		{Type: "CNAME", Name: "www.example.com", Value: "blog.example.com"},
 		{Type: "CNAME", Name: "example.com", Value: "blog.example.com"},
 	} {
-		if got := told(b.add(ctx, "example.com", x)); got != "name_taken" {
+		if got := ownserverTold(b.add(ctx, "example.com", x)); got != "name_taken" {
 			t.Errorf("%+v: %s", x, got)
 		}
 	}
 	if got := r.lines("example.com"); !slices.Contains(got, "blog.example.com CNAME www.example.com") || len(got) != 3 {
 		t.Errorf("%q", got)
 	}
-	if got := told(b.add(ctx, "example.com", record{Type: "A", Name: "shop.example.com", Value: "2001:db8::7"})); got != "bad_record" {
+	if got := ownserverTold(b.add(ctx, "example.com", record{Type: "A", Name: "shop.example.com", Value: "2001:db8::7"})); got != "bad_record" {
 		t.Error(got)
 	}
 	r.locked = "example.com"
-	if got := told(b.drop(ctx, "example.com", alias)); got != "key_rights" {
+	if got := ownserverTold(b.drop(ctx, "example.com", alias)); got != "key_rights" {
 		t.Error(got)
 	}
 }
@@ -594,7 +594,7 @@ func TestOwnserverDomainInADomain(t *testing.T) {
 		t.Error(all, err)
 	}
 	x := record{Type: "A", Name: "a.shop.example.com", Value: "198.51.100.7", TTL: 60}
-	if got := told(b.add(ctx, "example.com", x)); got != "name_elsewhere" {
+	if got := ownserverTold(b.add(ctx, "example.com", x)); got != "name_elsewhere" {
 		t.Error(got)
 	}
 	if err := b.add(ctx, "shop.example.com", x); err != nil {
@@ -615,7 +615,7 @@ func TestOwnserverDomainInADomain(t *testing.T) {
 	if err := b.add(ctx, "shop.example.com", alias); err != nil {
 		t.Error(err)
 	}
-	if got := told(b.add(ctx, "example.com", record{Type: "TXT", Name: alias.Name, Value: "x"})); got != "name_elsewhere" {
+	if got := ownserverTold(b.add(ctx, "example.com", record{Type: "TXT", Name: alias.Name, Value: "x"})); got != "name_elsewhere" {
 		t.Error(got)
 	}
 	// Ours was there before the inner domain was split off. Nobody can ask for it any more, and it goes all the same.
