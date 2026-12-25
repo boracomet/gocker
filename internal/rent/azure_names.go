@@ -17,16 +17,17 @@ import (
 )
 
 // The DNS zones of a subscription at Azure, with the same key that opens servers there. Built from
-// https://learn.microsoft.com/rest/api/dns/record-sets, https://learn.microsoft.com/azure/dns/dns-zones-records and
-// https://learn.microsoft.com/rest/api/authorization/permissions/list-for-resource.
+// https://learn.microsoft.com/rest/api/dns/record-sets, https://learn.microsoft.com/azure/dns/dns-zones-records,
+// https://learn.microsoft.com/azure/dns/dns-protect-zones-recordsets, https://learn.microsoft.com/azure/governance/resource-graph
+// and https://learn.microsoft.com/rest/api/authorization/permissions/list-for-resource.
 
 // azureNamesSteps come after the steps for the app and its secret, azureNamesNote is what people should know before.
 var (
 	azureNamesSteps = []core.Text{
-		core.T(`For domains, open your subscription and choose Access control (IAM), Add, Add custom role. Type a name such as Gocker DNS. On the tab JSON choose Edit, write "actions": ["Microsoft.Network/dnsZones/read", "Microsoft.Network/dnsZones/A/*", "Microsoft.Network/dnsZones/AAAA/*", "Microsoft.Network/dnsZones/CNAME/*", "Microsoft.Network/dnsZones/TXT/*", "Microsoft.Authorization/permissions/read"] in place of the empty actions, then choose Save, Review + create and Create. With this role the key cannot touch mail records or delete a domain. The built-in role DNS Zone Contributor works too, but may do both.`,
-			`Alan adları için aboneliğinizi açın ve Access control (IAM), Add, Add custom role'ü seçin. Gocker DNS gibi bir ad yazın. JSON sekmesinde Edit'i seçin, boş actions yerine "actions": ["Microsoft.Network/dnsZones/read", "Microsoft.Network/dnsZones/A/*", "Microsoft.Network/dnsZones/AAAA/*", "Microsoft.Network/dnsZones/CNAME/*", "Microsoft.Network/dnsZones/TXT/*", "Microsoft.Authorization/permissions/read"] yazın, sonra Save, Review + create ve Create'i seçin. Bu rolle anahtar e-posta kayıtlarına dokunamaz ve alan adı silemez. Hazır DNS Zone Contributor rolü de çalışır, ama ikisini de yapabilir.`),
-		core.T("Search for DNS zones at the top and open your domain. There choose Access control (IAM), Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it, then choose Review + assign. The key then reaches only this domain. Repeat this for every other domain, or do it once on the resource group that holds them all. It can take ten minutes until this works.",
-			"Üstteki arama kutusunda DNS zones'u arayın ve alan adınızı açın. Orada Access control (IAM), Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayıp seçin, sonra Review + assign'ı seçin. Böylece anahtar yalnızca bu alan adına erişir. Bunu diğer her alan adı için yineleyin ya da hepsinin bulunduğu kaynak grubunda bir kez yapın. Bunun geçerli olması on dakika sürebilir."),
+		core.T(`For domains, open your subscription and choose Access control (IAM), Add, Add custom role. Type a name such as Gocker DNS. On the tab JSON choose Edit, write "actions": ["Microsoft.Network/dnsZones/read", "Microsoft.Network/dnsZones/A/*", "Microsoft.Network/dnsZones/AAAA/*", "Microsoft.Network/dnsZones/CNAME/*", "Microsoft.Network/dnsZones/TXT/*", "Microsoft.Authorization/permissions/read"] in place of the empty actions, then choose Save, Review + create and Create. With this role the key cannot change where your mail goes (MX) or delete a domain. The built-in role DNS Zone Contributor works too, but may do both.`,
+			`Alan adları için aboneliğinizi açın ve Access control (IAM), Add, Add custom role'ü seçin. Gocker DNS gibi bir ad yazın. JSON sekmesinde Edit'i seçin, boş actions yerine "actions": ["Microsoft.Network/dnsZones/read", "Microsoft.Network/dnsZones/A/*", "Microsoft.Network/dnsZones/AAAA/*", "Microsoft.Network/dnsZones/CNAME/*", "Microsoft.Network/dnsZones/TXT/*", "Microsoft.Authorization/permissions/read"] yazın, sonra Save, Review + create ve Create'i seçin. Bu rolle anahtar e-postalarınızın nereye gideceğini (MX) değiştiremez ve alan adı silemez. Hazır DNS Zone Contributor rolü de çalışır, ama ikisini de yapabilir.`),
+		core.T("Search for DNS zones at the top and open your domain. There choose Access control (IAM), Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it and Select, then choose Review + assign. The key then reaches only this domain. Repeat this for every other domain, or do it once on the resource group that holds them all. It can take ten minutes until this works.",
+			"Üstteki arama kutusunda DNS zones'u arayın ve alan adınızı açın. Orada Access control (IAM), Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayın, onu ve Select'i seçin, sonra Review + assign'ı seçin. Böylece anahtar yalnızca bu alan adına erişir. Bunu diğer her alan adı için yineleyin ya da hepsinin bulunduğu kaynak grubunda bir kez yapın. Bunun geçerli olması on dakika sürebilir."),
 	}
 	azureNamesNote = core.T("This works with the worldwide Azure, not with Azure Government or Azure in China.", "Bu, dünya genelindeki Azure ile çalışır. Azure Government ve Çin'deki Azure ile çalışmaz.")
 )
@@ -36,6 +37,8 @@ const (
 	azureBookBase   = "https://management.azure.com"
 	azureBookDNS    = "2018-05-01" // the versions of the APIs
 	azureBookRights = "2022-04-01"
+	azureBookGraph  = "2021-03-01"
+	azureBookLinks  = "2023-07-01-preview" // no other shows trafficManagementProfile
 )
 
 type azureBook struct {
@@ -176,11 +179,27 @@ func azureBookPath(id string) string { return (&url.URL{Path: id}).EscapedPath()
 // list returns the domains the key can see. Private ones answer only inside a network at Azure.
 func (b *azureBook) list(ctx context.Context) ([]azureBookZone, error) {
 	all, err := azureBookPages[azureBookZone](ctx, b, "/subscriptions/"+url.PathEscape(b.key["subscription"])+"/providers/Microsoft.Network/dnszones", azureBookDNS)
-	switch refused(err).Code {
-	case "MissingSubscriptionRegistration", "SubscriptionNotRegistered": // nobody ever made a domain or a network there
+	switch no := refused(err); {
+	case no.Code == "MissingSubscriptionRegistration", no.Code == "SubscriptionNotRegistered": // nobody ever made a domain or a network there
 		return nil, nil
+	case no.Status == http.StatusForbidden:
+		if found, e := b.search(ctx); len(found) > 0 || e != nil && refused(e).Status != http.StatusForbidden {
+			all, err = found, e
+		}
 	}
 	return slices.DeleteFunc(all, func(z azureBookZone) bool { return strings.EqualFold(z.Properties.ZoneType, "Private") }), err
+}
+
+// search asks the Resource Graph, which shows whatever the key may read. A key with a role on single domains only may be
+// refused the list of the subscription.
+func (b *azureBook) search(ctx context.Context) ([]azureBookZone, error) {
+	var got struct{ Data []azureBookZone }
+	err := b.do(ctx, http.MethodPost, "/providers/Microsoft.ResourceGraph/resources", url.Values{"api-version": {azureBookGraph}}, "", "", map[string]any{
+		"subscriptions": []string{b.key["subscription"]},
+		"query":         "Resources | where type =~ 'Microsoft.Network/dnszones' | project id, name, properties",
+		"options":       map[string]int{"$top": 1000}, // Azure keeps 250 domains in a subscription
+	}, &got)
+	return got.Data, err
 }
 
 type azureBookRight struct{ Actions, NotActions []string }
@@ -298,13 +317,14 @@ type azureBookSet struct {
 	Properties map[string]json.RawMessage `json:"properties"`
 }
 
+// azureBookAt is the address of a set. Azure wants the star in it as it is.
 func azureBookAt(zonePath, zone string, r record) string {
-	return zonePath + "/" + r.Type + "/" + url.PathEscape(under(zone, strings.ToLower(r.Name), "@"))
+	return zonePath + "/" + r.Type + "/" + strings.ReplaceAll(url.PathEscape(under(zone, strings.ToLower(r.Name), "@")), "%2A", "*")
 }
 
 // read returns a set, and an empty one without an etag when there is none.
-func (b *azureBook) read(ctx context.Context, path string) (s azureBookSet, err error) {
-	err = b.do(ctx, http.MethodGet, path, url.Values{"api-version": {azureBookDNS}}, "", "", nil, &s)
+func (b *azureBook) read(ctx context.Context, path, version string) (s azureBookSet, err error) {
+	err = b.do(ctx, http.MethodGet, path, url.Values{"api-version": {version}}, "", "", nil, &s)
 	if refused(err).Status == http.StatusNotFound {
 		return azureBookSet{}, nil
 	}
@@ -391,7 +411,7 @@ func (b *azureBook) records(ctx context.Context, zone, name string) (out []recor
 	}
 	for _, kind := range []string{"A", "AAAA", "CNAME", "TXT"} {
 		r := record{Type: kind, Name: strings.ToLower(name)}
-		s, err := b.read(ctx, azureBookAt(path, zone, r))
+		s, err := b.read(ctx, azureBookAt(path, zone, r), azureBookDNS)
 		if err != nil {
 			return nil, err
 		}
@@ -428,7 +448,7 @@ func (b *azureBook) change(ctx context.Context, zone string, r record, add bool)
 		r.Value = azureBookAddress(r.Value)
 	}
 	for range 5 {
-		s, err := b.read(ctx, path)
+		s, err := b.read(ctx, path, azureBookDNS)
 		if err != nil {
 			return err
 		}
@@ -436,13 +456,21 @@ func (b *azureBook) change(ctx context.Context, zone string, r record, add bool)
 		if err != nil {
 			return err
 		}
+		led := s.led()
+		if add && !led && s.Etag != "" && len(lines) == 0 && r.Type != "TXT" { // empty, or a link that only the newer version shows
+			linked, err := b.read(ctx, path, azureBookLinks)
+			if err != nil {
+				return err
+			}
+			led = linked.led()
+		}
 		at := slices.IndexFunc(lines, func(l json.RawMessage) bool {
 			return r.same(record{Type: r.Type, Name: r.Name, Value: azureBookValue(r.Type, l)})
 		})
 		switch {
-		case s.led() && add:
+		case led && add:
 			return core.Conflict("name_special", core.Tf("At Azure, %s already follows another resource through an alias. Delete that record there first, or choose another name.", "Azure'da %s zaten bir takma adla (alias) başka bir kaynağı izliyor. Önce o kaydı orada silin ya da başka bir ad seçin.", r.Name))
-		case s.led(), add == (at >= 0):
+		case led, add == (at >= 0):
 			return nil
 		case add && r.Type == "CNAME" && len(lines) > 0:
 			return core.Conflict("record_exists", core.Tf("%s already leads somewhere else. Delete that record at Azure first.", "%s zaten başka bir yere yönleniyor. Önce o kaydı Azure'da silin.", r.Name))
@@ -461,7 +489,11 @@ func (b *azureBook) change(ctx context.Context, zone string, r record, add bool)
 func (b *azureBook) write(ctx context.Context, path string, r record, s azureBookSet, lines []json.RawMessage) error {
 	q := url.Values{"api-version": {azureBookDNS}}
 	if len(lines) == 0 {
-		return b.do(ctx, http.MethodDelete, path, q, "If-Match", s.Etag, nil, nil)
+		err := b.do(ctx, http.MethodDelete, path, q, "If-Match", s.Etag, nil, nil)
+		if no := refused(err).Status; no != http.StatusConflict && no != http.StatusForbidden {
+			return err
+		}
+		// A lock on the domain can forbid deleting and still allow changes. An empty set answers nobody, just like none.
 	}
 	if s.Properties == nil {
 		s.Properties = map[string]json.RawMessage{}
@@ -471,15 +503,12 @@ func (b *azureBook) write(ctx context.Context, path string, r record, s azureBoo
 		header, value = "If-None-Match", "*"
 		s.Properties["TTL"], _ = json.Marshal(max(r.TTL, 1))
 	}
-	var in any = lines
-	if r.Type == "CNAME" {
-		in = lines[0]
+	field := azureBookFields[r.Type][0]
+	if r.Type != "CNAME" {
+		s.Properties[field], _ = json.Marshal(lines)
+	} else if delete(s.Properties, field); len(lines) > 0 {
+		s.Properties[field] = lines[0]
 	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	s.Properties[azureBookFields[r.Type][0]] = raw
 	delete(s.Properties, "fqdn") // these two are only told, never set
 	delete(s.Properties, "provisioningState")
 	return b.do(ctx, http.MethodPut, path, q, header, value, azureBookSet{Properties: s.Properties}, nil)

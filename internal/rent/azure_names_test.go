@@ -44,6 +44,8 @@ type azureNamesCopy struct {
 	etags  int
 	first  func(r *http.Request) // runs before a change is looked at, without the lock
 	no     string                // code with which every change is refused
+	keep   bool                  // a lock of the kind CanNotDelete stands on every domain
+	narrow bool                  // the list of a subscription is refused to a key that may read only single domains
 	asked  []string
 }
 
@@ -181,17 +183,26 @@ func (c *azureNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	version := azureBookDNS
 	if strings.HasSuffix(r.URL.Path, "/permissions") {
 		version = azureBookRights
+	} else if strings.HasPrefix(r.URL.Path, "/providers/Microsoft.ResourceGraph/") {
+		version = "2021-03-01"
 	}
+	newer := r.URL.Query().Get("api-version") == "2023-07-01-preview" // the only one that knows links to Traffic Manager
 	sub := "/subscriptions/" + azureNamesSub
 	switch {
 	case r.Header.Get("Authorization") != "Bearer eyJ0":
 		no(401, "AuthenticationFailed", "Authentication failed.")
 		return
-	case r.URL.Query().Get("api-version") != version:
+	case r.URL.Query().Get("api-version") != version && !(newer && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/dnszones/")):
 		no(400, "InvalidApiVersionParameter", "The api-version is invalid.")
+		return
+	case r.Method == http.MethodPost && r.URL.Path == "/providers/Microsoft.ResourceGraph/resources":
+		c.search(r, say, no)
 		return
 	case !strings.HasPrefix(r.URL.Path, sub+"/"):
 		no(404, "SubscriptionNotFound", "The subscription could not be found.")
+		return
+	case r.URL.Path == sub+"/providers/Microsoft.Network/dnszones" && c.narrow && !c.may(sub, "Microsoft.Network/dnsZones/read"):
+		no(403, "AuthorizationFailed", "The client does not have authorization to perform action 'Microsoft.Network/dnszones/read' over scope '"+sub+"'.")
 		return
 	case r.URL.Path == sub+"/providers/Microsoft.Network/dnszones":
 		c.list(r, say)
@@ -249,6 +260,30 @@ func (c *azureNamesCopy) list(r *http.Request, say func(int, any)) {
 	say(200, out)
 }
 
+// search is the Resource Graph: it shows what the key may read, and refuses when that is nothing.
+func (c *azureNamesCopy) search(r *http.Request, say func(int, any), no func(int, string, string)) {
+	var in struct {
+		Subscriptions []string
+		Query         string
+		Options       map[string]int
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !slices.Equal(in.Subscriptions, []string{azureNamesSub}) || !strings.HasPrefix(in.Query, "Resources | where type =~ 'Microsoft.Network/dnszones' | project ") || in.Options["$top"] != 1000 {
+		no(400, "BadRequest", "Please provide below info when asking for support.")
+		return
+	}
+	data := []any{}
+	for _, z := range c.zones {
+		if c.may(z.id, "Microsoft.Network/dnsZones/read") {
+			data = append(data, map[string]any{"id": z.id, "name": z.name, "properties": map[string]any{"zoneType": z.kind}})
+		}
+	}
+	if len(data) == 0 {
+		no(403, "Forbidden", "No access to the subscriptions.")
+		return
+	}
+	say(200, map[string]any{"totalRecords": len(data), "count": len(data), "resultTruncated": "false", "facets": []any{}, "data": data})
+}
+
 func (c *azureNamesCopy) set(r *http.Request, z *azureNamesZone, at string, say func(int, any), no func(int, string, string)) {
 	kind, short, _ := strings.Cut(at, "/")
 	verb := map[string]string{"GET": "read", "PUT": "write", "DELETE": "delete"}[r.Method]
@@ -256,11 +291,17 @@ func (c *azureNamesCopy) set(r *http.Request, z *azureNamesZone, at string, say 
 		no(403, "AuthorizationFailed", "The client does not have authorization to perform this action.")
 		return
 	}
+	if strings.Contains(r.URL.EscapedPath(), "%2A") { // the description of the API says that this name is not encoded
+		no(400, "BadRequest", "The name of the record set is invalid.")
+		return
+	}
 	s := z.sets[at]
 	show := func(status int, s *azureNamesSet) {
 		props := map[string]any{"fqdn": full(z.name, short) + ".", "provisioningState": "Succeeded", "targetResource": map[string]any{}}
 		for k, v := range s.props {
-			props[k] = v
+			if k != "trafficManagementProfile" || r.URL.Query().Get("api-version") != azureBookDNS {
+				props[k] = v
+			}
 		}
 		say(status, map[string]any{"id": z.id + "/" + at, "name": short, "type": "Microsoft.Network/dnszones/" + kind, "etag": s.etag, "properties": props})
 	}
@@ -276,6 +317,9 @@ func (c *azureNamesCopy) set(r *http.Request, z *azureNamesZone, at string, say 
 	switch {
 	case c.no != "":
 		no(409, c.no, "The scope cannot perform this operation.")
+		return
+	case r.Method == http.MethodDelete && c.keep:
+		no(409, "ScopeLocked", "The scope cannot perform delete operation because following scope(s) are locked.")
 		return
 	case r.Method == http.MethodDelete && s == nil:
 		say(204, nil)
@@ -500,11 +544,13 @@ func TestAzureNamesRefuses(t *testing.T) {
 		}
 	}
 	expect("name_special", b.add(ctx, "example.com", a))
+	c.put(z, "A/shop", `{"TTL":60,"trafficManagementProfile":{"id":"/subscriptions/x/trafficManagerProfiles/y"}}`)
+	expect("name_special", b.add(ctx, "example.com", a)) // it looks like an empty set
 	azureNamesOK(t, b.drop(ctx, "example.com", a))
 	expect("record_exists", b.add(ctx, "example.com", record{Type: "CNAME", Name: "blog.example.com", Value: "shop.example.com"}))
 	azureNamesOK(t, b.add(ctx, "example.com", record{Type: "CNAME", Name: "blog.example.com", Value: "else.example.net"}))
 	expect("company_refused", b.add(ctx, "example.com", record{Type: "A", Name: "blog.example.com", Value: "198.51.100.7"}))
-	if len(z.sets) != 5 || z.sets["A/shop"].props["targetResource"] == nil {
+	if len(z.sets) != 5 || z.sets["A/shop"].props["trafficManagementProfile"] == nil {
 		t.Errorf("%v", z.sets)
 	}
 	c.no = "ScopeLocked"
@@ -530,4 +576,41 @@ func TestAzureNamesRefuses(t *testing.T) {
 	k["subscription"] = "99998888-3333-4444-5555-666677778888"
 	lost, _ := azureNamesTrial(c).open(t, k, nil)
 	expect("no_subscription", lost.try(ctx))
+}
+
+// A lock against deleting a domain also keeps its record sets. They can still be emptied, so our lines do not stay.
+func TestAzureNamesUnderALock(t *testing.T) {
+	c := newAzureNamesCopy()
+	z, b, ctx := c.zones[0], azureNamesOpen(t, c), t.Context()
+	c.keep = true
+	for _, r := range []record{{Type: "A", Name: "*.example.com", Value: "198.51.100.7"}, {Type: "CNAME", Name: "blog.example.com", Value: "shop.example.com"}, {Type: "TXT", Name: "_acme-challenge.example.com", Value: "ours"}} {
+		for range 2 { // the second time the empty set is there
+			azureNamesOK(t, b.add(ctx, "example.com", r))
+			azureNamesOK(t, b.drop(ctx, "example.com", r))
+			azureNamesOK(t, b.drop(ctx, "example.com", r))
+			if got, err := b.records(ctx, "example.com", r.Name); err != nil || len(got) > 0 {
+				t.Errorf("%+v %v", got, err)
+			}
+		}
+	}
+	if got := c.lines("example.com"); len(got) != 3 || len(z.sets) != 6 {
+		t.Errorf("%v", got)
+	}
+}
+
+// With a role on one domain only, the list of the subscription may be refused. The domain is found all the same.
+func TestAzureNamesWithARoleOnOneDomain(t *testing.T) {
+	c := newAzureNamesCopy()
+	c.narrow = true
+	c.rights = map[string][]string{strings.ToLower(c.zones[0].id): {"Microsoft.Network/dnsZones/read", "Microsoft.Network/dnsZones/A/*", "Microsoft.Network/dnsZones/TXT/*", "Microsoft.Authorization/permissions/read"}}
+	b, ctx := azureNamesOpen(t, c), t.Context()
+	azureNamesOK(t, b.try(ctx))
+	if all, err := b.zones(ctx); err != nil || !slices.Equal(all, []string{"example.com"}) {
+		t.Errorf("%v %v", all, err)
+	}
+	azureNamesOK(t, b.add(ctx, "example.com", record{Type: "A", Name: "shop.example.com", Value: "198.51.100.7"}))
+	c.rights = nil
+	if err := b.try(ctx); azureNamesCode(err) != "key_rights" {
+		t.Error(err)
+	}
 }
