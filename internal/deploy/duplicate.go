@@ -86,7 +86,7 @@ func (s *Service) duplicate(ctx context.Context, p *core.Principal, from core.Ap
 	a := &d.app
 	a.Name, a.CreatedBy = b.Name, p.UserID
 	a.Desired = core.StateStopped // so new code does not start it either, until somebody publishes it
-	if b.Branch != "" && a.Source == core.SourceGit {
+	if b.Branch != "" && b.Branch != from.Branch && a.Source == core.SourceGit {
 		a.Branch, a.TagPattern = b.Branch, ""
 	}
 	a.EnvironmentID, a.ProjectID = "", ""

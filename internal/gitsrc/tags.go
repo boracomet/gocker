@@ -115,7 +115,7 @@ func newestTag(pattern string, tags map[string]string) (newest string) {
 		if !fits(pattern, tag) || checkBranch(tag) != nil {
 			continue
 		}
-		if v, ok := versionIn(pattern, tag); ok && (newest == "" || cmp.Or(v.compare(best), cmp.Compare(tag, newest)) > 0) {
+		if v, ok := versionIn(pattern, tag); (ok || tag == pattern) && (newest == "" || cmp.Or(v.compare(best), cmp.Compare(tag, newest)) > 0) {
 			newest, best = tag, v
 		}
 	}
@@ -200,27 +200,25 @@ func (s *Service) checkTags(ctx context.Context, r core.Repo, apps []core.App, q
 		if now == seen {
 			continue
 		}
-		fresh := isNewer(a.TagPattern, seen, tag) || seen == "" && q.tag != "" && q.tag == tag
-		if !fresh && seen != "" {
-			continue // the newest one was deleted: what is live stays
-		}
+		fresh := isNewer(a.TagPattern, seen, tag) || q.tag != "" && q.tag == tag
 		if fresh {
 			res.Moved = append(res.Moved, movedBranch{tag, all[tag]})
 		}
 		if !follows(a) {
 			continue // not noted: it gets the tag once it follows again
 		}
-		won, err := s.moveTag(ctx, a, seen, now)
-		if err == nil && won && fresh {
-			if _, err = s.deploys().Deploy(ctx, core.DeployRequest{AppID: a.ID, Trigger: q.trigger, CommitSHA: all[tag], Tag: tag, UserID: q.userID}); err == nil {
-				got.deployed++
-			} else if _, berr := s.moveTag(ctx, a, now, seen); berr != nil { // the next check finds it again
-				logWarn("tag not set back", a.ID, berr)
+		if fresh && !s.hasTag(ctx, a, tag, all[tag]) {
+			if _, err := s.deploys().Deploy(ctx, core.DeployRequest{AppID: a.ID, Trigger: q.trigger, CommitSHA: all[tag], Tag: tag, UserID: q.userID}); err != nil {
+				logWarn("automatic deployment did not start", a.ID, err)
+				got.problem, got.waiting = errNotDeployed, true
+				continue
 			}
+			got.deployed++
 		}
-		if err != nil {
-			logWarn("automatic deployment did not start", a.ID, err)
-			got.problem, got.waiting = errNotDeployed, true
+		// Noted last, so that a restart in between loses no tag. When the newest one was deleted, what is live stays, and
+		// the next one only has to be newer than those that are left.
+		if _, err := s.store.DB.ExecContext(ctx, `UPDATE apps SET tag_seen=? WHERE id=? AND tag_seen=? AND tag_pattern=?`, now, a.ID, seen, a.TagPattern); err != nil {
+			logWarn("tag not noted", a.ID, err)
 		}
 	}
 	return got, nil
@@ -237,12 +235,9 @@ func isNewer(pattern, seen, tag string) bool {
 	return cmp.Or(a.compare(b), cmp.Compare(tag, old)) > 0
 }
 
-// moveTag notes the newest tag of an app. Only one caller gets true for the same step.
-func (s *Service) moveTag(ctx context.Context, a core.App, from, to string) (bool, error) {
-	r, err := s.store.DB.ExecContext(ctx, `UPDATE apps SET tag_seen=? WHERE id=? AND tag_seen=? AND tag_pattern=?`, to, a.ID, from, a.TagPattern)
-	if err != nil {
-		return false, err
-	}
-	n, err := r.RowsAffected()
-	return n == 1, err
+// hasTag tells whether the newest version of an app is of this tag already.
+func (s *Service) hasTag(ctx context.Context, a core.App, tag, sha string) bool {
+	var branch, commit string
+	err := s.store.DB.QueryRowContext(ctx, `SELECT branch, commit_sha FROM deployments WHERE app_id=? ORDER BY number DESC LIMIT 1`, a.ID).Scan(&branch, &commit)
+	return err == nil && branch == core.TagRef+tag && commit == sha
 }

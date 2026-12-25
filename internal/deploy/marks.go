@@ -24,16 +24,16 @@ func (s *Service) markCommit(ctx context.Context, app core.App, d core.Deploymen
 	case core.DeployWaiting:
 		m.State, note = core.MarkPending, core.Tf("Version #%d is ready and waits to go live", "#%d numaralı sürüm hazır, yayına girmeyi bekliyor", d.Number)
 	case core.DeployLive:
-		m.State, note = core.MarkGood, core.Tf("Version #%d is live", "#%d numaralı sürüm yayında", d.Number)
+		m.State, note = core.MarkGood, liveNote(d)
 	case core.DeployTrial:
 		m.State, note = core.MarkGood, core.Tf("Version #%d is on trial", "#%d numaralı sürüm deneniyor", d.Number)
 	case core.DeployFailed:
 		m.State, note = core.MarkBad, core.Tf("Version #%d did not go live. Its log in the panel says why", "#%d numaralı sürüm yayına alınamadı. Nedeni paneldeki günlükte yazar", d.Number)
 	case core.DeployCanceled, core.DeploySuperseded:
-		if s.liveCommit(ctx, app.ID) == d.CommitSHA { // another version of the same commit made it
-			return
-		}
 		m.State, note = core.MarkCanceled, core.Tf("Version #%d was not needed any more", "#%d numaralı sürüme gerek kalmadı", d.Number)
+		if live, err := s.st.Deployment(ctx, app.CurrentID); err == nil && live.CommitSHA == d.CommitSHA { // it was the same code once more
+			m.State, note = core.MarkGood, liveNote(live)
+		}
 	default:
 		return
 	}
@@ -53,9 +53,8 @@ func (s *Service) markCommit(ctx context.Context, app core.App, d core.Deploymen
 	s.o.Marks.MarkCommit(ctx, app.RepoID, m)
 }
 
-func (s *Service) liveCommit(ctx context.Context, appID string) (sha string) {
-	_ = s.st.DB.QueryRowContext(ctx, `SELECT d.commit_sha FROM deployments d JOIN apps a ON a.current_id=d.id WHERE a.id=?`, appID).Scan(&sha)
-	return sha
+func liveNote(d core.Deployment) core.Text {
+	return core.Tf("Version #%d is live", "#%d numaralı sürüm yayında", d.Number)
 }
 
 // openAt is where people outside find an app, "" when it has no address there. A new name counts too, although nobody

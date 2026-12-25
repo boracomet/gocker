@@ -139,7 +139,7 @@ type targetView struct {
 }
 
 func (s *Service) listTargets(c *gin.Context) {
-	app, p, ok := s.app(c, core.LevelUse)
+	app, p, ok := s.app(c, core.LevelManage)
 	if !ok {
 		return
 	}
@@ -197,7 +197,8 @@ func (s *Service) differs(ctx context.Context, from, to core.App) ([]string, err
 	return names, nil
 }
 
-// promoteApp takes the right to manage the app: what was built elsewhere decides what runs with its secrets.
+// promoteApp takes the right to manage both apps: what was built elsewhere decides what runs with the secrets of this
+// one, and variables of the other one may have been written into it, where they can be read from here.
 func (s *Service) promoteApp(c *gin.Context) {
 	app, p, ok := s.app(c, core.LevelManage)
 	if !ok {
@@ -218,7 +219,7 @@ func (s *Service) promoteApp(c *gin.Context) {
 		from, err = s.st.App(ctx, old.AppID)
 	}
 	if err == nil {
-		err = allow(p, from, core.LevelUse)
+		err = allow(p, from, core.LevelManage)
 	}
 	var agreed, hurry bool
 	if err == nil {

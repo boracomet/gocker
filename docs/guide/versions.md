@@ -26,11 +26,11 @@ New code goes live by itself. To decide yourself, open **Settings** of the app a
 
 ## Only publish releases
 
-Some teams mark a finished version with a Git tag such as `v1.4.0`. Write `v*` under **Settings → Only new Git tags**, and the app follows these tags in place of the branch. A new tag goes live by itself; commits without one do nothing.
+Some teams mark a finished version with a Git tag such as `v1.4.0`. Write `v*` under **Only new Git tags**, when you create the app or later in its **Settings**, and the app follows these tags in place of the branch. A new tag goes live by itself; commits without one do nothing.
 
 The highest version number counts, so a correction of an older line, such as `v1.3.9` after `v1.4.0`, does not replace the newer one. Trial versions such as `v2.0.0-rc1` are left out, unless the pattern names them: `v*-rc*`. Deleting a tag takes nothing offline.
 
-When you turn it on, nothing is published yet. Press **Publish newest code** to get the newest tag that is there already.
+When you turn it on later, nothing is published yet. Press **Publish newest code** to get the newest tag that is there already.
 
 ## Tell Gocker when a version works
 
@@ -78,7 +78,7 @@ GitHub asks for one more permission the first time; the panel leads you there. A
 
 ## Put live what you tested
 
-When the test app uses the same repository, its version can go live as it is. Open the test app, choose **Versions** and press **Put live in another app** next to the version. Nothing is built again, so visitors get exactly what you tried. The live app keeps its own variables, addresses and data, and its rules for approval count here too.
+When the test app uses the same repository, its version can go live as it is. Open the test app, choose **Versions** and press **Put live in another app** next to the version. Nothing is built again, so visitors get exactly what you tried. The live app keeps its own variables, addresses and data, and its rules for approval count here too. You need the right to manage both apps.
 
 ```sh
 gocker promote shop-test shop

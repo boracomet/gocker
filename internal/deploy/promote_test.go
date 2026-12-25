@@ -156,9 +156,6 @@ func TestPromoteOverHTTP(t *testing.T) {
 	if got := first["differs"].([]any); first["id"] != shop.ID || !slices.Equal(got, []any{"ONLY_HERE", "VITE_API"}) {
 		t.Error(first)
 	}
-	if items := w.ok("dev", "GET", "/apps/"+test.ID+"/targets", "")["items"].([]any); len(items) != 0 {
-		t.Error("somebody who may only publish could bring code into an app", items)
-	}
 	body := `{"deploymentId":"` + tried.ID + `"}`
 	if status, _, _ := w.call("dev", "POST", "/apps/"+shop.ID+"/promote", body); status != 403 {
 		t.Error(status)
@@ -166,6 +163,13 @@ func TestPromoteOverHTTP(t *testing.T) {
 	w.people["shopkeeper"] = &core.Principal{UserID: "user_s", Grants: grants(core.GrantApp, shop.ID, core.LevelManage)}
 	if status, _, _ := w.call("shopkeeper", "POST", "/apps/"+shop.ID+"/promote", body); status != 404 {
 		t.Error("a version of an app that is not theirs", status)
+	}
+	// Inside the version may be what the first app got while it was built, and here it could be read.
+	w.people["both"] = &core.Principal{UserID: "user_b", Grants: append(grants(core.GrantApp, shop.ID, core.LevelManage), grants(core.GrantApp, test.ID, core.LevelUse)...)}
+	for _, x := range [][3]string{{"POST", shop.ID + "/promote", body}, {"GET", test.ID + "/targets", ""}} {
+		if status, _, _ := w.call("both", x[0], "/apps/"+x[1], x[2]); status != 403 {
+			t.Errorf("%s: %d", x[1], status)
+		}
 	}
 	d := w.ok("owner", "POST", "/apps/"+shop.ID+"/promote", body)["deployment"].(map[string]any)
 	if got := w.wait(d["id"].(string)); got.Status != core.DeployLive || got.Artifact != tried.Artifact {

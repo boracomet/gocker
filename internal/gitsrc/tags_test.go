@@ -25,7 +25,7 @@ func TestNewestTag(t *testing.T) {
 		{"v1.*", "v1.4.1 v2.0.0 v1.12", "v1.12"},
 		{"shop@*", "shop@1.2.0 blog@9.0.0 shop@1.3.0+build7", "shop@1.3.0+build7"},
 		{"v*", "v1.0 v1.0.1 v1", "v1.0.1"},
-		{"live", "live v2", ""},
+		{"live", "live v2", "live"},
 		{"v2.0.0", "v2.0.0 v3.0.0", "v2.0.0"},
 		{"v*", "1.0.0 vnext v99999999999999999999999", ""},
 		{"v*", "", ""},
@@ -37,6 +37,41 @@ func TestNewestTag(t *testing.T) {
 		if got := newestTag(x.pattern, tags); got != x.want {
 			t.Errorf("%s of %q: %q, want %q", x.pattern, x.tags, got, x.want)
 		}
+	}
+}
+
+// Gocker may end at any moment: a tag counts as known only once its version is in the list, and is not published twice.
+func TestATagAndARestart(t *testing.T) {
+	b, commits, tag := tagBench(t)
+	tag("v1.0.0", commits[0])
+	b.look()
+	var before string
+	b.scan(&before, `SELECT tag_seen FROM apps WHERE id='app_a'`)
+	tag("v1.1.0", commits[1])
+	b.dep.saw = func() (seen string) { b.scan(&seen, `SELECT tag_seen FROM apps WHERE id='app_a'`); return seen }
+	b.look()
+	if len(b.told()) != 1 || b.dep.seen != before {
+		t.Fatalf("%v; while it was asked for: %q, want %q", b.told(), b.dep.seen, before)
+	}
+	b.exec(`UPDATE apps SET tag_seen=? WHERE id='app_a'`, before) // it ended right after that
+	if b.look(); len(b.told()) != 1 {
+		t.Errorf("published twice: %v", b.told())
+	}
+}
+
+// Somebody types v20.0.0 for v2.0.0 and deletes it again.
+func TestATagWithAWrongNumber(t *testing.T) {
+	b, commits, tag := tagBench(t)
+	tag("v1.0.0", commits[0])
+	b.look()
+	tag("v20.0.0", commits[1])
+	b.look()
+	tag("-d", "v20.0.0")
+	b.look()
+	tag("v2.1.0", commits[2])
+	b.look()
+	if want := []string{"v20.0.0 " + commits[1], "v2.1.0 " + commits[2]}; !slices.Equal(b.told(), want) {
+		t.Errorf("%v, want %v", b.told(), want)
 	}
 }
 

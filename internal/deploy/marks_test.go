@@ -56,6 +56,24 @@ func TestCommitsAreMarked(t *testing.T) {
 	}
 	b.drv.build = nil
 
+	// The live commit once more, and then not: its mark must not wait for ever.
+	began := make(chan struct{})
+	b.drv.build = func(ctx context.Context, _ core.BuildRequest, _ io.Writer) (string, error) {
+		close(began)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	again := b.deploy(app.ID)
+	<-began
+	b.must(b.Cancel(bg, *again))
+	if d := b.wait(again.ID); d.Status != core.DeployCanceled {
+		t.Fatal(d.Status)
+	}
+	if states, last = marks.said(); states != "pending good " || last.Note != "Version #1 is live" {
+		t.Errorf("%s %+v", states, last)
+	}
+	b.drv.build = nil
+
 	// An approval is still to come: a rule that waits for the mark goes on waiting.
 	b.must(b.st.SetRelease(bg, app.ID, core.Release{Approval: core.ApproveOne}))
 	d := b.deploy(app.ID)

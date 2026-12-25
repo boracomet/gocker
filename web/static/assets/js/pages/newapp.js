@@ -167,8 +167,8 @@ export default async function newapp({ query, signal, refresh }) {
       const now = settings({
         into: details, found, problem, dir, kept, name: repo.fullName.split('/').pop(), from: { source: 'git', repoId: repo.id, branch }, again: (d) => again({ dir: d }),
         folderHelp: t('Only if the app is not at the top of the repository.', 'Yalnızca uygulama deponun en üstünde değilse.'),
-        place: h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) })),
-        auto: check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), kept.values?.autoDeploy ?? true, t('Whenever there is new code on {0}.', '{0} dalına her yeni kod geldiğinde.', branch)),
+        place: h('div', { class: 'cols' }, field('branch', t('Branch', 'Dal'), { value: branch, options: names.map((n) => [n, n]), onchange: (e) => again({ branch: e.target.value }) }), field('tagPattern', t('Only new Git tags', 'Yalnızca yeni Git etiketleri'), { value: kept.values?.tagPattern, mono: true, placeholder: 'v*', help: t('Leave it empty to follow the branch. With v*, the tag with the highest number is published, such as v1.4.0, and later every new one.', 'Dalı izlemek için boş bırakın. v* yazarsanız v1.4.0 gibi en yüksek numaralı etiket yayınlanır, sonra da her yeni etiket.') })),
+        auto: check('autoDeploy', t('Publish new code by itself', 'Yeni kodu kendiliğinden yayınla'), kept.values?.autoDeploy ?? true, t('Whenever there is new code on {0}, or a new tag if you follow tags.', '{0} dalına her yeni kod geldiğinde; etiketleri izliyorsanız her yeni etikette.', branch)),
       });
     }
     if (wanted) branches(wanted.id);
@@ -227,8 +227,8 @@ export default async function newapp({ query, signal, refresh }) {
     fill(o.into, o.above, told,
       form({ class: 'narrow', label: t('Publish', 'Yayınla'), names: { volumes: 'keep' }, onsubmit: async (v) => {
         const method = v.driver === 'process' ? 'command' : v.buildMethod;
-        if (v.driver === 'compose') return created(await publish({ ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
-        created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get(), volumes: foldersFrom(v.keep, v.driver === 'process') }));
+        if (v.driver === 'compose') return created(await publish({ ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, tagPattern: v.tagPattern, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
+        created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, tagPattern: v.tagPattern, autoDeploy: v.autoDeploy, env: env.get(), volumes: foldersFrom(v.keep, v.driver === 'process') }));
       } },
       field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), where, projectField(), o.place, single, many, o.auto, folders,
       h('details', { open: env.get().length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));

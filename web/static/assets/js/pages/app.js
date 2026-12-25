@@ -172,7 +172,7 @@ export default async function app({ params, signal, refresh }) {
   }
 
   async function versions() {
-    const [{ items }, promote] = await Promise.all([get(`/apps/${id}/deployments?limit=30`, { signal }), use && promoteTo(a, signal)]);
+    const [{ items }, promote] = await Promise.all([get(`/apps/${id}/deployments?limit=30`, { signal }), manage && promoteTo(a, signal)]);
     if (!items.length) return h('div', { class: 'card' }, empty(t('No versions yet', 'Henüz sürüm yok'), t('Publish the app and its history starts here.', 'Uygulamayı yayınlayın, geçmişi burada başlar.')));
     return h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((d) => h('div', null, h('a', { class: 'grow', href: `${base}/versions/${d.id}`, style: 'color:inherit;text-decoration:none' }, h('strong', { class: 'break' }, deployTitle(d)), h('div', { class: 'small muted' }, `#${d.number} · ` + deployMeta(d))), deployState(d), promote && ['live', 'trial'].includes(d.status) && promote(d), use && d.canRollback && d.id !== a.currentDeploymentId && btn(t('Go back to this', 'Buna dön'), () => rollback(d), { icon: 'undo', kind: 's' })))));
   }
