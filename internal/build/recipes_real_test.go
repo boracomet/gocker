@@ -157,6 +157,22 @@ STATICFILES_DIRS = [BASE_DIR / "styles"]
 STATIC_ROOT = BASE_DIR / "collected"
 `, "styles/site.css": "/* a style */"}, pages: []page{{"/", 200, "django works"}, {"/static/site.css", 200, "a style"}}},
 
+	{name: "django with styles from node", env: []string{"SECRET_KEY=only-when-it-runs"}, files: files{"requirements.txt": "Django==5.1.4\nwhitenoise==6.8.2\ngunicorn==23.0.0\n",
+		"manage.py":        "import os, sys\nos.environ.setdefault(\"DJANGO_SETTINGS_MODULE\", \"shop.settings\")\nfrom django.core.management import execute_from_command_line\nexecute_from_command_line(sys.argv)\n",
+		"shop/__init__.py": "", "shop/wsgi.py": "import os\nfrom django.core.wsgi import get_wsgi_application\nos.environ.setdefault(\"DJANGO_SETTINGS_MODULE\", \"shop.settings\")\napplication = get_wsgi_application()\n",
+		"shop/urls.py": "from django.http import HttpResponse\nfrom django.urls import path\nurlpatterns = [path(\"\", lambda request: HttpResponse(\"django works\"))]\n",
+		"shop/settings.py": `import os
+from pathlib import Path
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = os.environ["SECRET_KEY"]
+ALLOWED_HOSTS = ["*"]
+ROOT_URLCONF = "shop.urls"
+INSTALLED_APPS = ["django.contrib.staticfiles"]
+MIDDLEWARE = ["whitenoise.middleware.WhiteNoiseMiddleware"]
+STATIC_URL = "/static/"
+STATICFILES_DIRS = [BASE_DIR / "styles"]
+STATIC_ROOT = BASE_DIR / "collected"
+`, "styles/keep.txt": "", "package.json": `{"private":true,"scripts":{"build":"node build.js"},"dependencies":{"ms":"2.1.3"}}`, "build.js": "require('fs').writeFileSync('styles/site.css', '/* made by node ' + require('ms')('2 days') + ' */')"}, pages: []page{{"/", 200, "django works"}, {"/static/site.css", 200, "made by node 172800000"}}},
 	{name: "python with uv and an exact version", files: files{"pyproject.toml": "[project]\nname = \"shop\"\nversion = \"1.0.0\"\nrequires-python = \"==3.12.4\"\ndependencies = []\n",
 		"uv.lock": "version = 1\nrevision = 3\nrequires-python = \"==3.12.4\"\n\n[[package]]\nname = \"shop\"\nversion = \"1.0.0\"\nsource = { virtual = \".\" }\n",
 		"main.py": "import platform\nTEXT = \"uv works \" + platform.python_version()\n" + pyPage}, pages: []page{{"/", 200, "uv works 3.12.4"}}},

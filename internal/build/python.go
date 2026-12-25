@@ -203,6 +203,17 @@ func detectPython(s source) (Plan, bool) {
 		extra = server.pkg
 	}
 	pythonRecipe(s, installer, list, deps, extra, &p)
+	var node packageManager
+	if pkg := readPackage(s); server.run != nil && pkg.Scripts["build"] != "" { // the pages' styles are built with Node
+		node = findPackageManager(s, pkg)
+		if node.name == "bun" { // the other recipe has an image for it
+			node.setup = []string{"npm install -g bun"}
+		}
+		p.BuildCmd = node.run + "build"
+		p.recipe.prepare = append([]string{aptInstall("nodejs", "npm")}, p.recipe.prepare...)
+		p.recipe.copied = append(append(p.recipe.copied, node.setup...), node.install)
+		p.recipe.finish = append(p.recipe.finish, "rm -rf node_modules")
+	}
 
 	entryCmd := p.RunCmd
 	p.host = func(goos string) (string, string) {
@@ -223,6 +234,14 @@ func detectPython(s source) (Plan, bool) {
 		}
 		if add != "" {
 			steps = append(steps, at.add(installer, add))
+		}
+		if node.name != "" {
+			in, assets := node.install, p.BuildCmd
+			if node.name == "yarn" && node.env == nil { // the old Yarn needs no installation of its own
+				const yarn = "npx --yes --package=yarn@1 -- "
+				in, assets = yarn+in, yarn+assets
+			}
+			steps = append(steps, withDevPackages(goos, in), assets)
 		}
 		if collect != "" {
 			steps = append(steps, bin+collect)

@@ -104,6 +104,25 @@ func TestCreateFromFolder(t *testing.T) {
 	}
 }
 
+func TestCreateFromOneFolderOfAProject(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	newApp(f)
+	dir := project(t)
+	f.json("POST /uploads", arrived+`null}`)
+	f.json("GET /uploads/code_1/inspect", `{"found":{"detected":"node","label":"Node.js","port":4000}}`)
+	gocker(t, "create", "Site", dir, "--dir", "apps/web/").want(t, 0, "looks like Node.js")
+	if got := f.body("POST /apps"); got != `{"buildMethod":"auto","driver":"docker","name":"Site","port":4000,"rootDir":"apps/web","source":"upload","uploadId":"code_1","web":true}` {
+		t.Errorf("got %s", got)
+	}
+	if got := strings.Join(f.requests(), "\n"); !strings.Contains(got, "GET /uploads/code_1/inspect?dir=apps%2Fweb") {
+		t.Errorf("%v", got)
+	}
+	f.json("GET /uploads/code_1/inspect", `{"found":null,"problem":{"en":"There is no such folder.","tr":"Böyle bir klasör yok."}}`)
+	gocker(t, "create", "Site", dir, "--dir=none").want(t, 1, "There is no such folder.")
+	gocker(t, "create", "Site", "--template=postgres", "--dir=apps/web").want(t, 2, "takes no folder")
+}
+
 // homeLink is another way to write the home folder; where there are no links, the folder itself.
 func homeLink(t *testing.T) string {
 	home, err := os.UserHomeDir()

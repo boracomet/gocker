@@ -52,7 +52,7 @@ func (s *session) create(ctx context.Context, in input) error {
 		return err
 	}
 	switch {
-	case in.has("template") && (len(in.words) == 2 || bare || port >= 0):
+	case in.has("template") && (len(in.words) == 2 || in.has("dir") || bare || port >= 0):
 		return misused("A ready-made app takes no folder, no --port and no --no-container.", "Hazır bir uygulama klasör, --port ya da --no-container almaz.")
 	case in.has("template") && in.has("storage"): // ours would take the place of those it needs
 		return misused("A ready-made app knows itself which folders it keeps. Leave out --storage.", "Hazır bir uygulama hangi klasörleri saklayacağını kendisi bilir. --storage yazmayın.")
@@ -94,6 +94,13 @@ func (s *session) create(ctx context.Context, in input) error {
 		return err
 	}
 	body["source"], body["uploadId"] = core.SourceUpload, got.Item.ID
+	if dir := strings.Trim(filepath.ToSlash(in.options["dir"]), "/"); dir != "" && dir != "." {
+		got.Found, got.Problem = nil, core.Text{}
+		if _, err := s.panel.get(ctx, "/uploads/"+url.PathEscape(got.Item.ID)+"/inspect?dir="+url.QueryEscape(dir), &got); err != nil {
+			return err
+		}
+		body["rootDir"] = dir
+	}
 	switch f := got.Found; {
 	case bare && f != nil && f.RunCmd == "":
 		return problem("needs_container", "We do not know how to start this code without a container. Leave out --no-container, or create the app in the panel, where you can type the command.", "Bu kodun konteyner olmadan nasıl başlatılacağını bilmiyoruz. --no-container yazmayın ya da uygulamayı komutu yazabileceğiniz panelde oluşturun.")
