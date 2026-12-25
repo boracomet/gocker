@@ -123,21 +123,21 @@ export const leave = (r, o, busy, takeOut) => h('section', { class: 'card flush'
     [t('Only take it out of Gocker', 'Yalnızca Gocker’dan çıkar'), t('It stays at {0} with everything on it and goes on costing {1} a month there.', 'Üzerindeki her şeyle {0} şirketinde kalır ve orada ayda {1} tutmaya devam eder.', whose(r, o), price(o)), btn(t('Take it out', 'Çıkar'), takeOut, { disabled: busy })],
   ].map(([title, text, button]) => h('div', null, h('div', { class: 'grow' }, h('strong', null, title), h('div', { class: 'small muted' }, text)), button))));
 
-// What a key consists of and how it is made stands in the file of each company.
-const keyFields = (c) => c.fields.map((f) => field('key_' + f.id, tx(f.label), { help: tx(f.help), placeholder: f.example, mono: true, required: true, autocomplete: 'off', ...(f.long ? { rows: 6 } : f.secret ? { type: 'password' } : {}) }));
-const keyNames = (c) => ({ key: 'key_' + c.fields[0]?.id, ...Object.fromEntries(c.fields.map((f) => [f.id, 'key_' + f.id])) });
-const keyOf = (c, v) => Object.fromEntries(c.fields.map((f) => [f.id, v['key_' + f.id].trim()]));
-const keyHelp = (c) => h('div', { class: 'stack' }, h('div', null, btn(t('Open the page at {0}', '{0} sayfasını aç', c.name), null, { href: c.make, target: '_blank', icon: 'open', kind: 's' })),
+// What a key consists of and how it is made stands in the file of each company. The page for domains uses this too.
+export const keyFields = (c) => c.fields.map((f) => field('key_' + f.id, tx(f.label), { help: tx(f.help), placeholder: f.example, mono: true, required: true, autocomplete: 'off', ...(f.long ? { rows: 6 } : f.secret ? { type: 'password' } : {}) }));
+export const keyNames = (c) => ({ key: 'key_' + c.fields[0]?.id, ...Object.fromEntries(c.fields.map((f) => [f.id, 'key_' + f.id])) });
+export const keyOf = (c, v) => Object.fromEntries(c.fields.map((f) => [f.id, v['key_' + f.id].trim()]));
+export const keyHelp = (c) => h('div', { class: 'stack' }, h('div', null, btn(t('Open the page at {0}', '{0} sayfasını aç', c.name), null, { href: c.make, target: '_blank', icon: 'open', kind: 's' })),
   h('ol', { class: 'steps' }, c.steps.map((s) => h('li', null, h('p', null, tx(s))))));
-const keyKept = (c) => h('p', { class: 'small muted' }, c.names ? t('The key is kept encrypted on this machine and only used for servers and domains you set up here.', 'Anahtar bu makinede şifreli saklanır ve yalnızca burada kurduğunuz sunucular ve alan adları için kullanılır.')
+export const keyKept = (c) => h('p', { class: 'small muted' }, c.names ? t('The key is kept encrypted on this machine and only used for servers and domains you set up here.', 'Anahtar bu makinede şifreli saklanır ve yalnızca burada kurduğunuz sunucular ve alan adları için kullanılır.')
   : t('The key is kept encrypted on this machine and only used for servers you open here.', 'Anahtar bu makinede şifreli saklanır ve yalnızca burada açtığınız sunucular için kullanılır.'));
 
-const newKey = (a, c, done) => dialog(t('Another key for {0}', '{0} için başka bir anahtar', a.name), (close) => form({ footClass: 'dlg-foot', names: keyNames(c), cancel: () => close(), onsubmit: async (v) => {
-  await patch('/rent/accounts/' + a.id, { key: keyOf(c, v) });
+export const newKey = (a, c, done, names) => dialog(t('Another key for {0}', '{0} için başka bir anahtar', a.name), (close) => form({ footClass: 'dlg-foot', names: keyNames(c), cancel: () => close(), onsubmit: async (v) => {
+  await patch('/rent/accounts/' + a.id, { key: keyOf(c, v), names });
   close(); toast(t('Saved', 'Kaydedildi')); await done();
 } }, keyHelp(c), keyFields(c), keyKept(c)), { sticky: true });
 
-const rename = (a, done) => dialog(t('Rename {0}', '{0} adını değiştir', a.name), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
+export const rename = (a, done) => dialog(t('Rename {0}', '{0} adını değiştir', a.name), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
   await patch('/rent/accounts/' + a.id, { name: v.name });
   close(); toast(t('Saved', 'Kaydedildi')); await done();
 } }, field('name', t('Name in the panel', 'Paneldeki adı'), { value: a.name, maxlength: 60, required: true })));

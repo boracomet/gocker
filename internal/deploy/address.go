@@ -115,7 +115,8 @@ func (s *Service) getAddress(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"host": b.Host, "via": b.Via, "zones": s.zones(httpx.User(c))})
+	zones := s.zones(httpx.User(c))
+	httpx.OK(c, gin.H{"host": b.Host, "via": b.Via, "zones": zones, "tunnels": s.tunnels(zones)})
 }
 
 func (s *Service) putAddress(c *gin.Context) {
@@ -171,9 +172,16 @@ func (s *Service) checkBase(b *baseName) error {
 		return core.Bad("via", "bad_choice", core.T("Please choose one of the options.", "Lütfen seçeneklerden birini seçin."))
 	}
 	if !s.provable(host) {
-		return core.Bad("host", "not_at_cloudflare", core.T("This name belongs to no domain of the connected Cloudflare account.", "Bu ad, bağlı Cloudflare hesabındaki hiçbir alan adına ait değil."))
+		return core.ErrNoDomain
 	}
-	if b.Via == core.ViaTunnel && !slices.Contains(s.o.Names.Zones(), host) {
+	if b.Via != core.ViaTunnel {
+		return nil
+	}
+	zone := core.DomainOf(host, s.o.Names.Zones())
+	if len(s.tunnels([]string{zone})) == 0 {
+		return core.ErrNoTunnel
+	}
+	if zone != host {
 		return core.Bad("host", "tunnel_one_level", core.T(
 			"Through the tunnel the free certificate of Cloudflare only covers names directly under your domain. Take the domain itself, such as example.com.",
 			"Tünelde Cloudflare’in ücretsiz sertifikası yalnızca alan adınızın hemen altındaki adları kapsar. example.com gibi alan adının kendisini yazın."))

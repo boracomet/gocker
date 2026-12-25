@@ -216,6 +216,8 @@ var (
 	ErrNotFound     = &Error{Status: 404, Code: "not_found", Message: T("We could not find that.", "Bunu bulamadık.")}
 	ErrUnauthorized = &Error{Status: 401, Code: "unauthorized", Message: T("Please sign in.", "Lütfen giriş yapın.")}
 	ErrForbidden    = &Error{Status: 403, Code: "forbidden", Message: T("Your role does not allow this.", "Rolünüz buna izin vermiyor.")}
+	ErrNoTunnel     = &Error{Status: 409, Code: "no_tunnel", Field: "host", Message: T("The permanent tunnel only works for domains at Cloudflare. For this domain Gocker can make a DNS record that leads straight to your machine.", "Kalıcı tünel yalnızca Cloudflare’deki alan adlarıyla çalışır. Bu alan adı için Gocker, doğrudan makinenize götüren bir DNS kaydı oluşturabilir.")}
+	ErrNoDomain     = &Error{Status: 400, Code: "domain_not_connected", Field: "host", Message: T("This name belongs to no domain of a connected account.", "Bu ad, bağlı hesaplardaki hiçbir alan adına ait değil.")}
 	ErrTooMany      = &Error{Status: 429, Code: "too_many_requests", Message: T("Too many attempts. Please wait a little.", "Çok fazla deneme. Lütfen biraz bekleyin.")}
 )
 

@@ -579,6 +579,7 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 		return nil, err
 	}
 	s.noteGone(ctx, app, later, withData) // first: nobody could tell any more afterwards
+	s.noteLeaving(names)
 	if err := s.st.DeleteApp(ctx, app.ID); err != nil {
 		return nil, err
 	}

@@ -8,6 +8,16 @@ import "strings"
 // IsStar tells whether host is such a name.
 func IsStar(host string) bool { return strings.HasPrefix(host, "*.") }
 
+// DomainOf is the longest of the domains that a name belongs to, "" when it belongs to none.
+func DomainOf(host string, domains []string) (best string) {
+	for _, d := range domains {
+		if (host == d || strings.HasSuffix(host, "."+d)) && len(d) > len(best) {
+			best = d
+		}
+	}
+	return best
+}
+
 // StarOf is the name with a star that covers host, "" when there can be none. Only names somebody could have are
 // covered: the part comes from strangers and goes to the app.
 func StarOf(host string) string {

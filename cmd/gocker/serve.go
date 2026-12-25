@@ -264,6 +264,8 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		PanelName: private, PanelAddress: func() string { _, at := tun.PrivateName(); return at }, PanelSecure: func() bool { return front.Secure(private()) },
 		OnPanel: func() { front.Retry(private()) },
 	})
+	rented := rent.New(rent.Options{Store: st, Audit: st, Notify: notes, Machines: machines, Person: auth.RequirePerson(), Base: rentBase(os.Getenv("GOCKER_RENT_API"))})
+	keepers := domains{names, rented.Domains()}
 	shields, err := shield.New(shield.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Dir: cfg.Path("countries"), Machine: machine(cfg, tun.Port)})
 	if err != nil {
 		return nil, err
@@ -272,7 +274,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		Seen: visits.Seen, Shield: shields,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
-		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: names, Own: tun.PanelNames,
+		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: keepers, Own: tun.PanelNames,
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },
@@ -280,7 +282,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: names, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
@@ -323,7 +325,6 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		}
 		return tun.OnServer(ctx, server)
 	}
-	rented := rent.New(rent.Options{Store: st, Audit: st, Notify: notes, Machines: machines, Person: auth.RequirePerson(), Base: rentBase(os.Getenv("GOCKER_RENT_API"))})
 
 	busy := func() core.Text {
 		switch {

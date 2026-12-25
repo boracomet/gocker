@@ -71,10 +71,15 @@ type fakeDNS struct {
 	made  []string
 	gone  int
 	asked int
+	time  time.Duration // it gets, 0 = as long as the whole try
 }
 
 func (f *fakeDNS) Covers(host string) bool { return strings.HasSuffix(host, f.zone) }
-func (f *fakeDNS) Prove(_ context.Context, host, text string) (func(), error) {
+func (f *fakeDNS) Prove(ctx context.Context, host, text string) (func(), error) {
+	f.time = 0
+	if end, ok := ctx.Deadline(); ok {
+		f.time = time.Until(end)
+	}
 	if f.asked++; f.fail != nil {
 		return nil, f.fail
 	}
@@ -99,15 +104,57 @@ func TestProvenByRecord(t *testing.T) {
 	if _, err := i.issue(t.Context(), "b.example.com"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) {
 		t.Error(err, ca.checks)
 	}
+	if dns.time <= 5*time.Minute || dns.time > patientFor {
+		t.Error("a name with another way waits", dns.time)
+	}
 	// Nobody can reach a private name from outside, so nothing else is tried for it.
 	private, ca.checks = "panel.example.com", nil
 	if _, err := i.issue(t.Context(), private); err == nil || len(ca.checks) != 0 {
 		t.Error(err, ca.checks)
+	}
+	if dns.time != 0 {
+		t.Error("a name without another way waits only", dns.time)
 	}
 	if _, err := i.issue(t.Context(), "c.example.org"); err != nil || !slices.Equal(ca.checks, []string{checkTLS}) || dns.asked != 3 {
 		t.Error("a name of somebody else:", err, ca.checks, dns.asked)
 	}
 	if !p.wantsCert(private) || !slices.Contains(p.certHosts(), private) {
 		t.Error("no certificate for the private name")
+	}
+}
+
+// This machine may not ask name servers, or two companies think they look after the domain: only the authority notices
+// that the record is not there. The ports still prove the name, or a certificate from before would end one day.
+func TestARecordTheAuthorityDoesNotSee(t *testing.T) {
+	for _, kind := range []string{"dns", "unauthorized"} {
+		ca := newAuthority(t, checkHTTP, checkTLS, checkDNS)
+		ca.deny, ca.only = "urn:ietf:params:acme:error:"+kind, checkDNS
+		i := newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), DNS: &fakeDNS{zone: ".example.com"}}, func(host string) []string {
+			if host == "*.example.com" {
+				return []string{checkDNS}
+			}
+			return []string{checkDNS, checkTLS, checkHTTP}
+		})
+		if _, err := i.issue(t.Context(), "a.example.com"); err != nil || !slices.Equal(ca.checks, []string{checkDNS, checkTLS}) {
+			t.Errorf("%s: %v after %v", kind, err, ca.checks)
+		}
+		_, err := i.issue(t.Context(), "*.example.com")
+		var no *checksFailed
+		if e, _ := explainCert(err); e.Code != "record_not_confirmed" || !errors.As(err, &no) || no.count != 1 || isCheap(e) || !strings.Contains(err.Error(), "the real reason") {
+			t.Errorf("%s: %v", kind, err)
+		}
+		// The ports are closed too: that is what the owner has to know.
+		ca.only = ""
+		if _, err = i.issue(t.Context(), "b.example.com"); kind == "unauthorized" {
+			if e, _ := explainCert(err); e.Code != "name_not_verified" || !errors.As(err, &no) || no.count != 3 {
+				t.Errorf("%s: %v", kind, err)
+			}
+		}
+	}
+	ca := newAuthority(t, checkTLS, checkDNS)
+	ca.deny = "urn:ietf:params:acme:error:caa"
+	i := newIssuer(Options{CertDir: t.TempDir(), ACME: ca.client(), DNS: &fakeDNS{zone: ".example.com"}}, func(string) []string { return []string{checkDNS, checkTLS} })
+	if e, _ := explainCert(func() error { _, err := i.issue(t.Context(), "a.example.com"); return err }()); e.Code != "caa_forbids" || len(ca.checks) != 1 {
+		t.Error(e, ca.checks)
 	}
 }

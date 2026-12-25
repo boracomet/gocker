@@ -174,7 +174,7 @@ func TestOnlyPeople(t *testing.T) {
 	}
 	d.want("GET", "/rent", nil, nil, 200, "")
 	d.want("GET", "/rent/accounts/"+a+"/offers", nil, nil, 200, "")
-	d.typed, d.who = true, &core.Principal{UserID: "usr_bob", Email: "bob@example.com", Caps: []core.Cap{core.CapSettings}}
+	d.typed, d.who = true, &core.Principal{UserID: "usr_bob", Email: "bob@example.com", Caps: []core.Cap{core.CapNetwork}}
 	for _, c := range append(changes, struct{ method, path string }{"GET", "/rent"}, struct{ method, path string }{"GET", "/rent/accounts/" + a + "/offers"}) {
 		d.want(c.method, c.path, form{}, nil, 403, "forbidden")
 	}
@@ -268,6 +268,8 @@ func (n acmeNames) try(context.Context) error {
 	}
 	return nil
 }
+
+func (n acmeNames) zones(context.Context) ([]string, error) { return []string{"example.com"}, nil }
 
 func TestCompanyWithoutServers(t *testing.T) {
 	d := newDesk(t)

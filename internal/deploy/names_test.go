@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/store/storetest"
 )
 
 // fakeNamer remembers where names lead.
 type fakeNamer struct {
 	mu       sync.Mutex
 	everyone bool
+	more     []string // domains at a company without a tunnel
+	shared   []string // those of them that are for everybody
 	fail     error
 	at       map[string]string
 	open     bool
@@ -24,8 +27,14 @@ type fakeNamer struct {
 	woken    int
 }
 
-func (f *fakeNamer) Zones() []string { return []string{"example.com"} }
-func (f *fakeNamer) Everyone() bool  { return f.everyone }
+func (f *fakeNamer) Zones() []string { return append([]string{"example.com"}, f.more...) }
+func (f *fakeNamer) Everyone() []string {
+	if f.everyone {
+		return append([]string{"example.com"}, f.shared...)
+	}
+	return f.shared
+}
+func (f *fakeNamer) Tunnels() []string { return []string{"example.com"} }
 func (f *fakeNamer) set(host, to string, replace bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -68,7 +77,7 @@ func TestNamesMadeHere(t *testing.T) {
 	app := w.addApp(nil, nil, nil)
 	w.live(app.ID)
 	a := "/apps/" + app.ID + "/domains"
-	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"tunnel"}`); status != 403 || code != "no_cloudflare" {
+	if status, code, _ := w.call("owner", "POST", a, `{"host":"a.example.com","via":"tunnel"}`); status != 403 || code != "no_domains" {
 		t.Errorf("without an account: %d %s", status, code)
 	}
 	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
@@ -148,12 +157,113 @@ func TestWhoMayMakeNames(t *testing.T) {
 	b := newBench(t)
 	b.o.Names = &fakeNamer{at: map[string]string{}}
 	admin, dev := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}, &core.Principal{UserID: "d"}
-	if len(b.zones(admin)) != 1 || len(b.zones(dev)) != 0 || b.mayLead(dev, core.ViaRecord) == nil || b.mayLead(dev, "") != nil {
+	if len(b.zones(admin)) != 1 || len(b.zones(dev)) != 0 || b.mayLead(dev, core.ViaRecord, "a.example.com") == nil || b.mayLead(dev, "", "a.example.com") != nil {
 		t.Error("only administrators at first")
 	}
 	b.o.Names.(*fakeNamer).everyone = true
-	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel) != nil {
+	if len(b.zones(dev)) != 1 || b.mayLead(dev, core.ViaTunnel, "a.example.com") != nil {
 		t.Error("the switch does nothing")
+	}
+}
+
+// Whoever only manages an app may use the domains, but not take a site of somebody else offline.
+func TestOnlyAdministratorsReplaceRecords(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{"www.example.com": "198.51.100.1"}, everyone: true, fail: core.Conflict("record_exists", core.T("taken", "dolu"))}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := w.addApp(nil, nil, nil)
+	dev := &core.Principal{UserID: "d"}
+	for _, via := range []string{core.ViaRecord, core.ViaTunnel} {
+		want := core.Domain{Host: "www.example.com", Via: via, HTTPS: true}
+		_, err := w.attach(bg, dev, app, want, true)
+		if e := (*core.Error)(nil); !errors.As(err, &e) || e.Code != "record_not_yours" || e.Status != 403 {
+			t.Errorf("%s: %v", via, err)
+		}
+	}
+	if got := n.all(); got != "map[www.example.com:198.51.100.1]" {
+		t.Error(got)
+	}
+	admin := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}
+	if _, err := w.attach(bg, admin, app, core.Domain{Host: "www.example.com", Via: core.ViaRecord, HTTPS: true}, true); err != nil {
+		t.Error(err)
+	}
+}
+
+// Something broke off in the middle, so a record may be there although the app did not get the name.
+func TestAFailedNameIsForgotten(t *testing.T) {
+	w := newWeb(t)
+	n := &slowNamer{fakeNamer: &fakeNamer{at: map[string]string{}, fail: core.Unavailable("company_away", core.T("away", "yok"))}}
+	n.meanwhile = func() { n.at["a.example.com"] = "203.0.113.7" } // it is there, but the answer got lost
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	app := w.addApp(nil, nil, nil)
+	if _, code, _ := w.call("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"a.example.com","via":"record"}`); code != "company_away" {
+		t.Error(code)
+	}
+	n.mu.Lock()
+	n.fail = nil
+	n.mu.Unlock()
+	w.leadDue()
+	w.until("what may be there to be removed", func() bool { return n.all() == "map[]" })
+}
+
+// Gocker can be killed between taking a name from an app and removing its record. Then the next start has to know of it.
+func TestANameIsNotedBeforeItGoes(t *testing.T) {
+	storetest.FileOnly(t)
+	w := newWeb(t)
+	w.o.Names, w.o.RecordIPs = &fakeNamer{at: map[string]string{}}, func(context.Context) []string { return []string{"203.0.113.7"} }
+	one, two := w.addApp(nil, nil, nil), w.addApp(nil, nil, nil)
+	w.ok("owner", "POST", "/apps/"+one.ID+"/domains", `{"host":"a.example.com","via":"record"}`)
+	w.ok("owner", "POST", "/apps/"+two.ID+"/domains", `{"host":"b.example.com","via":"record"}`)
+	if _, err := w.st.DB.Exec(`CREATE TRIGGER too_early BEFORE DELETE ON domains WHEN NOT EXISTS (SELECT 1 FROM names_due WHERE host=OLD.host)
+		BEGIN SELECT RAISE(ABORT, 'nobody would remember the record'); END`); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := w.st.Domains(bg, one.ID)
+	w.ok("owner", "DELETE", "/apps/"+one.ID+"/domains/"+ds[0].ID, "")
+	w.ok("owner", "DELETE", "/apps/"+two.ID, "")
+}
+
+// Every account decides for itself who may use its domains, and a name belongs to the longest domain.
+func TestDomainsOfSeveralAccounts(t *testing.T) {
+	w := newWeb(t)
+	n := &fakeNamer{at: map[string]string{}, more: []string{"example.org", "shop.example.org", "example.net"}, shared: []string{"example.org"}}
+	w.o.Names, w.o.RecordIPs = n, func(context.Context) []string { return []string{"203.0.113.7"} }
+	admin, dev := &core.Principal{UserID: "a", Caps: []core.Cap{core.CapSettings}}, &core.Principal{UserID: "d"}
+	for _, c := range []struct {
+		who       *core.Principal
+		via, host string
+		want      string
+	}{
+		{dev, core.ViaRecord, "a.example.org", ""}, {dev, core.ViaRecord, " https://A.Example.org/ ", ""}, {dev, core.ViaRecord, "*.example.org", ""},
+		{dev, core.ViaRecord, "a.shop.example.org", "domain_not_shared"}, {dev, core.ViaRecord, "a.example.com", "domain_not_shared"},
+		{dev, core.ViaRecord, "a.example.edu", "domain_not_connected"}, {dev, core.ViaRecord, "", "missing_host"},
+		{dev, core.ViaTunnel, "a.example.org", "no_tunnel"}, {admin, core.ViaTunnel, "a.example.net", "no_tunnel"},
+		{admin, core.ViaRecord, "a.shop.example.org", ""}, {admin, core.ViaTunnel, "a.example.com", ""},
+	} {
+		code := ""
+		if e := (*core.Error)(nil); errors.As(w.mayLead(c.who, c.via, c.host), &e) {
+			code = e.Code
+		}
+		if code != c.want {
+			t.Errorf("%s %s %s: %q, want %q", c.who.UserID, c.via, c.host, code, c.want)
+		}
+	}
+	app := w.addApp(nil, nil, nil)
+	w.live(app.ID)
+	out := w.ok("owner", "GET", "/apps/"+app.ID+"/domains", "")
+	if got := fmt.Sprint(out["zones"], out["tunnels"], out["recordIps"]); got != "[example.com example.org shop.example.org example.net] [example.com] [203.0.113.7]" {
+		t.Error(got)
+	}
+	w.ok("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"a.example.org","via":"record"}`)
+	if n.all() != "map[a.example.org:203.0.113.7]" {
+		t.Error(n.all())
+	}
+	if _, code, _ := w.call("owner", "PUT", "/address", `{"host":"example.org","via":"tunnel"}`); code != "no_tunnel" {
+		t.Error(code)
+	}
+	w.ok("owner", "PUT", "/address", `{"host":"apps.example.org","via":"record"}`)
+	if got := fmt.Sprint(w.ok("owner", "GET", "/address", "")["tunnels"]); got != "[example.com]" {
+		t.Error(got)
 	}
 }
 
@@ -375,7 +485,7 @@ func TestOwnRecordNeedsNobody(t *testing.T) {
 		return b.checkDNSOf(bg, core.App{}, core.Domain{Host: "a.example.com", Via: via}).Message.EN
 	}
 	for _, found = range [][]string{nil, {"198.51.100.1"}, {"203.0.113.7", "198.51.100.1"}} {
-		if own, other := look(core.ViaRecord), look(""); !strings.Contains(own, "has created the record") || !strings.Contains(other, "domain provider") {
+		if own, other := look(core.ViaRecord), look(""); !strings.Contains(own, "has created the DNS record") || !strings.Contains(other, "domain provider") {
 			t.Errorf("%v: %q, by hand %q", found, own, other)
 		}
 	}

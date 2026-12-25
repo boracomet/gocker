@@ -41,8 +41,8 @@ var (
 		"Cloudflare does not accept this token. Copy it again, or make a new one.",
 		"Cloudflare bu anahtarı kabul etmiyor. Yeniden kopyalayın ya da yeni bir tane oluşturun."))
 	errRights = core.Conflict("token_rights", core.T(
-		"The token for Cloudflare may not do this. Make a new one with the three permissions shown under Settings → Cloudflare.",
-		"Cloudflare anahtarının buna izni yok. Ayarlar → Cloudflare bölümünde gösterilen üç izinle yeni bir tane oluşturun."))
+		"The token for Cloudflare may not do this. Make a new one with the three permissions shown under Settings → Domains.",
+		"Cloudflare anahtarının buna izni yok. Ayarlar → Alan adları bölümünde gösterilen üç izinle yeni bir tane oluşturun."))
 	errAway = core.Unavailable("cloudflare_away", core.T(
 		"Cloudflare does not answer right now. Please try again in a moment.",
 		"Cloudflare şu anda yanıt vermiyor. Lütfen birazdan tekrar deneyin."))

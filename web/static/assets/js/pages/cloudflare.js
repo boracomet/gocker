@@ -1,5 +1,5 @@
 // The connection to Cloudflare: names that lead here by themselves, the permanent tunnel and a certificate for a private panel.
-import { get, put, del } from '../api.js';
+import { put, del } from '../api.js';
 import { t, tx, around } from '../i18n.js';
 import { h, fill, btn, card, note, form, field, check, confirm, status, toast } from '../ui.js';
 import { icon } from '../icons.js';
@@ -16,8 +16,7 @@ export async function lead(send) {
   }
 }
 
-export default async function cloudflare({ signal, refresh }) {
-  const c = await get('/cloudflare', { signal });
+export default function cloudflare(c, refresh) {
   return h('div', { class: 'stack-l' }, c.problem && note('warn', tx(c.problem)), c.connected ? [domains(c), c.panel.name && can('*') && ownName(c.panel)] : connect());
 
   function tokenForm(label, cancel) {

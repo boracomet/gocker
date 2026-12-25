@@ -27,6 +27,10 @@ const (
 	checkDNS  = "dns-01"
 )
 
+// patientFor is how long a new DNS record may take when a name can be proven in another way too. It is a little more than
+// it takes Prover to find out that this machine may not ask name servers.
+const patientFor = 6 * time.Minute
+
 // issuer gets certificates from Let's Encrypt, or from another authority that speaks RFC 8555.
 type issuer struct {
 	files certFiles
@@ -86,19 +90,29 @@ func (i *issuer) issue(ctx context.Context, host string) ([]byte, error) {
 	failed := &checksFailed{}
 	for kinds := i.kinds(host); len(kinds) > 0; { // a failed check ends the order, so the next kind gets a new one
 		order, err := i.client.AuthorizeOrder(ctx, acme.DomainIDs(host))
+		could := kinds
 		if err == nil {
 			order, kinds, err = i.prove(ctx, order, host, kinds)
 		}
 		if err == nil {
 			return i.fetch(ctx, order, host)
 		}
-		failed.err = errors.Join(failed.err, err)
 		var no *acme.AuthorizationError
 		if !errors.As(err, &no) {
+			failed.err = errors.Join(failed.err, err)
 			break
 		}
 		failed.count++
-		if e := explainCheck(no); e == errCAA || e == errDNS {
+		e := explainCheck(no)
+		if tried := could[len(could)-len(kinds)-1]; tried == checkDNS && e != errCAA {
+			if len(kinds) > 0 { // that says nothing about the ports, and the owner can do more about those
+				slog.Warn("the authority did not see a DNS record, proving the name in another way", "host", host, "err", err)
+				continue
+			}
+			err = errRecord.With(err)
+		}
+		failed.err = errors.Join(failed.err, err)
+		if e == errCAA || e == errDNS {
 			break // it would end the same way with every kind
 		}
 	}
@@ -167,7 +181,12 @@ func (i *issuer) prove(ctx context.Context, order *acme.Order, host string, kind
 			}
 			kinds = kinds[1:]
 		}
-		forget, err := i.prepare(ctx, check, host)
+		pctx, cancel := ctx, context.CancelFunc(func() {})
+		if check.Type == checkDNS && len(kinds) > 0 { // there is another way, which may be quicker by now
+			pctx, cancel = context.WithTimeout(ctx, patientFor)
+		}
+		forget, err := i.prepare(pctx, check, host)
+		cancel()
 		if err != nil && check.Type == checkDNS && len(kinds) > 0 {
 			slog.Warn("no DNS record for a certificate, proving the name in another way", "host", host, "err", err)
 			return i.prove(ctx, order, host, kinds)
