@@ -207,7 +207,7 @@ func (b *gcoreBook) add(ctx context.Context, zone string, r record) error {
 			}
 		}
 		gcoreBookDrop(s, r.Type, value) // the same line, switched off
-		// Beside a CNAME nothing may stand, and Gcore refuses that only for the domain itself. The NS and SOA there may stay.
+		// Beside a CNAME nothing may stand, and Gcore documents a refusal only for the domain itself. The NS and SOA there may stay.
 		if len(s.Lines) > 0 && r.Type == "CNAME" || slices.ContainsFunc(kinds, func(k string) bool {
 			return k != r.Type && (k == "CNAME" || r.Type == "CNAME" && k != "NS" && k != "SOA")
 		}) {

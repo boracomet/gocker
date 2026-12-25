@@ -416,7 +416,7 @@ func TestGcoreNamesRefusals(t *testing.T) {
 	if got := code(b.add(t.Context(), "example.info", record{Type: "A", Name: "example.info", Value: "192.0.2.1"})); got != "company_refused" {
 		t.Error(got)
 	}
-	// Nothing may stand beside a CNAME, and only for the domain itself the company takes care of that.
+	// Nothing may stand beside a CNAME, and the documentation shows a refusal only for the domain itself.
 	for _, r := range []record{
 		{Type: "TXT", Name: "blog.example.com", Value: "x"},
 		{Type: "CNAME", Name: "www.example.com", Value: "shop.example.com"},
