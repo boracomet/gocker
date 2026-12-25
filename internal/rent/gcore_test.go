@@ -444,6 +444,10 @@ func (c *gcoreCopy) newPort(w http.ResponseWriter, r *http.Request) {
 	if in == nil || c.refused(w, "ports") {
 		return
 	}
+	if in["port_security_enabled"] != nil && in["network_id"] == nil {
+		c.no(w, 400, "validation-error", "", "A port in the region's public network refuses port_security_enabled.")
+		return
+	}
 	if r.URL.Query().Get("dry_run") == "true" {
 		c.yes(w, gcoreObject{"tasks": []string{}})
 		return
@@ -475,6 +479,10 @@ func (c *gcoreCopy) newServer(kind string) http.HandlerFunc {
 		}
 		in := c.read(w, r, must, "name password ssh_key_id tags user_data")
 		if in == nil || c.refused(w, "servers") {
+			return
+		}
+		if script, err := base64.StdEncoding.DecodeString(in["user_data"].(string)); err != nil || len(script) > 65535 {
+			c.no(w, 400, "validation-error", "", "user_data has a maximum of 65535 bytes.")
 			return
 		}
 		x := &gcoreThing{kind: kind, id: c.id("server"), name: in["name"].(string), region: int(in["region_id"].(float64)), status: "provisioning", tags: gcoreTags(in["tags"]), body: in}
@@ -551,7 +559,7 @@ func (c *gcoreCopy) list(kind string) http.HandlerFunc {
 					o["attached_to"] = gcoreObject{"resource_id": x.on, "resource_type": "instance", "trunk": nil}
 				}
 			default:
-				ips := []any{gcoreObject{"ip_address": "2a03:90c0::5", "subnet_id": "s6"}, gcoreObject{"ip_address": "203.0.113.42", "subnet_id": "s4"}}
+				ips := []any{gcoreObject{"ip_address": "2a03:90c0::5", "subnet_id": "s6"}, gcoreObject{"ip_address": "192.168.123.20", "subnet_id": "s1"}, gcoreObject{"ip_address": "203.0.113.42", "subnet_id": "s4"}}
 				o["interfaces"] = []any{gcoreObject{"port_id": x.parts[0], "ip_assignments": ips}}
 			}
 			out = append(out, o)
@@ -894,21 +902,42 @@ func TestGcoreKeys(t *testing.T) {
 	}
 }
 
-// A disk and an address that somebody added there by hand carry no mark, and go together with the server.
+// A disk and an address that somebody attached there by hand carry no mark. They may hold what nobody wants to lose, so
+// they stay in the account.
 func TestGcoreAddedByHand(t *testing.T) {
-	tr := gcoreTrial(func(c *gcoreCopy) { c.noBasic = true })
+	for _, noBasic := range []bool{false, true} {
+		tr := gcoreTrial(func(c *gcoreCopy) { c.noBasic = noBasic })
+		c, r := tr.open(t, tr.good, nil)
+		m, err := c.create(t.Context(), tr.wish(t, c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := r.(*gcoreCopy)
+		var theirs []string
+		for _, kind := range []string{"volumes", "ports"} {
+			x := &gcoreThing{kind: kind, id: g.id(kind), status: "in-use", region: 76, on: g.server().id}
+			g.things, theirs = append(g.things, x), append(theirs, kind+" "+x.id)
+		}
+		if err := c.remove(t.Context(), m.ID); err != nil || !slices.Equal(r.costs(), theirs) {
+			t.Errorf("%v, left %v, want %v", err, r.costs(), theirs)
+		}
+	}
+}
+
+// A script that is too long is refused by the company, and nothing stays behind.
+func TestGcoreLongScript(t *testing.T) {
+	tr := gcoreTrial(nil)
 	c, r := tr.open(t, tr.good, nil)
-	m, err := c.create(t.Context(), tr.wish(t, c))
-	if err != nil {
-		t.Fatal(err)
+	w := tr.wish(t, c)
+	w.Script = "#!/bin/sh\n" + strings.Repeat("# ü\n", 20000)
+	if m, err := c.create(t.Context(), w); gcoreCode(err) != "company_refused" || len(r.costs()) > 0 {
+		t.Errorf("%+v %v, left %v", m, err, r.costs())
 	}
-	g := r.(*gcoreCopy)
-	for _, kind := range []string{"volumes", "ports"} {
-		g.things = append(g.things, &gcoreThing{kind: kind, id: g.id(kind), status: "in-use", region: 76, on: g.server().id})
+	w.Script = w.Script[:65535]
+	if _, err := c.create(t.Context(), w); err != nil {
+		t.Error(err)
 	}
-	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
-		t.Errorf("%v, left %v", err, r.costs())
-	}
+	r.got(t, w)
 }
 
 // A disk that lost both its server and its address is found all the same.

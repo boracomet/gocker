@@ -26,15 +26,15 @@ var gcoreKind = &kind{
 		{ID: "token", Label: core.T("API token", "API anahtarı (API token)"), Secret: true,
 			Help: core.T("Gcore shows it once, when it is made.", "Gcore bunu yalnızca oluşturulurken bir kez gösterir.")},
 		{ID: "project", Label: core.T("Project ID", "Proje kimliği (Project ID)"), Example: "123456",
-			Help: core.T("A number. The servers are opened in this project. The list of projects in Gcore Cloud shows it beside the name.", "Bir sayıdır. Sunucular bu projede açılır. Gcore Cloud'daki proje listesinde adın yanında görünür.")},
+			Help: core.T("A number. The servers are opened in this project. The list of projects in Gcore Cloud shows it beside the name.", "Bir sayıdır. Sunucular bu projede açılır. Gcore Cloud'daki proje listesinde proje adının yanında görünür.")},
 	},
 	Steps: []core.Text{
 		core.T("Sign in to the Gcore Customer Portal. If you have not used Gcore Cloud yet, open “Cloud” in the menu and activate it.", "Gcore Customer Portal'da oturum açın. Gcore Cloud'u henüz kullanmadıysanız menüden “Cloud” bölümünü açıp etkinleştirin."),
-		core.T("Click your picture at the top right, then “Profile”, then “API tokens”, then “Create token”. Give it a name.", "Sağ üstteki resminize, ardından “Profile”, “API tokens” ve “Create token” düğmelerine tıklayın. Bir ad verin."),
+		core.T("Click your picture at the top right, then “Profile”, then “API tokens”, then “Create token”. Give it a name, and choose “Never expire” or a date on which you will make a new one.", "Sağ üstteki resminize, ardından “Profile”, “API tokens” ve “Create token” düğmelerine tıklayın. Bir ad verin; “Never expire” seçeneğini ya da yeni bir tane oluşturacağınız tarihi seçin."),
 		core.T("As the role for Cloud, choose “Project User” for your project. It may open and delete servers there, but not manage people. Give the other products as few rights as the page allows.", "Cloud için rol olarak projenizde “Project User” seçin. Bu rol orada sunucu açıp silebilir, ama kullanıcıları yönetemez. Diğer ürünlere sayfanın izin verdiği en az yetkiyi verin."),
-		core.T("Choose “Never expire”, or a date on which you will make a new one. Click “Create” and copy the token.", "“Never expire” seçeneğini ya da yeni bir tane oluşturacağınız bir tarihi seçin. “Create” düğmesine tıklayın ve anahtarı kopyalayın."),
+		core.T("Click “Create” and copy the token.", "“Create” düğmesine tıklayın ve anahtarı kopyalayın."),
 	},
-	Note: core.T("The price holds the server, its disk, its public IPv4 address and the tax Gcore adds for you. Traffic of these servers costs nothing extra. Gcore bills by the minute, and the disk and the address also cost money while the server is switched off. When you activate Gcore Cloud, it charges 4 euros in advance, which count towards your use and are not paid back.", "Fiyat; sunucuyu, diskini, genel IPv4 adresini ve Gcore'un size eklediği vergiyi içerir. Bu sunucuların trafiği için ek ücret alınmaz. Gcore dakikalık ücret alır; disk ve adres, sunucu kapalıyken de ücretlidir. Gcore Cloud'u etkinleştirdiğinizde önceden 4 euro alınır; bu tutar kullanımınızdan düşülür ve geri ödenmez."),
+	Note: core.T("The price holds the server, its disk, its public IPv4 address and the tax Gcore adds for you. Traffic of these servers costs nothing extra. Gcore bills by the minute, and the disk and the address also cost money while the server is switched off. A disk or an address that you attach there yourself stays when the server is deleted, and goes on costing money. When you activate Gcore Cloud, it charges 4 euros in advance, which count towards your use and are not paid back.", "Fiyat; sunucuyu, diskini, genel IPv4 adresini ve Gcore'un size eklediği vergiyi içerir. Bu sunucuların trafiği için ek ücret alınmaz. Gcore dakikalık ücret alır; disk ve adres, sunucu kapalıyken de ücretlidir. Orada kendiniz bağladığınız disk ya da adres, sunucu silindiğinde kalır ve ücretlendirilmeye devam eder. Gcore Cloud'u etkinleştirdiğinizde önceden 4 euro alınır; bu tutar kullanımınızdan düşülür ve geri ödenmez."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		token, project := strings.TrimSpace(k["token"]), strings.TrimSpace(k["project"])
 		if _, err := strconv.ParseUint(project, 10, 63); err != nil {
@@ -437,7 +437,8 @@ func (g *gcore) parts(ctx context.Context, sort string, w wish) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	port, err := g.make(ctx, g.path("ports"), "ports", map[string]any{"region_id": region, "port_security_enabled": true, "security_group_ids": []string{group}, "tags": tags})
+	// A port without a network gets a public address. There they refuse a word about its security, and filter as always.
+	port, err := g.make(ctx, g.path("ports"), "ports", map[string]any{"region_id": region, "security_group_ids": []string{group}, "tags": tags})
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +545,7 @@ func (v gcoreServer) machine() machine {
 	m := machine{ID: strconv.Itoa(v.Region) + "/" + v.Tags[gcoreTag], Running: v.Status == "active"}
 	for _, i := range v.Interfaces {
 		for _, a := range i.IPs {
-			if ip, err := netip.ParseAddr(a.IP); err == nil && ip.Is4() && m.Address == "" {
+			if ip, err := netip.ParseAddr(a.IP); err == nil && ip.Is4() && !ip.IsPrivate() && m.Address == "" {
 				m.Address = a.IP
 			}
 		}
@@ -672,8 +673,9 @@ func (g *gcore) look(ctx context.Context, id string) (machine, error) {
 	return all[0].machine(), nil
 }
 
-// remove deletes the server together with its disks and addresses, then what of them is still there, and at last the
-// rules for the ports and the key, which cost nothing.
+// remove deletes the server, then the disk and the address that carry its mark, and at last the rules for the ports and
+// the key, which cost nothing. The company could delete everything that is attached in one go, but that may be a disk
+// with which somebody has other plans. The address goes last: a list of all regions shows it, so find sees what is left.
 func (g *gcore) remove(ctx context.Context, id string) error {
 	region, mark, _ := strings.Cut(id, "/")
 	if err := until(ctx, func() (bool, error) {
@@ -685,11 +687,7 @@ func (g *gcore) remove(ctx context.Context, id string) error {
 			if v.Status == "deleting" {
 				continue
 			}
-			q := url.Values{"all_ports": {"true"}, "all_floating_ips": {"true"}}
-			if v.sort == "instances" {
-				q.Set("all_volumes", "true")
-			}
-			if err := g.drop(ctx, g.path(v.sort+"/"+v.ID), q); err != nil {
+			if err := g.drop(ctx, g.path(v.sort+"/"+v.ID)); err != nil {
 				return false, err
 			}
 		}
@@ -704,12 +702,12 @@ func (g *gcore) remove(ctx context.Context, id string) error {
 		if err != nil {
 			return false, err
 		}
-		left := append(ports, disks...)
+		left := append(disks, ports...)
 		for _, l := range left {
 			if l.path == "" {
 				continue
 			}
-			if err := g.drop(ctx, l.path, nil); err != nil {
+			if err := g.drop(ctx, l.path); err != nil {
 				return false, err
 			}
 		}
@@ -726,7 +724,7 @@ func (g *gcore) remove(ctx context.Context, id string) error {
 			if x.Name != mark {
 				continue
 			}
-			if err := g.drop(ctx, path+"/"+x.ID, nil); err != nil {
+			if err := g.drop(ctx, path+"/"+x.ID); err != nil {
 				return err
 			}
 		}
@@ -736,9 +734,9 @@ func (g *gcore) remove(ctx context.Context, id string) error {
 
 // drop deletes one thing and waits until that is done. It forgives that the thing is gone, busy or in use: remove looks
 // again at everything that costs money.
-func (g *gcore) drop(ctx context.Context, path string, q url.Values) error {
+func (g *gcore) drop(ctx context.Context, path string) error {
 	var t struct{ Tasks []string }
-	err := g.do(ctx, "DELETE", path, q, nil, &t)
+	err := g.do(ctx, "DELETE", path, nil, nil, &t)
 	if no := refused(err); no.Status == http.StatusNotFound || no.Status == http.StatusConflict || no.Code == "resource-in-use" {
 		return nil
 	}
