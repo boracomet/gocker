@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -374,7 +375,7 @@ func (g *googleBook) change(ctx context.Context, zone string, r record, put bool
 	return until(ctx, func() (bool, error) {
 		err := g.once(ctx, at, r, put)
 		no := refused(err)
-		if no.Status != http.StatusPreconditionFailed && !slices.Contains([]string{"preconditionFailed", "alreadyExists", "notFound"}, no.Code) {
+		if no.Status != http.StatusPreconditionFailed && !slices.Contains([]string{"preconditionFailed", "conditionNotMet", "alreadyExists", "notFound"}, no.Code) {
 			return true, err
 		}
 		if tries++; tries == 5 {
@@ -436,28 +437,28 @@ func (g *googleBook) once(ctx context.Context, at string, r record, put bool) er
 	return g.wire.do(ctx, "POST", at+"/changes", nil, change, nil)
 }
 
-// googleBookRaw writes a value as it stands in a zone. One piece of a text holds at most 255 bytes.
+// googleBookRaw writes a value as it stands in a zone. One piece of a text holds at most 255 bytes,
+// and a byte that is no ASCII letter is three digits after a backslash (RFC 1035, 5.1).
 func googleBookRaw(kind, v string) string {
 	switch kind {
 	case "CNAME":
 		return strings.TrimSuffix(v, ".") + "."
 	case "TXT":
 		var b strings.Builder
-		b.WriteByte('"')
-		size := 0
-		for _, c := range v {
-			n := len(string(c))
-			if size+n > 255 {
+		for i := range len(v) {
+			if i > 0 && i%255 == 0 {
 				b.WriteString(`" "`)
-				size = 0
 			}
-			if c == '"' || c == '\\' {
-				b.WriteByte('\\')
+			switch c := v[i]; {
+			case c == '"' || c == '\\':
+				b.WriteString(`\` + string(c))
+			case c < ' ' || c > '~':
+				fmt.Fprintf(&b, `\%03d`, c)
+			default:
+				b.WriteByte(c)
 			}
-			b.WriteRune(c)
-			size += n
 		}
-		return b.String() + `"`
+		return `"` + b.String() + `"`
 	}
 	return v
 }

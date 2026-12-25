@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,6 +56,7 @@ type googleNamesZone struct {
 	Visibility string `json:"visibility"`
 	sets       []googleNamesSet
 	fixed      bool // this key may only read it
+	stale      int  // the status when a set is not as somebody thought: Google documents the reason, not the number
 }
 
 // googleNamesCopy answers like dns.googleapis.com, with one domain and two sets on a page.
@@ -74,8 +76,9 @@ func googleNamesNew() *googleNamesCopy {
 	}
 	return &googleNamesCopy{zs: []*googleNamesZone{
 		{Name: "inside", DNSName: "example.com.", Visibility: "private", sets: []googleNamesSet{set("www.example.com.", "A", 60, "10.0.0.9")}},
-		{Name: "main-zone", DNSName: "example.com.", Visibility: "public", sets: []googleNamesSet{
-			set("example.com.", "MX", 3600, "10 mail.example.com."), set("example.com.", "TXT", 3600, `"v=spf1 mx -all"`), set("www.example.com.", "A", 7200, "203.0.113.9")}},
+		{Name: "main-zone", DNSName: "example.com.", Visibility: "public", stale: 412, sets: []googleNamesSet{
+			set("example.com.", "MX", 3600, "10 mail.example.com."), set("example.com.", "TXT", 3600, `"v=spf1 mx -all"`), set("www.example.com.", "A", 7200, "203.0.113.9"),
+			set("example.com.", "NS", 21600, "ns-cloud-a1.googledomains.com."), set("example.com.", "SOA", 21600, "ns-cloud-a1.googledomains.com. cloud-dns-hostmaster.google.com. 1 21600 3600 259200 300")}},
 		{Name: "org", DNSName: "example.org.", Visibility: "public"},
 	}}
 }
@@ -95,7 +98,7 @@ func (g *googleNamesCopy) lines(zone string) (out []string) {
 	for _, z := range g.zs {
 		for _, s := range z.sets {
 			for _, v := range s.Rrdatas {
-				if z.Visibility == "public" && z.DNSName == zone+"." {
+				if z.Visibility == "public" && z.DNSName == zone+"." && s.Type != "NS" && s.Type != "SOA" { // every domain has these two
 					if s.Type != "A" && s.Type != "AAAA" {
 						v = strings.TrimSuffix(unquoted(v), ".")
 					}
@@ -216,6 +219,8 @@ func (g *googleNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var googleNamesByte = regexp.MustCompile(`\\\d{3}|\\.`)
+
 // change does all of it or nothing.
 func (z *googleNamesZone) change(add, drop []googleNamesSet) (int, string) {
 	sets := slices.Clone(z.sets)
@@ -224,8 +229,8 @@ func (z *googleNamesZone) change(add, drop []googleNamesSet) (int, string) {
 		if i < 0 {
 			return 404, "notFound"
 		}
-		if s := sets[i]; s.TTL != d.TTL || !slices.Equal(s.Rrdatas, d.Rrdatas) || string(s.Policy) != string(d.Policy) {
-			return 412, "conditionNotMet"
+		if s := sets[i]; s.TTL != d.TTL || !slices.Equal(s.Rrdatas, d.Rrdatas) || !slices.Equal(s.Signatures, d.Signatures) || string(s.Policy) != string(d.Policy) {
+			return z.stale, "conditionNotMet"
 		}
 		sets = slices.Delete(sets, i, i+1)
 	}
@@ -238,7 +243,7 @@ func (z *googleNamesZone) change(add, drop []googleNamesSet) (int, string) {
 				return 400, "invalidValue"
 			}
 			for _, piece := range strings.Split(v, `" "`) {
-				if a.Type == "TXT" && len(strings.ReplaceAll(strings.Trim(piece, `"`), `\`, "")) > 255 {
+				if a.Type == "TXT" && len(googleNamesByte.ReplaceAllString(strings.Trim(piece, `"`), "x")) > 255 {
 					return 400, "invalidValue"
 				}
 			}
@@ -370,6 +375,13 @@ func TestGoogleNamesTwoWriters(t *testing.T) {
 	}
 	check("theirs", "more")
 	put(`"ours"`)
+	z.stale = 400
+	once(`"ours"`, `"theirs"`)
+	if err := b.drop(t.Context(), "example.com", ours); err != nil {
+		t.Fatal(err)
+	}
+	check("theirs")
+	put(`"ours"`)
 	once() // the set we want to delete is gone
 	if err := b.drop(t.Context(), "example.com", ours); err != nil {
 		t.Fatal(err)
@@ -389,7 +401,7 @@ func TestGoogleNamesDomains(t *testing.T) {
 		t.Errorf("%v %v", all, err)
 	}
 	r := record{Type: "A", Name: "shop.example.com", Value: "198.51.100.7", TTL: 60}
-	if err := b.add(ctx, "shop.example.com", r); err != nil || len(g.zone("shop").sets) != 1 || len(g.zone("main-zone").sets) != 3 {
+	if err := b.add(ctx, "shop.example.com", r); err != nil || len(g.zone("shop").sets) != 1 || len(g.zone("main-zone").sets) != 5 {
 		t.Errorf("%v %+v", err, g.zone("shop"))
 	}
 	googleNamesWant(t, b.add(ctx, "example.net", record{Type: "A", Name: "a.example.net", Value: "198.51.100.7", TTL: 60}), "key_rights")
@@ -407,5 +419,25 @@ func TestGoogleNamesDomains(t *testing.T) {
 	for _, k := range []string{"", "{}", `{"type":"service_account","project_id":"a/b","client_email":"x","private_key":"y"}`, `{"type":"service_account","project_id":"ab","client_email":"x","private_key":"y"}`} {
 		_, err := googleNames(key{"key": k}, googleNamesBase, client())
 		googleNamesWant(t, err, "bad_key")
+	}
+}
+
+// A text is bytes, and not every text is UTF-8. What was read can be deleted, and nothing but ASCII goes into a zone.
+func TestGoogleNamesTextOfBytes(t *testing.T) {
+	g, b := googleNamesOpen(t)
+	z := g.zone("main-zone")
+	z.sets = append(z.sets, googleNamesSet{Name: "key.example.com.", Type: "TXT", TTL: 60, Rrdatas: []string{`"\255\001"`, `"theirs"`}})
+	got, err := b.records(t.Context(), "example.com", "key.example.com")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := b.drop(t.Context(), "example.com", got[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(t.Context(), "example.com", record{Type: "TXT", Name: "key.example.com", Value: `é"\`}); err != nil {
+		t.Fatal(err)
+	}
+	if v := z.sets[len(z.sets)-1].Rrdatas; !slices.Equal(v, []string{`"theirs"`, `"\195\169\"\\"`}) {
+		t.Errorf("there stands %q", v)
 	}
 }
