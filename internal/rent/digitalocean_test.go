@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 // oceanCopy answers as https://docs.digitalocean.com/reference/api/reference/ and the OpenAPI description behind it
 // (github.com/digitalocean/openapi) say.
 type oceanCopy struct {
+	mu       sync.Mutex // a question whose answer got lost may still be at work when the next one comes
 	mux      *http.ServeMux
 	scopes   []string // of the token "good"
 	droplets map[int]*oceanDroplet
@@ -193,6 +195,8 @@ func (o *oceanCopy) on(path, scopes string, do http.HandlerFunc) {
 }
 
 func (o *oceanCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	o.paths = append(o.paths, r.Method+" "+r.URL.Path)
 	if _, pattern := o.mux.Handler(r); pattern == "" {
 		oceanMissing(w)
@@ -283,6 +287,8 @@ func (o *oceanCopy) got(t *testing.T, w wish) {
 }
 
 func (o *oceanCopy) costs() (out []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	for id := range o.droplets {
 		out = append(out, fmt.Sprint("droplet ", id))
 	}

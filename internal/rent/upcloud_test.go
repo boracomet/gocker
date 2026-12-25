@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -21,6 +22,7 @@ const upcloudToken = "ucat_01DQE3AJDEBFEKECFM558TGH2F"
 
 // upcloudCopy answers as https://developers.upcloud.com/1.3/ and the OpenAPI description there say.
 type upcloudCopy struct {
+	mu       sync.Mutex // a question whose answer got lost may still be at work when the next one comes
 	t        *testing.T
 	servers  []*upcloudServer
 	disks    []*upcloudDisk
@@ -50,6 +52,8 @@ func (c *upcloudCopy) orders(r *http.Request) bool {
 }
 
 func (c *upcloudCopy) costs() (out []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for _, s := range c.servers {
 		out = append(out, "server "+s.uuid)
 	}
@@ -109,6 +113,8 @@ const upcloudPrices = `"zone":[
  {"name":"uk-lon1","server_plan_PREMIUM-2xCPU-4GB":{"amount":1,"price":5}}]`
 
 func (c *upcloudCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.log = append(c.log, r.Method+" "+r.URL.RequestURI())
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 	if r.Header.Get("Authorization") != "Bearer "+upcloudToken {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -17,6 +18,7 @@ import (
 
 // namecomCopy answers as https://docs.name.com/api/v1/reference/dns and .../domains/list-domains say.
 type namecomCopy struct {
+	mu      sync.Mutex // a question whose answer got lost may still be at work when the next one comes
 	t       *testing.T
 	shut    int // the status for a wrong key: the documentation names both 401 and 403
 	domains []namecomCopyDomain
@@ -74,6 +76,8 @@ func (c *namecomCopy) lines(zone string) (out []string) {
 }
 
 func (c *namecomCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	say := func(status int, v any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
