@@ -106,8 +106,11 @@ func (l linodeAPI) check(ctx context.Context) error {
 		may.next = http.DefaultTransport
 	}
 	c.Transport, w.http = may, &c
-	if err := w.do(ctx, "GET", "/linode/instances", url.Values{"page_size": {"25"}}, nil, nil); err != nil {
-		return err
+	// The other two as well: a user with less rights than the token could open a server here, but never delete it whole.
+	for _, path := range []string{"/linode/instances", "/volumes", "/networking/reserved/ips"} {
+		if err := w.do(ctx, "GET", path, url.Values{"page_size": {"25"}}, nil, nil); err != nil {
+			return err
+		}
 	}
 	for _, need := range []string{"linodes:read_write", "volumes:read_write", "ips:read_write"} {
 		// "*" stands for everything, and without a list we do not know.
@@ -151,12 +154,12 @@ func (l linodeAPI) offers(ctx context.Context) (o Offers, err error) {
 	if err != nil {
 		return o, err
 	}
-	open := map[string]bool{}
+	known := map[string]bool{}
 	for _, r := range regions {
 		// Without the metadata service the script would never arrive.
 		if r.Status == "ok" && r.Site == "core" && slices.Contains(r.Capabilities, "Linodes") && slices.Contains(r.Capabilities, "Metadata") {
 			country := strings.ToUpper(r.Country)
-			open[r.ID] = true
+			known[r.ID] = true
 			o.Places = append(o.Places, Place{ID: r.ID, Name: strings.TrimSuffix(r.Label, ", "+country), Country: country})
 		}
 	}
@@ -166,7 +169,7 @@ func (l linodeAPI) offers(ctx context.Context) (o Offers, err error) {
 	}
 	places := map[string][]string{} // by size
 	for _, f := range free {
-		if f.Available && open[f.Region] {
+		if f.Available && known[f.Region] {
 			places[f.Plan] = append(places[f.Plan], f.Region)
 		}
 	}
@@ -199,11 +202,13 @@ func (l linodeAPI) offers(ctx context.Context) (o Offers, err error) {
 		}
 		o.Sizes = append(o.Sizes, s)
 	}
+	public := *l.wire
+	public.sign = nil // with a key, this list takes a right the key does not have. Without one it holds the public images
 	images, err := linodeList[struct {
 		ID, Vendor, Status string
 		Deprecated         bool
 		Capabilities       []string
-	}](ctx, l, "/images")
+	}](ctx, linodeAPI{&public}, "/images")
 	if err != nil {
 		return o, err
 	}
@@ -320,18 +325,13 @@ type linodeThing struct {
 	Server  int64 `json:"linode_id"` // 0 = none
 }
 
-func (t linodeThing) path(what string) string {
-	if t.Address != "" {
-		return what + "/" + url.PathEscape(t.Address)
-	}
-	return what + "/" + strconv.FormatInt(t.ID, 10)
-}
+func (t linodeThing) of(id string) bool { return strconv.FormatInt(t.Server, 10) == id }
 
-var linodeThings = []string{"/volumes", "/networking/reserved/ips"}
+func (t linodeThing) volume() string { return "/volumes/" + strconv.FormatInt(t.ID, 10) }
 
-// remove deletes the server first. Its disks, backups and its usual address go with it, but the company only detaches
-// what is in linodeThings, and then nobody could tell any more whose it was. So that gets a tag before, and a second
-// try finds it after an interruption.
+// remove deletes the server first. Its disks, backups and usual addresses go with it, but its volumes are only
+// detached, and then nobody could tell any more whose they were. So they get a tag before, and a second try finds them
+// after an interruption.
 func (l linodeAPI) remove(ctx context.Context, id string) error {
 	tag := "gocker-server-" + id
 	_, err := l.look(ctx, id)
@@ -341,32 +341,38 @@ func (l linodeAPI) remove(ctx context.Context, id string) error {
 	if err != nil && err != errGone {
 		return err
 	}
-	for _, what := range linodeThings {
-		if err := until(ctx, func() (bool, error) { return l.sweep(ctx, what, id, tag) }); err != nil {
-			return err
-		}
-	}
-	return nil
+	return until(ctx, func() (bool, error) { return l.sweep(ctx, id, tag) })
 }
 
 func (l linodeAPI) removeServer(ctx context.Context, id, tag string) error {
-	for _, what := range linodeThings {
-		all, err := linodeList[linodeThing](ctx, l, what)
-		if err != nil {
+	volumes, err := linodeList[linodeThing](ctx, l, "/volumes")
+	if err != nil {
+		return err
+	}
+	for _, v := range volumes {
+		had := slices.Contains(v.Tags, tag)
+		if v.of(id) == had {
+			continue
+		}
+		tags := append(v.Tags, tag)
+		if had { // somebody took it off the server to keep it, after a try that did not work
+			tags = slices.DeleteFunc(v.Tags, func(x string) bool { return x == tag })
+		}
+		if err := l.settle(ctx, "PUT", v.volume(), map[string]any{"tags": tags}); err != nil {
 			return err
 		}
-		for _, t := range all {
-			mine, had := strconv.FormatInt(t.Server, 10) == id, slices.Contains(t.Tags, tag)
-			if mine == had {
-				continue
-			}
-			tags := append(t.Tags, tag)
-			if had { // somebody took it off the server to keep it, after a try that did not work
-				tags = slices.DeleteFunc(t.Tags, func(x string) bool { return x == tag })
-			}
-			if err := l.settle(ctx, "PUT", t.path(what), map[string]any{"tags": tags}); err != nil {
-				return err
-			}
+	}
+	addresses, err := linodeList[linodeThing](ctx, l, "/networking/reserved/ips")
+	if err != nil {
+		return err
+	}
+	for _, a := range addresses {
+		if !a.of(id) {
+			continue
+		}
+		// It stays on the server as a usual address, which goes with it.
+		if err := l.settle(ctx, "DELETE", "/networking/reserved/ips/"+url.PathEscape(a.Address), nil); err != nil {
+			return err
 		}
 	}
 	if err := l.settle(ctx, "DELETE", "/linode/instances/"+url.PathEscape(id), nil); err != nil {
@@ -375,25 +381,23 @@ func (l linodeAPI) removeServer(ctx context.Context, id, tag string) error {
 	return until(ctx, func() (bool, error) { _, err := l.look(ctx, id); return false, err })
 }
 
-// sweep deletes what carries the tag of a server that is gone, and tells whether nothing of it is left. What was
-// attached to another server in the meantime belongs there now.
-func (l linodeAPI) sweep(ctx context.Context, what, id, tag string) (bool, error) {
-	all, err := linodeList[linodeThing](ctx, l, what)
+// sweep deletes the volumes with the tag of a server that is gone, and tells whether none is left. What was attached to
+// another server in the meantime belongs there now.
+func (l linodeAPI) sweep(ctx context.Context, id, tag string) (bool, error) {
+	volumes, err := linodeList[linodeThing](ctx, l, "/volumes")
 	if err != nil {
 		return false, err
 	}
 	done := true
-	for _, t := range all {
-		if !slices.Contains(t.Tags, tag) {
-			continue
-		}
-		switch strconv.FormatInt(t.Server, 10) {
-		case "0":
-			if err := l.settle(ctx, "DELETE", t.path(what), nil); err != nil {
+	for _, v := range volumes {
+		switch {
+		case !slices.Contains(v.Tags, tag):
+		case v.of(id):
+			done = false // not detached yet
+		case v.Server == 0:
+			if err := l.settle(ctx, "DELETE", v.volume(), nil); err != nil {
 				return false, err
 			}
-		case id:
-			done = false
 		}
 	}
 	return done, nil

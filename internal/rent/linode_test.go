@@ -24,20 +24,20 @@ const (
 // linodeCopy answers as https://techdocs.akamai.com/linode-api/reference describes it. Regions, types, availability and
 // images are cut out of what https://api.linode.com/v4 itself answers without a key.
 type linodeCopy struct {
-	t       *testing.T
-	mu      sync.Mutex
-	next    int
-	setting string // interfaces_for_new_linodes of the account
-	backups bool   // backups_enabled of the account
-	servers []map[string]any
-	sent    []map[string]any // what was sent to make each server
-	volumes []map[string]any
-	ips     []map[string]any
-	soldOut map[string]bool // "region size"
-	refuse  map[string]string
-	posts   int
-	busy    int // so many times the server cannot be deleted yet
-	page    int // the most entries of a page, less than the real one so that there are several
+	t          *testing.T
+	mu         sync.Mutex
+	next       int
+	setting    string // interfaces_for_new_linodes of the account
+	backups    bool   // backups_enabled of the account
+	servers    []map[string]any
+	sent       []map[string]any // what was sent to make each server
+	volumes    []map[string]any
+	ips        []map[string]any
+	soldOut    map[string]bool // "region size"
+	refuse     map[string]string
+	restricted bool // the user behind the key may not see reserved addresses
+	busy       int  // so many times the server cannot be deleted yet
+	page       int  // the most entries of a page, less than the real one so that there are several
 }
 
 func newLinodeCopy(t *testing.T) *linodeCopy {
@@ -169,10 +169,12 @@ func (c *linodeCopy) list(w http.ResponseWriter, r *http.Request, all []map[stri
 func (c *linodeCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r.Method+" "+r.URL.Path == "POST /linode/instances" {
-		c.posts++
-	}
+	// These are open to everybody. The list of images is too, but whoever sends a key needs the right for it.
+	open := r.Method == "GET" && (strings.HasPrefix(r.URL.Path, "/regions") || r.URL.Path == "/linode/types" || r.URL.Path == "/images")
 	scopes := map[string]string{"Bearer " + linodeGood: "linodes:read_write volumes:read_write ips:read_write", "Bearer " + linodeRead: "linodes:read_only"}[r.Header.Get("Authorization")]
+	if open && r.Header.Get("Authorization") == "" {
+		scopes = "unknown"
+	}
 	if scopes == "" {
 		w.Header().Set("X-OAuth-Scopes", "unknown")
 		c.no(w, 401, "", "Invalid Token")
@@ -180,12 +182,19 @@ func (c *linodeCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-OAuth-Scopes", scopes)
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	area := map[string]string{"volumes": "volumes", "networking": "ips"}[parts[0]]
+	area := map[string]string{"volumes": "volumes", "networking": "ips", "images": "images"}[parts[0]]
+	if scopes == "unknown" {
+		area = ""
+	}
 	if strings.HasPrefix(r.URL.Path, "/linode/instances") {
 		area = "linodes"
 	}
 	if area != "" && !strings.Contains(scopes, area+":read_write") && (r.Method != "GET" || !strings.Contains(scopes, area+":read_only")) {
 		c.no(w, 401, "", "Your OAuth token is not authorized to use this endpoint.")
+		return
+	}
+	if c.restricted && area == "ips" {
+		c.no(w, 403, "", "Forbidden")
 		return
 	}
 	if said := c.refuse[r.Method+" "+r.URL.Path]; said != "" {
@@ -350,7 +359,7 @@ func (c *linodeCopy) server(w http.ResponseWriter, r *http.Request, id string) {
 			c.servers = slices.Delete(c.servers, i, i+1)
 			for _, x := range append(slices.Clone(c.volumes), c.ips...) {
 				if fmt.Sprint(x["linode_id"]) == id {
-					x["linode_id"] = nil
+					x["linode_id"], x["assigned_entity"] = nil, nil
 				}
 			}
 		}
@@ -420,6 +429,10 @@ func TestLinodeRights(t *testing.T) {
 	wantCode(t, c.check(t.Context()), "key_rights")
 	_, err := c.create(t.Context(), ordered)
 	wantCode(t, err, "key_rights") // a 401 like that of a wrong token, only the words differ
+
+	c, r := openLinode(t)
+	r.restricted = true
+	wantCode(t, c.check(t.Context()), "key_rights")
 }
 
 func TestLinodeOffers(t *testing.T) {
@@ -583,10 +596,11 @@ func (c *linodeCopy) attach(server string) {
 	c.volumes = []map[string]any{
 		{"id": 1, "label": "others", "linode_id": nil, "tags": []string{}}, {"id": 2, "label": "elsewhere", "linode_id": 7, "tags": []string{"x"}},
 		{"id": 3, "label": "mine", "linode_id": id, "tags": []string{"videos"}}, {"id": 4, "label": "mine too", "linode_id": id, "tags": []string{}}}
-	c.ips = []map[string]any{{"address": "192.0.2.141", "reserved": true, "linode_id": id, "tags": []string{}}, {"address": "192.0.2.142", "reserved": true, "linode_id": nil, "tags": []string{}}}
+	c.ips = []map[string]any{{"address": "192.0.2.141", "reserved": true, "linode_id": id, "tags": []string{}}, {"address": "192.0.2.142", "reserved": true, "linode_id": nil, "tags": []string{}},
+		{"address": "192.0.2.143", "reserved": true, "linode_id": 0, "assigned_entity": map[string]any{"id": id, "type": "nodebalancer"}, "tags": []string{}}}
 }
 
-const linodeOthers = "volume 1 volume 2 address 192.0.2.142"
+const linodeOthers = "volume 1 volume 2 address 192.0.2.142 address 192.0.2.143"
 
 func TestLinodeRemovesWhatStays(t *testing.T) {
 	c, r := openLinode(t)
@@ -642,7 +656,7 @@ func TestLinodeKeepsWhatWasTakenOff(t *testing.T) {
 	if err := c.remove(t.Context(), m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if left := strings.Join(r.costs(), " "); left != "volume 1 volume 2 volume 3 address 192.0.2.142" {
+	if left := strings.Join(r.costs(), " "); left != "volume 1 volume 2 volume 3 address 192.0.2.142 address 192.0.2.143" {
 		t.Errorf("left: %s", left)
 	}
 	if tags := fmt.Sprint(r.volumes[2]["tags"]); tags != "[videos]" {
