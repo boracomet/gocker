@@ -118,13 +118,17 @@ async function arrival(box, token, back, swap) {
 }
 
 async function login(box, { swap, done }) {
-  fill(box, title(t('Sign in', 'Giriş yapın')), form({ label: t('Sign in', 'Giriş yap'), extra: h('a', { href: '#/forgot', onclick: (e) => { e.preventDefault(); swap('forgot'); } }, t('I forgot my password', 'Parolamı unuttum')), onsubmit: async (v) => {
+  const f = form({ label: t('Sign in', 'Giriş yap'), extra: h('a', { href: '#/forgot', onclick: (e) => { e.preventDefault(); swap('forgot'); } }, t('I forgot my password', 'Parolamı unuttum')), onsubmit: async (v) => {
     const r = await post('/auth/login', v, { quiet: true });
     if (r.twoFactor) second(box, r, done, swap); else done();
-  } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' }), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' })));
+  } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' }), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' }));
+  fill(box, title(t('Sign in', 'Giriş yapın')), f);
   box.querySelector('input').focus();
-  const { name } = await get('/auth/oidc', { quiet: true }).catch(() => ({}));
-  if (name) box.append(h('div', { class: 'gate-or' }, t('or', 'ya da')), btn(t('Continue with {0}', '{0} ile devam et', name), async () => { location.assign((await post('/auth/oidc/start', null, { quiet: true })).url); }, { icon: 'key' }));
+  const { name, only } = await get('/auth/oidc', { quiet: true }).catch(() => ({}));
+  if (!name) return;
+  const go = btn(t('Continue with {0}', '{0} ile devam et', name), async () => { location.assign((await post('/auth/oidc/start', null, { quiet: true })).url); }, { icon: 'key', kind: only ? 'primary' : '' });
+  if (!only) return box.append(h('div', { class: 'gate-or' }, t('or', 'ya da')), go);
+  fill(box, title(t('Sign in', 'Giriş yapın'), t('Here you sign in with your company account.', 'Buraya şirket hesabınızla girersiniz.')), h('div', null, go), h('details', { open: !!f.elements.email.value }, h('summary', null, t('I am an owner and use my password', 'Sahibim ve parolamı kullanacağım')), f));
 }
 
 // oidc is where people land who come back from a sign-in provider. The answer they bring works once, so it is sent once.

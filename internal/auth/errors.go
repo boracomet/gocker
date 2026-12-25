@@ -63,6 +63,7 @@ var (
 	guardCode    = guard{ip: rule{"code-ip", 20, 5 * time.Second, 15 * time.Minute, time.Hour}, account: rule{"code", 6, 30 * time.Second, 30 * time.Minute, 24 * time.Hour}}
 	guardConfirm = guard{ip: rule{"confirm-ip", 20, 5 * time.Second, 15 * time.Minute, time.Hour}, account: rule{"confirm", 6, 5 * time.Second, 5 * time.Minute, time.Hour}}
 	guardForgot  = guard{ip: rule{"forgot-ip", 5, time.Minute, 30 * time.Minute, 2 * time.Hour}, account: rule{"forgot", 3, time.Minute, 30 * time.Minute, 2 * time.Hour}}
+	guardSCIM    = guard{ip: rule{"scim", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardReset   = guard{ip: rule{"reset", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardInvite  = guard{ip: rule{"invite", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardCheck   = guard{ip: rule{"check", 300, time.Second, 10 * time.Second, time.Minute}}

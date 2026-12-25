@@ -108,8 +108,14 @@ func (s *Service) getProvider(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	scim, serr := s.scim(c.Request.Context())
+	if serr != nil {
+		httpx.Fail(c, serr)
+		return
+	}
 	httpx.OK(c, gin.H{"on": err == nil, "issuer": p.Issuer, "clientId": p.ClientID, "hasSecret": p.SecretEnc != "", "name": p.Name, "callback": callback(c.Request),
-		"domains": append([]string{}, p.Domains...), "role": p.first(), "groups": append([]groupRole{}, p.Groups...), "trusted": p.Trusted, "only": p.Only})
+		"domains": append([]string{}, p.Domains...), "role": p.first(), "groups": append([]groupRole{}, p.Groups...), "trusted": p.Trusted, "only": p.Only,
+		"scim": scim.Hash != "", "scimUrl": strings.TrimSuffix(callback(c.Request), "/auth/oidc/callback") + "/scim/v2"})
 }
 
 func (s *Service) putProvider(c *gin.Context) {
@@ -217,7 +223,7 @@ func (s *Service) storeProvider(ctx context.Context, by *core.Principal, old pro
 			}
 		}
 		if next == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, providerKey)
+			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key IN (?, ?)`, providerKey, scimKey)
 			return err
 		}
 		if next.Only && !old.Only { // whoever is in with a password that no longer counts
