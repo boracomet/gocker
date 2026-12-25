@@ -21,7 +21,7 @@ func (m *model) openSecurity(method, path string) tea.Cmd {
 		for _, s := range r.Servers { // or people would run a command on the wrong machine
 			for i, c := range r.Items {
 				if c.Group == s.ID {
-					r.Items[i].Title = core.Join(": ", core.Text{EN: s.Name, TR: s.Name}, c.Title)
+					r.Items[i].Title = core.Join(": ", core.Plain(s.Name), c.Title)
 				}
 			}
 		}
