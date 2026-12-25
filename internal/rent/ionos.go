@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 // ionos is built from https://api.ionos.com/docs/cloud/v6 (Cloud API) and https://api.ionos.com/docs/billing/v3 (prices).
@@ -195,7 +195,7 @@ func (c ionosAPI) check(ctx context.Context) error {
 	return err
 }
 
-var ionosNoWord = regexp.MustCompile(`[^a-z0-9]+`)
+var ionosNoWord = lazyre.New(`[^a-z0-9]+`)
 
 func ionosWordsOf(s string) []string {
 	return strings.Fields(strings.ReplaceAll(ionosNoWord.ReplaceAllString(strings.ToLower(s), " ")+" ", "cubes ", "cube "))
@@ -287,7 +287,7 @@ func (i ionosSystem) at(place string) bool {
 	return i.location == place || i.location == ionosMetro(place)
 }
 
-var ionosSystemName = regexp.MustCompile(`(?i)^(ubuntu|debian)[-: ](\d+(?:\.\d+)*)(?:[-_ ]|$)`)
+var ionosSystemName = lazyre.New(`(?i)^(ubuntu|debian)[-: ](\d+(?:\.\d+)*)(?:[-_ ]|$)`)
 
 // images lists what a server can start with and that runs our script, the newest first.
 func (c ionosAPI) images(ctx context.Context) ([]ionosSystem, error) {
