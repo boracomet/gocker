@@ -42,6 +42,8 @@ type fakeDeployer struct {
 	mu   sync.Mutex
 	got  []core.DeployRequest
 	fail error
+	saw  func() string // asked while a version is asked for
+	seen string
 }
 
 func (d *fakeDeployer) Deploy(ctx context.Context, r core.DeployRequest) (*core.Deployment, error) {
@@ -50,11 +52,17 @@ func (d *fakeDeployer) Deploy(ctx context.Context, r core.DeployRequest) (*core.
 	if d.fail != nil {
 		return nil, d.fail
 	}
+	if d.saw != nil {
+		d.seen = d.saw()
+	}
 	a, err := d.db.App(ctx, r.AppID)
 	if err != nil {
 		return nil, err
 	}
 	dep := &core.Deployment{ID: core.NewID("dep"), AppID: r.AppID, Status: core.DeployQueued, Trigger: r.Trigger, Branch: a.Branch, CommitSHA: r.CommitSHA, CreatedAt: 1}
+	if r.Tag != "" {
+		dep.Branch = core.TagRef + r.Tag
+	}
 	d.got = append(d.got, r)
 	return dep, d.db.CreateDeployment(ctx, dep)
 }

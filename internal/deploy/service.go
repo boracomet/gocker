@@ -19,6 +19,12 @@ import (
 	"github.com/boracomet/gocker/internal/store"
 )
 
+// Source is where the code of apps comes from that lies in a repository.
+type Source interface {
+	core.SourceFetcher
+	core.TagFinder
+}
+
 // Options is what New needs from the other modules.
 type Options struct {
 	Store     *store.Store
@@ -26,9 +32,10 @@ type Options struct {
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Bridges   core.Bridges
 	Online    func(server string) bool // whether a server answers at all; may be nil
-	Source    core.SourceFetcher
+	Source    Source
 	Code      core.CodeKeeper // code that people sent themselves
 	Changes   core.ChangeLister
+	Marks     core.CommitMarker // nil when nobody is told
 	Router    core.Router
 	Proxy     ProxyInfo
 	Bus       *events.Bus
@@ -291,6 +298,8 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.deleteVault)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
+	api.GET("/apps/:id/targets", s.listTargets)
+	api.POST("/apps/:id/promote", s.promoteApp)
 	api.POST("/apps/:id/run", s.o.Confirm, s.runOnce)
 	api.PATCH("/apps/:id/trial", s.patchTrial)
 	api.POST("/apps/:id/trial/open", s.openTrial)

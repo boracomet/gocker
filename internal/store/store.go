@@ -294,7 +294,19 @@ CREATE TABLE app_images ( -- what registries said about the images of apps. A ro
   newer_than TEXT NOT NULL, -- the version that runs something older, '' = none
   done TEXT NOT NULL, told INTEGER NOT NULL -- the digest that was dealt with, and whether people know that a newer one is there
 ) STRICT;
-UPDATE apps SET auto_deploy = 0 WHERE source IN ('image','template'); -- it had no meaning for them before`
+UPDATE apps SET auto_deploy = 0 WHERE source IN ('image','template'); -- it had no meaning for them before
+ALTER TABLE repos ADD COLUMN marks INTEGER NOT NULL DEFAULT 0; -- 1: its Git server hears how every version went
+ALTER TABLE repos ADD COLUMN marks_error TEXT NOT NULL DEFAULT ''; -- why it did not take that, core.Text as JSON
+CREATE TABLE commit_marks ( -- what a Git server has not heard yet about a commit. Only the newest word under each name counts
+  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE, sha TEXT NOT NULL, name TEXT NOT NULL,
+  state TEXT NOT NULL, note TEXT NOT NULL, url TEXT NOT NULL, at INTEGER NOT NULL,
+  turn INTEGER NOT NULL DEFAULT 1, -- higher with each newer word
+  tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, sha, name)
+) STRICT;
+ALTER TABLE apps ADD COLUMN tag_pattern TEXT NOT NULL DEFAULT ''; -- it follows new tags that look like this, '' = its branch
+ALTER TABLE apps ADD COLUMN tag_seen TEXT NOT NULL DEFAULT ''; -- the newest one we know, as commit and name; '-' = there was none, '' = nobody looked
+ALTER TABLE deployments ADD COLUMN made_for TEXT NOT NULL DEFAULT ''; -- the app that a version was built for, '' = its own`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

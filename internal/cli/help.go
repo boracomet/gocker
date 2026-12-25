@@ -136,6 +136,14 @@ func commands() []command {
 			example: "gocker rollback blog 12",
 		},
 		{
+			name: "promote", usage: core.T("promote <from app> <to app> [number] [--no-wait]", "promote <alınan uygulama> <hedef uygulama> [numara] [--no-wait]"), min: 2, max: 3, options: []option{noWait}, run: (*session).promote,
+			about: core.T("put a version live that was tried in another app, without building it again", "başka bir uygulamada denenmiş bir sürümü yeniden hazırlamadan yayına alır"),
+			more: core.T(
+				"Both apps use the same repository. Without a number it takes the version that is live in the first one. The second app keeps its variables, addresses and data.",
+				"İki uygulama da aynı depoyu kullanır. Numara yazmazsanız ilkinde yayında olan sürümü alır. İkinci uygulamanın değişkenleri, adresleri ve verileri kendisinde kalır."),
+			example: "gocker promote shop-test shop",
+		},
+		{
 			name: "start", usage: core.T("start <app>", "start <uygulama>"), min: 1, max: 1, run: (*session).start,
 			about:   core.T("start an app that was stopped", "durdurulmuş bir uygulamayı başlatır"),
 			example: "gocker start blog",

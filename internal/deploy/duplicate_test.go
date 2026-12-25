@@ -70,6 +70,19 @@ func TestCopyOfAnApp(t *testing.T) {
 	}
 }
 
+func TestCopyOfAnAppThatFollowsTags(t *testing.T) {
+	w := newWeb(t)
+	app := w.addGitApp("one")
+	app.TagPattern = "v*"
+	w.must(w.st.UpdateApp(bg, app))
+	for branch, want := range map[string]string{app.Branch: "v*", "": "v*", "next": ""} { // the page always sends the branch
+		out := w.ok("owner", "POST", "/apps/"+app.ID+"/copy", `{"name":"One test","branch":"`+branch+`"}`)
+		if got := item(out, "item", "tagPattern"); got != want {
+			t.Errorf("%q: %v, want %q", branch, got, want)
+		}
+	}
+}
+
 func TestWhoMayCopyAnApp(t *testing.T) {
 	w := newWeb(t)
 	id, envs := w.project("Shop", "Live")

@@ -68,6 +68,8 @@ type Service struct {
 	largeDir string       // keeps large files of Git LFS, "" = nowhere
 	largeUse sync.RWMutex // read: files in it are in use; write: some of them are removed
 
+	marked chan struct{} // there is something to tell a Git server
+
 	following sync.Mutex // for changes of settingFollow
 	allowing  sync.Mutex // for changes of settingMayRead
 
@@ -81,6 +83,7 @@ type Service struct {
 var (
 	_ httpx.Module       = (*Service)(nil)
 	_ core.SourceFetcher = (*Service)(nil)
+	_ core.CommitMarker  = (*Service)(nil)
 )
 
 // New builds the module. Call SetDeployer before Run.
@@ -94,6 +97,7 @@ func New(o Options) *Service {
 		states:    map[string]*repoState{},
 		starts:    map[string]appStart{},
 		tokens:    map[string]appToken{},
+		marked:    make(chan struct{}, 1),
 	}
 	if o.DataDir != "" {
 		s.inspectDir, s.uploadDir, s.largeDir = filepath.Join(o.DataDir, "inspect"), filepath.Join(o.DataDir, "uploads"), filepath.Join(o.DataDir, "lfs")

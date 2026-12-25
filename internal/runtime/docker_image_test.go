@@ -43,6 +43,14 @@ func TestReservedImageNames(t *testing.T) {
 	if _, err = d.Start(bg, s); err != nil {
 		t.Error(err)
 	}
+	// One that was tried in another app may, when the deployment says so.
+	f.images[appImage], s.MadeFor = ownImage(sharedPanel, "app_2"), "app_2"
+	if _, err = d.Start(bg, s); err != nil {
+		t.Error(err)
+	}
+	s.MadeFor = "app_3"
+	_, err = d.Start(bg, s)
+	wantCode(t, err, "artifact_missing")
 }
 
 // Somebody runs an app's image by hand. The engine copies the image's labels to that container.

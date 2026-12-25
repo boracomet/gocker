@@ -125,7 +125,7 @@ func checkCompose(a *core.App) error {
 				"Compose dosyası deponun içinde olmalı, örneğin deploy/compose.yaml."))
 		}
 	} else {
-		a.RepoID, a.Branch, a.RootDir, a.AutoDeploy, c.File = "", "", "", false, ""
+		a.RepoID, a.Branch, a.TagPattern, a.RootDir, a.AutoDeploy, c.File = "", "", "", "", false, ""
 	}
 	switch c.Service = strings.TrimSpace(c.Service); {
 	case c.Service == "":
@@ -139,11 +139,17 @@ func checkCompose(a *core.App) error {
 // checkFolder checks where in the code the app lies.
 func checkFolder(a *core.App) error {
 	if a.Source != core.SourceGit {
-		a.RepoID, a.Branch, a.AutoDeploy, a.Watch = "", "", false, ""
+		a.RepoID, a.Branch, a.TagPattern, a.AutoDeploy, a.Watch = "", "", "", false, ""
 	} else if !validBranch(a.Branch) {
 		return core.Bad("branch", "bad_branch", core.T(
 			"This is not a valid branch name. Often it is main.",
 			"Bu geçerli bir dal adı değil. Çoğu zaman main olur."))
+	}
+	a.TagPattern = strings.TrimSpace(a.TagPattern)
+	if p := strings.ReplaceAll(a.TagPattern, "*", "0"); p != "" && (!validBranch(p) || strings.Contains(a.TagPattern, "**")) {
+		return core.Bad("tagPattern", "bad_tag_pattern", core.T(
+			"Write how the tags look, with a star for the part that changes, for example v*.",
+			"Etiketlerin nasıl göründüğünü yazın; değişen kısım için yıldız koyun, örneğin v*."))
 	}
 	var ok bool
 	if a.RootDir, ok = insideRepo(a.RootDir); !ok {

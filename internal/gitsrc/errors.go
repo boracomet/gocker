@@ -23,6 +23,7 @@ const (
 	needContents
 	needWebhooks
 	needChanges
+	needStatuses
 )
 
 // apiError is the technical side of a refused GitHub request. It is logged, never shown.
@@ -92,12 +93,22 @@ var (
 )
 
 func errBranchMissing(branch string) *core.Error {
+	if tag, ok := strings.CutPrefix(branch, core.TagRef); ok {
+		return core.Conflict("tag_not_found", core.Tf(
+			"The tag “%s” is not in this repository any more. Publish the newest version instead.",
+			"“%s” etiketi artık bu depoda yok. Bunun yerine en yeni sürümü yayınlayın.", tag))
+	}
 	return core.Conflict("branch_not_found", core.Tf(
 		"The branch “%s” does not exist in this repository. Choose another branch in the app's settings.",
 		"“%s” dalı bu depoda yok. Uygulamanın ayarlarından başka bir dal seçin.", branch))
 }
 
 func errCommitGone(sha, branch string) *core.Error {
+	if tag, ok := strings.CutPrefix(branch, core.TagRef); ok {
+		return core.Conflict("commit_not_on_branch", core.Tf(
+			"The version %s does not belong to the tag “%s” any more. Publish the newest version instead.",
+			"%s sürümü artık “%s” etiketine ait değil. Bunun yerine en yeni sürümü yayınlayın.", short(sha), tag))
+	}
 	return core.Conflict("commit_not_on_branch", core.Tf(
 		"The version %s is not part of the branch “%s” any more. Publish the newest version instead.",
 		"%s sürümü artık “%s” dalında yok. Bunun yerine en yeni sürümü yayınlayın.", short(sha), branch))
@@ -115,9 +126,16 @@ func permissionText(n need, token string) core.Text {
 				"This connection may not see pull requests, because it was made before Gocker could show previews. Disconnect the account and connect GitHub again.",
 				"Bu bağlantının pull request'leri görme izni yok, çünkü Gocker önizleme gösterebilmeden önce kuruldu. Hesabın bağlantısını kesip GitHub'ı yeniden bağlayın.")
 		}
+		if n == needStatuses {
+			return errMarkRight.Message
+		}
 		return errAppNotFound.Message
 	}
 	switch n {
+	case needStatuses:
+		return core.T(
+			"The GitHub token may not mark commits. Open the token on GitHub and set Repository permissions → Commit statuses to “Read and write”.",
+			"GitHub anahtarının commit'leri işaretleme izni yok. GitHub'da anahtarı açıp Repository permissions → Commit statuses iznini “Read and write” yapın.")
 	case needChanges:
 		return core.T(
 			"The GitHub token may not see the pull requests of this repository. Open the token on GitHub and set Repository permissions → Pull requests to “Read-only”.",

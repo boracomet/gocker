@@ -64,6 +64,9 @@ func (s *Service) unpackPublic(ctx context.Context, r core.Repo, branch, sha, kn
 		sha = head
 	}
 	if sha != head && sha != known {
+		if strings.HasPrefix(branch, core.TagRef) {
+			return c, p, errCommitGone(sha, branch)
+		}
 		if ok, err := s.gh.contains(ctx, "", a.FullName, branch, sha); err != nil {
 			return c, p, err
 		} else if !ok {

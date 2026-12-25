@@ -73,6 +73,7 @@ type InstanceSpec struct {
 	App          App
 	DeploymentID string
 	Artifact     string
+	MadeFor      string // the app that Artifact was built for, "" = this one
 	Env          []EnvVar
 	Volumes      []Volume
 	Files        []ConfigFile
@@ -145,7 +146,8 @@ const OnPanel = "panel"
 type DeployRequest struct {
 	AppID     string
 	Trigger   string
-	CommitSHA string // "" = newest on the app's branch
+	CommitSHA string // "" = newest on the app's branch, or its newest tag
+	Tag       string // the tag that names this commit, "" = it is one of the branch
 	UserID    string // "" = automatic
 	Trial     bool   // run it beside the live version; while there is such a version, every new one takes its place
 	Agreed    bool   // the person may let versions of this app go live, so nobody else has to unless two are asked for
@@ -154,8 +156,38 @@ type DeployRequest struct {
 
 // SourceFetcher gets code from a connected repository.
 type SourceFetcher interface {
-	// Checkout puts one commit into dir (created if missing) without its Git history or credentials.
+	// Checkout puts one commit into dir (created if missing) without its Git history or credentials. branch may also be
+	// TagRef and the name of a tag.
 	Checkout(ctx context.Context, repoID, branch, sha, dir string, log io.Writer) (Commit, error)
+}
+
+// TagFinder knows the tags of the connected repositories.
+type TagFinder interface {
+	// NewestTag returns the newest tag that an app follows, and its commit.
+	NewestTag(ctx context.Context, app App) (tag, sha string, err error)
+}
+
+// CommitMark is what a Git server shows beside a commit, also to people without an account in the panel.
+type CommitMark struct {
+	SHA   string
+	Name  string // tells the marks of one commit apart; a rule there can wait for the one with this name
+	State string
+	Note  string
+	URL   string // where the version can be seen, "" = nowhere yet
+}
+
+// States of a CommitMark.
+const (
+	MarkPending  = "pending"
+	MarkGood     = "good"
+	MarkBad      = "bad"
+	MarkCanceled = "canceled"
+)
+
+// CommitMarker tells the Git server of a repository how a version went, when somebody wants that for it. It does not
+// wait for the server.
+type CommitMarker interface {
+	MarkCommit(ctx context.Context, repoID string, m CommitMark)
 }
 
 type codeOnly struct{}

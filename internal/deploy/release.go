@@ -190,7 +190,9 @@ func (s *Service) goOn(ctx context.Context, l *lane, d core.Deployment) (core.De
 		return d, errBusy
 	}
 	was := d
-	if d.Artifact == "" || d.ServerID != app.ServerID { // it was built on another machine
+	if d.Trigger == core.TriggerPromote {
+		d.ServerID = app.ServerID // it is copied there
+	} else if d.Artifact == "" || d.ServerID != app.ServerID { // it was built on another machine
 		d.Artifact, d.ServerID = "", app.ServerID
 		if app.Source != core.SourceGit { // only a commit stays what somebody agreed to
 			d.ApprovedBy = ""

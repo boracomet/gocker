@@ -29,12 +29,13 @@ type forge struct {
 	list  string // the newest first, one page
 	need  string // what the token must be allowed to do
 	hooks string // and for webhooks
+	marks string // and to mark commits
 }
 
 var forges = map[string]forge{
-	providerGitLab: {"GitLab", "https://gitlab.com", "/api/v4", "/projects?membership=true&archived=false&order_by=last_activity_at&per_page=100&page=%d", "read_api, read_repository", "api"},
-	providerGitea:  {"Gitea", "", "/api/v1", "/user/repos?limit=50&page=%d", "read:user, read:repository", "write:repository"},
-	providerGHE:    {"GitHub Enterprise", "", "/api/v3", "/user/repos?sort=pushed&per_page=100&page=%d", "repo", "admin:repo_hook"},
+	providerGitLab: {"GitLab", "https://gitlab.com", "/api/v4", "/projects?membership=true&archived=false&order_by=last_activity_at&per_page=100&page=%d", "read_api, read_repository", "api", "api"},
+	providerGitea:  {"Gitea", "", "/api/v1", "/user/repos?limit=50&page=%d", "read:user, read:repository", "write:repository", "write:repository"},
+	providerGHE:    {"GitHub Enterprise", "", "/api/v3", "/user/repos?sort=pushed&per_page=100&page=%d", "repo", "admin:repo_hook", "repo:status"},
 }
 
 // siteName is how people call the place a repository comes from.
@@ -193,7 +194,7 @@ func (s *Service) addHook(ctx context.Context, src source, r repoRow, target, se
 		"name": "web", "type": "gitea", "active": true, "events": []string{"push"}, "config": gin.H{"url": target, "content_type": "json", "secret": secret},
 	})
 	if src.provider == providerGitLab {
-		in = gin.H{"url": target, "token": secret, "push_events": true, "enable_ssl_verification": true}
+		in = gin.H{"url": target, "token": secret, "push_events": true, "tag_push_events": true, "enable_ssl_verification": true}
 	}
 	var out struct {
 		ID int64 `json:"id"`

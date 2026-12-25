@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"maps"
@@ -114,6 +115,14 @@ func (s *Service) Deploy(ctx context.Context, r core.DeployRequest) (*core.Deplo
 	}
 	if app.Source == core.SourceGit {
 		d.Branch, d.CommitSHA = app.Branch, r.CommitSHA
+		if r.Tag != "" {
+			d.Branch = core.TagRef + r.Tag
+		} else if r.CommitSHA != "" && !automatic(r.Trigger) { // one it had before may lie on no branch
+			err := s.st.DB.QueryRowContext(ctx, `SELECT branch FROM deployments WHERE app_id=? AND commit_sha=? AND branch LIKE 'refs/tags/%' ORDER BY number DESC LIMIT 1`, app.ID, r.CommitSHA).Scan(&d.Branch)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
 	}
 	if d.Trial, err = s.triesFirst(ctx, app, r); err != nil {
 		return nil, err
@@ -166,7 +175,7 @@ func (s *Service) Rollback(ctx context.Context, appID, deploymentID, userID stri
 	}
 	return s.enqueue(ctx, app, core.Deployment{
 		Trigger: core.TriggerRollback, CreatedBy: userID, Artifact: old.Artifact, Settings: settings,
-		Branch: old.Branch, CommitSHA: old.CommitSHA, CommitMessage: old.CommitMessage, CommitAuthor: old.CommitAuthor,
+		Branch: old.Branch, CommitSHA: old.CommitSHA, CommitMessage: old.CommitMessage, CommitAuthor: old.CommitAuthor, MadeFor: old.MadeFor,
 	})
 }
 
@@ -569,5 +578,6 @@ func (s *Service) announce(ctx context.Context, d core.Deployment) {
 		return // deleted in the meantime
 	}
 	s.tellNow(ctx, app, &d)
+	s.markCommit(ctx, app, d)
 	s.notifyDeployment(ctx, app, d)
 }

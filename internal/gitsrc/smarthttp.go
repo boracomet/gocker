@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,7 +61,8 @@ type refList struct {
 	Branches map[string]string // name → newest commit
 }
 
-// refs asks for the newest commits. want names the branches of interest; none means all of them.
+// refs asks for the newest commits. want names the branches of interest; none means all of them. A name may also be that of
+// a tag after core.TagRef, or the beginning of such names followed by a star; the answer has them under their full names.
 // This is the first step of a normal "git fetch" (gitprotocol-http), so it needs no API and no git program.
 func (g *gitHost) refs(ctx context.Context, repoURL string, want ...string) (refList, error) {
 	host, ask := "", g.askRefs
@@ -190,10 +192,25 @@ func askLsRefs(format string, want []string) []byte {
 		pkt("ref-prefix " + headsPrefix)
 	}
 	for _, w := range want {
-		pkt("ref-prefix " + headsPrefix + w)
+		pkt("ref-prefix " + strings.TrimSuffix(fullRef(w), "*"))
+	}
+	if wantsTags(want) { // the commit too, not only the note that somebody signed about it
+		pkt("peel")
 	}
 	b.WriteString("0000")
 	return b.Bytes()
+}
+
+// fullRef is how Git itself calls a branch or a tag.
+func fullRef(name string) string {
+	if strings.HasPrefix(name, core.TagRef) {
+		return name
+	}
+	return headsPrefix + name
+}
+
+func wantsTags(want []string) bool {
+	return slices.ContainsFunc(want, func(w string) bool { return strings.HasPrefix(w, core.TagRef) })
 }
 
 func (g *gitHost) lsRefs(ctx context.Context, l *refList, format string, want []string) error {
@@ -226,6 +243,11 @@ func (l *refList) readLsRefs(p *pktReader, want []string) error {
 				}
 			}
 		}
+		for a := range strings.FieldsSeq(attrs) {
+			if of, ok := strings.CutPrefix(a, "peeled:"); ok {
+				sha = of
+			}
+		}
 		if err := l.add(sha, name, want); err != nil {
 			return err
 		}
@@ -256,7 +278,7 @@ func (l *refList) readAdvertisement(p *pktReader, line []byte, kind pktKind, wan
 		if err := l.add(sha, name, want); err != nil {
 			return err
 		}
-		if len(want) > 0 && len(l.Branches) == len(want) {
+		if len(want) > 0 && len(l.Branches) == len(want) && !wantsTags(want) {
 			return nil // no need to read on
 		}
 		var err error
@@ -276,6 +298,14 @@ func (l *refList) readAdvertisement(p *pktReader, line []byte, kind pktKind, wan
 }
 
 func (l *refList) add(sha, name string, want []string) error {
+	if tag := strings.TrimSuffix(name, "^{}"); strings.HasPrefix(tag, core.TagRef) && validSHA(sha) { // older servers name the commit of a signed one in a line of its own, after it
+		for _, w := range want {
+			if some, star := strings.CutSuffix(w, "*"); w == tag || star && strings.HasPrefix(tag, some) {
+				l.Branches[tag] = sha
+			}
+		}
+		return nil
+	}
 	branch, ok := strings.CutPrefix(name, headsPrefix)
 	if !ok || !validSHA(sha) {
 		return nil

@@ -291,13 +291,23 @@ func (r *rollout) artifact(ctx context.Context) error {
 	switch {
 	case r.moving():
 		err = r.bring(ctx)
+	case r.d.Trigger == core.TriggerPromote && r.d.Artifact == "": // never something else than what was tried
+		return errTestedGone
 	case r.d.Artifact != "":
 		if r.d.Trigger == core.TriggerRollback {
 			r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
 		} else if r.s.tried(ctx, r.d.ID) {
 			r.say(core.T("This version is built already. It goes on from here.", "Bu sürüm zaten hazırlanmış. Buradan devam ediliyor."))
+		} else if r.d.Trigger == core.TriggerPromote {
+			r.say(core.T("This version was built and tried in another app. It goes live unchanged.", "Bu sürüm başka bir uygulamada hazırlandı ve denendi. Değiştirilmeden yayına giriyor."))
 		} else {
 			r.say(core.T("The waiting is over. This version is put live now.", "Bekleme bitti. Bu sürüm şimdi yayına alınıyor."))
+		}
+		if r.d.Trigger == core.TriggerPromote {
+			r.s.markCommit(ctx, r.app, r.d)
+			if err := r.fetch(ctx); err != nil {
+				return err
+			}
 		}
 		text, err := r.s.st.VersionSettings(ctx, r.d.ID)
 		if err != nil {
@@ -357,6 +367,13 @@ func (r *rollout) build(ctx context.Context) error {
 	if r.app.Source == core.SourceUpload {
 		commit, err = r.s.o.Code.Unpack(ctx, r.app.ID, dir, r.log)
 	} else {
+		if r.app.TagPattern != "" && r.d.CommitSHA == "" {
+			tag, sha, err := r.s.o.Source.NewestTag(ctx, r.app)
+			if err != nil {
+				return err
+			}
+			r.d.Branch, r.d.CommitSHA = core.TagRef+tag, sha
+		}
 		commit, err = r.s.o.Source.Checkout(ctx, r.app.RepoID, r.d.Branch, r.d.CommitSHA, dir, r.log)
 	}
 	if err != nil {
@@ -378,6 +395,7 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 	if err := r.step(ctx, core.DeployBuilding); err != nil {
 		return err
 	}
+	r.s.markCommit(ctx, r.app, r.d)
 	if r.app.Driver != core.DriverCompose { // its own file says all of that
 		text, err := appfile.Read(dir, r.app.RootDir)
 		if err != nil {
@@ -393,6 +411,7 @@ func (r *rollout) make(ctx context.Context, dir string) (err error) {
 		}
 	}
 	r.say(core.T("Building", "Hazırlanıyor"))
+	r.d.MadeFor = ""
 	env, secrets := r.buildEnv()
 	mark := ""
 	if len(secrets) > 0 {

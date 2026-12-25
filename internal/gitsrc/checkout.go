@@ -33,14 +33,22 @@ func (s *Service) Checkout(ctx context.Context, repoID, branch, sha, dir string,
 	if sha = strings.ToLower(strings.TrimSpace(sha)); sha != "" && !validSHA(sha) {
 		return core.Commit{}, core.Bad("commitSha", "commit_invalid", core.T("This is not a full commit number (40 letters and digits).", "Bu tam bir commit numarası değil (40 harf ve rakam)."))
 	}
-	say(log, core.Tf("Downloading %s, branch %s", "%s indiriliyor, dal %s", r.FullName, branch))
+	tag, tagged := strings.CutPrefix(branch, core.TagRef)
+	if tagged {
+		say(log, core.Tf("Downloading %s, tag %s", "%s indiriliyor, etiket %s", r.FullName, tag))
+	} else {
+		say(log, core.Tf("Downloading %s, branch %s", "%s indiriliyor, dal %s", r.FullName, branch))
+	}
 	// Remember what the app starts from, before the download: a push that comes while it runs is then seen as a change.
 	c, got, err := s.download(ctx, r, branch, sha, dir, fullTree, func(head string) {
+		if tagged {
+			return
+		}
 		if err := s.firstHead(context.WithoutCancel(ctx), r.ID, branch, head); err != nil {
 			logWarn("branch not recorded", r.ID, err)
 		}
 	})
-	if e := (*core.Error)(nil); errors.As(err, &e) && (e.Code == errRepoEmpty.Code || e.Code == errBranchMissing("").Code) {
+	if e := (*core.Error)(nil); !tagged && errors.As(err, &e) && (e.Code == errRepoEmpty.Code || e.Code == errBranchMissing("").Code) {
 		// Nothing there yet. Note that, so that the first commit counts as a change and is published.
 		if ferr := s.firstHead(context.WithoutCancel(ctx), r.ID, branch, noCommit); ferr != nil {
 			logWarn("branch not recorded", r.ID, ferr)
@@ -178,12 +186,20 @@ func (s *Service) resolve(ctx context.Context, r core.Repo, token, branch, sha s
 			return c, sha, err
 		}
 	}
-	newest, err := s.gh.commit(ctx, token, r.FullName, "heads/"+branch)
+	tag, tagged := strings.CutPrefix(branch, core.TagRef)
+	at := "heads/" + branch
+	if tagged {
+		at = "tags/" + tag
+	}
+	newest, err := s.gh.commit(ctx, token, r.FullName, at)
 	if st := apiStatus(err); st == 404 || st == 422 {
 		return c, "", errBranchMissing(branch).With(err)
 	}
 	if err != nil || sha == "" || sha == newest.SHA {
 		return newest, newest.SHA, err
+	}
+	if tagged { // somebody gave the name to another commit
+		return c, "", errCommitGone(sha, branch)
 	}
 	ok, err := s.gh.contains(ctx, token, r.FullName, branch, sha)
 	if err != nil {

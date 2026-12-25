@@ -211,7 +211,7 @@ func (s *Service) openPreview(ctx context.Context, from core.App, by string, c c
 	suffix := fmt.Sprintf(" #%d", c.Number)
 	a, name := &d.app, []rune(from.Name)
 	a.Name = string(name[:min(len(name), maxName-len(suffix))]) + suffix
-	a.Branch, a.AutoDeploy, a.Desired, a.CreatedBy = c.Branch, true, core.StateRunning, by
+	a.Branch, a.TagPattern, a.AutoDeploy, a.Desired, a.CreatedBy = c.Branch, "", true, core.StateRunning, by
 	a.Preview = core.Preview{Of: from.ID, Number: c.Number, Title: c.Title, URL: c.URL}
 	if err := checkApp(a); err != nil {
 		return err

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -302,14 +303,68 @@ func (s *session) statusName(status string) (name, style string) {
 	return status, ""
 }
 
-func (s *session) rollback(ctx context.Context, in input) error {
-	number := 0
-	if len(in.words) == 2 {
-		n, err := strconv.Atoi(strings.TrimPrefix(in.words[1], "#"))
-		if err != nil || n < 1 {
-			return misused("The version is a number, for example 12.", "Sürüm bir sayıdır, örneğin 12.")
+// numberAt reads the number of a version, 0 when none was given.
+func numberAt(words []string, i int) (int, error) {
+	if len(words) <= i {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(words[i], "#"))
+	if err != nil || n < 1 {
+		return 0, misused("The version is a number, for example 12.", "Sürüm bir sayıdır, örneğin 12.")
+	}
+	return n, nil
+}
+
+// promote takes a version from one app to another one.
+func (s *session) promote(ctx context.Context, in input) error {
+	number, err := numberAt(in.words, 2)
+	if err != nil {
+		return err
+	}
+	from, err := s.findApp(ctx, in.words[0])
+	if err != nil {
+		return err
+	}
+	to, err := s.findApp(ctx, in.words[1])
+	if err != nil {
+		return err
+	}
+	ds, _, err := s.history(ctx, from)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(ds, func(d deployment) bool {
+		return number == 0 && d.ID == from.CurrentID || number > 0 && d.Number == number
+	})
+	if i < 0 {
+		if number == 0 {
+			return problem("not_live", "No version of %s is live.", "%s uygulamasının yayında bir sürümü yok.", word(from.Name))
 		}
-		number = n
+		return problem("no_version", "There is no version %d. See them all: gocker versions %s", "%d numaralı bir sürüm yok. Hepsini görün: gocker versions %s", number, word(from.Slug))
+	}
+	var targets struct {
+		Items []struct {
+			ID      string   `json:"id"`
+			Differs []string `json:"differs"`
+		} `json:"items"`
+	}
+	if _, err := s.panel.get(ctx, appPath(from)+"/targets", &targets); err != nil {
+		return err
+	}
+	for _, t := range targets.Items {
+		if t.ID == to.ID && len(t.Differs) > 0 {
+			s.note(core.Tf("These variables have another value in %s: %s. What was written into this version while it was built stays as it is.",
+				"%s uygulamasında şu değişkenlerin başka bir değeri var: %s. Bu sürüm hazırlanırken içine yazılanlar olduğu gibi kalır.", to.Slug, word(strings.Join(t.Differs, ", "))))
+		}
+	}
+	s.say(core.Tf("Version %d of %s goes to %s, unchanged.", "%[2]s uygulamasının %[1]d numaralı sürümü değiştirilmeden %[3]s uygulamasına gidiyor.", ds[i].Number, from.Slug, to.Slug))
+	return s.publish(ctx, to, "/promote", map[string]string{"deploymentId": ds[i].ID}, in.has("no-wait"))
+}
+
+func (s *session) rollback(ctx context.Context, in input) error {
+	number, err := numberAt(in.words, 1)
+	if err != nil {
+		return err
 	}
 	app, err := s.findApp(ctx, in.words[0])
 	if err != nil {

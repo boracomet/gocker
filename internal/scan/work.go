@@ -51,6 +51,9 @@ func (s *Service) scanApp(ctx context.Context, id string, everything bool) {
 			return
 		}
 		sha = d.CommitSHA
+		if strings.HasPrefix(d.Branch, core.TagRef) { // its commit may lie on no branch
+			app.Branch = d.Branch
+		}
 	}
 	now, err := s.report(ctx, id)
 	if err != nil {

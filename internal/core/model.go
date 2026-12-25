@@ -50,7 +50,8 @@ type App struct {
 	Port        int    `json:"port"`       // port the app listens on; 0 = no port
 	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
 	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
-	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves, or when its image has new content
+	TagPattern  string `json:"tagPattern"` // follow new tags that look like this, such as v*, instead of the branch; "" = the branch
+	AutoDeploy  bool   `json:"autoDeploy"` // deploy when there is new code, or when its image has new content
 	Watch       Tags   `json:"watch"`      // folders and files outside RootDir that the app is built from too
 	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
@@ -264,6 +265,7 @@ const (
 	TriggerPush     = "push" // webhook
 	TriggerPoll     = "poll" // found by checking the branch
 	TriggerRollback = "rollback"
+	TriggerPromote  = "promote" // built and tried in another app
 	TriggerCreate   = "create"
 	TriggerConfig   = "config"   // settings or variables changed
 	TriggerMove     = "move"     // to another machine
@@ -284,7 +286,7 @@ type Deployment struct {
 	WaitsFor      string `json:"waitsFor"`   // of a waiting one: WaitsForApproval or WaitsForFreeze
 	ApprovedBy    string `json:"approvedBy"` // user ID of who agreed to it, "" = nobody
 	InFreeze      bool   `json:"inFreeze"`   // it may go live although no version does right now
-	Branch        string `json:"branch"`
+	Branch        string `json:"branch"`     // or TagRef and the name of a tag
 	CommitSHA     string `json:"commitSha"`
 	CommitMessage string `json:"commitMessage"`
 	CommitAuthor  string `json:"commitAuthor"`
@@ -297,7 +299,11 @@ type Deployment struct {
 	CreatedAt     int64  `json:"createdAt"`
 	StartedAt     int64  `json:"startedAt"`
 	FinishedAt    int64  `json:"finishedAt"`
+	MadeFor       string `json:"-"` // the app that Artifact was built for, "" = this one
 }
+
+// TagRef is how Git writes that a name belongs to a tag and not to a branch.
+const TagRef = "refs/tags/"
 
 // Repo is a connected Git repository.
 type Repo struct {

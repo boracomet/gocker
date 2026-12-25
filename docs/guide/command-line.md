@@ -28,6 +28,7 @@ Without an address you sign in to the panel on this machine.
 | `gocker logs blog` | Shows what an app writes, live |
 | `gocker versions blog` | Lists the versions |
 | `gocker rollback blog` | Goes back to the version before |
+| `gocker promote shop-test shop` | Puts the version you tried in one app live in another |
 | `gocker approve blog` | Lets a version go live that waits for approval |
 | `gocker run blog npm run migrate` | Runs a command once, beside the live version |
 | `gocker domain blog www.example.com` | Adds a domain; without the name it lists them |

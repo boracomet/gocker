@@ -240,7 +240,7 @@ func TestAVersionKnowsWhoItIs(t *testing.T) {
 		t.Errorf("%v", env)
 	}
 	app.Preview.Number = 7
-	if env, err := b.introduce(bg, app, d.ID, nil); err != nil || value(env, "GOCKER_REQUEST") != "7" {
-		t.Errorf("%v %v", env, err)
+	if env := introduce(app, d, nil); value(env, "GOCKER_REQUEST") != "7" {
+		t.Errorf("%v", env)
 	}
 }

@@ -22,14 +22,17 @@ type repoRow struct {
 	remoteID string // the site's number for the repository, "" when it is not known
 
 	publicKey, hostKey string // of a repository with an SSH address
+
+	marks        bool // its Git server hears how every version went
+	marksProblem core.Text
 }
 
-const repoCols = `r.id, COALESCE(r.account_id,''), r.provider, r.full_name, r.clone_url, r.default_branch, r.private, r.poll_seconds, r.webhook_on, r.last_checked_at, r.last_error, r.created_at, r.webhook_remote_id, r.webhook_secret_enc, r.webhook_url, r.remote_id, r.public_key, r.host_key, (SELECT COUNT(*) FROM apps a WHERE a.repo_id = r.id)`
+const repoCols = `r.id, COALESCE(r.account_id,''), r.provider, r.full_name, r.clone_url, r.default_branch, r.private, r.poll_seconds, r.webhook_on, r.last_checked_at, r.last_error, r.created_at, r.webhook_remote_id, r.webhook_secret_enc, r.webhook_url, r.remote_id, r.public_key, r.host_key, r.marks, r.marks_error, (SELECT COUNT(*) FROM apps a WHERE a.repo_id = r.id)`
 
 func scanRepo(row interface{ Scan(...any) error }) (r repoRow, err error) {
-	var problem string
-	err = row.Scan(&r.ID, &r.AccountID, &r.Provider, &r.FullName, &r.CloneURL, &r.DefaultBranch, &r.Private, &r.PollSeconds, &r.WebhookOn, &r.LastCheckedAt, &problem, &r.CreatedAt, &r.hookID, &r.hookEnc, &r.hookURL, &r.remoteID, &r.publicKey, &r.hostKey, &r.apps)
-	r.problem = unpackText(problem)
+	var problem, marks string
+	err = row.Scan(&r.ID, &r.AccountID, &r.Provider, &r.FullName, &r.CloneURL, &r.DefaultBranch, &r.Private, &r.PollSeconds, &r.WebhookOn, &r.LastCheckedAt, &problem, &r.CreatedAt, &r.hookID, &r.hookEnc, &r.hookURL, &r.remoteID, &r.publicKey, &r.hostKey, &r.marks, &marks, &r.apps)
+	r.problem, r.marksProblem = unpackText(problem), unpackText(marks)
 	return r, err
 }
 

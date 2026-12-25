@@ -34,7 +34,7 @@ const (
 )
 
 // pushJob is a push a Git server told us about, already verified.
-type pushJob struct{ repoID, branch, before, after string }
+type pushJob struct{ repoID, branch, tag, before, after string }
 
 var (
 	errHookBusy = core.Unavailable("busy", core.T(
@@ -206,12 +206,17 @@ func (s *Service) receivePush(repoID string, body []byte) error {
 		return nil
 	}
 	s.tellOfChanges() // a request may have come with it, or ended with the branch
-	branch, ok := strings.CutPrefix(p.Ref, headsPrefix)
-	if !ok || p.Deleted || !validSHA(p.After) || strings.Trim(p.After, "0") == "" || checkBranch(branch) != nil {
-		return nil // a tag, or a branch that was deleted
+	job := pushJob{repoID: repoID, before: p.Before, after: p.After}
+	name, ok := strings.CutPrefix(p.Ref, headsPrefix)
+	if job.branch = name; !ok {
+		name, ok = strings.CutPrefix(p.Ref, core.TagRef)
+		job.branch, job.tag = "", name
+	}
+	if !ok || p.Deleted || !validSHA(p.After) || strings.Trim(p.After, "0") == "" || checkBranch(name) != nil {
+		return nil // it was deleted, or is neither
 	}
 	select {
-	case s.jobs <- pushJob{repoID: repoID, branch: branch, before: p.Before, after: p.After}:
+	case s.jobs <- job:
 		return nil
 	default:
 		s.lookAgain(s.state(repoID), true)
@@ -251,6 +256,10 @@ func (s *Service) handlePush(ctx context.Context, j pushJob) error {
 	} else if err != nil {
 		return err
 	}
+	if j.tag != "" {
+		_, err := s.check(ctx, st, j.repoID, checkRequest{trigger: core.TriggerPush, tag: j.tag})
+		return err
+	}
 	known, err := s.heads(ctx, j.repoID)
 	if err != nil || known[j.branch] == j.after {
 		return err
@@ -261,7 +270,7 @@ func (s *Service) handlePush(ctx context.Context, j pushJob) error {
 	}
 	used := false
 	for _, a := range apps {
-		used = used || (follows(a) && branchOf(a, r.Repo) == j.branch)
+		used = used || (follows(a) && a.TagPattern == "" && branchOf(a, r.Repo) == j.branch)
 	}
 	if !used {
 		return nil

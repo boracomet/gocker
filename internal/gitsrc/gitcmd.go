@@ -95,7 +95,7 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 		return fail(err)
 	}
 	fetch := func(depth int) error {
-		return run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--depth="+strconv.Itoa(depth), "--", refs.URL, "+"+headsPrefix+branch+":"+headRef)
+		return run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--depth="+strconv.Itoa(depth), "--", refs.URL, "+"+fullRef(branch)+":"+headRef)
 	}
 	if err := fetch(1); err != nil {
 		return fail(failed(ctx, err))
@@ -115,7 +115,7 @@ func (g *gitHost) clone(ctx context.Context, repoURL, branch, sha, dir string, s
 		_, err := run.output(ctx, "merge-base", "--is-ancestor", sha, headRef)
 		if _, serr := os.Stat(filepath.Join(dir, ".git", "shallow")); err != nil && serr == nil {
 			// It may only be older than what we have: fetch the whole history before saying it is gone.
-			if err := run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--unshallow", "--", refs.URL, "+"+headsPrefix+branch+":"+headRef); err != nil {
+			if err := run.fetch(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--unshallow", "--", refs.URL, "+"+fullRef(branch)+":"+headRef); err != nil {
 				return fail(failed(ctx, err))
 			}
 			_, err = run.output(ctx, "merge-base", "--is-ancestor", sha, headRef)
