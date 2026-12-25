@@ -220,14 +220,28 @@ export default async function app({ params, signal, refresh }) {
   async function logs() {
     if (!a.currentDeploymentId) return h('div', { class: 'card' }, empty(t('Nothing to show yet', 'Henüz gösterecek bir şey yok'), t('Publish the app first.', 'Önce uygulamayı yayınlayın.')));
     const text = h('p', { class: 'muted' }, t('Exactly what your app writes, as it happens.', 'Uygulamanızın yazdıkları, anı anına.'));
-    if (!a.trial) return h('section', { class: 'stack-s' }, text, await perService(true, output));
+    if (!a.trial) return h('section', { class: 'stack-s' }, text, await perService(true, output), earlier());
     // Two versions write at the same time; the reader chooses one.
     const box = h('div');
     let stop;
     const show = (which) => { stop?.abort(); stop = new AbortController(); const s = AbortSignal.any([signal, stop.signal]); fill(box, which === 'trial' ? output('', s, '1', 'trial') : output('', s, which)); };
     show('1');
     const lives = Array.from({ length: Math.max(1, a.copiesUp) }, (_, i) => [String(i + 1), `#${a.current.number} · ` + t('live', 'yayında') + (a.copiesUp > 1 ? ' · ' + t('Copy {0}', '{0}. kopya', i + 1) : '')]);
-    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '1', options: [...lives, ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box);
+    return h('section', { class: 'stack-s' }, text, h('div', { style: 'max-width:320px' }, field('version', t('Version', 'Sürüm'), { value: '1', options: [...lives, ['trial', `#${a.trial.version.number} · ` + t('on trial', 'deneniyor')]], onchange: (e) => show(e.target.value) })), box, earlier());
+  }
+  // The live output begins with the last lines; everything before that, also of earlier versions, is found here.
+  function earlier() {
+    const log = logView(t('What was found', 'Bulunanlar')), msg = h('div', { role: 'status' }), box = h('div', { hidden: true, class: 'stack-s' }, msg, log.el);
+    const ms = (v) => v ? new Date(v).getTime() : '', when = new Intl.DateTimeFormat(document.documentElement.lang || 'en', { dateStyle: 'short', timeStyle: 'medium' });
+    const search = async (v) => {
+      const r = await get(`/apps/${id}/logs/search?` + new URLSearchParams({ q: v.q, from: ms(v.from), to: ms(v.to) }), { signal });
+      log.clear();
+      for (const l of r.items) log.add(`${l.at ? when.format(l.at) : ''}  ${l.version ? '#' + l.version : ''}  ${l.line}`);
+      fill(msg, !r.items.length && h('p', { class: 'muted' }, t('No line was found.', 'Hiçbir satır bulunamadı.')), r.more && note('info', t('These are the newest {0} lines. Choose a shorter time or more exact words to see older ones.', 'Bunlar en yeni {0} satır. Daha eskilerini görmek için daha kısa bir zaman ya da daha belirli sözcükler seçin.', r.items.length)), r.missing && note('warn', t('Not everything could be read, so lines may be missing here. Please try again in a moment.', 'Her şey okunamadı, bu yüzden burada eksik satırlar olabilir. Lütfen birazdan yeniden deneyin.')));
+      box.hidden = false; log.el.hidden = !r.items.length;
+    };
+    return h('details', null, h('summary', null, t('Search earlier output', 'Önceki çıktılarda ara')), h('div', { class: 'stack-s' }, h('p', { class: 'small muted' }, t('Also finds what earlier versions wrote. Gocker keeps the end of it, up to 5 MB on the disk for each app; the oldest goes first.', 'Önceki sürümlerin yazdıklarını da bulur. Gocker bunların sonunu saklar: her uygulama için diskte en çok 5 MB. Önce en eskisi silinir.')),
+      form({ label: t('Search', 'Ara'), onsubmit: search }, h('div', { class: 'cols' }, field('q', t('Lines with', 'Şunu içeren satırlar'), { type: 'search', spellcheck: 'false', placeholder: t('empty = all', 'boş = hepsi') }), field('from', t('From', 'Başlangıç'), { type: 'datetime-local' }), field('to', t('Until', 'Bitiş'), { type: 'datetime-local' }))), box));
   }
   function output(service, signal, copy = '1', version = '') {
     const log = logView(t('What the app prints', 'Uygulamanın yazdıkları')), msg = h('div');

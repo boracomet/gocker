@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -59,6 +60,9 @@ type lineWriter struct {
 	emit func(line string)
 	buf  []byte
 	skip bool // the rest of a line that was too long
+
+	stamped bool      // every line starts with its time, which does not belong to the text
+	at      time.Time // of the last line that had one
 }
 
 // lineRoom leaves space for a whole secret behind maxLine, so one that crosses the limit is recognised before the cut.
@@ -104,6 +108,9 @@ func (w *lineWriter) clean(s string) string {
 		}
 		return r
 	}, s)
+	if w.stamped {
+		s = w.cutStamp(s)
+	}
 	if w.mask != nil {
 		s = w.mask.Replace(s)
 	}

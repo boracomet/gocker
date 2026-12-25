@@ -450,7 +450,39 @@ func (p *Process) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 	if err != nil {
 		return nil, err
 	}
-	return in.log.reader(ctx, tailOf(o), o.Follow)
+	cut := len(stampForm)
+	if o.Stamped {
+		cut = 0
+	}
+	return in.log.reader(ctx, tailOf(o), o.Follow, cut)
+}
+
+// EarlierLogs hands on what instances of an earlier run of the panel wrote, and deletes it. The lines are stamped.
+func (p *Process) EarlierLogs(take func(id string, log io.Reader)) {
+	found, _ := filepath.Glob(filepath.Join(p.dir, "instances", earlierLog))
+	ids := map[string]bool{}
+	for _, f := range found {
+		id, _, _ := strings.Cut(filepath.Base(f), ".")
+		if _, err := p.find(id); err != nil { // else it is from this run
+			ids[id] = true
+		}
+	}
+	for id := range ids {
+		var parts []io.Reader
+		var files []*os.File
+		for _, end := range []string{".log.1", ".log"} {
+			if f, err := os.Open(filepath.Join(p.dir, "instances", id+end)); err == nil {
+				files, parts = append(files, f), append(parts, f)
+			}
+		}
+		take(id, io.MultiReader(parts...))
+		for _, f := range files {
+			f.Close()
+			if err := os.Remove(f.Name()); err != nil {
+				slog.Warn("process: could not remove an old file", "file", filepath.Base(f.Name()), "err", err)
+			}
+		}
+	}
 }
 
 func (p *Process) volumeDir(appID, name string) (string, error) {

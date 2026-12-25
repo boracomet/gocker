@@ -135,7 +135,7 @@ func TestLogFile(t *testing.T) {
 	}
 	read := func(n int) string {
 		t.Helper()
-		r, err := l.reader(context.Background(), n, false)
+		r, err := l.reader(context.Background(), n, false, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func TestLogFile(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	follow, err := l.reader(ctx, 1, true)
+	follow, err := l.reader(ctx, 1, true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,12 +194,65 @@ func TestLogFile(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("following did not end with its context")
 	}
-	other, _ := l.reader(context.Background(), 1000, true)
+	other, _ := l.reader(context.Background(), 1000, true, 0)
 	_, _ = io.CopyN(io.Discard, other, 55)
 	go func() { _, err := other.Read(buf); ended <- err }()
 	l.remove()
 	if err := <-ended; err != io.EOF {
 		t.Errorf("a removed log ended with %v", err)
+	}
+}
+
+// TestStampedLog: every line has its time in the file, and people who watch do not see it.
+func TestStampedLog(t *testing.T) {
+	l, err := newLogFile(filepath.Join(t.TempDir(), "a.log"), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	begin := time.Now().Add(-time.Second)
+	follow, err := l.reader(context.Background(), 0, true, len(stampForm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follow.Close()
+	lines := []string{"one\n", "\n", "three with more words\n", "four\n", "five\n"} // more than one file
+	for _, line := range lines {
+		if n, err := (stamper{l}).Write([]byte(line)); n != len(line) || err != nil {
+			t.Fatal(n, err)
+		}
+		got := make([]byte, len(line))
+		for i := range got { // the smallest pieces a reader can ask for
+			if _, err := io.ReadFull(follow, got[i:i+1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if string(got) != line {
+			t.Errorf("followed %q, want %q", got, line)
+		}
+	}
+	read := func(cut int) string {
+		r, err := l.reader(context.Background(), 2, false, cut)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		b, _ := io.ReadAll(r)
+		return string(b)
+	}
+	if got := read(len(stampForm)); got != "four\nfive\n" {
+		t.Errorf("%q", got)
+	}
+	n := 0
+	readStamped(strings.NewReader(read(0)), func(s stampedLine) bool {
+		n++
+		if s.at.Before(begin) || s.at.After(time.Now().Add(time.Second)) || s.text != []string{"four", "five"}[n-1] {
+			t.Errorf("%+v", s)
+		}
+		return true
+	})
+	if n != 2 {
+		t.Errorf("%d lines", n)
 	}
 }
 

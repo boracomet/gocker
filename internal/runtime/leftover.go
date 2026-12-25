@@ -33,6 +33,9 @@ func removeNote(file string) {
 	}
 }
 
+// earlierLog matches the output of instances. It stays until EarlierLogs is asked for it.
+const earlierLog = "prc_*.log*"
+
 func (p *Process) endLeftovers() error {
 	dir := filepath.Join(p.dir, "instances")
 	files, err := os.ReadDir(dir)
@@ -41,6 +44,9 @@ func (p *Process) endLeftovers() error {
 	}
 	var wg sync.WaitGroup
 	for _, f := range files {
+		if ours, _ := filepath.Match(earlierLog, f.Name()); ours {
+			continue
+		}
 		name := filepath.Join(dir, f.Name())
 		wg.Go(func() {
 			if raw, err := os.ReadFile(name); err == nil && filepath.Ext(name) == ".json" {

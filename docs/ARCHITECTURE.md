@@ -82,6 +82,12 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
 
+## What earlier versions wrote
+
+`internal/deploy/oldlogs.go`. Before an instance is removed, the end of its output is written to `<data>/logs/apps/<app>` with the time of every line: at most 10,000 lines and 2 MB of text for each instance, compressed, and 5 MB of files for each app. Nothing runs for this while an app works. Containers of a compose app are changed in place, so their output is kept before every update, and only what is newer than the last file. Apps without a container end together with Gocker; their files are taken over at the next start. A search reads what the instances still hold and then these files.
+
+Secret values are hidden before anything reaches the disk. For that the values that versions were started with are remembered, sealed, also after others took their place (the last 200 of an app).
+
 ## One app on several machines
 
 `internal/deploy/spread.go`. An app without data of its own can run on more machines than the one it belongs to (`App.AlsoOn`), with `copies` instances on each. Its own machine stays its home: versions are built and kept there, and the instance there is the one that everything else works with (terminal, trial, first command). The others hold only the version that is live.

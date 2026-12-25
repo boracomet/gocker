@@ -16,40 +16,62 @@ import (
 // fromStart is how many lines of a new version are read that it wrote before anybody looked.
 const fromStart = 10000
 
-// Follow hands on what an app writes from now on, over all its versions, until ctx ends. The values of secret settings
-// are hidden. service is "" unless the app has several containers.
+// Follow hands on what an app writes from now on, over all its versions and copies and the version on trial, until ctx
+// ends. The values of secret settings are hidden. service is "" unless the app has several containers.
 func (s *Service) Follow(ctx context.Context, appID string, emit func(service, line string)) {
 	news, stop := s.o.Bus.Subscribe(events.TopicPanel)
 	defer stop()
 	look := time.NewTicker(s.tm.logLook)
 	defer look.Stop()
-	var one sync.Mutex // the copies write too
+	var one sync.Mutex // several write at the same time
 	hand := emit
 	emit = func(service, line string) {
 		one.Lock()
 		defer one.Unlock()
 		hand(service, line)
 	}
-	var copies sync.WaitGroup
-	defer copies.Wait()
-	copies.Go(func() { s.followCopies(ctx, appID, emit) })
-	begun, last := false, ""
+	var all sync.WaitGroup
+	defer all.Wait()
+	var mu sync.Mutex
+	busy := map[string]bool{} // the instances we know, true while their output is read
+	begun, copiesBegun := false, false
 	for ctx.Err() == nil {
-		switch app, id, err := s.liveInstance(ctx, appID); {
-		case err != nil: // perhaps its machine is away; that says nothing about the app
-		case id == "":
-			begun, last = true, "" // whatever starts later is read from its beginning
-		default:
+		app, run, err := s.versionsUp(ctx, appID)
+		s.mu.Lock()
+		seen := s.lanes[appID] != nil && s.lanes[appID].seen
+		s.mu.Unlock()
+		versions, sure := len(run), err == nil // else perhaps its machine is away; that says nothing about the app
+		run = append(run, s.besides(app)...)
+		mu.Lock()
+		for id, reading := range busy {
+			if sure && !reading && !slices.ContainsFunc(run, func(c placed) bool { return c.ID == id }) {
+				delete(busy, id)
+			}
+		}
+		for i, c := range run {
+			reading, known := busy[c.ID]
+			if reading {
+				continue
+			}
+			busy[c.ID] = true
 			o := core.LogOptions{Follow: true, New: true}
-			if begun && id != last {
+			if !known && (i < versions && begun || i >= versions && copiesBegun) { // it started after we did
 				o = core.LogOptions{Follow: true, Tail: fromStart}
 			}
-			if err := s.followInstance(ctx, app, app.ServerID, id, o, emit); err != nil {
-				slog.Debug("log of an app cannot be followed", "app", appID, "err", err)
-				break
-			}
-			begun, last = true, id
+			all.Go(func() {
+				err := s.followInstance(ctx, app, c.server, c.ID, o, emit)
+				mu.Lock()
+				defer mu.Unlock()
+				if busy[c.ID] = false; err != nil {
+					slog.Debug("log of an app cannot be followed", "app", appID, "err", err)
+					if !o.New {
+						delete(busy, c.ID) // the next try reads it from its beginning too
+					}
+				}
+			})
 		}
+		mu.Unlock()
+		begun, copiesBegun = begun || sure, copiesBegun || seen
 		for wait := true; wait; {
 			select {
 			case <-ctx.Done():
@@ -64,80 +86,32 @@ func (s *Service) Follow(ctx context.Context, appID string, emit func(service, l
 	}
 }
 
-// followCopies does the same for the copies beside the instance of an app.
-func (s *Service) followCopies(ctx context.Context, appID string, emit func(service, line string)) {
-	look := time.NewTicker(s.tm.logLook)
-	defer look.Stop()
-	var all sync.WaitGroup
-	defer all.Wait()
-	var mu sync.Mutex
-	busy := map[string]bool{} // the copies we know, true while their output is read
-	begun := false
-	for ctx.Err() == nil {
-		var run []placed
-		if app, err := s.st.App(ctx, appID); err == nil {
-			run = s.besides(app)
-		}
-		s.mu.Lock()
-		seen := s.lanes[appID] != nil && s.lanes[appID].seen
-		s.mu.Unlock()
-		mu.Lock()
-		for id, reading := range busy {
-			if !reading && !slices.ContainsFunc(run, func(c placed) bool { return c.ID == id }) {
-				delete(busy, id)
-			}
-		}
-		for _, c := range run {
-			reading, known := busy[c.ID]
-			if reading {
-				continue
-			}
-			busy[c.ID] = true
-			o := core.LogOptions{Follow: true, New: true}
-			if begun && !known {
-				o = core.LogOptions{Follow: true, Tail: fromStart}
-			}
-			all.Go(func() {
-				app, err := s.st.App(ctx, appID)
-				if err == nil {
-					err = s.followInstance(ctx, app, c.server, c.ID, o, emit)
-				}
-				if err != nil {
-					slog.Debug("log of a copy cannot be followed", "app", appID, "err", err)
-				}
-				mu.Lock()
-				busy[c.ID] = false
-				mu.Unlock()
-			})
-		}
-		mu.Unlock()
-		begun = begun || seen
-		select {
-		case <-ctx.Done():
-		case <-look.C:
-		}
-	}
-}
-
-// liveInstance returns the instance that answers for an app, "" when none runs.
-func (s *Service) liveInstance(ctx context.Context, appID string) (core.App, string, error) {
+// versionsUp returns what runs of the live version of an app, without its copies, and of the one on trial.
+func (s *Service) versionsUp(ctx context.Context, appID string) (core.App, []placed, error) {
 	app, err := s.st.App(ctx, appID)
 	if err != nil || app.CurrentID == "" {
-		return app, "", err
+		return app, nil, err
 	}
 	cur, err := s.st.Deployment(ctx, app.CurrentID)
 	if err != nil {
-		return app, "", err
+		return app, nil, err
+	}
+	_, second, err := s.onTrial(ctx, appID)
+	if err != nil {
+		return app, nil, err
 	}
 	drv, err := s.driver(ctx, app.Place())
 	if err != nil {
-		return app, "", err
+		return app, nil, err
 	}
-	inst, err := s.find(ctx, drv, cur.InstanceID)
-	if err != nil || inst == nil || !inst.Running {
-		return app, "", err
+	all, err := s.list(ctx, drv)
+	var run []placed
+	for _, in := range all {
+		if in.Running && (in.ID == cur.InstanceID || in.ID == second.InstanceID) {
+			run = append(run, placed{in, app.ServerID})
+		}
 	}
-	return app, cur.InstanceID, nil
+	return app, run, err
 }
 
 func (s *Service) followInstance(ctx context.Context, app core.App, server, id string, o core.LogOptions, emit func(service, line string)) error {
@@ -169,7 +143,7 @@ func (s *Service) followInstance(ctx context.Context, app core.App, server, id s
 	return nil
 }
 
-// maskOf hides the secrets of an app. One that was changed is still in use, and in the log, until the next version is live.
+// maskOf hides the secrets of an app, also those of its earlier versions: what they wrote can still be read.
 func (s *Service) maskOf(ctx context.Context, appID string) (*strings.Replacer, error) {
 	app, err := s.st.App(ctx, appID)
 	if err != nil {
@@ -183,5 +157,13 @@ func (s *Service) maskOf(ctx context.Context, appID string) (*strings.Replacer, 
 	if err != nil {
 		return nil, err
 	}
-	return newMask(append(env, used...)), nil
+	past, err := s.pastSecrets(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	env = append(env, used...)
+	for _, v := range past {
+		env = append(env, core.EnvVar{Value: v, Secret: true})
+	}
+	return newMask(env), nil
 }

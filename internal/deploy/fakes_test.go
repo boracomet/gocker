@@ -42,6 +42,7 @@ type fakeDriver struct {
 	renamed   string // one more digest that the next download brings for the same content
 	digests   []string
 	logs      string
+	wrote     map[string]string                              // what single instances wrote, with the time of every line
 	read      string                                         // the instance whose output was asked for last
 	asked     core.LogOptions                                // for the last log
 	whole     map[string]bool                                // instances whose log was read from the beginning
@@ -218,6 +219,12 @@ func (f *fakeDriver) Logs(ctx context.Context, id string, o core.LogOptions) (io
 			f.whole = map[string]bool{}
 		}
 		f.whole[id] = true
+	}
+	if f.inst[id] == nil {
+		return nil, core.ErrNotFound
+	}
+	if o.Stamped {
+		return io.NopCloser(strings.NewReader(f.wrote[id])), nil
 	}
 	return io.NopCloser(strings.NewReader(f.logs)), nil
 }
