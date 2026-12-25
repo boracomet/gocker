@@ -41,6 +41,8 @@ type upcloudServer struct {
 type upcloudDisk struct {
 	uuid, kind, origin, server string // kind: normal or backup
 	labels                     []any
+	plan                       bool // it is included in the plan of its server
+	going                      int  // deleting it takes so many looks
 }
 
 func (c *upcloudCopy) orders(r *http.Request) bool {
@@ -139,9 +141,14 @@ func (c *upcloudCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.page(w, q, 100, "storages", "storage", c.templates())
 	case r.Method+" "+path == "GET storage/private":
 		var all []map[string]any
+		c.disks = slices.DeleteFunc(c.disks, func(d *upcloudDisk) bool { d.going--; return d.going == 0 })
 		for _, d := range c.disks {
+			state := "online"
+			if d.going > 0 {
+				state = "pending_delete"
+			}
 			if match(q, d.labels) {
-				all = append(all, map[string]any{"access": "private", "encrypted": "no", "labels": d.labels, "license": 0, "size": 10, "state": "online", "title": "disk", "type": d.kind, "uuid": d.uuid})
+				all = append(all, map[string]any{"access": "private", "encrypted": "no", "labels": d.labels, "license": 0, "size": 10, "state": state, "title": "disk", "type": d.kind, "uuid": d.uuid})
 			}
 		}
 		c.page(w, q, 100, "storages", "storage", all)
@@ -151,8 +158,9 @@ func (c *upcloudCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var all []map[string]any
 		for _, s := range c.servers {
 			if match(q, labelsOf(s.in)) {
-				v := s.view()
+				v := c.view(s)
 				delete(v, "ip_addresses") // the list holds only the most relevant
+				delete(v, "storage_devices")
 				all = append(all, v)
 			}
 		}
@@ -289,22 +297,37 @@ func (c *upcloudCopy) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := &upcloudServer{uuid: c.id("00"), state: "maintenance", next: "started", wait: 2, in: in}
-	s.disk = &upcloudDisk{uuid: c.id("01"), kind: "normal", server: s.uuid, labels: labels}
+	s.disk = &upcloudDisk{uuid: c.id("01"), kind: "normal", server: s.uuid, labels: labels, plan: true}
 	c.servers, c.disks = append(c.servers, s), append(c.disks, s.disk)
 	if in["simple_backup"] != "no" { // the default of the account
 		c.backup(s.disk)
 	}
 	w.WriteHeader(202)
-	_ = json.NewEncoder(w).Encode(map[string]any{"server": s.view()})
+	_ = json.NewEncoder(w).Encode(map[string]any{"server": c.view(s)})
 }
 
 func (c *upcloudCopy) backup(d *upcloudDisk) {
 	c.disks = append(c.disks, &upcloudDisk{uuid: c.id("01"), kind: "backup", origin: d.uuid})
 }
 
-func (s *upcloudServer) view() map[string]any {
+func (c *upcloudCopy) view(s *upcloudServer) map[string]any {
+	devices := []any{}
+	for i, d := range c.disks {
+		if d.server != s.uuid {
+			continue
+		}
+		v := map[string]any{"address": fmt.Sprintf("virtio:%d", i), "boot_disk": "0", "labels": d.labels, "storage": d.uuid, "storage_encrypted": "no", "storage_size": 10, "storage_title": "disk", "type": "disk"}
+		if d.labels == nil {
+			v["labels"] = []any{}
+		}
+		if d.plan {
+			v["part_of_plan"] = "yes"
+		}
+		devices = append(devices, v)
+	}
 	return map[string]any{
-		"uuid": s.uuid, "state": s.state, "title": s.in["title"], "hostname": s.in["hostname"], "zone": s.in["zone"], "plan": s.in["plan"],
+		"storage_devices": map[string]any{"storage_device": devices},
+		"uuid":            s.uuid, "state": s.state, "title": s.in["title"], "hostname": s.in["hostname"], "zone": s.in["zone"], "plan": s.in["plan"],
 		"core_number": "1", "memory_amount": "1024", "license": 0, "labels": s.in["labels"],
 		"ip_addresses": map[string]any{"ip_address": []any{
 			map[string]any{"access": "utility", "address": "10.0.0.7", "family": "IPv4"},
@@ -332,7 +355,7 @@ func (c *upcloudCopy) server(w http.ResponseWriter, r *http.Request, uuid, rest 
 	}
 	switch r.Method + " " + rest {
 	case "GET ":
-		_ = json.NewEncoder(w).Encode(map[string]any{"server": s.view()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"server": c.view(s)})
 	case "POST stop":
 		var in struct {
 			Stop struct {
@@ -347,18 +370,36 @@ func (c *upcloudCopy) server(w http.ResponseWriter, r *http.Request, uuid, rest 
 			return
 		}
 		s.next, s.wait = "stopped", 2
-		_ = json.NewEncoder(w).Encode(map[string]any{"server": s.view()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"server": c.view(s)})
 	case "DELETE ":
 		if s.state != "stopped" {
 			c.no(w, 409, "SERVER_STATE_ILLEGAL", "The server is in a state in which it cannot be used.")
 			return
 		}
 		c.servers = slices.Delete(c.servers, i, i+1)
-		s.disk.server = ""
-		if on := r.URL.Query().Get("storages"); on == "1" || on == "true" {
-			c.drop(s.disk, r.URL.Query().Get("backups"))
+		on := r.URL.Query().Get("storages")
+		for _, d := range c.disks { // all of them, whoever made them
+			if d.server == s.uuid {
+				d.server = ""
+				if on == "1" || on == "true" {
+					c.drop(d, r.URL.Query().Get("backups"))
+				}
+			}
 		}
 		w.WriteHeader(204)
+	case "POST storage/detach":
+		var in struct {
+			Device struct{ Address string } `json:"storage_device"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		for i, d := range c.disks {
+			if d.server == s.uuid && in.Device.Address == fmt.Sprintf("virtio:%d", i) {
+				d.server = ""
+				_ = json.NewEncoder(w).Encode(map[string]any{"server": c.view(s)})
+				return
+			}
+		}
+		c.no(w, 409, "DEVICE_ADDRESS_NOT_IN_USE", "There was no storage device attached to the specified device address.")
 	default:
 		c.t.Errorf("the documentation knows no %s %s", r.Method, r.URL.Path)
 		c.no(w, 404, "NOT_FOUND", "There is no such operation.")
@@ -372,15 +413,21 @@ func (c *upcloudCopy) deleteDisk(w http.ResponseWriter, uuid, backups string) {
 		c.no(w, 404, "STORAGE_NOT_FOUND", "The storage does not exist.")
 	case c.disks[i].server != "":
 		c.no(w, 409, "STORAGE_ATTACHED", "The storage is currently attached to a server.")
+	case c.disks[i].going > 0:
+		c.no(w, 409, "STORAGE_STATE_ILLEGAL", "The storage is in a state in which it cannot be used.")
 	default:
 		c.drop(c.disks[i], backups)
 		w.WriteHeader(204)
 	}
 }
 
-// drop deletes a disk. Its backups stay unless somebody asks for the opposite.
+// drop schedules a disk for deletion. Its backups stay unless somebody asks for the opposite.
 func (c *upcloudCopy) drop(d *upcloudDisk, backups string) {
-	c.disks = slices.DeleteFunc(c.disks, func(x *upcloudDisk) bool { return x == d || backups == "delete" && x.origin == d.uuid })
+	for _, x := range c.disks {
+		if x == d || backups == "delete" && x.origin == d.uuid {
+			x.going = 3
+		}
+	}
 }
 
 func upcloudTrial(change func(*upcloudCopy)) trial {
@@ -475,6 +522,9 @@ func TestUpCloudRefuses(t *testing.T) {
 			if !errors.As(err, &told) || told.Code != x.want {
 				t.Errorf("%s: want %s, got %v", x.code, x.want, err)
 			}
+			if x.want == "account_payment" && !strings.Contains(told.Message.EN, "balance") {
+				t.Errorf("%s: %s", x.code, told.Message.EN) // a way to pay alone does not help there
+			}
 			if x.want == "company_refused" && !strings.Contains(told.Message.EN, "The words of the company.") {
 				t.Errorf("%s: %s", x.code, told.Message.EN)
 			}
@@ -534,6 +584,73 @@ func TestUpCloudRemovesTheDiskAlone(t *testing.T) {
 	}
 	if left := r.costs(); len(left) > 0 {
 		t.Errorf("still costs money: %v", left)
+	}
+}
+
+// UpCloud deletes every disk of a server together with it. One that somebody attached there has to come off first.
+func TestUpCloudKeepsDisksOfOthers(t *testing.T) {
+	x := upcloudTrial(nil)
+	c, r := x.open(t, x.good, nil)
+	u := r.(*upcloudCopy)
+	m, err := c.create(t.Context(), x.wish(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var others []string
+	for range 2 {
+		d := &upcloudDisk{uuid: u.id("01"), kind: "normal", server: u.servers[0].uuid}
+		u.disks, others = append(u.disks, d), append(others, "normal "+d.uuid)
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := r.costs(); !slices.Equal(left, others) {
+		t.Errorf("left %v, want %v", left, others)
+	}
+}
+
+// Setting a server up again there gives it a new disk without the mark, and may leave the old one beside it.
+func TestUpCloudRemovesARebuiltServer(t *testing.T) {
+	x := upcloudTrial(nil)
+	c, r := x.open(t, x.good, nil)
+	u := r.(*upcloudCopy)
+	m, err := c.create(t.Context(), x.wish(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.disks[0].server = ""
+	u.disks = append(u.disks, &upcloudDisk{uuid: u.id("01"), kind: "normal", server: u.servers[0].uuid, plan: true})
+	if err := c.remove(t.Context(), m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := r.costs(); len(left) > 0 {
+		t.Errorf("still costs money: %v", left)
+	}
+}
+
+// Only UpCloud's own word means that a server is gone, not the 404 of something in between.
+func TestUpCloudStrange404(t *testing.T) {
+	x := upcloudTrial(nil)
+	strange := false
+	c, r := x.open(t, x.good, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			if strange && strings.HasPrefix(q.URL.Path, "/1.3/server/") {
+				http.NotFound(w, q)
+				return
+			}
+			next.ServeHTTP(w, q)
+		})
+	})
+	m, err := c.create(t.Context(), x.wish(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	strange = true
+	if _, err := c.look(t.Context(), m.ID); err == nil || errors.Is(err, errGone) {
+		t.Errorf("look: %v", err)
+	}
+	if err := c.remove(t.Context(), m.ID); err == nil {
+		t.Errorf("remove says that it is gone, but there is %v", r.costs())
 	}
 }
 

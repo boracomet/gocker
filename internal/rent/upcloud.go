@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -41,7 +42,7 @@ var upcloudKind = &kind{
 		core.T("Allowed IP ranges: enter the public address of the machine Gocker runs on. If that address changes from time to time, check Allow access from all IP addresses instead.", "Allowed IP ranges: Gocker'ın çalıştığı makinenin genel adresini girin. Bu adres zaman zaman değişiyorsa bunun yerine Allow access from all IP addresses kutusunu işaretleyin."),
 		core.T("Click Create API token and copy it right away.", "Create API token düğmesine tıklayın ve anahtarı hemen kopyalayın."),
 	},
-	Note: core.T("UpCloud takes the money from the balance of your account, which you fill up beforehand. It shuts servers down when the balance is used up. In the free trial it deletes them when the trial ends, unless you have paid something in by then. The token can do everything your account there can do. Traffic costs nothing extra, but UpCloud may slow it down when you use far more than the plan includes. Backups you turn on there cost extra.", "UpCloud ücreti, önceden yüklediğiniz hesap bakiyesinden düşer. Bakiye bittiğinde sunucuları kapatır. Ücretsiz denemede, o zamana kadar ödeme yapmadıysanız deneme bitince sunucuları siler. Anahtar, oradaki hesabınızın yapabildiği her şeyi yapabilir. Trafik için ek ücret yoktur, ancak plana dahil olandan çok fazlasını kullanırsanız UpCloud hızı düşürebilir. Orada açtığınız yedekler ek ücretlidir."),
+	Note: core.T("UpCloud takes the money from the balance of your account, which you fill up beforehand. When the balance is used up it shuts the servers down, and a month later it deletes them. In the free trial it deletes them when the trial ends, unless you have paid something in by then. The token can do everything your account there can do. Traffic costs nothing extra, but UpCloud may slow it down when you use far more than the plan includes. Backups you turn on there cost extra. A disk you attach there yourself is not deleted together with the server and goes on costing money.", "UpCloud ücreti, önceden yüklediğiniz hesap bakiyesinden düşer. Bakiye bittiğinde sunucuları kapatır, bir ay sonra da siler. Ücretsiz denemede, o zamana kadar ödeme yapmadıysanız deneme bitince sunucuları siler. Anahtar, oradaki hesabınızın yapabildiği her şeyi yapabilir. Trafik için ek ücret yoktur, ancak plana dahil olandan çok fazlasını kullanırsanız UpCloud hızı düşürebilir. Orada açtığınız yedekler ek ücretlidir. Orada kendiniz bağladığınız bir disk sunucuyla birlikte silinmez ve ücretlendirilmeye devam eder."),
 	open: func(k key, base string, c *http.Client) (company, error) {
 		return &upcloud{wire{name: "UpCloud", base: base + "/1.3", http: c, sign: bearer(strings.TrimSpace(k["token"])), words: upcloudWords, means: upcloudMeans}}, nil
 	},
@@ -71,8 +72,8 @@ func upcloudMeans(status int, code, said string) *core.Error {
 		return errLimit("UpCloud")
 	case strings.HasSuffix(code, "_RESOURCES_UNAVAILABLE"):
 		return errSoldOut("UpCloud")
-	case code == "TRIAL_PERIOD_OVER":
-		return errUnpaid("UpCloud")
+	case status == http.StatusPaymentRequired, code == "TRIAL_PERIOD_OVER":
+		return core.Conflict("account_payment", core.T("The balance of your UpCloud account is not enough. Add money there and try again.", "UpCloud hesabınızdaki bakiye yetersiz. Oradan bakiye yükleyip yeniden deneyin."))
 	case status == http.StatusForbidden && said != "" && !strings.HasSuffix(code, "FORBIDDEN"):
 		return errRefused("UpCloud", said) // it says 403 for much that has nothing to do with rights
 	}
@@ -94,6 +95,17 @@ type upcloudThing struct {
 			Address string `json:"address"`
 		} `json:"ip_address"`
 	} `json:"ip_addresses"`
+	Devices struct {
+		List []upcloudDevice `json:"storage_device"`
+	} `json:"storage_devices"`
+}
+
+// upcloudDevice is a disk or CD-ROM at a server.
+type upcloudDevice struct {
+	Address string        `json:"address"`
+	Storage string        `json:"storage"` // "" = an empty CD-ROM drive
+	Plan    string        `json:"part_of_plan"`
+	Labels  upcloudLabels `json:"labels"`
 }
 
 type upcloudPair struct {
@@ -115,13 +127,8 @@ func (l *upcloudLabels) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, (*[]upcloudPair)(l))
 }
 
-func (x upcloudThing) marked(mark string) bool {
-	for _, l := range x.Labels {
-		if strings.EqualFold(l.Key, upcloudLabel) && l.Value == mark {
-			return true
-		}
-	}
-	return false
+func (l upcloudLabels) hold(mark string) bool {
+	return slices.ContainsFunc(l, func(p upcloudPair) bool { return strings.EqualFold(p.Key, upcloudLabel) && p.Value == mark })
 }
 
 // list returns everything at path, or only what carries the mark. It goes on until a page brings nothing new, so that
@@ -150,7 +157,7 @@ func (u *upcloud) list(ctx context.Context, path, mark string) (out []upcloudThi
 				continue
 			}
 			seen[x.UUID] = true
-			if mark == "" || x.marked(mark) {
+			if mark == "" || x.Labels.hold(mark) {
 				out = append(out, x)
 			}
 		}
@@ -376,44 +383,54 @@ func (u *upcloud) find(ctx context.Context, mark string) (out []machine, err err
 
 func (u *upcloud) look(ctx context.Context, id string) (machine, error) {
 	uuid, mark, _ := strings.Cut(id, ".")
+	x, err := u.server(ctx, uuid)
+	if err != nil {
+		return machine{}, err
+	}
+	return x.machine(mark), nil
+}
+
+func (u *upcloud) server(ctx context.Context, uuid string) (upcloudThing, error) {
 	var a struct {
 		Server upcloudThing `json:"server"`
 	}
 	err := u.do(ctx, http.MethodGet, "/server/"+url.PathEscape(uuid), nil, nil, &a)
-	if refused(err).Status == http.StatusNotFound {
-		return machine{}, errGone
-	}
-	if err != nil {
-		return machine{}, err
+	if refused(err).Code == "SERVER_NOT_FOUND" { // the 404 of something in between proves nothing
+		err = errGone
 	}
 	a.Server.UUID = uuid
-	return a.Server.machine(mark), nil
+	return a.Server, err
 }
 
 // upcloudLater tells whether a refusal only means that the server or disk is busy or gone, which the next look shows.
 func upcloudLater(err error) bool {
-	r := refused(err)
-	return r.Status == http.StatusNotFound || strings.HasSuffix(r.Code, "_STATE_ILLEGAL")
+	code := refused(err).Code
+	return strings.HasSuffix(code, "_NOT_FOUND") || strings.HasSuffix(code, "_STATE_ILLEGAL") || code == "DEVICE_ADDRESS_NOT_IN_USE"
 }
 
 func (u *upcloud) remove(ctx context.Context, id string) error {
 	uuid, mark, _ := strings.Cut(id, ".")
 	path := "/server/" + url.PathEscape(uuid)
+	type m = map[string]any
 	err := until(ctx, func() (bool, error) {
-		var a struct {
-			Server upcloudThing `json:"server"`
-		}
-		err := u.do(ctx, http.MethodGet, path, nil, nil, &a)
-		if refused(err).Status == http.StatusNotFound {
+		x, err := u.server(ctx, uuid)
+		if errors.Is(err, errGone) {
 			return true, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		switch a.Server.State {
-		case "started":
-			err = u.do(ctx, http.MethodPost, path+"/stop", nil, map[string]any{"stop_server": map[string]string{"stop_type": "hard"}}, nil)
-		case "stopped":
+		// UpCloud deletes every disk together with the server, so one that somebody attached there comes off first. A
+		// disk of the plan without the mark is ours: it is there when the server was set up again.
+		other := slices.IndexFunc(x.Devices.List, func(d upcloudDevice) bool {
+			return d.Storage != "" && d.Plan != "yes" && !d.Labels.hold(mark)
+		})
+		switch {
+		case x.State == "started":
+			err = u.do(ctx, http.MethodPost, path+"/stop", nil, m{"stop_server": m{"stop_type": "hard"}}, nil)
+		case x.State == "stopped" && other >= 0:
+			err = u.do(ctx, http.MethodPost, path+"/storage/detach", nil, m{"storage_device": m{"address": x.Devices.List[other].Address}}, nil)
+		case x.State == "stopped":
 			err = u.do(ctx, http.MethodDelete, path, url.Values{"storages": {"1"}, "backups": {"delete"}}, nil, nil)
 		}
 		if upcloudLater(err) {
