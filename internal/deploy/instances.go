@@ -527,7 +527,7 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	defer s.release(l)
 	err = s.removeAll(ctx, app, withData)
 	if err != nil && gone && app.ServerID != "" {
-		if !s.answers(ctx, app.Place()) {
+		if !s.reachable(ctx, app.Place()) {
 			err = nil
 			if app.Compose.Project == "" { // else it goes on without us
 				later = append(later, app.ServerID)
@@ -579,8 +579,8 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	return later, nil
 }
 
-// answers tells whether a machine can be asked what runs there.
-func (s *Service) answers(ctx context.Context, place string) bool {
+// reachable tells whether a machine can be asked what runs there.
+func (s *Service) reachable(ctx context.Context, place string) bool {
 	drv, err := s.driver(ctx, place)
 	if err == nil {
 		_, err = s.list(ctx, drv)
