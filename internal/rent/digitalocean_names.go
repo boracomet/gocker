@@ -108,7 +108,7 @@ func (b *digitaloceanBook) records(ctx context.Context, zone, name string) (all 
 	q := url.Values{}
 	// The documentation does not say what a star means to the filter, so for such a name everything is read.
 	if !strings.HasPrefix(name, "*") {
-		q.Set("name", name)
+		q.Set("name", strings.ToLower(name))
 	}
 	err = b.pages(ctx, digitaloceanNamesPath(zone), q, func(p digitaloceanBookPage) {
 		for _, x := range p.Records {
@@ -143,15 +143,24 @@ func (b *digitaloceanBook) add(ctx context.Context, zone string, r record) error
 		data = strings.TrimSuffix(data, ".") + "." // without the point DigitalOcean refuses it
 	}
 	return b.do(ctx, "POST", digitaloceanNamesPath(zone), nil, map[string]any{
-		"type": r.Type, "name": under(zone, r.Name, "@"), "data": data, "ttl": max(r.TTL, digitaloceanNamesLeastTTL),
+		"type": r.Type, "name": under(zone, strings.ToLower(r.Name), "@"), "data": data, "ttl": max(r.TTL, digitaloceanNamesLeastTTL),
 	}, nil)
 }
 
-// drop reads first even when it knows the ID: somebody may have given that record another value since.
+// drop reads first even when it knows the ID: somebody may have given that record another value since. The API has been
+// seen to list the text of a certificate in small letters while the name servers had it right, so it is also looked for
+// that way. Otherwise it would stay for ever.
 func (b *digitaloceanBook) drop(ctx context.Context, zone string, r record) error {
 	there, err := b.records(ctx, zone, r.Name)
 	if err == nil {
-		i := slices.IndexFunc(there, func(x record) bool { return x.same(r) && (r.id == "" || r.id == x.id) })
+		find := func(r record) int {
+			return slices.IndexFunc(there, func(x record) bool { return x.same(r) && (r.id == "" || r.id == x.id) })
+		}
+		i := find(r)
+		if i < 0 && r.Type == "TXT" && strings.HasPrefix(r.Name, "_acme-challenge.") {
+			r.Value = strings.ToLower(r.Value)
+			i = find(r)
+		}
 		if i < 0 {
 			return nil
 		}

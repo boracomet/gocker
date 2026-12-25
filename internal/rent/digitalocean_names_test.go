@@ -1,6 +1,7 @@
 package rent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ type digitaloceanNamesCopy struct {
 	last  int64
 	order []string
 	zone  map[string][]digitaloceanNamesLine
+	small bool // lists texts in small letters, as in gist.github.com/jokester/e1152fd90ace2f71d767af1d96d802dc
 }
 
 type digitaloceanNamesLine struct {
@@ -117,6 +119,9 @@ func (s *digitaloceanNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request
 		all := []any{}
 		for _, l := range s.zone[zone] {
 			if name := r.URL.Query().Get("name"); name == "" || name == digitaloceanNamesFull(zone, l.Name) {
+				if s.small && l.Type == "TXT" {
+					l.Data = strings.ToLower(l.Data)
+				}
 				all = append(all, l)
 			}
 		}
@@ -272,5 +277,39 @@ func TestDigitaloceanNamesOfOthers(t *testing.T) {
 	var told *core.Error
 	if err := b.add(ctx, "gone.example", record{Type: "A", Name: "gone.example", Value: "198.51.100.7"}); !errors.As(err, &told) || told.Code != "zone_gone" {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestDigitaloceanNamesSmallLetters(t *testing.T) {
+	const name = "_acme-challenge.example.com"
+	for _, small := range []bool{true, false} {
+		s := newDigitaloceanNamesCopy()
+		s.small = small
+		b, _ := digitaloceanNamesTrial(s).open(t, key{"token": "dop_v1_good"}, nil)
+		do := func(ask func(context.Context, string, record) error, name, value string) {
+			t.Helper()
+			if err := ask(t.Context(), "example.com", record{Type: "TXT", Name: name, Value: value}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		do(b.add, name, "b7q_-lm2")
+		do(b.add, name, "Kx3-9_aZ")
+		do(b.drop, name, "Kx3-9_aZ")
+		do(b.drop, "example.com", "V=SPF1 mx -all") // not a text of ours
+		if got, want := s.lines("example.com"), append(slices.Clone(before), name+" TXT b7q_-lm2"); !slices.Equal(got, want) {
+			t.Errorf("small letters %v: %v, want %v", small, got, want)
+		}
+	}
+}
+
+func TestDigitaloceanNamesInCapitals(t *testing.T) {
+	s := newDigitaloceanNamesCopy()
+	b, _ := digitaloceanNamesTrial(s).open(t, key{"token": "dop_v1_good"}, nil)
+	r := record{Type: "A", Name: "Shop.Example.com", Value: "198.51.100.7"}
+	if err := b.add(t.Context(), "example.com", r); err != nil || !slices.Contains(s.lines("example.com"), "shop.example.com A 198.51.100.7") {
+		t.Errorf("%v %v", s.lines("example.com"), err)
+	}
+	if err := b.drop(t.Context(), "example.com", r); err != nil || !slices.Equal(s.lines("example.com"), before) {
+		t.Errorf("%v %v", s.lines("example.com"), err)
 	}
 }
