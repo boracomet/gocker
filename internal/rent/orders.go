@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -97,22 +99,21 @@ func (s *Service) order(ctx context.Context, column, value string) (order, error
 	return all[0], nil
 }
 
-// write puts down where an order is, also when the request or Gocker ends at this moment.
+// write puts down where an order is, also when the request or Gocker ends at this moment. It is on the disk when write
+// returns: after a power cut nobody would know of a server that the company was asked for.
 func (s *Service) write(ctx context.Context, o *order) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if o.State == stateGone {
-		_, err := s.st.DB.ExecContext(ctx, `DELETE FROM rent_orders WHERE id=?`, o.ID)
-		return err
+		return s.st.Durably(ctx, `DELETE FROM rent_orders WHERE id=?`, o.ID)
 	}
 	offer, err := json.Marshal(o.Offer)
 	if err != nil {
 		return err
 	}
 	o.Changed = s.now().UnixMilli()
-	_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_orders SET offer=?, state=?, problem=?, remote_id=?, address=?, port=?, secret_enc=?, host_key=?, changed_at=? WHERE id=?`,
+	return s.st.Durably(ctx, `UPDATE rent_orders SET offer=?, state=?, problem=?, remote_id=?, address=?, port=?, secret_enc=?, host_key=?, changed_at=? WHERE id=?`,
 		string(offer), o.State, o.Problem.JSON(), o.Remote, o.Address, o.Port, o.Secret, o.HostKey, o.Changed, o.ID)
-	return err
 }
 
 // save is write for an order that is under way. It does not give up: what the company did must not be forgotten, and
@@ -290,7 +291,7 @@ func (s *Service) add(ctx context.Context, o *order) error {
 	}
 	o.Created = s.now().UnixMilli()
 	o.Changed = o.Created
-	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO rent_orders (id, account_id, mark, name, offer, direct, state, port, server_id, secret_enc, created_by, created_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	err = s.st.Durably(ctx, `INSERT INTO rent_orders (id, account_id, mark, name, offer, direct, state, port, server_id, secret_enc, created_by, created_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		o.ID, o.Account, o.Mark, o.Name, string(offer), o.Direct, o.State, o.Port, o.Server, o.Secret, o.By, o.Created, o.Changed)
 	if store.IsForeignKey(err) { // the account went at the same moment
 		return core.ErrNotFound
@@ -418,11 +419,15 @@ func (s *Service) goes(o order) bool {
 // work takes an order from step to step.
 func (s *Service) work(ctx context.Context, id string, first bool) {
 	o, err := s.order(ctx, "o.id", id)
-	if err != nil {
-		if ctx.Err() == nil && !errors.Is(err, core.ErrNotFound) {
-			slog.Error("an order for a server cannot be read", "order", id, "err", err)
+	for err != nil {
+		if ctx.Err() != nil || errors.Is(err, core.ErrNotFound) {
+			return
 		}
-		return
+		slog.Error("an order for a server cannot be read", "order", id, "err", err)
+		if s.wait(ctx, pause) != nil {
+			return
+		}
+		o, err = s.order(ctx, "o.id", id)
 	}
 	first = first && o.Offer.Asked == 0
 	for s.goes(o) {
@@ -445,7 +450,14 @@ func (s *Service) work(ctx context.Context, id string, first bool) {
 	}
 }
 
-func (s *Service) step(ctx context.Context, o *order, first bool) error {
+func (s *Service) step(ctx context.Context, o *order, first bool) (err error) {
+	// Nothing above this goroutine catches a panic: it would end the panel and the apps, and again after every start,
+	// because the order goes on then.
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		}
+	}()
 	switch o.State {
 	case stateOrdering:
 		return s.open(ctx, o, first)
@@ -552,6 +564,11 @@ func (s *Service) seek(ctx context.Context, c company, k *kind, o *order) (*mach
 	case err != nil:
 		return nil, err
 	case len(found) > 1:
+		o.Offer.Asked = s.now().UnixMilli() // there is something of which we do not know which one is ours
+		if o.State == stateLeaving {
+			return nil, core.Conflict(twins.Code, core.Tf("%s shows %d servers that belong to this one order. Each of them costs money, and Gocker did not touch them. If you need one of them, take the order out of this list and delete the others there. Otherwise delete them there until one is left, and try again: Gocker deletes that one.",
+				"%s bu tek siparişe ait %d sunucu gösteriyor. Her biri ücretlendirilir ve Gocker hiçbirine dokunmadı. Birine ihtiyacınız varsa siparişi bu listeden çıkarın ve ötekileri orada silin. Yoksa orada tek sunucu kalana kadar silin ve yeniden deneyin: Kalanı Gocker siler.", k.Name, len(found)))
+		}
 		return nil, core.Conflict(twins.Code, core.Tf("%s shows %d servers that belong to this one order. Each of them costs money, and Gocker did not touch them. Look there which one you need, delete the others and try again.",
 			"%s bu tek siparişe ait %d sunucu gösteriyor. Her biri ücretlendirilir ve Gocker hiçbirine dokunmadı. Orada hangisi gerekliyse onu bırakın, ötekileri silin ve yeniden deneyin.", k.Name, len(found)))
 	case len(found) == 1:
@@ -785,6 +802,8 @@ func (s *Service) remove(c *gin.Context) {
 			httpx.Fail(c, err)
 			return
 		}
+	} else {
+		s.begin(o.ID, 0, false) // in case nobody works on it
 	}
 	httpx.OK(c, gin.H{"item": s.view(o)})
 }
@@ -795,8 +814,12 @@ func (s *Service) retry(c *gin.Context) {
 	if err == nil && s.kind(o.Company) == nil {
 		err = errUnknown(o.Company)
 	}
-	if err == nil && !o.Problem.IsZero() {
+	if err == nil && o.Problem.IsZero() {
+		s.begin(o.ID, 0, false) // in case nobody works on it
+	} else if err == nil {
 		o, err = s.decide(c.Request.Context(), o.ID, func(ctx context.Context, o *order) error {
+			s.saving.Lock() // nobody changes the key of the account at this moment
+			defer s.saving.Unlock()
 			o.Problem = core.Text{}
 			return s.decided(ctx, httpx.User(c), "rent.retry", o)
 		})
