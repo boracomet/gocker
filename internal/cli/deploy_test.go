@@ -377,3 +377,18 @@ func TestApprove(t *testing.T) {
 		t.Errorf("sent %s", got)
 	}
 }
+
+func TestDeployShortCommit(t *testing.T) {
+	const whole = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+	f := newFake(t)
+	signIn(t, f)
+	deploying(f)
+	f.json("GET /apps/app_blog/deployments", `{"items":[{"id":"dep_2","number":2,"commitSha":"`+whole+`"},{"id":"dep_1","number":1,"commitSha":"`+whole+`"},
+		{"id":"dep_0","number":0,"commitSha":"ffffffff00000000000000000000000000000001"},{"id":"dep_3","number":3,"commitSha":"ffffffff00000000000000000000000000000002"}]}`)
+	for typed, sent := range map[string]string{"A1b2c3d": whole, whole: whole, "ffffffff": "ffffffff", "1234567": "1234567"} {
+		gocker(t, "deploy", "blog", "--commit", typed, "--no-wait")
+		if got := f.body("POST /apps/app_blog/deploy"); !strings.Contains(got, `"commitSha":"`+sent+`"`) {
+			t.Errorf("%s: sent %s", typed, got)
+		}
+	}
+}
