@@ -210,6 +210,10 @@ func (s *Service) saveRole(c *gin.Context, id, action string, write func(ctx con
 
 func (s *Service) deleteRole(c *gin.Context) {
 	by, id, ctx := httpx.User(c), c.Param("id"), c.Request.Context()
+	if set, err := s.provider(ctx); err == nil && set.gives(id) {
+		httpx.Fail(c, errRoleGiven)
+		return
+	}
 	var r role
 	err := s.store.Tx(ctx, func(tx *sql.Tx) error {
 		by, err := s.caller(ctx, tx, by, core.CapUsersManage)

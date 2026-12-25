@@ -247,6 +247,9 @@ func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.Insta
 	if err != nil {
 		return core.Instance{}, err
 	}
+	if err := s.notePastSecrets(ctx, spec.App.ID, spec.Env); err != nil {
+		return core.Instance{}, err
+	}
 	s.cross(ctx, drv, spec, log)
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -256,8 +259,9 @@ func (s *Service) launchTo(ctx context.Context, drv core.Driver, spec core.Insta
 	return drv.Start(ctx, spec)
 }
 
-// take removes an instance.
+// take removes an instance. What it wrote stays readable.
 func (s *Service) take(ctx context.Context, drv core.Driver, id string) error {
+	s.keepOutput(ctx, drv, id, "")
 	ctx, cancel := context.WithTimeout(ctx, s.tm.remove)
 	defer cancel()
 	return drv.Remove(ctx, id)
@@ -474,7 +478,7 @@ func (s *Service) retire(drv core.Driver, id string) {
 	s.draining[id] = true
 	s.mu.Unlock()
 	remove := func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.base), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.base), 30*time.Second+keepTime)
 		defer cancel()
 		_ = s.halt(ctx, drv, id, s.tm.grace) // it is removed either way
 		if err := s.take(ctx, drv, id); err != nil {
@@ -588,6 +592,7 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	for _, id := range logs {
 		s.removeLog(id)
 	}
+	s.dropOutput(app.ID)
 	s.forgetApp(ctx, app.ID)
 	s.mu.Lock()
 	delete(s.lanes, app.ID)

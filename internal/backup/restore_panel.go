@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,9 @@ func PutPanelBackLocked(archivePath, dataDir, source string) (note core.Text, er
 		return note, err
 	}
 	defer f.Close()
+	if err := FinishSwap(dataDir); err != nil {
+		return note, err
+	}
 	if err := sweep(dataDir, restorePrefix, nil); err != nil {
 		return note, err
 	}
@@ -291,10 +295,30 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 			break
 		}
 	}
+	if fill == nil { // PostgreSQL has its own way: there the content changes in one step, and only then
+		note := swapNote{Suffix: suffix}
+		for _, name := range old {
+			if exists(filepath.Join(dataDir, filepath.FromSlash(name))) {
+				note.Old = append(note.Old, name)
+			}
+		}
+		for _, f := range m.Files {
+			if !stays[f.Name] && !exists(filepath.Join(dataDir, filepath.FromSlash(f.Name))) {
+				note.New = append(note.New, f.Name)
+			}
+		}
+		if err := note.write(dataDir); err != nil {
+			return err
+		}
+	}
 	var undo []func() error
 	defer func() {
+		var back error
 		for i := len(undo) - 1; err != nil && i >= 0; i-- {
-			err = errors.Join(err, undo[i]())
+			back = errors.Join(back, undo[i]())
+		}
+		if err = errors.Join(err, back); back == nil && fill == nil {
+			err = errors.Join(err, os.Remove(filepath.Join(dataDir, swapName)))
 		}
 	}()
 	move := func(from, to string) error {
@@ -348,6 +372,71 @@ func swap(m *manifest, from, dataDir string, keepEngine bool, fill func() error)
 		return err
 	}
 	return fill()
+}
+
+const swapName = "restore.swap"
+
+// swapNote lies in the data folder while a restore changes files there, because Gocker may end in the middle.
+type swapNote struct {
+	Suffix string   `json:"suffix"`
+	Old    []string `json:"old"` // files that were there and get the suffix
+	New    []string `json:"new"` // files that were not there before
+}
+
+func (n swapNote) write(dataDir string) error {
+	raw, err := json.Marshal(n)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dataDir, swapName+".tmp")
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := createFile(tmp, func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dataDir, swapName)); err != nil {
+		return err
+	}
+	return syncDir(dataDir)
+}
+
+// FinishSwap puts the earlier files back when a restore was cut off while it changed them. Without that the panel
+// would find no database and begin as an empty one. The caller holds the lock of the folder.
+func FinishSwap(dataDir string) error {
+	raw, err := os.ReadFile(filepath.Join(dataDir, swapName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var n swapNote
+	if err == nil {
+		err = json.Unmarshal(raw, &n)
+	}
+	if err != nil {
+		return err
+	}
+	for _, name := range n.New {
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return errors.New("the note about an interrupted restore is damaged")
+		}
+		if err := os.Remove(filepath.Join(dataDir, filepath.FromSlash(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	for _, name := range n.Old {
+		path := filepath.Join(dataDir, filepath.FromSlash(name))
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return errors.New("the note about an interrupted restore is damaged")
+		}
+		if err := os.Rename(path+n.Suffix, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := errors.Join(syncDir(dataDir), os.Remove(filepath.Join(dataDir, swapName))); err != nil {
+		return err
+	}
+	slog.Warn("a restore of the panel was cut off, so everything is as it was before it; please start it again")
+	return nil
 }
 
 func exists(name string) bool {

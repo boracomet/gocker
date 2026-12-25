@@ -39,9 +39,20 @@ func (g *Guard) settle(ctx context.Context, tm timings, healthy func(context.Con
 		case good.IsZero():
 			good = time.Now()
 		case time.Since(good) >= tm.settled:
-			if err := g.confirm(); err != nil {
-				slog.Error("the update cannot be marked as done", "err", err)
-				return nil
+			// It works. Unless that is written down, the next start would take it for a broken one and go back.
+			for told := false; ; told = true {
+				err := g.confirm()
+				if err == nil {
+					break
+				}
+				if !told {
+					slog.Error("the update cannot be marked as done; Gocker keeps trying", "err", err)
+				}
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(10 * tm.tick):
+				}
 			}
 			slog.Info("the update is complete", "from", g.st.From, "version", g.version)
 			return nil

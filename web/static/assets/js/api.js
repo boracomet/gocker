@@ -30,7 +30,7 @@ async function request(method, path, body, opt = {}) {
 
 // answer gives back what the server said, or throws it as an error. again repeats the request once the password was typed.
 async function answer(status, data, path, opt, again) {
-  if (status >= 200 && status < 300) { if (path === '/auth/confirm') confirmedUntil = Date.now() + 9 * 60000; return data; }
+  if (status >= 200 && status < 300) { if (path === '/auth/confirm' || path === '/me/oidc/confirm') confirmedUntil = Date.now() + 9 * 60000; return data; }
   const err = new ApiError(status, data.error || {});
   if (err.code === 'confirm_required' && !opt.retried && await askPassword()) return again({ ...opt, retried: true });
   if (status === 401) confirmedUntil = 0;

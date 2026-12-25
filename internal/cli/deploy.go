@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,6 +42,20 @@ func (s *session) deploy(ctx context.Context, in input) error {
 	}
 	if commit != "" && app.Source != core.SourceGit {
 		return problem("no_commits", "%s does not come from a Git repository, so it has no commits. Nothing was started. Without --commit: gocker deploy %s", "%s bir Git deposundan gelmiyor, bu yüzden commit'i yok. Hiçbir şey başlatılmadı. --commit olmadan: gocker deploy %s", word(app.Name), word(app.Slug))
+	}
+	if n := len(commit); n >= 7 && n < 40 { // the way "gocker versions" and Git itself show them
+		ds, _, _ := s.history(ctx, app) // without it the panel judges what was typed
+		whole := ""
+		for _, d := range ds {
+			if strings.HasPrefix(d.CommitSHA, strings.ToLower(commit)) && d.CommitSHA != whole {
+				if whole != "" { // two commits begin like that, so the panel says what it needs
+					whole = commit
+					break
+				}
+				whole = d.CommitSHA
+			}
+		}
+		commit = cmp.Or(whole, commit)
 	}
 	if len(in.words) == 2 {
 		return s.deployCode(ctx, app, in.words[1], in.has("no-wait"), extra)

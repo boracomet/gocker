@@ -445,6 +445,19 @@ func TestDockerLogs(t *testing.T) {
 		t.Errorf("asked %q", q)
 	}
 	f.logs = func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, frame(1, "2026-12-25T10:00:00.5Z one\n"))
+	}
+	r, err = d.Logs(bg, id, core.LogOptions{Tail: 50, Stamped: true, Since: time.Unix(5, 7), Until: time.Unix(9, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(r); string(got) != "2026-12-25T10:00:00.5Z one\n" || err != nil {
+		t.Errorf("%q %v", got, err)
+	}
+	if q := f.queries["GET /containers/"+id+"/logs"]; q != "since=5.000000007&stderr=1&stdout=1&tail=50&timestamps=1&until=9.000000000" {
+		t.Errorf("asked %q", q)
+	}
+	f.logs = func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, frame(1, "whole\n")+frame(1, "cut off")[:10])
 	}
 	r, _ = d.Logs(bg, id, core.LogOptions{})

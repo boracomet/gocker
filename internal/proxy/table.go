@@ -115,7 +115,7 @@ func (p *Proxy) certFor(host string) string {
 	if host == "" {
 		return ""
 	}
-	if host == p.panelHost() || host == p.hookHost() || host == p.privateHost() {
+	if host == p.panelHost() || host == p.hookHost() || host == p.privateHost() || host == p.statusHost() {
 		return host
 	}
 	t := p.table.Load()
@@ -134,7 +134,7 @@ func (p *Proxy) certHosts() []string {
 	if t := p.table.Load(); t != nil {
 		out = slices.Collect(maps.Keys(t.certs))
 	}
-	for _, h := range []string{p.panelHost(), p.hookHost(), p.privateHost()} {
+	for _, h := range []string{p.panelHost(), p.hookHost(), p.privateHost(), p.statusHost()} {
 		if h != "" {
 			out = append(out, h)
 		}

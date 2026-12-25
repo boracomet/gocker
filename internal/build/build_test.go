@@ -50,6 +50,16 @@ var projects = []struct {
 		lang: "go", label: "Go", port: 8080, build: "go build -o bin/app ./cmd/server", run: "./bin/app", docker: []string{"ENV CGO_ENABLED=1"}, host: "./bin/app"},
 	{name: "next with go handlers but no go program", files: files{"go.mod": "module x\n", "go.sum": "", "internal/shared/shared.go": "package shared", "src/app/api/hello/route.go": "package route", "package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
 		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start", host: "npx next start -H 127.0.0.1"},
+	{name: "pages with a formatter", files: files{"index.html": "<h1>", "package.json": `{"devDependencies":{"prettier":"3"}}`},
+		lang: "static", label: "HTML", port: 8080, static: "."},
+	{name: "node that lints with deno", files: files{"deno.json": `{"lint":{}}`, "package.json": `{"scripts":{"start":"node a.js"}}`, "package-lock.json": "{}"},
+		lang: "node", label: "Node.js", port: 3000, run: "npm run start", host: "npm run start"},
+	{name: "fastapi in a package under src", files: files{"requirements.txt": "fastapi\nuvicorn\n", "src/shop/main.py": "from fastapi import FastAPI\napp = FastAPI()\n"},
+		lang: "python", label: "Python (FastAPI)", port: 8000, run: "uvicorn --app-dir src shop.main:app --host 0.0.0.0 --port $PORT", host: ".venv/bin/uvicorn --app-dir src shop.main:app --host 127.0.0.1 --port $PORT"},
+	{name: "fastapi made in a function", files: files{"requirements.txt": "fastapi\nuvicorn\n", "main.py": "def create_app():\n    return FastAPI()\n"},
+		lang: "python", label: "Python (FastAPI)", port: 8000, run: "uvicorn --factory main:create_app --host 0.0.0.0 --port $PORT", host: ".venv/bin/uvicorn --factory main:create_app --host 127.0.0.1 --port $PORT"},
+	{name: "dotnet deep under src", files: files{"src/Company/Api/Api.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"><TargetFramework>net10.0</TargetFramework></Project>`},
+		lang: "dotnet", label: ".NET 10", port: 8080, build: "dotnet publish src/Company/Api/Api.csproj -c Release -o out", run: "cd out && ASPNETCORE_URLS=http://0.0.0.0:$PORT exec dotnet Api.dll", host: "cd out && ASPNETCORE_URLS=http://127.0.0.1:$PORT exec dotnet Api.dll"},
 	{name: "next", files: files{"package.json": `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`, "package-lock.json": "{}"},
 		lang: "node", label: "Node.js (Next.js)", port: 3000, build: "npm run build", run: "npm run start",
 		docker: []string{`COPY ["package.json","package-lock.json","./"]`, "RUN npm ci", "FROM node:24-slim"}, host: "npx next start -H 127.0.0.1"},
@@ -189,7 +199,7 @@ func TestUnknownProject(t *testing.T) {
 	}
 }
 
-// A Go program in a folder of its own is built with the person's own command, so the project has to stay Go.
+// A Go program in a folder of its own is found, and the person's own command still counts.
 // Without any program go.mod does not make it one: the other languages get their turn.
 func TestGoProgramInAnotherFolder(t *testing.T) {
 	const command = "go build -o bin/app ./server"
@@ -198,13 +208,14 @@ func TestGoProgramInAnotherFolder(t *testing.T) {
 	for name, c := range map[string]struct {
 		files files
 		lang  string
+		build string // our own command
 	}{
-		"in a folder":                {files{"go.mod": "module x\n", "server/main.go": "package main"}, "go"},
-		"deeper":                     {files{"go.mod": "module x\n", "services/web/api/main.go": "package main"}, "go"},
-		"beside a package.json":      {files{"go.mod": "module x\n", "server/main.go": "package main", "package.json": styles}, "go"},
-		"only packages":              {files{"go.mod": "module x\n", "shop/shop.go": "package shop"}, ""},
-		"only helpers for go run":    {files{"go.mod": "module x\n", "tools/gen.go": "//go:build ignore\n\npackage main", "package.json": next}, "node"},
-		"only in packages of others": {files{"go.mod": "module x\n", "node_modules/a/main.go": "package main", "vendor/b/main.go": "package main", "a/testdata/main.go": "package main", "_old/main.go": "package main", "package.json": next}, "node"},
+		"in a folder":                {files{"go.mod": "module x\n", "server/main.go": "package main"}, "go", "./server"},
+		"deeper":                     {files{"go.mod": "module x\n", "services/web/api/main.go": "package main", "examples/a/main.go": "package main"}, "go", "./services/web/api"},
+		"beside a package.json":      {files{"go.mod": "module x\n", "server/main.go": "package main", "package.json": styles}, "go", "./server"},
+		"only packages":              {files{"go.mod": "module x\n", "shop/shop.go": "package shop"}, "", ""},
+		"only helpers for go run":    {files{"go.mod": "module x\n", "tools/gen.go": "//go:build ignore\n\npackage main", "package.json": next}, "node", ""},
+		"only in packages of others": {files{"go.mod": "module x\n", "node_modules/a/main.go": "package main", "vendor/b/main.go": "package main", "a/testdata/main.go": "package main", "_old/main.go": "package main", "package.json": next}, "node", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, err := Detect(project(t, c.files))
@@ -213,6 +224,9 @@ func TestGoProgramInAnotherFolder(t *testing.T) {
 			}
 			if c.lang != "go" {
 				return
+			}
+			if p.BuildCmd != "go build -o bin/app "+c.build {
+				t.Errorf("our command is %q", p.BuildCmd)
 			}
 			text, err := p.Dockerfile(core.App{BuildCmd: command})
 			if err != nil || !strings.Contains(text, "FROM golang:") || !strings.Contains(text, command) {

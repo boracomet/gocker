@@ -3,6 +3,7 @@ package compose
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -290,5 +291,20 @@ func TestWithin(t *testing.T) {
 		if rel, ok := Within(x.dir, x.p); ok != x.ok || (ok && rel != x.rel) {
 			t.Errorf("%s in %s: %q %v", x.p, x.dir, rel, ok)
 		}
+	}
+}
+
+// A few lines of aliases stand for gigabytes of text. Nobody may fill the memory of the panel with them.
+func TestPeekDoesNotGrow(t *testing.T) {
+	text := "x0: &x0 [a, a, a, a, a, a, a, a, a, a]\n"
+	for i := range 12 {
+		one := fmt.Sprintf("*x%d", i)
+		text += fmt.Sprintf("x%d: &x%d [%s]\n", i+1, i+1, strings.Join(slices.Repeat([]string{one}, 10), ", "))
+	}
+	if o, err := Peek([]byte(text + "services:\n  web: {image: *x12}\n")); !errors.Is(err, errGrows) {
+		t.Errorf("%+v %v", o, err)
+	}
+	if text := "x: &x {restart: always}\nservices:\n" + strings.Repeat("  a: {<<: *x}\n", 200); Grows([]byte(text)) {
+		t.Error("a normal file is refused")
 	}
 }

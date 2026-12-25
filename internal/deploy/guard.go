@@ -1,9 +1,13 @@
 package deploy
 
 import (
+	"context"
+	"crypto/rand"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -24,6 +28,7 @@ const (
 // guardView is what the panel shows about who may open an app. The password itself is known to nobody.
 type guardView struct {
 	Password  bool     `json:"password"`
+	People    []string `json:"people"` // whose account at the sign-in provider opens it, empty = no account is asked for
 	From      []string `json:"from"`
 	Both      bool     `json:"both"`
 	Blocked   []string `json:"blocked"`
@@ -33,7 +38,14 @@ type guardView struct {
 	Address string `json:"address"` // from which the person looks at the panel right now
 	Server  string `json:"server"`  // the server that receives the visitors itself, "" when they come through this machine
 	User    string `json:"user"`    // the name that server asks for together with the password
+
+	Company string   `json:"company"` // the name of the sign-in provider, "" when the panel has none
+	World   bool     `json:"world"`   // everybody in the world can have an account there
+	Back    []string `json:"back"`    // the addresses the provider has to allow for this app
 }
+
+// Company tells what the panel knows about its sign-in provider.
+type Company func(context.Context) (name string, world, domains bool, err error)
 
 func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardView {
 	v := guardView{Password: g.Lock != nil, From: texts(g.From), Both: g.Both, Blocked: texts(g.Blocked), Open: append([]string{}, g.Open...), PerMinute: g.PerMinute}
@@ -43,7 +55,33 @@ func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardVie
 	if s.direct(app) {
 		v.Server, v.User = s.serverName(app.ServerID), core.GuardUser
 	}
+	v.People, v.Back = []string{}, []string{}
+	if g.People != nil {
+		v.People = append(v.People, g.People.Who...)
+	}
+	ctx := c.Request.Context()
+	if v.Company, v.World, _, _ = s.company(ctx); v.Company == "" {
+		return v
+	}
+	names, err := s.st.Domains(ctx, app.ID)
+	if err != nil {
+		slog.Warn("addresses of an app not read", "app", app.Name, "err", err)
+	}
+	for _, d := range names {
+		scheme := "http://"
+		if d.HTTPS || d.Via == core.ViaTunnel {
+			scheme = "https://"
+		}
+		v.Back = append(v.Back, scheme+d.Host+core.CompanyBack)
+	}
 	return v
+}
+
+func (s *Service) company(ctx context.Context) (name string, world, domains bool, err error) {
+	if s.o.Company == nil {
+		return "", false, false, nil
+	}
+	return s.o.Company(ctx)
 }
 
 func texts(all []netip.Prefix) []string {
@@ -77,6 +115,7 @@ func (s *Service) patchGuard(c *gin.Context) {
 	}
 	var b struct {
 		Password  *string   `json:"password"` // "" takes it away
+		People    *[]string `json:"people"`   // [] too
 		From      *[]string `json:"from"`
 		Both      *bool     `json:"both"`
 		Blocked   *[]string `json:"blocked"`
@@ -105,6 +144,22 @@ func (s *Service) patchGuard(c *gin.Context) {
 	g := all[app.ID]
 	if b.Password != nil {
 		g.Lock = lock
+	}
+	if b.People != nil {
+		if g.People, err = s.people(ctx, app, *b.People, g.People); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
+	// One of the two: whoever chooses one leaves the other.
+	switch {
+	case lock != nil && b.People == nil:
+		g.People = nil
+	case g.People != nil && lock == nil && b.People != nil:
+		g.Lock = nil
+	case g.People != nil && g.Lock != nil:
+		httpx.Fail(c, core.Bad("people", "one_of_two", core.T("Choose either a password or an account, not both.", "Ya parola ya da hesap seçin, ikisini birden değil.")))
+		return
 	}
 	set(&g.Both, b.Both)
 	if b.From != nil {
@@ -138,11 +193,65 @@ func (s *Service) patchGuard(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.o.Audit.Record(ctx, p, "app.guard", "app", app.ID, map[string]any{"name": app.Name, "password": g.Lock != nil, "newPassword": lock != nil,
+	s.o.Audit.Record(ctx, p, "app.guard", "app", app.ID, map[string]any{"name": app.Name, "password": g.Lock != nil, "newPassword": lock != nil, "people": whoOf(g),
 		"from": texts(g.From), "both": g.Both, "blocked": texts(g.Blocked), "open": g.Open, "perMinute": g.PerMinute})
 	s.applyRoutes(ctx)
 	s.tellNow(ctx, app, nil)
 	httpx.OK(c, gin.H{"item": s.guardView(c, app, g)})
+}
+
+func whoOf(g core.Guard) []string {
+	if g.People == nil {
+		return []string{}
+	}
+	return g.People.Who
+}
+
+const maxPeople = 200
+
+// people reads who may open an app with an account. The list as it was keeps its key, so nobody has to sign in again.
+func (s *Service) people(ctx context.Context, app core.App, in []string, old *core.People) (*core.People, error) {
+	who := []string{}
+	for _, w := range in {
+		if w = strings.TrimSpace(w); strings.Contains(w, "@") {
+			w = strings.ToLower(w)
+		}
+		if w == "" || slices.Contains(who, w) {
+			continue
+		}
+		if len(w) > 254 || w == "@" || strings.ContainsFunc(w, unicode.IsControl) {
+			return nil, core.Bad("people", "bad_person", core.Tf(
+				"“%s” is nobody. Write ada@example.com for one person, @example.com for everybody there, or the name of a group.",
+				"“%s” kimseyi anlatmıyor. Tek kişi için ada@example.com, oradaki herkes için @example.com ya da bir grubun adını yazın.", cut(w, 60)))
+		}
+		if d, ok := strings.CutPrefix(w, "@"); ok && core.FreeMail(d) {
+			return nil, core.Bad("people", "everybody", core.Tf("Everybody in the world can get an address at %s. Write the single addresses instead.", "%s adresini dünyada herkes alabilir. Bunun yerine adresleri tek tek yazın.", d))
+		}
+		who = append(who, w)
+	}
+	switch {
+	case len(who) == 0:
+		return nil, nil
+	case len(who) > maxPeople:
+		return nil, core.Bad("people", "too_many", core.Tf("At most %d lines. A group at the provider holds more people.", "En fazla %d satır. Sağlayıcıdaki bir grup daha çok kişiyi kapsar.", maxPeople))
+	case old != nil && old.Key != "" && slices.Equal(old.Who, who):
+		return old, nil
+	}
+	name, world, domains, err := s.company(ctx)
+	switch {
+	case err != nil:
+		return nil, err
+	case name == "":
+		return nil, core.Conflict("no_provider", core.T("This panel has no sign-in provider yet. An owner sets one up under Settings.", "Bu panelde henüz bir giriş sağlayıcısı yok. Bir sahip onu Ayarlar bölümünden kurabilir."))
+	case world && slices.Contains(who, core.AnyAccount):
+		return nil, core.Bad("people", "everybody", core.Tf("Everybody in the world can have an account at %s. Write who may come in.", "%s hesabını dünyada herkes açabilir. Kimlerin girebileceğini yazın.", name))
+	case !domains && slices.ContainsFunc(who, func(w string) bool { return w[0] == '@' }):
+		return nil, core.Bad("people", "everybody", core.Tf("At %s people keep their account and its address when they leave your company. Write single addresses or a group instead.", "%s hesabı ve adresi, kişi şirketinizden ayrılınca da onda kalır. Bunun yerine adresleri tek tek ya da bir grup yazın.", name))
+	case s.direct(app):
+		return nil, core.Conflict("visitors_elsewhere", core.Tf("Visitors come directly to %s, and the web server there cannot ask for an account. Let them come through the panel's machine first, under Servers.",
+			"Ziyaretçiler doğrudan %s sunucusuna geliyor ve oradaki web sunucusu hesap soramaz. Önce Sunucular bölümünden panelin makinesi üzerinden gelmelerini sağlayın.", s.serverName(app.ServerID)))
+	}
+	return &core.People{Key: rand.Text(), Who: who}, nil
 }
 
 func newLock(password string) (*core.Lock, error) {

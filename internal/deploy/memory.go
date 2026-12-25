@@ -96,7 +96,7 @@ func (s *Service) setLiveSecrets(ctx context.Context, appID string, env []core.E
 
 // forgetApp removes these notes together with the app.
 func (s *Service) forgetApp(ctx context.Context, appID string) {
-	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key IN (?,?,?)`, keyPastVolumes+appID, keyLiveSecrets+appID, keyUnlaid+appID); err != nil {
+	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key IN (?,?,?,?)`, keyPastVolumes+appID, keyLiveSecrets+appID, keyPastSecrets+appID, keyUnlaid+appID); err != nil {
 		slog.Warn("notes about a deleted app not removed", "app", appID, "err", err)
 	}
 }

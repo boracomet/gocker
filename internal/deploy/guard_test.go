@@ -1,7 +1,9 @@
 package deploy
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestGuard(t *testing.T) {
 	path := "/apps/" + app.ID + "/guard"
 
 	out := w.ok("owner", "GET", path, "")
-	if raw, _ := json.Marshal(out["item"]); string(raw) != `{"address":"","blocked":[],"both":false,"from":[],"open":[],"password":false,"perMinute":0,"server":"","user":""}` {
+	if raw, _ := json.Marshal(out["item"]); string(raw) != `{"address":"","back":[],"blocked":[],"both":false,"company":"","from":[],"open":[],"password":false,"people":[],"perMinute":0,"server":"","user":"","world":false}` {
 		t.Errorf("before anything was set: %s", raw)
 	}
 	for _, who := range []string{"dev", "viewer"} {
@@ -42,7 +44,7 @@ func TestGuard(t *testing.T) {
 
 	out = w.ok("owner", "PATCH", path, `{"password":"open sesame","from":["198.51.100.7"," 10.1.2.3/8 ","","198.51.100.7","::ffff:1.2.3.4"],"both":true,"blocked":["2001:db8::1"],"open":["/hooks/*","/health","/hooks/*"],"perMinute":120}`)
 	raw, _ := json.Marshal(out)
-	if want := `{"item":{"address":"","blocked":["2001:db8::1"],"both":true,"from":["198.51.100.7","10.0.0.0/8","1.2.3.4"],"open":["/hooks/*","/health"],"password":true,"perMinute":120,"server":"","user":""}}`; string(raw) != want {
+	if want := `{"item":{"address":"","back":[],"blocked":["2001:db8::1"],"both":true,"company":"","from":["198.51.100.7","10.0.0.0/8","1.2.3.4"],"open":["/hooks/*","/health"],"password":true,"people":[],"perMinute":120,"server":"","user":"","world":false}}`; string(raw) != want {
 		t.Errorf("%s", raw)
 	}
 	g := w.guardOf(app.ID)
@@ -124,5 +126,71 @@ func TestGuardOnServer(t *testing.T) {
 	}
 	if r := w.o.Fronts.(*fakeFronts).of("srv_far"); len(r) != 1 || r[0].Guard == nil || r[0].Guard.Lock == nil {
 		t.Errorf("the server was told %+v", r)
+	}
+}
+
+func TestGuardWithAccounts(t *testing.T) {
+	w := newWeb(t)
+	app := w.addApp(func(a *core.App) { a.Slug = "blog" }, nil, nil)
+	path := "/apps/" + app.ID + "/guard"
+	refused := func(body, want string) {
+		t.Helper()
+		if _, code, _ := w.call("owner", "PATCH", path, body); code != want {
+			t.Errorf("%s: %s, want %s", body, code, want)
+		}
+	}
+	refused(`{"people":["ada@example.com"]}`, "no_provider")
+	world, domains := false, true
+	w.o.Company = func(context.Context) (string, bool, bool, error) { return "Work", world, domains, nil }
+	w.ok("owner", "POST", "/apps/"+app.ID+"/domains", `{"host":"blog.example.com","https":true}`)
+
+	w.ok("owner", "PATCH", path, `{"password":"open sesame"}`)
+	out := w.ok("owner", "PATCH", path, `{"people":[" Ada@Example.com","@example.com","","Web Team","@example.com"]}`)
+	g := w.guardOf(app.ID)
+	if g == nil || g.Lock != nil || g.People == nil || !slices.Equal(g.People.Who, []string{"ada@example.com", "@example.com", "Web Team"}) || g.People.Key == "" {
+		t.Fatalf("%+v", g)
+	}
+	back := item(out, "item", "back").([]any)
+	if item(out, "item", "company") != "Work" || !slices.Contains(back, any("https://blog.example.com"+core.CompanyBack)) {
+		t.Errorf("%v", out)
+	}
+	if item(w.ok("owner", "GET", "/apps/"+app.ID, ""), "item", "guarded") != true {
+		t.Error("the list calls it open")
+	}
+	// The same list keeps everybody in, another one asks all of them again.
+	key := g.People.Key
+	w.ok("owner", "PATCH", path, `{"people":["ada@example.com","@example.com","Web Team"],"perMinute":60}`)
+	if w.guardOf(app.ID).People.Key != key {
+		t.Error("everybody has to sign in again for nothing")
+	}
+	w.ok("owner", "PATCH", path, `{"people":["ada@example.com"]}`)
+	if w.guardOf(app.ID).People.Key == key {
+		t.Error("whoever was taken off the list stays in")
+	}
+
+	refused(`{"people":["ada@example.com"],"password":"open sesame"}`, "one_of_two")
+	refused(`{"people":["@gmail.com"]}`, "everybody")
+	refused(`{"people":["@"]}`, "bad_person")
+	world = true
+	refused(`{"people":["*"]}`, "everybody")
+	domains = false
+	refused(`{"people":["@example.org"]}`, "everybody")
+
+	// What cannot be read keeps the site closed.
+	_, err := w.st.DB.Exec(`UPDATE app_guards SET people_enc='broken' WHERE app_id=?`, app.ID)
+	w.must(err)
+	w.applyRoutes(t.Context())
+	if g := w.guardOf(app.ID); g == nil || g.People == nil || g.People.Let(core.Member{ID: "1", Email: "ada@example.com"}) {
+		t.Errorf("%+v", g)
+	}
+	w.ok("owner", "PATCH", path, `{"password":"open sesame"}`)
+	if g := w.guardOf(app.ID); g.People != nil || g.Lock == nil {
+		t.Errorf("%+v", g)
+	}
+
+	w.o.Fronts = &fakeFronts{}
+	far := w.addApp(func(a *core.App) { a.Slug, a.ServerID = "far", "srv_far" }, nil, nil)
+	if _, code, _ := w.call("owner", "PATCH", "/apps/"+far.ID+"/guard", `{"people":["ada@example.com"]}`); code != "visitors_elsewhere" {
+		t.Errorf("a server that cannot ask for an account: %q", code)
 	}
 }

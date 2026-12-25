@@ -561,3 +561,25 @@ func TestFollow(t *testing.T) {
 		t.Error(n, err)
 	}
 }
+
+// A version that works must not be taken for a broken one later, only because a full disk refused the note about it.
+func TestVersionThatWorksIsNotedLater(t *testing.T) {
+	w := newWorld(t)
+	w.handOver("one", "two")
+	g := w.begin("two")
+	inTheWay := g.path("state.new")
+	if err := os.Mkdir(inTheWay, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = os.Remove(inTheWay)
+	}()
+	tm := timings{settled: time.Millisecond, limit: time.Minute, tick: time.Millisecond}
+	if err := g.settle(t.Context(), tm, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if g := w.begin("two"); g.st.Phase != done || w.starts != 1 {
+		t.Errorf("%+v, %d restarts", g.st, w.starts)
+	}
+}

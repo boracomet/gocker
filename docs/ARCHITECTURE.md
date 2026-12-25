@@ -21,7 +21,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/config`, `internal/listen` | the few settings needed before the database opens; the open ports, which go over to the new program during an update, and an end for a web server that answers everybody who is already in (`Shutdown` of Go drops a request that arrives right after it) |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
 | `internal/events` | live messages for browsers |
-| `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
+| `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list, the company account (OpenID Connect) and its directory (SCIM) |
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
@@ -33,8 +33,8 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/deploy` | apps, deployments, rollbacks, several copies, also on several machines, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code, and the file of a whole panel for `gocker export` and `gocker apply` |
 | `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there. `afar.go` says what of an app on another machine can be copied, and how |
-| `internal/catalog` | ready-made apps and databases |
-| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
+| `internal/catalog` | ready-made apps and databases: those in the program, those saved here and the list of the owner |
+| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app or for a company account, and keeps out addresses |
 | `internal/certs` | certificates people bring along (the key is sealed), the warning before one ends, and which authority gives out all others; `internal/proxy` and `internal/servers` ask it |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
@@ -82,6 +82,12 @@ go test ./internal/lang -run Languages -args -missing /tmp/missing
 7. The other copies of an app start one after the other before the switch, also those on [other machines](#one-app-on-several-machines), and the proxy shares the visitors among all of them. When one does not start, the version goes live with those that work and the periodic check tries again later. Only for apps that keep no data of their own.
 8. A version on trial (`trial: true`) stops after step 4's "healthy": both keep running until a person opens it to everybody or takes it back.
 9. After step 3, when its artifact is ready, a version can end as `waiting`: somebody has to agree (`app_releases`), or it is a time in which nothing goes live. It holds neither the lane nor a build slot. An approval or the end of that time queues the same deployment again, and it goes on with what was built. A newer version that is ready takes its place. Rollbacks, moves and trials that only testers see never wait.
+
+## What earlier versions wrote
+
+`internal/deploy/oldlogs.go`. Before an instance is removed, the end of its output is written to `<data>/logs/apps/<app>` with the time of every line: at most 10,000 lines and 2 MB of text for each instance, compressed, and 5 MB of files for each app, where a small file counts as the 4 KB it takes on the disk. Nothing runs for this while an app works. Containers of a compose app are changed in place, so their output is kept before every update, and only what is newer than the last file. Apps without a container end together with Gocker; their files, named after the app and the version, are taken over in the background at the next start, and of them only the 2 MB count. A search reads what the instances still hold and then these files.
+
+Secret values are hidden before anything reaches the disk. For that the values that versions were started with are remembered, sealed, also after others took their place (the last 200 of an app).
 
 ## One app on several machines
 

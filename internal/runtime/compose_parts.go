@@ -331,9 +331,11 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 		return nil, core.ErrNotFound
 	}
 	tail := tailOf(o)
+	q := logQuery(o)
+	q.Set("tail", strconv.Itoa(max(1, tail))) // the last line tells where to go on
 	lines, ends, errs := make([][]stampedLine, len(all)), make([]time.Time, len(all)), make([]error, len(all))
 	each(len(all), func(i int) {
-		r, err := c.d.openLogs(ctx, e, all[i].container, false, true, url.Values{"tail": {strconv.Itoa(max(1, tail))}}) // the last line tells where to go on
+		r, err := c.d.openLogs(ctx, e, all[i].container, false, true, maps.Clone(q))
 		if err != nil {
 			errs[i] = err
 			return
@@ -351,9 +353,13 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 	for _, x := range all {
 		width = max(width, len(x.service()))
 	}
-	say := func(name, text string) error {
+	say := func(name string, l stampedLine) error {
+		text := l.text
 		if service == "" {
 			text = fmt.Sprintf("%-*s | %s", width, name, text)
+		}
+		if o.Stamped && !l.at.IsZero() {
+			text = l.at.Format(time.RFC3339Nano) + " " + text
 		}
 		_, err := io.WriteString(pw, text+"\n")
 		return err
@@ -372,7 +378,7 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 		}
 		slices.SortStableFunc(old, func(a, b named) int { return a.at.Compare(b.at) })
 		for _, l := range old[max(0, len(old)-tail):] {
-			if say(l.name, l.text) != nil {
+			if say(l.name, l.stampedLine) != nil {
 				return
 			}
 		}
@@ -388,7 +394,7 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 			wg.Go(func() {
 				q := url.Values{}
 				if !since.IsZero() {
-					q.Set("since", fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond()))
+					q.Set("since", unixTime(since))
 				}
 				r, err := c.d.openLogs(ctx, e, x.container, true, true, q)
 				if err != nil {
@@ -401,7 +407,7 @@ func (c *Compose) Logs(ctx context.Context, id string, o core.LogOptions) (io.Re
 					}
 					mu.Lock()
 					defer mu.Unlock()
-					return say(x.service(), l.text) == nil
+					return say(x.service(), l) == nil
 				})
 			})
 		}

@@ -48,7 +48,7 @@ func (s *Service) Refuses(ctx context.Context, host string, status int) bool {
 	case 401, 403:
 		all, err := s.st.Guards(ctx, app.ID)
 		g := all[app.ID]
-		return err == nil && (status == 401 && g.Lock != nil || status == 403 && len(g.From)+len(g.Blocked) > 0)
+		return err == nil && (status == 401 && g.Lock != nil || status == 403 && (g.People != nil || len(g.From)+len(g.Blocked) > 0))
 	case 503:
 		all, err := s.st.Notices(ctx, app.ID)
 		return err == nil && all[app.ID].On

@@ -332,9 +332,10 @@ func TestNothingRestartsForTheSameContent(t *testing.T) {
 	f.digest = "second" // the download still brings the first
 	f.round(0)
 	d := f.newest(app)
-	if d.Status != core.DeployFailed || f.app(app).CurrentID != live.ID || !f.news(app).Newer || !strings.Contains(strings.Join(f.notes.kinds(), " "), core.EventDeployFailed) {
-		t.Fatalf("%s, live: %v, %+v, told %v", d.Status, f.app(app).CurrentID == live.ID, f.news(app), f.notes.kinds())
+	if d.Status != core.DeployFailed || f.app(app).CurrentID != live.ID || !f.news(app).Newer {
+		t.Fatalf("%s, live: %v, %+v", d.Status, f.app(app).CurrentID == live.ID, f.news(app))
 	}
+	f.until("the message", func() bool { return slices.Contains(f.notes.kinds(), core.EventDeployFailed) }) // it goes out after the state is saved
 
 	f.digest = "third" // another name for the same content
 	f.drv.with(func() { f.drv.renamed = "third" })

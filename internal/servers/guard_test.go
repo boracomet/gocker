@@ -24,10 +24,13 @@ func TestFrontGuards(t *testing.T) {
 		g    core.Guard
 		want []string // the routes inside, in their order
 	}{
-		"only a limit":     {core.Guard{PerMinute: 60}, nil},
-		"password":         {core.Guard{Lock: lock}, []string{`{"handle":[` + asks + alone + `]`}},
-		"addresses":        {core.Guard{From: office}, []string{`{` + away + `,"match":[{"not":[{"remote_ip":{"ranges":["198.51.100.0/24"]}}]}]`, `{"handle":[` + alone + `]`}},
-		"one of them":      {core.Guard{From: office, Lock: lock}, []string{`{"handle":[` + alone + `],` + inside, `{"handle":[` + asks + alone + `]`}},
+		"only a limit": {core.Guard{PerMinute: 60}, nil},
+		"password":     {core.Guard{Lock: lock}, []string{`{"handle":[` + asks + alone + `]`}},
+		"addresses":    {core.Guard{From: office}, []string{`{` + away + `,"match":[{"not":[{"remote_ip":{"ranges":["198.51.100.0/24"]}}]}]`, `{"handle":[` + alone + `]`}},
+		"one of them":  {core.Guard{From: office, Lock: lock}, []string{`{"handle":[` + alone + `],` + inside, `{"handle":[` + asks + alone + `]`}},
+		// It cannot ask for one, so nobody it does not know comes in.
+		"account":          {core.Guard{People: &core.People{}, Open: []string{"/health"}}, []string{`"path":["/health"]`, `{"handle":[{"body":"This site asks for an account`}},
+		"account, inside":  {core.Guard{People: &core.People{}, From: office}, []string{`{"handle":[` + alone + `],` + inside, `{"handle":[{"body":"This site asks for an account`}},
 		"both":             {core.Guard{From: office, Lock: lock, Both: true}, []string{`{` + away + `,"match":[{"not":[`, `{"handle":[` + asks + alone + `]`}},
 		"blocked and open": {core.Guard{Blocked: office, Lock: lock, Open: []string{"/hooks/*"}}, []string{`{` + away + `,` + inside, `{"handle":[` + app + `],"match":[{"not":[{"path_regexp":{"pattern":"[;\\\\]"}}],"path":["/hooks/*"]}]`, `{"handle":[` + asks + alone + `]`}},
 	} {

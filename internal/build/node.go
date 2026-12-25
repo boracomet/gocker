@@ -329,6 +329,9 @@ func detectNode(s source) (Plan, bool) {
 			p.Port = fw.port
 		}
 	}
+	if !known && s.above == nil && pkg.Scripts["build"] == "" && s.isFile("index.html") && nodeStart(s, pkg, pm) == "" {
+		return Plan{}, false // pages that are ready, with a package.json for a formatter or a linter
+	}
 	if pkg.Scripts["build"] != "" {
 		p.BuildCmd = pm.run + "build" + fw.after
 	} else if p.StaticDir != "" {
@@ -547,6 +550,9 @@ func detectDeno(s source) (Plan, bool) {
 	p := Plan{Lang: "deno", Label: "Deno", Port: 8000}
 	entry := s.first("main.ts", "server.ts", "mod.ts", "index.ts", "main.tsx", "main.js", "src/main.ts", "src/server.ts")
 	text := s.read(cfg)
+	if pkg := readPackage(s); pkg.Scripts["start"] != "" && !denoStart.MatchString(text) {
+		return Plan{}, false // a Node project that uses Deno for its editor or its checks
+	}
 	serves := entry != "" && denoServes.MatchString(s.read(entry))
 	on := func(host, port string) string {
 		switch {

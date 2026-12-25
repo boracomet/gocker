@@ -31,6 +31,10 @@ const (
 	maxSessions  = 50          // per person; the least used ones end first
 	maxUserAgent = 300
 
+	// Whoever came through the sign-in provider has to go there again after a working day. Somebody who left the
+	// company is out then, without anybody here having to know.
+	providedLife = 12 * time.Hour
+
 	actionSignIn = "auth.login"
 	rememberSeen = 90 * 24 * time.Hour
 	apiPrefix    = "/api/v1"
@@ -49,6 +53,7 @@ const (
 // pathsWithout2FA are the only ones open to somebody who still has to turn on 2FA.
 var pathsWithout2FA = []string{
 	"/me", "/me/password", "/me/2fa/start", "/me/2fa/enable", "/me/2fa/disable", "/me/2fa/recovery", "/me/2fa/ask", "/me/passkeys", "/me/passkeys/start",
+	"/me/oidc/confirm/start", "/me/oidc/confirm",
 	"/auth/confirm", "/auth/logout",
 }
 
@@ -182,7 +187,7 @@ func (s *Service) bySession(r *http.Request) (access, error) {
 	now := s.now()
 	ms := now.UnixMilli()
 	if ms-a.lastUse >= touchEvery.Milliseconds() {
-		if _, err := s.store.DB.ExecContext(r.Context(), `UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?`, ms, now.Add(s.settings.Load().sessionLife()).UnixMilli(), a.p.SessionID); err != nil {
+		if _, err := s.store.DB.ExecContext(r.Context(), `UPDATE sessions SET last_seen_at = ?1, expires_at = CASE WHEN ends_at > 0 AND ends_at < ?2 THEN ends_at ELSE ?2 END WHERE id_hash = ?3`, ms, now.Add(s.settings.Load().sessionLife()).UnixMilli(), a.p.SessionID); err != nil {
 			slog.Warn("session not extended", "err", err)
 		}
 	}
@@ -224,15 +229,20 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		httpx.Fail(c, err)
 		return
 	}
+	ends, expires := int64(0), now.Add(s.settings.Load().sessionLife()).UnixMilli()
+	if p.provided || p.roleID != core.RoleOwner && s.onlyProvider(ctx) {
+		ends = now.Add(providedLife).UnixMilli()
+		expires = min(expires, ends)
+	}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if old, err := readCookie(c.Request, sessionCookie); err == nil {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id_hash = ?`, hashToken(old.Value)); err != nil {
 				return err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at, ip, user_agent, confirmed_at)
-			SELECT ?, id, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND disabled = 0 AND password_changed_at = ?`,
-			hashToken(token), ms, ms, now.Add(s.settings.Load().sessionLife()).UnixMilli(), ip, agent, ms, p.id, p.changedAt)
+		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at, ends_at, ip, user_agent, confirmed_at)
+			SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND disabled = 0 AND password_changed_at = ?`,
+			hashToken(token), ms, ms, expires, ends, ip, agent, ms, p.id, p.changedAt)
 		if err := affected(res, err, errLogin); err != nil {
 			return err
 		}

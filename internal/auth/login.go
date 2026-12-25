@@ -61,6 +61,10 @@ func (s *Service) postLogin(c *gin.Context) {
 		return
 	}
 	good()
+	if p.roleID != core.RoleOwner && s.onlyProvider(ctx) {
+		httpx.Fail(c, errOnlyProvider)
+		return
+	}
 	if stale {
 		s.rehash(ctx, p, in.Password)
 	}
@@ -131,6 +135,7 @@ func (s *Service) postLoginTwoFactor(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	p.provided = t.provided
 	how := byPasskey
 	if in.Passkey != nil {
 		err = s.usePasskey(ctx, p, asked(c, in.Ticket), *in.Passkey)

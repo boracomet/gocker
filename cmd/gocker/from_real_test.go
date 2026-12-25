@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -206,9 +207,12 @@ func TestRealFromOlder(t *testing.T) {
 
 	// The way back, step by step as in the installer: this one has opened the data, the version from before does not
 	// touch it any more, and works again once its copy is back.
+	was := schema(t, cfg)
 	run(newer)()
-	if out, err := in(cfg.DataDir, older, "serve").CombinedOutput(); err == nil || !strings.Contains(string(out), "newer Gocker") {
-		t.Fatalf("the version from before opened newer data: %v: %s", err, out)
+	if schema(t, cfg) != was { // otherwise the version from before may go on with it, and would run without an end here
+		if out, err := in(cfg.DataDir, older, "serve").CombinedOutput(); err == nil || !strings.Contains(string(out), "newer Gocker") {
+			t.Fatalf("the version from before opened newer data: %v: %s", err, out)
+		}
 	}
 	if out, err := in(cfg.DataDir, older, "restore", copied).CombinedOutput(); err != nil {
 		t.Fatalf("restore: %v: %s", err, out)
@@ -372,4 +376,18 @@ func TestRealFromOlder(t *testing.T) {
 	stop = run(newer)
 	newBrowser(t, cfg.PanelAddr).call("POST", "/auth/login", m{"email": "owner@example.com", "password": e2ePassword}, nil, 200)
 	stop()
+}
+
+// schema is how far the database of a panel that is stopped has been brought up to date.
+func schema(t *testing.T, cfg config.Config) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", cfg.Path(config.DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&n); err != nil || n == 0 {
+		t.Fatalf("version of the data: %d, %v", n, err)
+	}
+	return n
 }
