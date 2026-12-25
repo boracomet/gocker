@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one part: machines, standby, wall, older, databases, postgres, windows, or a kind of Mac such as macos-15"
+        description: "Only one part: machines, standby, first, wall, older, databases, postgres, windows, or a kind of Mac such as macos-15"
         default: ""
   workflow_call:
     inputs:
@@ -132,6 +132,34 @@ jobs:
             for i in $(seq 60); do docker exec $n gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
           done
           GOCKER_STANDBY_TEST=one,two go test -count=1 -timeout 25m -v -run TestRealStandby ./cmd/gocker || { docker unpause one || true; for n in one two; do echo "== $n"; docker exec $n cat /gocker.log; done; exit 1; }
+
+  first:
+    name: A rented server starts for the first time (${{ matrix.system }})
+    if: inputs.only == '' || inputs.only == 'first'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:12", "debian:13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: It lets the panel in, proves that it is the one we ordered, and gets Docker
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          # What the image of a company brings along. cloud-init gets our key and our script from a folder instead of the company.
+          docker build -q -t rented - <<EOF
+          FROM $SYSTEM
+          RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus openssh-server cloud-init curl ca-certificates iproute2 iptables kmod && rm -f /etc/ssh/ssh_host_* && printf 'network: {config: disabled}\n' > /etc/cloud/cloud.cfg.d/99-network.cfg
+          CMD ["/sbin/init"]
+          EOF
+          GOCKER_FIRST_TEST=rented go test -count=1 -timeout 17m -v -run TestRealFirstStart ./internal/servers
 
   wall:
     name: The firewall in a real Linux
