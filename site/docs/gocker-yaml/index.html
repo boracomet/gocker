@@ -57,7 +57,7 @@
   </div>
 </header>
 <main class="docs-page wrap" id="content">
-  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/" aria-current="page">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li><li><a href="/docs/messages/">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/" aria-current="page">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
   <article>
 <p>An app that is built from your code can bring some of its settings along. Put a file named <code>gocker.yaml</code> (or <code>gocker.yml</code>) into the folder of the app: the top of the repository, or the folder you chose for the app in the panel. The file is optional, and so is every line in it.</p>
 <div class="code copyable"><pre tabindex="0"><code>build: npm ci &amp;&amp; npm run build   # how it is built
@@ -71,17 +71,67 @@ env:                             # variables that are no secret
   LOG_LEVEL: info
   VERSION: 1.10                  # stays 1.10, quotes are not needed
 volumes:                         # storage that stays: name: folder
-  data: /app/data</code></pre></div>
+  data: /app/data
+watch:                           # other folders of the repository it is built from
+  - packages/shared</code></pre></div>
 <p>The panel can write this file for you from what the app is set to now: <em>Settings → Settings in the code → Show the file</em>.</p>
 <h2 id="what-counts">What counts</h2>
-<ul><li>What stands in the file counts more than the panel, and the panel shows it but does not let you change it. Take a line out of the file, and with the next version the value of the panel is back.</li><li>Variables are the exception: one in the panel wins over one with the same name in the file, also when it comes from the app's project or environment. So the file can hold a value for everybody, and one machine another one.</li><li>Every version keeps the file it was built with. When you go back to an older version, its settings come back too.</li><li>A mistake in the file, also a word Gocker does not know, stops the new version with the number of the line. What is online stays online.</li></ul>
+<ul><li>What stands in the file counts more than the panel, and the panel shows it but does not let you change it. Take a line out of the file, and with the next version the value of the panel is back.</li><li><code>watch</code> is for a repository with several apps: new code is published by itself only when something changed in the folder of the app, in these folders or in a file at the top. Without it Gocker decides by what the build can see.</li><li>Variables are the exception: one in the panel wins over one with the same name in the file, also when it comes from the app's project or environment. So the file can hold a value for everybody, and one machine another one.</li><li>Every version keeps the file it was built with. When you go back to an older version, its settings come back too.</li><li>A mistake in the file, also a word Gocker does not know, stops the new version with the number of the line. What is online stays online.</li></ul>
 <h2 id="what-does-not-belong-there">What does not belong there</h2>
-<p>Secrets, because everybody who can read the code can read them: write them in the panel, under <em>Variables</em>. Limits for memory and processor, the number of copies, addresses and who may do what are also only in the panel: somebody who can change the code should not be able to change them.</p>
+<p>Secrets, because everybody who can read the code can read them: write them in the panel, under <em>Variables</em>. Limits for memory and processor, the number of copies, addresses and who may do what are not read from it either: somebody who can change the code should not be able to change them. Whoever manages the panel can keep those in a file of its own, see below.</p>
 <p>Without containers <code>dockerfile</code> has no effect. An app of several containers has a compose file, which says all of this already; there <code>gocker.yaml</code> is not read.</p>
+<p># A file for the whole panel</p>
+<p><code>gocker export</code> writes projects, apps and checks as one file. <code>gocker apply</code> compares such a file with a panel, shows the difference and changes the panel when you say yes. So the state of a panel can lie in Git, be reviewed, and be brought to a second panel. Both are commands on your computer: they use the API with your key and can do no more than the key may.</p>
+<div class="code copyable"><pre tabindex="0"><code>gocker export &gt; panel.yaml         # everything you may manage
+gocker export Shop &gt; shop.yaml     # one project with its apps
+gocker apply panel.yaml            # the difference, then a question
+gocker apply panel.yaml --yes      # without the question, for pipelines</code></pre></div>
+<div class="code copyable"><pre tabindex="0"><code>projects:
+  Shop:
+    env:
+      REGION: eu
+    environments:
+      Live:
+        secrets: [STRIPE_KEY]
+      Test:
+apps:
+  shop:                       # the short name, it stays when the app gets another name
+    name: The shop
+    project: Shop
+    environment: Live
+    repo: acme/shop           # or image: nginx:1.29, or template: postgres
+    branch: main
+    port: 3000
+    memory: 512               # megabytes, 0 = no limit
+    cpu: 0.5                  # processor cores, 0 = no limit
+    copies: 2
+    domains:
+      - shop.example.com
+      - host: old.example.com
+        https: false
+    access:
+      password: true          # only that there is one
+      blocked: [192.0.2.44]
+    tasks:
+      - name: Clean up
+        schedule: 0 3 * * *
+        command: npm run clean
+    env:
+      LOG_LEVEL: info
+    secrets:                  # names, never values
+      - DATABASE_URL
+checks:
+  - name: Front page
+    url: https://shop.example.com</code></pre></div>
+<p><code>build</code>, <code>before</code>, <code>start</code>, <code>port</code>, <code>web</code>, <code>health</code>, <code>dockerfile</code>, <code>volumes</code>, <code>watch</code> and <code>env</code> mean the same as in <code>gocker.yaml</code>. These are there too: <code>tag</code> (follow tags such as <code>v*</code>), <code>folder</code>, <code>auto</code> (new code goes live by itself), <code>server</code> and <code>also</code> (names of servers, <code>panel</code> for the panel's machine), <code>tags</code>, <code>noindex</code>, <code>container: false</code> (directly on the machine), <code>compose</code> with <code>file</code>, <code>service</code> and <code>trusted</code>, <code>build-secrets</code> (the build gets them too) and <code>shared</code> (name: the shared variable it comes from). <code>access</code> also knows <code>people</code> (who opens it with a company account, in place of a password), <code>from</code>, <code>both</code>, <code>open</code> and <code>limit</code>.</p>
+<h2 id="what-apply-does-and-does-not-do">What apply does and does not do</h2>
+<ul><li>What the file does not name stays as it is, and the command tells you what that is. With <code>--delete</code> it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line <code>domains</code>, no domain is touched. An app, its data, a project or an environment is never deleted this way.</li><li>A domain moves from one app to another when both apps are in the file with their domains, and only with <code>--delete</code>.</li><li>Secrets that the panel does not have yet are asked for, before anything is changed. In a pipeline nobody can answer, so it stops there and changes nothing. A ready-made app makes up its own passwords.</li><li>A variable that looks like a password but is not marked as a secret is written as a name only. When you apply the file, it becomes a secret and keeps its value.</li><li>Without <code>--yes</code> a pipeline only sees the difference. The exit code is 1 when there is one, and 0 when the panel is already as the file says.</li><li>A new app is published at once. The command does not wait for that: <code>gocker versions APP</code> tells how it went, and the next <code>gocker apply</code> names the apps that never came online. With a line <code>access</code> and no <code>domains</code>, it gets no address by itself. Changes to one that is online count after its next deployment where they need one, and the command says so.</li><li>When something fails, it stops and says where. What was done stays, and the same command goes on from there.</li><li>It does not move an app to another server and does not give it another repository. It says so and changes nothing.</li><li>A ready-made app gets the version the panel comes with. Its version, or a compose file you changed, is not in the file: a database must not go back to an older one by accident.</li><li>An app from a folder, or one with a compose file of its own, has to be on the panel first: its code is not in the file.</li></ul>
+<p>Not in the file: the values of secrets, the code, files you wrote for an app, stored data, who has to approve a version, the maintenance page, the protection of a site, backups, previews, whether an app is stopped, people and roles (no key may change those) and the settings of the panel itself.</p>
+<p>Look through commands and addresses before you share the file. They stand there as people wrote them. <code>gocker export</code> warns when it sees a password or key in one.</p>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/APP-FILE.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/command-line/"><span>Before</span>The command line</a><a rel="next" href="/docs/assistants/"><span>Next</span>Let Claude run it for you</a></nav>
   </article>
-  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-counts">What counts</a></li><li><a href="#what-does-not-belong-there">What does not belong there</a></li></ul></nav>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#what-counts">What counts</a></li><li><a href="#what-does-not-belong-there">What does not belong there</a></li><li><a href="#what-apply-does-and-does-not-do">What apply does and does not do</a></li></ul></nav>
 </main>
 <footer>
   <div class="wrap">

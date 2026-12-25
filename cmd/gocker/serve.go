@@ -205,7 +205,9 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		}
 		return "https://" + host + httpsPort
 	}
-	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: secureURL})
+	var sites *uptime.Service
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: secureURL,
+		StatusHost: func() string { return sites.StatusHost() }})
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +283,6 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if err != nil {
 		return nil, err
 	}
-	var sites *uptime.Service
 	ownNames := func() []string { // no app may take one of these
 		if host := sites.StatusHost(); host != "" {
 			return append(tun.PanelNames(), host)
