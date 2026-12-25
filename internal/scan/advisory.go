@@ -384,10 +384,10 @@ func (f *Finding) describe(p pkg) {
 	}
 	if p.Eco == ecoGo && p.Name == goStdlib {
 		f.Title = core.Tf("Go %s has a known security hole", "Go %s sürümünde bilinen bir güvenlik açığı var", f.Version)
-		f.Fix = core.T("Raise the version in the go line of go.mod to a newer release, then deploy again.",
+		f.Fix = core.T("Raise the version in the go line of go.mod to a newer release, then publish again.",
 			"go.mod dosyasındaki go satırında daha yeni bir sürüm yazın, sonra yeniden yayına alın.")
 		if f.FixedIn != "" {
-			f.Fix = core.Tf("Raise the version in the go line of go.mod to %s or newer, then deploy again. If your Dockerfile builds with a newer Go already, you are safe.",
+			f.Fix = core.Tf("Raise the version in the go line of go.mod to %s or newer, then publish again. If your Dockerfile builds with a newer Go already, you are safe.",
 				"go.mod dosyasındaki go satırında sürümü %s ya da daha yenisi yapın, sonra yeniden yayına alın. Dockerfile'ınız zaten daha yeni bir Go ile derliyorsa güvendesiniz.", f.FixedIn)
 		}
 		return
@@ -398,7 +398,7 @@ func (f *Finding) describe(p pkg) {
 			"Bunu gideren bir sürüm bilmiyoruz. Bağlantıyı açıp orada ne önerildiğine bakın. Bir çözüm yoksa başka bir paket arayın.")
 		return
 	}
-	f.Fix = core.Tf("Update %s to %s or newer, then deploy again. If you did not add it yourself, update the package that needs it.",
+	f.Fix = core.Tf("Update %s to %s or newer, then publish again. If you did not add it yourself, update the package that needs it.",
 		"%s paketini %s ya da daha yeni bir sürüme güncelleyin, sonra yeniden yayına alın. Onu siz eklemediyseniz, ona ihtiyaç duyan paketi güncelleyin.", f.Package, f.FixedIn)
 }
 

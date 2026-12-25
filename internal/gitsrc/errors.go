@@ -99,7 +99,7 @@ func errBranchMissing(branch string) *core.Error {
 
 func errCommitGone(sha, branch string) *core.Error {
 	return core.Conflict("commit_not_on_branch", core.Tf(
-		"The version %s is not part of the branch “%s” any more. Deploy the newest version instead.",
+		"The version %s is not part of the branch “%s” any more. Publish the newest version instead.",
 		"%s sürümü artık “%s” dalında yok. Bunun yerine en yeni sürümü yayınlayın.", short(sha), branch))
 }
 

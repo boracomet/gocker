@@ -86,7 +86,7 @@ func (s *Service) acquireIdle(ctx context.Context, l *lane) error {
 }
 
 var textNotStarted = core.T(
-	"The app could not be started. Its log may say why; deploying again often helps.",
+	"The app could not be started. Its log may say why; publishing it again often helps.",
 	"Uygulama başlatılamadı. Nedenini günlüğü söyleyebilir; yeniden yayına almak çoğu zaman işe yarar.")
 
 // Restart implements core.Deployer. A stopped app is started.

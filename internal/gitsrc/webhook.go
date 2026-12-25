@@ -305,7 +305,7 @@ func (s *Service) webhookInfo(r repoRow) webhookInfo {
 		info.URL = base + hookPath + r.ID
 	}
 	self := core.T(
-		"The automatic check is off, so nothing tells Gocker about new versions. Turn it on, or deploy by hand.",
+		"The automatic check is off, so nothing tells Gocker about new versions. Turn it on, or publish by hand.",
 		"Otomatik kontrol kapalı, bu yüzden Gocker yeni sürümlerden haberdar olmaz. Onu açın ya da elle yayınlayın.")
 	if r.PollSeconds > 0 {
 		self = core.Tf("Gocker checks the branch %s by itself, so nothing else is needed.", "Gocker dalı %s kendisi kontrol eder, başka bir şey yapmanız gerekmez.", everyText(r.PollSeconds))

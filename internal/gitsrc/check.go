@@ -453,8 +453,8 @@ func (s *Service) deployBranch(ctx context.Context, r core.Repo, branch, sha str
 }
 
 var errNotDeployed = core.T(
-	"There is a new version, but its deployment could not be started. Open the app and press “Deploy”.",
-	"Yeni bir sürüm var ama yayınlama başlatılamadı. Uygulamayı açıp “Yayınla” düğmesine basın.")
+	"There is a new version, but it could not be published. Open the app and press “Publish newest code”.",
+	"Yeni bir sürüm var ama yayınlama başlatılamadı. Uygulamayı açıp “En yeni kodu yayınla” düğmesine basın.")
 
 type appState int
 
