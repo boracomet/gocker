@@ -255,3 +255,65 @@ func TestDefaultBranchOfPublicGitHub(t *testing.T) {
 		t.Errorf("%+v, %v", r, err)
 	}
 }
+
+// Somebody rewrote the branch between the click and the download: git does not give the old commit any more.
+func TestPublicGitHubAfterTheBranchWasRewritten(t *testing.T) {
+	var old []byte
+	g, addr, root, commits, run := gitServerBehind(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.Contains(r.URL.Path, "/archive/") {
+			return false
+		}
+		_, _ = w.Write(old)
+		return true
+	})
+	old = archive(t, file{name: "r/file.txt", body: "three"})
+	b := newBench(t)
+	b.s.git = g
+	asGitHub(t, g, addr)
+	b.gh.usedUp()
+	id := b.public("acme/blog")
+	b.app("app_1", id, "main", true, core.StateRunning)
+	b.round() // notes the third version as the newest
+	work := filepath.Join(root, "work")
+	run("-C", work, "reset", "-q", "--hard", commits[0])
+	run("-C", work, "commit", "-q", "--allow-empty", "-m", "another way")
+	run("-C", work, "push", "-q", "--force", filepath.Join(root, "acme", "blog.git"), "main")
+
+	dir := t.TempDir()
+	if c, err := b.s.Checkout(t.Context(), id, "main", commits[2], dir, nil); err != nil || c.SHA != commits[2] || read(t, dir, "file.txt") != "three" {
+		t.Errorf("%+v, %v", c, err)
+	}
+	// One that was never seen as the newest is not taken on trust.
+	if _, err := b.s.Checkout(t.Context(), id, "main", commits[1], t.TempDir(), nil); code(err) != "commit_not_on_branch" {
+		t.Errorf("%v", err)
+	}
+}
+
+// GitHub's website sends downloads on to another host.
+func TestArchiveOfTheWebsite(t *testing.T) {
+	status := 200
+	g := newGitHost(roundTrip(func(r *http.Request) (*http.Response, error) {
+		a := &http.Response{StatusCode: 404, Header: http.Header{}, Body: http.NoBody, Request: r}
+		switch r.URL.String() {
+		case "https://github.com/a/b/archive/" + shaA + ".tar.gz":
+			a.StatusCode = 302
+			a.Header.Set("Location", "https://codeload.github.com/a/b/tar.gz/"+shaA)
+		case "https://codeload.github.com/a/b/tar.gz/" + shaA:
+			a.StatusCode, a.Body = status, io.NopCloser(strings.NewReader("code"))
+		}
+		return a, nil
+	}), false, nil)
+	body, err := g.archive(t.Context(), "https://github.com/a/b.git", shaA, errPartGone(shaA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(body); err != nil || string(got) != "code" {
+		t.Errorf("%q, %v", got, err)
+	}
+	for st, want := range map[int]string{404: errPartGone(shaA).Code, 429: errGitHubDown.Code, 503: errGitHubDown.Code, 418: errGitHubOdd.Code} {
+		status = st
+		if _, err := g.archive(t.Context(), "https://github.com/a/b.git", shaA, errPartGone(shaA)); code(err) != want {
+			t.Errorf("status %d: %v", st, err)
+		}
+	}
+}
