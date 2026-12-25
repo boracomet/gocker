@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -32,6 +33,7 @@ type gcoreCopy struct {
 	refuse  string // the kind of thing nobody may make, with the reason why
 	fail    string // the error with which the work on a new server ends
 	gone    bool   // no flavor is available any more
+	slow    int    // requests before the work on something begins and a list shows it
 }
 
 type gcoreThing struct {
@@ -47,6 +49,8 @@ type gcoreTask struct {
 	id, state, fail string
 	made            map[string][]string
 	begin, end      func()
+	kind            string
+	wait            int
 }
 
 type gcoreObject = map[string]any
@@ -57,6 +61,7 @@ func newGcoreCopy(t *testing.T) *gcoreCopy {
 	for at, f := range map[string]func(http.ResponseWriter, *http.Request){
 		"GET /cloud/v1/regions":                             c.regions,
 		"GET /cloud/v1/tasks/{id}":                          c.task,
+		"GET /cloud/v1/tasks":                               c.working,
 		"GET /cloud/v1/images/411/{region}":                 c.images,
 		"GET /cloud/v1/ssh_keys/411":                        c.list("ssh_keys"),
 		"POST /cloud/v1/ssh_keys/411":                       c.newKey,
@@ -95,6 +100,9 @@ func (c *gcoreCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, t := range c.tasks {
 		switch t.state {
 		case "NEW":
+			if t.wait--; t.wait >= 0 {
+				continue
+			}
 			t.state = "RUNNING"
 			t.begin()
 		case "RUNNING":
@@ -368,11 +376,21 @@ func (c *gcoreCopy) task(w http.ResponseWriter, r *http.Request) {
 	c.no(w, 404, "not-found", "", "No such task.")
 }
 
+func (c *gcoreCopy) working(w http.ResponseWriter, r *http.Request) {
+	var out []any
+	for _, t := range c.tasks {
+		if slices.Contains(r.URL.Query()["state"], t.state) {
+			out = append(out, gcoreObject{"id": t.id, "state": t.state, "task_type": t.kind})
+		}
+	}
+	c.page(w, r, out, "state", "project_id", "region_id")
+}
+
 func (c *gcoreCopy) id(kind string) string { c.last++; return fmt.Sprintf("%s-%d", kind, c.last) }
 
 // work begins a task. begin happens with the next request, end with the one after that.
 func (c *gcoreCopy) work(w http.ResponseWriter, t *gcoreTask) {
-	t.id, t.state = c.id("task"), "NEW"
+	t.id, t.state, t.wait = c.id("task"), "NEW", c.slow
 	if t.begin == nil {
 		t.begin = func() {}
 	}
@@ -405,7 +423,7 @@ func gcoreTags(v any) map[string]string {
 func (c *gcoreCopy) build(w http.ResponseWriter, kind string, region int, in gcoreObject, ready string) {
 	name, _ := in["name"].(string)
 	x := &gcoreThing{kind: kind, id: c.id(kind), name: name, status: "creating", region: region, tags: gcoreTags(in["tags"]), body: in}
-	c.work(w, &gcoreTask{made: map[string][]string{kind: {x.id}}, begin: func() { c.things = append(c.things, x) }, end: func() { x.status = ready }})
+	c.work(w, &gcoreTask{kind: "create_" + strings.TrimSuffix(kind, "s"), made: map[string][]string{kind: {x.id}}, begin: func() { c.things = append(c.things, x) }, end: func() { x.status = ready }})
 }
 
 func (c *gcoreCopy) newKey(w http.ResponseWriter, r *http.Request) {
@@ -503,7 +521,7 @@ func (c *gcoreCopy) newServer(kind string) http.HandlerFunc {
 				return
 			}
 		}
-		t := &gcoreTask{fail: c.fail, made: map[string][]string{map[string]string{"instances": "instances", "basic_vms": "basic_vm"}[kind]: {x.id}}}
+		t := &gcoreTask{kind: map[string]string{"instances": "create_vm", "basic_vms": "create_basic_vm"}[kind], fail: c.fail, made: map[string][]string{map[string]string{"instances": "instances", "basic_vms": "basic_vm"}[kind]: {x.id}}}
 		t.begin = func() {
 			c.things = append(c.things, x)
 			for _, y := range c.things {
@@ -832,6 +850,82 @@ func TestGcoreBreaksOff(t *testing.T) {
 					t.Errorf("still costs money: %v", left)
 				}
 			})
+		}
+	}
+}
+
+// The company accepted the order and shows nothing of it yet. A server that appears after we said it is gone would be
+// paid for ever.
+func TestGcoreRemoveEarly(t *testing.T) {
+	for _, at := range []string{"/ports", "/volumes/411/76", "/411/basic_vms", "/411/instances"} {
+		tr := gcoreTrial(func(c *gcoreCopy) { c.noBasic = at != "/411/basic_vms" })
+		var armed atomic.Bool
+		c, r := tr.open(t, tr.good, func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if q.Method == "POST" && strings.HasSuffix(q.URL.Path, at) && armed.CompareAndSwap(true, false) {
+					next.(*gcoreCopy).slow = 40
+					next.ServeHTTP(httptest.NewRecorder(), q)
+					panic(http.ErrAbortHandler)
+				}
+				next.ServeHTTP(w, q)
+			})
+		})
+		w := tr.wish(t, c)
+		if at == "/volumes/411/76" {
+			w.Place = "76"
+		}
+		armed.Store(true)
+		if _, err := c.create(t.Context(), w); gcoreCode(err) != "company_away" || armed.Load() {
+			t.Fatalf("%s: %v", at, err)
+		}
+		if err := c.remove(t.Context(), w.Place+"/"+w.Mark); err != nil {
+			t.Fatal(err)
+		}
+		for range 100 { // whatever is still under way there comes to its end
+			_, _ = c.look(t.Context(), "76/x")
+		}
+		if left := r.costs(); len(left) > 0 {
+			t.Errorf("%s: appeared after remove: %v", at, left)
+		}
+	}
+}
+
+// The panel stops after each single thing remove deletes, and is asked again.
+func TestGcoreRemoveBreaksOff(t *testing.T) {
+	for n := 1; ; n++ {
+		tr := gcoreTrial(func(c *gcoreCopy) { c.noBasic = true })
+		var count atomic.Int32
+		var dead atomic.Bool
+		c, r := tr.open(t, tr.good, func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if dead.Load() {
+					http.Error(w, "away", 503)
+					return
+				}
+				next.ServeHTTP(w, q)
+				dead.Store(q.Method == "DELETE" && int(count.Add(1)) == n)
+			})
+		})
+		w := tr.wish(t, c)
+		m, err := c.create(t.Context(), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = c.remove(t.Context(), m.ID)
+		if !dead.Swap(false) {
+			if n != 6 || err != nil { // server, disk, address, rules and key
+				t.Errorf("remove deleted %d things: %v", n-1, err)
+			}
+			return
+		}
+		if had := r.costs(); err == nil && len(had) > 0 {
+			t.Errorf("after %d: it says gone and leaves %v", n, had)
+		}
+		if found, err := c.find(t.Context(), w.Mark); err != nil || len(r.costs()) > 0 && len(found) != 1 {
+			t.Errorf("after %d: %v is forgotten: %+v %v", n, r.costs(), found, err)
+		}
+		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs())+len(r.(*gcoreCopy).free()) > 0 {
+			t.Errorf("after %d: %v, left %v %v", n, err, r.costs(), r.(*gcoreCopy).free())
 		}
 	}
 }

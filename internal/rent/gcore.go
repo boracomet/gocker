@@ -673,12 +673,33 @@ func (g *gcore) look(ctx context.Context, id string) (machine, error) {
 	return all[0].machine(), nil
 }
 
+// building tells whether the company is still making a part of a server in this region. No list shows it before, and it
+// may be ours: the answer that named the task can get lost. A role that may not see the tasks is no reason to stop.
+func (g *gcore) building(ctx context.Context, region string) (bool, error) {
+	all, err := gcoreList[struct {
+		Type string `json:"task_type"`
+	}](ctx, g, "/cloud/v1/tasks", url.Values{"project_id": {g.project}, "region_id": {region}, "state": {"NEW", "RUNNING"}})
+	if refused(err).Status == http.StatusForbidden {
+		return false, nil
+	}
+	for _, t := range all {
+		if slices.Contains([]string{"create_vm", "create_basic_vm", "create_port", "create_volume"}, t.Type) {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
 // remove deletes the server, then the disk and the address that carry its mark, and at last the rules for the ports and
 // the key, which cost nothing. The company could delete everything that is attached in one go, but that may be a disk
 // with which somebody has other plans. The address goes last: a list of all regions shows it, so find sees what is left.
 func (g *gcore) remove(ctx context.Context, id string) error {
 	region, mark, _ := strings.Cut(id, "/")
 	if err := until(ctx, func() (bool, error) {
+		busy, err := g.building(ctx, region) // first: what is done after this question is in the lists
+		if err != nil {
+			return false, err
+		}
 		servers, err := g.servers(ctx, mark, region)
 		if err != nil {
 			return false, err
@@ -711,7 +732,7 @@ func (g *gcore) remove(ctx context.Context, id string) error {
 				return false, err
 			}
 		}
-		return len(left) == 0, nil
+		return !busy && len(left) == 0, nil
 	}); err != nil {
 		return err
 	}
