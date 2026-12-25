@@ -13,7 +13,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// hostingerNamesAsk is for how many domains we look whether their DNS is there. Hostinger answers 90 questions a minute.
+// hostingerNamesAsk is for how many domains we ask where their DNS is. Hostinger answers 90 questions a minute.
 const hostingerNamesAsk = 40
 
 // hostingerNamesKind is Hostinger for names alone.
@@ -22,7 +22,7 @@ var hostingerNamesKind = &kind{
 	Fields: []Field{{ID: "token", Label: core.T("API token", "API anahtarı"), Secret: true}},
 	Steps: []core.Text{
 		core.T("Sign in to hPanel, open API under \"Dev tools\" in the side bar, and then \"API tokens\".", "hPanel'de oturum açın, kenar çubuğunda \"Dev tools\" altındaki API'yi, ardından \"API tokens\" bölümünü açın."),
-		core.T("Click \"New token\", give it a name and choose when it expires. On that day names stop leading to new apps until you enter a new token here.", "\"New token\" düğmesine tıklayın, bir ad verin ve ne zaman sona ereceğini seçin. O günden sonra, buraya yeni bir anahtar girene kadar adlar yeni uygulamalara yönlendirilemez."),
+		core.T("Click \"New token\", give it a name of letters, numbers and dashes, and choose when it expires. On that day names stop leading to new apps until you enter a new token here.", "\"New token\" düğmesine tıklayın, harf, rakam ve tirelerden oluşan bir ad verin ve ne zaman sona ereceğini seçin. O günden sonra, buraya yeni bir anahtar girene kadar adlar yeni uygulamalara yönlendirilemez."),
 		core.T("Click \"Generate\" and copy the token at once. It is shown only one time.", "\"Generate\" düğmesine tıklayın ve anahtarı hemen kopyalayın. Yalnızca bir kez gösterilir."),
 	},
 	Note: core.T(
@@ -63,10 +63,10 @@ type hostingerBookSet struct {
 	}
 }
 
-// off tells whether a value is switched off. Hostinger switches it on again when it writes the others.
-func (s hostingerBookSet) off() bool {
+// off tells whether a value besides this one is switched off. Hostinger switches it on when it writes the set again.
+func (s hostingerBookSet) off(besides string) bool {
 	for _, l := range s.Records {
-		if l.Off {
+		if l.Off && l.Content != besides {
 			return true
 		}
 	}
@@ -93,36 +93,54 @@ func (b *hostingerBook) try(ctx context.Context) error {
 	return b.do(ctx, http.MethodGet, "/api/domains/v1/portfolio", nil, nil, nil)
 }
 
-// zones leaves out domains whose DNS is somewhere else: the list there holds everything that was bought. In a very
-// large account that would be too many questions, and add says it then.
+// zones leaves out domains whose name servers are somewhere else: Hostinger keeps its old records of them and even
+// changes them, but nobody ever sees that. In a very large account not all can be asked about.
 func (b *hostingerBook) zones(ctx context.Context) ([]string, error) {
 	var list []struct{ Domain, Status string }
 	if err := b.do(ctx, http.MethodGet, "/api/domains/v1/portfolio", nil, nil, &list); err != nil {
 		return nil, err
 	}
-	var all []string
+	var all, here []string
 	for _, d := range list {
 		if d.Domain != "" && d.Status == "active" {
 			all = append(all, strings.ToLower(strings.TrimSuffix(d.Domain, ".")))
 		}
 	}
 	slices.Sort(all)
-	if all = slices.Compact(all); len(all) > hostingerNamesAsk {
-		return all, nil
-	}
-	var here []string
-	for _, zone := range all {
-		var sets []hostingerBookSet
-		err := b.do(ctx, http.MethodGet, hostingerBookPath(zone), nil, nil, &sets)
-		no := refused(err).Status
-		if err != nil && no == 0 {
-			return nil, err
+	for i, zone := range slices.Compact(all) {
+		if i < hostingerNamesAsk {
+			if ok, err := b.here(ctx, zone); err != nil {
+				return nil, err
+			} else if !ok {
+				continue
+			}
 		}
-		if len(sets) > 0 || no != 0 && no != http.StatusNotFound { // one unclear answer does not take a domain away
-			here = append(here, zone)
-		}
+		here = append(here, zone)
 	}
 	return here, nil
+}
+
+// here tells whether the name servers of a domain are Hostinger's. Every domain has its own pair there.
+func (b *hostingerBook) here(ctx context.Context, zone string) (bool, error) {
+	var d struct {
+		Servers struct{ NS1, NS2 string } `json:"name_servers"`
+	}
+	err := b.do(ctx, http.MethodGet, "/api/domains/v1/portfolio/"+url.PathEscape(zone), nil, nil, &d)
+	switch no := refused(err).Status; {
+	case no == http.StatusNotFound:
+		return false, nil
+	case no >= 500: // one unclear answer takes no domain away
+		return true, nil
+	case err != nil: // whoever goes on asking after "too many" is locked out
+		return false, err
+	}
+	for _, ns := range []string{d.Servers.NS1, d.Servers.NS2} {
+		ns = strings.ToLower(strings.TrimSuffix(ns, "."))
+		if strings.HasSuffix(ns, ".dns-parking.com") || strings.HasSuffix(ns, ".hostinger.com") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // sets returns what stands under one name.
@@ -159,7 +177,7 @@ func (b *hostingerBook) add(ctx context.Context, zone string, r record) error {
 	value, ttl := hostingerBookPlain(r.Type, r.Value), r.TTL
 	for _, s := range sets {
 		if s.Type == r.Type {
-			if s.off() {
+			if s.off("") {
 				return hostingerBookOff(r.Name)
 			}
 			for _, l := range s.Records {
@@ -201,10 +219,10 @@ func (b *hostingerBook) drop(ctx context.Context, zone string, r record) error {
 	for _, s := range sets {
 		for _, l := range s.Records {
 			// Without a content Hostinger deletes everything that has this name and kind.
-			if s.Type != r.Type || l.Off || l.Content == "" || hostingerBookPlain(s.Type, l.Content) != hostingerBookPlain(r.Type, r.Value) {
+			if s.Type != r.Type || l.Content == "" || hostingerBookPlain(s.Type, l.Content) != hostingerBookPlain(r.Type, r.Value) {
 				continue
 			}
-			if s.off() {
+			if s.off(l.Content) {
 				return hostingerBookOff(r.Name)
 			}
 			err := b.do(ctx, http.MethodDelete, hostingerBookPath(zone), nil, map[string]any{
