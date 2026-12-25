@@ -3,12 +3,13 @@ package rent
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -28,8 +29,8 @@ var hetzner = &kind{
 			"Gocker gibi bir açıklama yazın ve “Read & Write” seçin. “Read” ile sunucu açılamaz."),
 		core.T("Copy the token right away and paste it here.", "Token'ı hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("Hetzner bills every started hour, but never more than the price of a month. Traffic beyond the included amount costs extra. When you delete a server here, its addresses, volumes, backups and snapshots at Hetzner are deleted with it.",
-		"Hetzner başlayan her saati ücretlendirir, ama hiçbir zaman bir aylık fiyattan fazlasını almaz. Dahil olan miktarı aşan trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde Hetzner'deki adresleri, diskleri (volume), yedekleri ve anlık görüntüleri (snapshot) de onunla birlikte silinir."),
+	Note: core.T("Hetzner bills every started hour, but never more than the price of a month. A server that is switched off costs the same. Traffic beyond the included amount costs extra. When you delete a server here, its addresses and backups at Hetzner go with it. Volumes, floating IPs and snapshots that you made there yourself stay, and go on costing money.",
+		"Hetzner başlayan her saati ücretlendirir, ama hiçbir zaman bir aylık fiyattan fazlasını almaz. Kapalı bir sunucu da aynı ücrete tabidir. Dahil olan miktarı aşan trafik ayrıca ücretlidir. Bir sunucuyu buradan sildiğinizde Hetzner'deki adresleri ve yedekleri de onunla birlikte silinir. Orada kendiniz oluşturduğunuz diskler (volume), ek adresler (floating IP) ve anlık görüntüler (snapshot) kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
 	Base: "https://api.hetzner.cloud/v1",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -37,10 +38,7 @@ var hetzner = &kind{
 	},
 }
 
-const (
-	hetznerMark  = "gocker"        // the label with the mark of the order
-	hetznerOwner = "gocker-server" // the label remove puts on everything that has to go with a server: its ID
-)
+const hetznerMark = "gocker" // the label with the mark of the order
 
 type hetznerAPI struct{ *wire }
 
@@ -61,26 +59,18 @@ func hetznerMeans(_ int, code, _ string) *core.Error {
 	case "maintenance":
 		return errAway("Hetzner")
 	case "protected":
-		return hetznerProtected()
+		return core.Conflict("company_protected", core.T("The server or its address is protected against deletion at Hetzner. Switch the protection off there and try again.",
+			"Sunucu ya da adresi Hetzner'de silinmeye karşı korunuyor. Korumayı orada kapatıp yeniden deneyin."))
 	}
 	return nil
 }
 
-func hetznerProtected() *core.Error {
-	return core.Conflict("company_protected", core.T("The server, or something that belongs to it, is protected against deletion at Hetzner. Switch the protection off there and try again.",
-		"Sunucu ya da ona ait bir şey Hetzner'de silinmeye karşı korunuyor. Korumayı orada kapatıp yeniden deneyin."))
-}
-
-// settle sends a request until nothing else is under way that keeps the company from doing it. What is gone needs no
-// change any more.
-func (h hetznerAPI) settle(ctx context.Context, method, path string, in, out any) error {
+// settle tries again as long as something else is under way that keeps the company from doing it.
+func (h hetznerAPI) settle(ctx context.Context, try func() error) error {
 	return until(ctx, func() (bool, error) {
-		err := h.do(ctx, method, path, nil, in, out)
-		switch refused(err).Code {
-		case "locked", "conflict", "must_be_unassigned":
+		err := try()
+		if code := refused(err).Code; code == "locked" || code == "conflict" {
 			return false, nil
-		case "not_found":
-			return true, nil
 		}
 		return true, err
 	})
@@ -237,10 +227,10 @@ func hetznerSum(server, address string) string {
 }
 
 type hetznerServer struct {
-	ID         int64
-	Status     string
-	Protection struct{ Delete bool }
-	Net        struct {
+	ID      int64
+	Status  string
+	Created time.Time
+	Net     struct {
 		IPv4 *struct{ IP string }
 	} `json:"public_net"`
 }
@@ -269,6 +259,10 @@ func (h hetznerAPI) create(ctx context.Context, w wish) (machine, error) {
 	if err != nil {
 		return machine{}, err
 	}
+	if a.Server.ID == 0 {
+		return machine{}, errAway(h.name)
+	}
+	_ = h.tie(ctx, a.Server) // remove does it again
 	return a.Server.machine(), nil
 }
 
@@ -314,8 +308,11 @@ func (h hetznerAPI) find(ctx context.Context, mark string) (out []machine, err e
 func (h hetznerAPI) server(ctx context.Context, id string) (hetznerServer, error) {
 	var a struct{ Server hetznerServer }
 	err := h.do(ctx, "GET", "/servers/"+url.PathEscape(id), nil, nil, &a)
-	if refused(err).Status == http.StatusNotFound {
+	switch {
+	case refused(err).Code == "not_found": // some other 404 can come from anybody on the way
 		err = errGone
+	case err == nil && strconv.FormatInt(a.Server.ID, 10) != id:
+		err = errAway(h.name)
 	}
 	return a.Server, err
 }
@@ -328,135 +325,80 @@ func (h hetznerAPI) look(ctx context.Context, id string) (machine, error) {
 	return s.machine(), nil
 }
 
-// hetznerThing is something that goes on costing money when its server is gone.
-type hetznerThing struct {
-	ID         int64
-	Type       string
-	Labels     map[string]string
-	Protection struct{ Delete bool }
-	From       *struct{ ID int64 } `json:"created_from"` // images
-	Server     int64               // floating IPs
-	Assignee   *struct {           // volumes
-		ID   int64
-		Type string
+// hetznerAddress is a primary IP, which the company bills apart from the server.
+type hetznerAddress struct {
+	ID      int64
+	Created time.Time
+	Goes    bool   `json:"auto_delete"` // together with its server
+	At      int64  `json:"assignee_id"`
+	Kind    string `json:"assignee_type"`
+}
+
+func (h hetznerAPI) addresses(ctx context.Context, server string) ([]hetznerAddress, error) {
+	all, err := hetznerList[hetznerAddress](ctx, h, "primary_ips", nil)
+	return slices.DeleteFunc(all, func(a hetznerAddress) bool {
+		return a.Kind != "server" || strconv.FormatInt(a.At, 10) != server
+	}), err
+}
+
+// tie makes the addresses that were made together with a server go with it. The company does not say whether they do
+// that by themselves. An address somebody made at another time and gave to the server stays as that person left it.
+func (h hetznerAPI) tie(ctx context.Context, s hetznerServer) error {
+	all, err := h.addresses(ctx, strconv.FormatInt(s.ID, 10))
+	for _, a := range all {
+		if a.Goes || a.Created.Sub(s.Created).Abs() > 5*time.Minute {
+			continue
+		}
+		err := h.do(ctx, "PUT", "/primary_ips/"+strconv.FormatInt(a.ID, 10), nil, map[string]bool{"auto_delete": true}, nil)
+		if err != nil && refused(err).Code != "not_found" {
+			return err
+		}
 	}
-	AssigneeID   int64  `json:"assignee_id"` // primary IPs
-	AssigneeType string `json:"assignee_type"`
+	return err
 }
 
-// at is the server it is attached to, 0 = none.
-func (t hetznerThing) at() int64 {
-	switch {
-	case t.Assignee != nil && t.Assignee.Type == "server":
-		return t.Assignee.ID
-	case t.AssigneeType == "server":
-		return t.AssigneeID
-	}
-	return t.Server
-}
-
-func (t hetznerThing) path(what string) string {
-	return "/" + what + "/" + strconv.FormatInt(t.ID, 10)
-}
-
-var hetznerThings = []string{"primary_ips", "floating_ips", "volumes", "images"}
-
-// remove deletes the server first. The company only detaches what else belongs to it, and then nobody could tell any
-// more whose it was. So everything gets a label before, and a second try finds it after an interruption. Backups go
-// with the server.
+// remove deletes the server, and the company deletes its disk, its backups and the addresses tied to it. What people
+// added there by hand is only detached: it may hold the one copy of their data.
 func (h hetznerAPI) remove(ctx context.Context, id string) error {
 	s, err := h.server(ctx, id)
 	if err == nil {
-		err = h.removeServer(ctx, s, id)
+		err = h.drop(ctx, s)
 	}
 	if err != nil && err != errGone {
 		return err
 	}
-	for _, what := range hetznerThings {
-		if err := until(ctx, func() (bool, error) { return h.sweep(ctx, what, id) }); err != nil {
-			return err
-		}
-	}
-	return nil
+	return until(ctx, func() (bool, error) { // they go a moment after the server
+		left, err := h.addresses(ctx, id)
+		return len(left) == 0, err
+	})
 }
 
-func (h hetznerAPI) removeServer(ctx context.Context, s hetznerServer, id string) error {
-	if s.Protection.Delete {
-		return hetznerProtected()
-	}
-	mine := map[string][]hetznerThing{}
-	for _, what := range hetznerThings {
-		q := url.Values{}
-		if what == "images" {
-			q.Set("type", "snapshot")
-		}
-		all, err := hetznerList[hetznerThing](ctx, h, what, q)
-		if err != nil {
-			return err
-		}
-		for _, t := range all {
-			if t.at() != s.ID && (t.Type != "snapshot" || t.From == nil || t.From.ID != s.ID) {
-				continue
-			}
-			if t.Protection.Delete {
-				return hetznerProtected()
-			}
-			mine[what] = append(mine[what], t)
-		}
-	}
-	for what, things := range mine {
-		for _, t := range things {
-			labels := map[string]string{}
-			maps.Copy(labels, t.Labels) // the company replaces them all
-			labels[hetznerOwner] = id
-			if err := h.settle(ctx, "PUT", t.path(what), map[string]any{"labels": labels}, nil); err != nil {
-				return err
-			}
-		}
+func (h hetznerAPI) drop(ctx context.Context, s hetznerServer) error {
+	if err := h.settle(ctx, func() error { return h.tie(ctx, s) }); err != nil {
+		return err
 	}
 	var a struct {
 		Action struct {
 			ID     int64
 			Status string
-			Error  *struct{ Message string }
+			Error  struct{ Message string }
 		}
 	}
-	if err := h.settle(ctx, "DELETE", "/servers/"+id, nil, &a); err != nil {
+	err := h.settle(ctx, func() error { return h.do(ctx, "DELETE", "/servers/"+strconv.FormatInt(s.ID, 10), nil, nil, &a) })
+	if err != nil && refused(err).Code != "not_found" {
 		return err
 	}
 	return until(ctx, func() (bool, error) {
 		switch a.Action.Status {
-		case "running":
-			a.Action.Status = ""
-			return false, h.settle(ctx, "GET", "/actions/"+strconv.FormatInt(a.Action.ID, 10), nil, &a)
 		case "error":
-			said := ""
-			if a.Action.Error != nil {
-				said = a.Action.Error.Message
-			}
-			return false, errRefused(h.name, said)
+			return false, errRefused(h.name, a.Action.Error.Message)
+		case "running":
+			return false, h.do(ctx, "GET", "/actions/"+strconv.FormatInt(a.Action.ID, 10), nil, nil, &a)
 		}
-		return true, nil
-	})
-}
-
-// sweep deletes what carries the label of a server that is gone, and tells whether nothing of it is left. What was
-// attached to another server in the meantime belongs there now.
-func (h hetznerAPI) sweep(ctx context.Context, what, id string) (bool, error) {
-	left, err := hetznerList[hetznerThing](ctx, h, what, url.Values{"label_selector": {hetznerOwner + "=" + id}})
-	if err != nil {
+		_, err := h.server(ctx, strconv.FormatInt(s.ID, 10))
+		if err == errGone {
+			return true, nil
+		}
 		return false, err
-	}
-	done := true
-	for _, t := range left {
-		switch strconv.FormatInt(t.at(), 10) {
-		case "0":
-			if err := h.settle(ctx, "DELETE", t.path(what), nil, nil); err != nil {
-				return false, err
-			}
-		case id:
-			done = false
-		}
-	}
-	return done, nil
+	})
 }

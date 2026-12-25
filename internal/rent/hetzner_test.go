@@ -35,7 +35,8 @@ type hetznerCopy struct {
 	asked   int
 	due     map[int64]int        // the number of the request at which an action ends
 	refuse  map[string][3]string // "POST /servers" → status, code, message
-	keep    bool                 // addresses that come with a server do not go with it
+	ties    bool                 // addresses that come with a server go with it by themselves; the documentation leaves that open
+	full    bool                 // a new server vanishes again, because no place was found for it
 	rival   func()               // runs once before an SSH key is made
 }
 
@@ -79,7 +80,7 @@ func (c *hetznerCopy) image(kind string, name any, flavor, version, arch string,
 
 // add puts something into the account that costs money, as a person would do it in the console.
 func (c *hetznerCopy) add(what string, server any, labels obj) obj {
-	x := obj{"id": c.id(), "name": fmt.Sprint(what, c.next), "labels": labels, "protection": obj{"delete": false}, "created": "2016-01-30T23:55:00Z"}
+	x := obj{"id": c.id(), "name": fmt.Sprint(what, c.next), "labels": labels, "protection": obj{"delete": false}, "created": "2016-01-30T21:55:00Z"}
 	switch what {
 	case "volumes":
 		x["server"], x["assignee"], x["size"], x["status"] = server, nil, 42, "available"
@@ -230,21 +231,26 @@ func (c *hetznerCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer(200, obj{one: x})
 		case r.Method == "PUT":
 			var in struct {
-				Labels *map[string]string `json:"labels"`
+				Goes *bool `json:"auto_delete"`
 			}
 			d := json.NewDecoder(r.Body)
 			d.DisallowUnknownFields()
-			if err := d.Decode(&in); err != nil || in.Labels == nil || !hetznerLabels(*in.Labels) {
-				no(422, "invalid_input", "invalid input in field 'labels'")
+			if err := d.Decode(&in); err != nil || in.Goes == nil || what != "primary_ips" {
+				c.t.Errorf("changed %s: %v", what, err)
+				no(422, "invalid_input", "invalid input")
 				return
 			}
-			x["labels"] = obj{} // the new set overwrites the old one
-			for k, v := range *in.Labels {
-				x["labels"].(obj)[k] = v
+			if x["protection"].(obj)["delete"] == true {
+				no(423, "protected", "resource is protected")
+				return
 			}
+			x["auto_delete"] = *in.Goes
 			answer(200, obj{one: x})
+		case r.Method == "DELETE" && what == "servers":
+			c.delete(x, answer, no)
 		case r.Method == "DELETE":
-			c.delete(what, x, answer, no)
+			c.t.Errorf("deleted %s, which create did not make", what)
+			no(422, "must_be_unassigned", "must be unassigned")
 		default:
 			no(405, "method_not_allowed", "method not allowed")
 		}
@@ -414,7 +420,8 @@ func (c *hetznerCopy) makeServer(r *http.Request, answer func(int, any), no func
 	for kind, on := range map[string]bool{"ipv4": in.Net == nil || in.Net.V4 == nil || *in.Net.V4, "ipv6": in.Net == nil || in.Net.V6 == nil || *in.Net.V6} {
 		if on {
 			ip := c.add("primary_ips", nil, obj{})
-			ip["ip"], ip["type"], ip["auto_delete"], ip["assignee_type"], ip["assignee_id"] = map[string]string{"ipv4": "1.2.3.4", "ipv6": "2001:db8::/64"}[kind], kind, !c.keep, "server", id
+			ip["ip"], ip["type"], ip["auto_delete"], ip["assignee_type"], ip["assignee_id"] = map[string]string{"ipv4": "1.2.3.4", "ipv6": "2001:db8::/64"}[kind], kind, c.ties, "server", id
+			ip["created"] = "2016-01-30T23:55:01Z"
 			net[kind] = obj{"id": ip["id"], "ip": ip["ip"], "blocked": false}
 		}
 	}
@@ -425,48 +432,43 @@ func (c *hetznerCopy) makeServer(r *http.Request, answer func(int, any), no func
 	if len(lines) == 0 {
 		password = "YItygq1v3GYjjMomLaKc"
 	}
-	answer(201, obj{"server": s, "action": c.act("create_server", 60, func() { s["locked"] = false }), "next_actions": []obj{}, "root_password": password})
+	made := c.act("create_server", 60, func() { s["locked"] = false })
+	if c.full {
+		made = c.act("create_server", 5, func() { c.vanish(s) })
+	}
+	answer(201, obj{"server": s, "action": made, "next_actions": []obj{}, "root_password": password})
 }
 
-func (c *hetznerCopy) delete(what string, x obj, answer func(int, any), no func(int, string, string)) {
-	on := x["server"]
-	if x["assignee_type"] == "server" {
-		on = x["assignee_id"]
+func (c *hetznerCopy) delete(x obj, answer func(int, any), no func(int, string, string)) {
+	safe := x["protection"].(obj)["delete"] == true
+	for _, ip := range c.lists["primary_ips"] {
+		safe = safe || ip["assignee_id"] == x["id"] && ip["protection"].(obj)["delete"] == true
 	}
-	mine := func(o obj) bool { return o["id"] == x["id"] }
 	switch {
-	case x["protection"].(obj)["delete"] == true:
+	case safe:
 		no(423, "protected", "resource is protected")
-	case what == "servers":
-		if x["locked"] == true {
-			no(423, "locked", "server is locked")
-			return
-		}
-		c.drop("servers", mine)
-		c.drop("images", func(i obj) bool { return i["type"] == "backup" && i["bound_to"] == x["id"] })
-		answer(200, obj{"action": c.act("delete_server", 5, func() {
-			c.drop("primary_ips", func(i obj) bool { return i["assignee_id"] == x["id"] && i["auto_delete"] == true })
-			for _, list := range []string{"primary_ips", "floating_ips", "volumes"} {
-				for _, o := range c.lists[list] {
-					if o["assignee_id"] == x["id"] {
-						o["assignee_type"], o["assignee_id"] = "unassigned", nil
-					}
-					if o["server"] == x["id"] {
-						o["server"], o["assignee"] = nil, nil
-					}
-				}
-			}
-		})})
-	case on != nil && what == "volumes":
-		c.t.Errorf("a volume was deleted while a server uses it")
-		no(422, "service_error", "volume is attached")
-	case on != nil:
-		no(422, "must_be_unassigned", "IP is still assigned")
-	case what == "images" && x["type"] != "snapshot" && x["type"] != "backup":
-		no(422, "invalid_input", "only snapshots and backups can be deleted")
+	case x["locked"] == true:
+		no(423, "locked", "server is locked")
 	default:
-		c.drop(what, mine)
-		answer(204, nil)
+		c.drop("servers", func(o obj) bool { return o["id"] == x["id"] })
+		answer(200, obj{"action": c.act("delete_server", 5, func() { c.vanish(x) })})
+	}
+}
+
+// vanish is the end of a server. What does not go with it is detached.
+func (c *hetznerCopy) vanish(s obj) {
+	c.drop("servers", func(o obj) bool { return o["id"] == s["id"] })
+	c.drop("images", func(i obj) bool { return i["type"] == "backup" && i["bound_to"] == s["id"] })
+	c.drop("primary_ips", func(i obj) bool { return i["assignee_id"] == s["id"] && i["auto_delete"] == true })
+	for _, list := range []string{"primary_ips", "floating_ips", "volumes"} {
+		for _, o := range c.lists[list] {
+			if o["assignee_id"] == s["id"] {
+				o["assignee_type"], o["assignee_id"] = "unassigned", nil
+			}
+			if o["server"] == s["id"] {
+				o["server"], o["assignee"] = nil, nil
+			}
+		}
 	}
 }
 
@@ -489,6 +491,9 @@ func hetznerCode(err error) string {
 
 func TestHetzner(t *testing.T) {
 	hetznerTrial(func(t *testing.T) replica { return newHetznerCopy(t) }).run(t)
+	t.Run("Ties", func(t *testing.T) {
+		hetznerTrial(func(t *testing.T) replica { c := newHetznerCopy(t); c.ties = true; return c }).run(t)
+	})
 }
 
 func TestHetznerOffers(t *testing.T) {
@@ -599,53 +604,69 @@ func TestHetznerTwoOrdersAtOnce(t *testing.T) {
 	}
 }
 
-// ownHetzner opens a server and gives it everything that would stay there and cost money.
-func ownHetzner(t *testing.T) (company, *hetznerCopy, int64) {
-	c, r := openHetzner(t, hetznerGood)
-	r.keep = true
+// ownHetzner opens a server, to which a person then adds things of their own at the company.
+func ownHetzner(t *testing.T) (c company, r *hetznerCopy, id string, theirs []string) {
+	c, r = openHetzner(t, hetznerGood)
 	w := ordered
 	w.Place, w.Size, w.System = "fsn1", "cx23", "ubuntu-24.04"
 	m, err := c.create(t.Context(), w)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := strconv.ParseInt(m.ID, 10, 64)
+	n, _ := strconv.ParseInt(m.ID, 10, 64)
 	for _, what := range []string{"volumes", "floating_ips", "images"} {
-		r.add(what, id, obj{"mine": "yes"})
+		theirs = append(theirs, fmt.Sprint(what, " ", r.add(what, n, obj{})["id"]), fmt.Sprint(what, " ", r.add(what, nil, obj{})["id"]))
 	}
-	backup := r.add("images", id, obj{})
-	backup["type"], backup["bound_to"] = "backup", id
-	return c, r, id
+	backup := r.add("images", n, obj{})
+	backup["type"], backup["bound_to"] = "backup", n
+	return c, r, m.ID, theirs
 }
 
-func TestHetznerLeavesNothing(t *testing.T) {
-	c, r, id := ownHetzner(t)
-	kept := []obj{r.add("volumes", nil, obj{}), r.add("volumes", int64(7), obj{}), r.add("floating_ips", int64(7), obj{}), r.add("images", int64(7), obj{})}
-	if err := c.remove(t.Context(), fmt.Sprint(id)); err != nil {
+func TestHetznerRemovesOnlyItsOwn(t *testing.T) {
+	c, r, id, theirs := ownHetzner(t)
+	if err := c.remove(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if left := r.costs(); len(left) != len(kept) {
-		t.Errorf("left: %v", left)
+	slices.Sort(theirs)
+	if left := slices.Sorted(slices.Values(r.costs())); !slices.Equal(left, theirs) {
+		t.Errorf("left %v, want %v", left, theirs)
 	}
-	for _, x := range kept {
-		if len(x["labels"].(obj)) > 0 {
-			t.Errorf("changed something of another server: %v", x)
-		}
+
+	// Somebody gave the server an address of their own, and keeps the one it had.
+	c, r, id, theirs = ownHetzner(t)
+	server := r.byID("servers", id)
+	had := r.lists["primary_ips"][0]
+	had["assignee_type"], had["assignee_id"], had["type"] = "unassigned", nil, "ipv4"
+	ip := r.add("primary_ips", nil, obj{})
+	ip["type"], ip["auto_delete"], ip["assignee_type"], ip["assignee_id"] = "ipv4", false, "server", server["id"]
+	if err := c.remove(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if left := r.costs(); len(left) != len(theirs)+2 {
+		t.Errorf("left %v, want both addresses and %v", left, theirs)
 	}
 }
 
 func TestHetznerRemoveBreaksOff(t *testing.T) {
-	for _, step := range []string{"PUT /volumes", "DELETE /servers", "GET /actions", "DELETE /primary_ips", "DELETE /floating_ips", "DELETE /volumes", "DELETE /images"} {
-		c, r, id := ownHetzner(t)
+	for _, step := range []string{"GET /servers", "GET /primary_ips", "PUT /primary_ips", "DELETE /servers", "GET /actions"} {
+		c, r := openHetzner(t, hetznerGood)
+		r.refuse["PUT /primary_ips"] = [3]string{"503", "unavailable", "service not available"} // so that remove has to do it
+		w := ordered
+		w.Place, w.Size, w.System = "fsn1", "cx23", "ubuntu-24.04"
+		m, err := c.create(t.Context(), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(r.refuse)
 		r.refuse[step] = [3]string{"503", "unavailable", "service not available"}
-		if err := c.remove(t.Context(), fmt.Sprint(id)); hetznerCode(err) != "company_away" {
+		if err := c.remove(t.Context(), m.ID); hetznerCode(err) != "company_away" {
 			t.Errorf("%s: %v", step, err)
 		}
 		if len(r.costs()) == 0 {
 			t.Errorf("%s: nothing left to test", step)
 		}
 		clear(r.refuse)
-		if err := c.remove(t.Context(), fmt.Sprint(id)); err != nil {
+		if err := c.remove(t.Context(), m.ID); err != nil {
 			t.Errorf("%s, second try: %v", step, err)
 		}
 		if left := r.costs(); len(left) > 0 {
@@ -654,47 +675,87 @@ func TestHetznerRemoveBreaksOff(t *testing.T) {
 	}
 }
 
-func TestHetznerProtected(t *testing.T) {
-	for _, what := range []string{"servers", "primary_ips", "volumes", "images"} {
-		c, r, id := ownHetzner(t)
-		x := r.lists[what][len(r.lists[what])-1]
-		if what == "images" {
-			x = r.lists[what][len(r.lists[what])-2] // the snapshot stands before the backup
+// The company may find no place for a server it has accepted, and then takes it away again.
+func TestHetznerVanishes(t *testing.T) {
+	c, r := openHetzner(t, hetznerGood)
+	r.full = true
+	w := ordered
+	w.Place, w.Size, w.System = "fsn1", "cx23", "ubuntu-24.04"
+	m, err := c.create(t.Context(), w)
+	for range 10 {
+		if err == nil {
+			_, err = c.look(t.Context(), m.ID)
 		}
-		x["protection"].(obj)["delete"] = true
+	}
+	if !errors.Is(err, errGone) {
+		t.Fatal(err)
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
+		t.Errorf("%v, left %v", err, r.costs())
+	}
+}
+
+func TestHetznerProtected(t *testing.T) {
+	for _, what := range []string{"servers", "primary_ips"} {
+		c, r, id, theirs := ownHetzner(t)
 		before := r.costs()
-		if err := c.remove(t.Context(), fmt.Sprint(id)); hetznerCode(err) != "company_protected" {
+		for _, x := range r.lists[what] {
+			x["protection"].(obj)["delete"] = true
+		}
+		if err := c.remove(t.Context(), id); hetznerCode(err) != "company_protected" {
 			t.Errorf("%s: %v", what, err)
 		}
 		if after := r.costs(); !slices.Equal(before, after) {
 			t.Errorf("%s: deleted half of it: %v", what, after)
 		}
-		x["protection"].(obj)["delete"] = false
-		if err := c.remove(t.Context(), fmt.Sprint(id)); err != nil || len(r.costs()) > 0 {
+		for _, x := range r.lists[what] {
+			x["protection"].(obj)["delete"] = false
+		}
+		if err := c.remove(t.Context(), id); err != nil || len(r.costs()) != len(theirs) {
 			t.Errorf("%s: %v, left %v", what, err, r.costs())
 		}
 	}
 }
 
-func TestHetznerMovedAway(t *testing.T) {
-	c, r, id := ownHetzner(t)
-	r.refuse["DELETE /volumes"] = [3]string{"503", "unavailable", "service not available"}
-	if err := c.remove(t.Context(), fmt.Sprint(id)); err == nil {
-		t.Fatal("no error")
-	}
-	clear(r.refuse)
-	v := r.lists["volumes"][0]
-	if v["labels"].(obj)["mine"] != "yes" {
-		t.Errorf("a label of the person is lost: %v", v["labels"])
-	}
-	v["server"], v["assignee"] = int64(7), obj{"id": 7, "type": "server"}
-	if err := c.remove(t.Context(), fmt.Sprint(id)); err != nil || len(r.lists["volumes"]) != 1 {
-		t.Errorf("%v, volumes %v", err, r.lists["volumes"])
+// Only the company itself may say that a server is gone, and an empty answer is no server.
+func TestHetznerStrangeAnswers(t *testing.T) {
+	for _, x := range []struct {
+		method, path string
+		status       int
+		body         string
+	}{
+		{"GET", "/servers/", 404, "<html>not found</html>"}, {"GET", "/servers/", 200, ""}, {"GET", "/servers/", 200, `{"server":{}}`},
+		{"POST", "/servers", 201, ""},
+	} {
+		_, r, id, _ := ownHetzner(t)
+		before := r.costs()
+		c, _ := hetznerTrial(func(*testing.T) replica { return r }).open(t, key{"token": hetznerGood}, func(http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if q.Method == x.method && strings.HasPrefix(q.URL.Path, x.path) {
+					w.WriteHeader(x.status)
+					_, _ = io.WriteString(w, x.body)
+					return
+				}
+				r.ServeHTTP(w, q)
+			})
+		})
+		if x.method == "POST" {
+			if m, err := c.create(t.Context(), ordered); err == nil {
+				t.Errorf("a server out of nothing: %+v", m)
+			}
+			continue
+		}
+		if _, err := c.look(t.Context(), id); err == nil || errors.Is(err, errGone) {
+			t.Errorf("look after %d %q: %v", x.status, x.body, err)
+		}
+		if err := c.remove(t.Context(), id); err == nil || !slices.Equal(before, r.costs()) {
+			t.Errorf("remove after %d %q: %v, left %v", x.status, x.body, err, r.costs())
+		}
 	}
 }
 
 func TestHetznerDeletionFails(t *testing.T) {
-	_, r, id := ownHetzner(t)
+	_, r, id, _ := ownHetzner(t)
 	front := http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.Method != "DELETE" {
 			r.ServeHTTP(w, q)
@@ -703,7 +764,7 @@ func TestHetznerDeletionFails(t *testing.T) {
 		_, _ = io.WriteString(w, `{"action":{"id":1,"command":"delete_server","status":"error","progress":50,"started":"2016-01-30T23:55:00Z","finished":"2016-01-30T23:55:00Z","resources":[],"error":{"code":"action_failed","message":"Action failed"}}}`)
 	})
 	c, _ := hetznerTrial(func(*testing.T) replica { return r }).open(t, key{"token": hetznerGood}, func(http.Handler) http.Handler { return front })
-	if err := c.remove(t.Context(), fmt.Sprint(id)); hetznerCode(err) != "company_refused" || !strings.Contains(err.Error(), "Action failed") {
+	if err := c.remove(t.Context(), id); hetznerCode(err) != "company_refused" || !strings.Contains(err.Error(), "Action failed") {
 		t.Errorf("%v", err)
 	}
 }
