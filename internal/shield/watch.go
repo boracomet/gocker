@@ -145,6 +145,25 @@ func (s *Service) Admit(c proxy.Caller) proxy.Stop {
 	return proxy.Prove
 }
 
+// Knock implements proxy.Shield. Without requests there is nothing to judge, so only bans and countries count.
+func (s *Service) Knock(c proxy.Caller) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !c.Addr.IsValid() || holds(s.set.always, c.Addr) {
+		return true
+	}
+	if b := s.banOf(c); b != nil {
+		b.Hits++
+		s.count("banned")
+		return false
+	}
+	if !s.harmless(c) && s.geo != nil && !s.set.land(c.AppID).allows(s.geo.country(c.Addr)) {
+		s.count("country")
+		return false
+	}
+	return true
+}
+
 // tooFast tells whether somebody sends more than any person does, and shuts him out when he does not stop.
 func (s *Service) tooFast(o *one, c proxy.Caller, now time.Time) bool {
 	fast := strengths[s.set.Strength].fast

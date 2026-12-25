@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -14,10 +15,12 @@ type guard struct {
 	stop Stop
 	seen []int
 	last Caller
+	away atomic.Bool // nobody may use an open port
 }
 
 func (g *guard) Admit(c Caller) Stop       { g.last = c; return g.stop }
 func (g *guard) Seen(c Caller, status int) { g.last = c; g.seen = append(g.seen, status) }
+func (g *guard) Knock(Caller) bool         { return !g.away.Load() }
 func (g *guard) Riddle(Caller) string      { return "abc123" }
 
 func TestShield(t *testing.T) {

@@ -84,10 +84,12 @@ type Proxy struct {
 	visits    *meter      // of apps that limit them
 	own       core.Lock   // signs the passes of Gocker's own checks
 	conns     connections // open connections
+	gates     gates       // ports for programs that do not speak HTTP
 
 	retry time.Duration // between two tries to open a busy port
 	grace time.Duration // for running requests when Gocker stops
 	stall time.Duration // see stallTime
+	quiet time.Duration // instead of quietTalk, for tests
 }
 
 // New builds a proxy without any route. Run opens its ports.

@@ -244,6 +244,32 @@ type Route struct {
 	InsideAlso []string // the same for its other copies
 }
 
+// What a port of an Opening speaks.
+const (
+	TCP = "tcp"
+	UDP = "udp"
+)
+
+// Opening is a port of this machine through which programs that do not speak HTTP reach an app.
+type Opening struct {
+	ID      string
+	AppID   string
+	AppName string
+	Port    int
+	Proto   string         // TCP or UDP
+	From    []netip.Prefix // who may use it, empty = everybody
+	Targets []string       // where the app answers, host:port; empty while it does not run
+}
+
+// Gates opens such ports.
+type Gates interface {
+	Open(all []Opening) // all there are from now on
+	// Trouble tells why one cannot be opened, empty while it is open.
+	Trouble(id string) Text
+	// CanOpen tells why a port could not be opened right now, empty when it could.
+	CanOpen(port int, proto string) Text
+}
+
 // Trial is a new version of an app that runs beside the live one and gets a part of its visitors.
 type Trial struct {
 	Target  string // host:port; "" while it does not run: then everybody gets the live version
