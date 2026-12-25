@@ -86,6 +86,7 @@
 sudo gocker restore panel-backup.tar.gz
 sudo gocker service start</code></pre></div>
 <p>For an encrypted backup, set its passphrase in <code>GOCKER_BACKUP_PASSPHRASE</code>. Code you sent as a folder comes back with it. The copy that Gocker makes by itself before an update leaves that code out.</p>
+<p>The panel is then as it was on the day of the backup. It does not know a server that you opened at a company after that day, and that server goes on costing money. Look at the company's own page.</p>
 <h2 id="back-to-any-moment">Back to any moment</h2>
 <p>Somebody deleted the wrong rows at 14:33? Take a PostgreSQL database back to 14:32 instead of last night. Turn it on under <b>Back to any moment</b> and choose how many days to keep, up to 30.</p>
 <ul><li>It works with PostgreSQL 13 or newer from the ready-made apps.</li><li>The moment is set up in a copy first, away from the database in use.</li><li>These moments stay on the panel's machine, and the last minute may be missing. Keep the daily backups as well.</li></ul>

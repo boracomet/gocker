@@ -264,8 +264,8 @@ func restoreBackup(cfg config.Config, file string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.\nThe panel is now as it was on the day of the backup. Look through People and roles and the API keys: whoever you removed since then is back.",
-		"Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur.\nPanel artık yedeğin alındığı günkü halinde. Kişiler ve roller ile API anahtarlarına bakın: o günden sonra çıkardığınız kişiler geri gelmiştir."))
+	fmt.Println(say("Restored. Start Gocker again; apps with stored data keep the data that is on this machine.\nThe panel is now as it was on the day of the backup. Look through People and roles and the API keys: whoever you removed since then is back.\nThe panel does not know servers that you opened at a company after that day, and they go on costing money. Look at the company's own page.",
+		"Geri yüklendi. Gocker'ı yeniden başlatın; verisi olan uygulamalar bu makinedeki verilerini korur.\nPanel artık yedeğin alındığı günkü halinde. Kişiler ve roller ile API anahtarlarına bakın: o günden sonra çıkardığınız kişiler geri gelmiştir.\nPanel, o günden sonra bir firmada açtığınız sunucuları bilmez; onlar ücret yazmaya devam eder. Firmanın kendi sayfasına bakın."))
 	if !note.IsZero() {
 		fmt.Println("\n" + note.In(cli.Locale()))
 	}
