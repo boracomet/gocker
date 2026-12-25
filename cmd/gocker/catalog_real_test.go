@@ -1,19 +1,51 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/boracomet/gocker/internal/catalog"
 )
+
+// templateFields is what a person has to fill in, because Gocker cannot know it.
+var templateFields = map[string][]m{
+	"ghost":      {{"key": "address", "value": "http://news.example.com"}},
+	"wikijs":     {{"key": "email", "value": "owner@example.com"}},
+	"directus":   {{"key": "email", "value": "owner@example.com"}},
+	"open-webui": {{"key": "email", "value": "owner@example.com"}},
+	"adminer":    {{"key": "server", "value": "shop-database"}},
+	"static":     {{"key": "title", "value": "Opening soon"}, {"key": "text", "value": "Come back on Monday."}},
+}
+
+// The real test takes long, so a field that it does not fill in must be noticed before.
+func TestReadyMadeAppsAreFilledIn(t *testing.T) {
+	for _, x := range catalog.All() {
+		values := map[string]string{}
+		for _, f := range templateFields[x.ID] {
+			values[f["key"].(string)] = f["value"].(string)
+		}
+		if _, err := x.Render("try", values); err != nil {
+			t.Errorf("%s: %v", x.ID, err)
+		}
+	}
+}
 
 // TestReadyMadeApps starts every ready-made app for real, the way somebody would who only presses "Publish",
 // visits it, and looks whether it also comes back after a restart. It loads several gigabytes of images,
-// so it runs only on GitHub's machines (.github/workflows/real.yml).
+// so it runs only on GitHub's machines (.github/workflows/real.yml), each of which takes a part of them.
 func TestReadyMadeApps(t *testing.T) {
 	if os.Getenv("GOCKER_TEMPLATE_TEST") != "1" {
 		t.Skip("set GOCKER_TEMPLATE_TEST=1 to start all ready-made apps in the container engine of this machine")
+	}
+	part, parts := 0, 1
+	if s := os.Getenv("GOCKER_TEMPLATE_PART"); s != "" { // such as 2/4
+		if _, err := fmt.Sscanf(s, "%d/%d", &part, &parts); err != nil || part < 1 || part > parts {
+			t.Fatalf("GOCKER_TEMPLATE_PART=%s", s)
+		}
+		part--
 	}
 	cfg, b := startGocker(t)
 	var list struct {
@@ -38,41 +70,12 @@ func TestReadyMadeApps(t *testing.T) {
 		s.b.call("DELETE", "/apps/"+s.id+"?data=1", nil, nil, 200)
 	}
 
-	db := create(t, "postgresql", "Shared database", []m{})
-	defer remove(db)
-	db.waitLiveWithin(1, 5*time.Minute)
-	var info struct{ Connection []struct{ Value string } }
-	b.call("GET", "/apps/"+db.id, nil, &info, 200)
-	address := ""
-	for _, c := range info.Connection {
-		if strings.HasPrefix(c.Value, "postgresql://") {
-			address = c.Value
+	for i, x := range list.Items {
+		if i%parts != part {
+			continue
 		}
-	}
-	if address == "" {
-		t.Fatalf("the database does not tell its address: %+v", info)
-	}
-
-	const password = "only-for-this-test-1"
-	shop := create(t, "mariadb", "Shop database", []m{{"key": "password", "value": password, "secret": true}})
-	defer remove(shop)
-	shop.waitLiveWithin(1, 5*time.Minute)
-	news := create(t, "mysql", "News database", []m{{"key": "password", "value": password, "secret": true}})
-	defer remove(news)
-	news.waitLiveWithin(1, 5*time.Minute)
-	// What a person has to fill in, because Gocker cannot know it.
-	fields := map[string][]m{
-		"umami":     {{"key": "databaseUrl", "value": address, "secret": true}},
-		"wordpress": {{"key": "host", "value": shop.slug}, {"key": "password", "value": password, "secret": true}},
-		"adminer":   {{"key": "server", "value": shop.slug}},
-		"ghost":     {{"key": "address", "value": "http://news.example.com"}, {"key": "host", "value": news.slug}, {"key": "password", "value": password, "secret": true}},
-		"directus":  {{"key": "email", "value": "owner@example.com"}},
-		"static":    {{"key": "title", "value": "Opening soon"}, {"key": "text", "value": "Come back on Monday."}},
-	}
-
-	for _, x := range list.Items {
 		t.Run(x.ID, func(t *testing.T) {
-			env := fields[x.ID]
+			env := templateFields[x.ID]
 			if env == nil {
 				env = []m{}
 			}

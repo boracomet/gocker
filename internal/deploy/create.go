@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -214,14 +215,26 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 	}
 	d.template = &t
 	a := &d.app
-	a.TemplateID, a.Image, a.RunCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, t.Port, t.Web, t.HealthPath
-	if a.MemoryMB == 0 {
+	a.TemplateID, a.Image, a.RunCmd, a.BeforeCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, cmp.Or(a.BeforeCmd, t.Before), t.Port, t.Web, t.HealthPath
+	if t.Compose != "" {
+		if a.MemoryMB != 0 || a.CPUMilli != 0 {
+			return errComposeLimits
+		}
+		if len(d.vols) > 0 {
+			return core.Bad("volumes", "own_storage", core.T("This ready-made app brings its own storage. Leave the folders out.", "Bu hazır uygulama kendi depolama alanını getirir. Klasör yazmayın."))
+		}
+		if err := s.checkPlace(core.DriverCompose, a.ServerID); err != nil {
+			return err
+		}
+		// Never trusted, wherever it comes from: what reaches beyond its containers is refused before it starts.
+		a.Source, a.Driver, a.Compose = core.SourceCompose, core.DriverCompose, core.Compose{Service: t.Service, Text: t.Compose}
+	} else if a.MemoryMB == 0 {
 		a.MemoryMB = t.MemoryMB
 		if total := int(s.memTotal >> 20); total > 0 && a.MemoryMB > total {
 			a.MemoryMB = 0 // a small machine: no limit is better than refusing
 		}
 	}
-	if len(d.vols) == 0 {
+	if len(d.vols) == 0 && t.Compose == "" {
 		d.vols = append([]core.Volume{}, t.Volumes...)
 	}
 	fields := map[string]bool{}

@@ -16,6 +16,7 @@ import { configCard } from './configs.js';
 import { appFileCard, fromFile, keepFromFile } from './appfile.js';
 import { allProjects, environmentField, givenList } from './projects.js';
 import { copyCard, copyNote } from './copy.js';
+import { saveCard } from './recipes.js';
 import { lead } from './cloudflare.js';
 import { ways } from './address.js';
 import { guardCard, noticeCard } from './visitors.js';
@@ -400,7 +401,7 @@ export default async function app({ params, signal, refresh }) {
       file,
       !multi && card(t('Storage that stays', 'Kalıcı depolama'), h('p', { class: 'muted', style: 'margin-bottom:.8rem' }, proc ? t('One name per line. Gocker makes the folder, and the app reads its place from the variable shown below.', 'Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini aşağıda gösterilen değişkenden okur.') : t('Everything else an app writes is gone with the next version. One folder per line, such as data:/app/data.', 'Uygulamanın başka yere yazdığı her şey bir sonraki sürümde silinir. Her satıra bir klasör, örneğin data:/app/data.')), fixed ? h('div', { class: 'stack' }, h('div', null, vols, where), locked ? lockedNote() : fromFile()) : form({ onsubmit: async () => { const r = await put(`/apps/${id}/volumes`, { items: folders() }); toast(t('Saved', 'Kaydedildi')); if (r.needsDeploy) needsPublish(msg); } }, h('div', null, vols, where)),
         !database && data.bring.length > 0 && running && h('details', { style: 'margin-top:1rem' }, h('summary', null, t('Put existing files into them', 'Var olan dosyaları içlerine koyun')), bringing())),
-      manage && code && !multi && appFileCard(a), configs, rules, previews, manage && !locked && !kin && !a.preview.of && can('apps.create') && copyCard(a, projects), machines, moving, old,
+      manage && code && !multi && appFileCard(a), configs, rules, previews, manage && !locked && !kin && !a.preview.of && can('apps.create') && copyCard(a, projects), manage && !kin && !a.preview.of && can('settings.manage') && ['image', 'template', 'compose'].includes(a.source) && saveCard(a), machines, moving, old,
       card(t('Delete this app', 'Bu uygulamayı sil'), h('div', { class: 'between' }, h('p', { class: 'muted' }, kin ? t('Gocker forgets it. Its containers and data stay as they are.', 'Gocker onu unutur. Konteynerleri ve verileri olduğu gibi kalır.') : t('Stops it and removes its versions and addresses.', 'Durdurur, sürümlerini ve adreslerini kaldırır.')), btn(t('Delete', 'Sil'), remove, { kind: 'danger', icon: 'trash' }))));
   }
 

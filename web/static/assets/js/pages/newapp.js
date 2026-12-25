@@ -1,7 +1,7 @@
 // The "new app" wizard: what → which one → a few details, everything else has a sensible answer.
-import { get, post } from '../api.js';
+import { get, post, del } from '../api.js';
 import { t, tx, bytes } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, check, choices, dialog, empty, skeleton, values } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, confirm, dialog, empty, skeleton, values } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
@@ -9,6 +9,7 @@ import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox, folder
 import { sender, codeNotes } from '../send.js';
 import { newAddress } from './address.js';
 import { allProjects, environmentField } from './projects.js';
+import { listCard } from './recipes.js';
 
 export default async function newapp({ query, signal, refresh }) {
   const [address, drivers, repos, catalog, places, projects] = await Promise.all([newAddress(signal), get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items), allProjects(signal)]);
@@ -23,7 +24,7 @@ export default async function newapp({ query, signal, refresh }) {
       choices('what', t('What do you want to put online?', 'Neyi yayına almak istiyorsunuz?'), [
         { value: 'git', icon: 'github', title: t('My own code', 'Kendi kodum'), text: t('From GitHub, GitLab or another Git server. New code goes online by itself.', "GitHub, GitLab ya da başka bir Git sunucusundan. Yeni kod kendiliğinden yayına çıkar."), disabled: !docker?.available && !from.process },
         { value: 'folder', icon: 'folder', title: t('A folder on this computer', 'Bu bilgisayardaki bir klasör'), text: t('Drop it here or send a zip file. No GitHub needed.', 'Buraya bırakın ya da zip gönderin. GitHub gerekmez.'), disabled: !docker?.available && !from.process },
-        { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, n8n and others, one click.', 'WordPress, n8n ve diğerleri, tek tıkla.'), disabled: !docker?.available },
+        { value: 'app', icon: 'rocket', title: t('A ready-made app', 'Hazır bir uygulama'), text: t('WordPress, Nextcloud, Immich and others, one click.', 'WordPress, Nextcloud, Immich ve diğerleri, tek tıkla.'), disabled: !docker?.available },
         { value: 'database', icon: 'database', title: t('A database', 'Bir veritabanı'), text: 'PostgreSQL, MySQL, Redis, MongoDB', disabled: !docker?.available },
         { value: 'image', icon: 'box', title: t('A container image', 'Bir konteyner imajı'), text: t('If you have one, like nginx:1.29, or a docker run command.', 'Elinizde nginx:1.29 gibi bir imaj ya da bir docker run komutu varsa.'), disabled: !docker?.available },
         { value: 'compose', icon: 'stack', title: t('A compose file', 'Bir compose dosyası'), text: from.process ? t('Several containers that belong together, new or already running.', 'Birbirine ait birkaç konteyner; yeni ya da zaten çalışan.') : t('Several containers that belong together.', 'Birbirine ait birkaç konteyner.'), disabled: !docker?.available },
@@ -57,7 +58,18 @@ export default async function newapp({ query, signal, refresh }) {
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
 
   function shelf(category) {
-    fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'grid' }, catalog.items.filter((x) => x.category === category).map((x) => h('button', { class: 'card stack-s', type: 'button', onclick: () => template(x) }, h('span', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tile warm' }, icon(x.icon)), h('strong', null, x.name)), h('span', { class: 'muted small' }, tx(x.description)), x.memoryMb > 0 && h('span', { class: 'faint small' }, t('needs about {0} of memory', 'yaklaşık {0} bellek ister', bytes(x.memoryMb * 1048576)))))));
+    const grid = h('div', { class: 'grid' });
+    const tile = (x) => h('button', { class: 'card stack-s', type: 'button', onclick: () => template(x) }, h('span', { class: 'row', style: 'flex-wrap:nowrap' }, h('span', { class: 'tile warm' }, icon(x.icon)), h('strong', null, x.name)), h('span', { class: 'muted small' }, tx(x.description)),
+      x.from && h('span', { class: 'faint small' }, x.from === 'own' ? t('saved here', 'burada kaydedildi') : t('from your list', 'listenizden')), x.memoryMb > 0 && h('span', { class: 'faint small' }, t('needs about {0} of memory', 'yaklaşık {0} bellek ister', bytes(x.memoryMb * 1048576))));
+    const search = category === 'app' && field('find', t('Search', 'Ara'), { type: 'search', autocomplete: 'off', oninput: () => draw() });
+    const draw = () => {
+      const want = search ? search.querySelector('input').value.trim().toLowerCase() : '';
+      const found = catalog.items.filter((x) => x.category === category && (x.name + '\n' + tx(x.description)).toLowerCase().includes(want));
+      fill(grid, found.length ? found.map(tile) : h('p', { class: 'muted' }, t('There is no such app here. With its image or compose file you can still start it: go back and choose one of those.', 'Burada böyle bir uygulama yok. İmajı ya da compose dosyası varsa yine de başlatabilirsiniz: geri dönüp onlardan birini seçin.')));
+    };
+    draw();
+    fill(body, back(t('Back', 'Geri'), start), search && h('div', { style: 'max-width:360px' }, search), grid,
+      category === 'app' && can('settings.manage') && listCard(signal, async () => { catalog.items = (await get('/catalog', { signal })).items; draw(); }));
   }
 
   function template(x) {
@@ -66,7 +78,12 @@ export default async function newapp({ query, signal, refresh }) {
     fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('h2', null, x.name), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
       const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
       created(await publish({ name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
-    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(x.category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw))))));
+    } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(x.category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw)))), x.from === 'own' && can('settings.manage') && h('p', { class: 'small' }, btn(t('Take it off the list', 'Listeden çıkar'), async () => {
+      if (!await confirm(t('Take {0} off the list?', '{0} listeden çıkarılsın mı?', x.name), t('Apps that were made from it go on as they are.', 'Ondan oluşturulan uygulamalar olduğu gibi çalışmaya devam eder.'), t('Take it off', 'Çıkar'))) return;
+      await del('/catalog/' + x.id);
+      catalog.items = catalog.items.filter((y) => y !== x);
+      shelf(x.category);
+    }, { kind: 'quiet s' }))));
   }
 
   function image(run) {

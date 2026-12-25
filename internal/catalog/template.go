@@ -21,6 +21,7 @@ type Template struct {
 	Web         bool      `json:"web"`
 	MemoryMB    int       `json:"memoryMb"`
 	Fields      []Field   `json:"fields"`
+	From        string    `json:"from"` // "" = comes with Gocker, "own" = saved here, "list" = from the list of the owner
 
 	Image      string        `json:"-"` // with a version tag, unless its makers offer none that gets their updates
 	Command    string        `json:"-"` // becomes App.RunCmd; "" = the image's own
@@ -30,6 +31,15 @@ type Template struct {
 	Env        []core.EnvVar `json:"-"` // values may hold {{field}}, {{slug}} and {{https}}: is the field "address" https?
 	Volumes    []core.Volume `json:"-"`
 	Connection []Connection  `json:"-"`
+
+	// Several containers: a compose file that reads Env as ${NAME}, and the service in it that answers visitors.
+	// Image, Command and Volumes stay empty then.
+	Compose string `json:"-"`
+	Service string `json:"-"`
+
+	Before string        `json:"-"` // becomes App.BeforeCmd
+	like   string        // the ID of ours that a saved one goes back to
+	fixed  []core.EnvVar // go into the app as they are, even when {{ stands in one
 }
 
 // Field is a value the person may set. Its key can be used as {{key}} in Env and Connection.
@@ -80,6 +90,7 @@ func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, 
 			return nil, core.Bad(f.Key, "bad_field", f.rule.hint)
 		}
 	}
+	v["address"] = strings.TrimSuffix(v["address"], "/") // some apps refuse to start with it
 	v["https"] = strconv.FormatBool(strings.HasPrefix(v["address"], "https://"))
 	env := make([]core.EnvVar, len(t.Env))
 	for i, e := range t.Env {
@@ -89,7 +100,7 @@ func (t Template) Render(slug string, values map[string]string) ([]core.EnvVar, 
 		}
 		env[i] = e
 	}
-	return env, nil
+	return append(env, t.fixed...), nil
 }
 
 // Connect returns the connection lines of a running app from its current variables.
