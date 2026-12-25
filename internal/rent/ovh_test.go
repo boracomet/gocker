@@ -32,6 +32,7 @@ type ovhCopy struct {
 	t          *testing.T
 	mu         sync.Mutex
 	next       int
+	allImages  bool                // the list of snapshots ignores whose they should be
 	lists      map[string][]ovhObj // by path: "instance", "volume", "region/GRA11/floatingip", ...
 	going      map[string]int      // the ID of what is being made or deleted → how often it is still seen
 	refuse     map[string][2]string
@@ -93,7 +94,9 @@ func newOVHCopy(t *testing.T) *ovhCopy {
 	}
 	for _, r := range [][3]string{{"GRA11", "fr", "region"}, {"UK1", "uk", "region"}, {"EU-WEST-PAR", "fr", "region-3-az"}, {"EU-SOUTH-LZ-MAD-A", "es", "localzone"}} {
 		c.lists["region"] = append(c.lists["region"], ovhObj{"id": r[0], "name": r[0], "countryCode": r[1], "type": r[2], "status": "UP", "continentCode": "EU", "datacenterLocation": r[0][:2], "services": []ovhObj{{"name": "instance", "status": "UP"}}})
-		c.lists["network/public"] = append(c.lists["network/public"], ovhObj{"id": "ext-" + r[0], "name": "Ext-Net", "type": "public", "status": "ACTIVE", "vlanId": 0, "regions": []ovhObj{{"region": r[0], "status": "ACTIVE", "openstackId": "ext-" + r[0]}}})
+		for _, net := range [][2]string{{"metal-", "Ext-Net-Baremetal"}, {"ext-", "Ext-Net"}} {
+			c.lists["network/public"] = append(c.lists["network/public"], ovhObj{"id": net[0] + r[0], "name": net[1], "type": "public", "status": "ACTIVE", "vlanId": 0, "regions": []ovhObj{{"region": r[0], "status": "ACTIVE", "openstackId": net[0] + r[0]}}})
+		}
 		suffix := map[string]string{"region-3-az": ".3AZ", "localzone": ".LZ.EU"}[r[2]]
 		c.flavor("b3-8", r[0], "b3-8.consumption"+suffix, "linux")
 		for i, name := range []string{"Ubuntu 24.04", "Ubuntu 25.10", "Debian 13", "Docker on Ubuntu 24.04", "Ubuntu 26.04", "Ubuntu 26.04"} {
@@ -263,12 +266,14 @@ func (c *ovhCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			q := r.URL.Query()
-			if q.Get("region") != "" && o["region"] != q.Get("region") && list != "sshkey" || q.Get("instanceId") != "" && o["of"] != q.Get("instanceId") {
+			if q.Get("region") != "" && o["region"] != q.Get("region") && list != "sshkey" || q.Get("instanceId") != "" && o["of"] != q.Get("instanceId") && !c.allImages {
 				continue
 			}
 			out = append(out, o)
 		}
 		say(out)
+	case r.Method == "DELETE" && o["status"] == "DELETING":
+		ovhFail(w, 409, "Client::Conflict", "It is being deleted already")
 	case r.Method == "DELETE":
 		if on, _ := o["attachedTo"].([]string); len(on) > 0 {
 			ovhFail(w, 409, "Client::Conflict", "Volume is attached to an instance")
@@ -597,6 +602,45 @@ func TestOVHRemoveWhereLittleIs(t *testing.T) {
 		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
 			t.Errorf("%s: %v, left %v", status, err, r.costs())
 		}
+	}
+}
+
+// A list of the whole project that is refused says nothing about what is in it.
+func TestOVHRemoveNotSure(t *testing.T) {
+	for _, list := range []string{"volume", "volume/snapshot", "snapshot"} {
+		for _, status := range []string{"400", "404"} {
+			c, r := ovhOpen(t, nil)
+			id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
+			r.belongings(id)
+			r.refuse["GET "+list] = [2]string{status, "No"}
+			if err := c.remove(t.Context(), id); ovhCode(err) != "company_refused" {
+				t.Errorf("%s %s: %v, left %v", list, status, err, r.costs())
+			}
+		}
+	}
+	c, r := ovhOpen(t, func(c *ovhCopy) { c.allImages = true })
+	r.add("snapshot", ovhObj{"region": "GRA11", "status": "active", "of": "another"})
+	id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
+	if err := c.remove(t.Context(), id); ovhCode(err) != "whose_snapshots" || len(r.costs()) != 1 {
+		t.Errorf("somebody else's snapshot: %v, left %v", err, r.costs())
+	}
+	if err := c.remove(t.Context(), ""); err == nil || len(r.costs()) != 1 {
+		t.Errorf("no server at all: %v, left %v", err, r.costs())
+	}
+}
+
+// What the first try asked for is still going on when the second one comes, and the company does not want to hear it again.
+func TestOVHRemoveCutOff(t *testing.T) {
+	c, r := ovhOpen(t, nil)
+	id := r.add("instance", ovhObj{"name": "shop-1-" + ordered.Mark, "region": "GRA11", "status": "ACTIVE"})
+	others := r.belongings(id)
+	for _, o := range slices.Concat(r.lists["instance"], r.lists["snapshot"]) {
+		if o["id"] == id || o["of"] == id {
+			o["status"], r.going[o["id"].(string)] = "DELETING", 6
+		}
+	}
+	if err := c.remove(t.Context(), id); err != nil || len(r.costs()) != others {
+		t.Errorf("%v, left %v", err, r.costs())
 	}
 }
 
