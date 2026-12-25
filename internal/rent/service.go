@@ -1,0 +1,728 @@
+package rent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/store"
+)
+
+// Options is what New needs from the other modules.
+type Options struct {
+	Store    *store.Store
+	Audit    core.Auditor
+	Notify   core.Notifier
+	Machines Machines
+	Person   gin.HandlerFunc             // lets only people through, who typed their password a moment ago
+	Base     func(company string) string // another address for the API of a company, for trials. "" = its own. May be nil
+}
+
+// timings are how long we wait for what.
+type timings struct {
+	settle time.Duration            // for the network, when Gocker starts together with the computer
+	lag    time.Duration            // until the list of a company shows a new server for sure
+	away   time.Duration            // for a company that does not answer
+	create time.Duration            // for the one request that makes the server
+	stale  time.Duration            // an interrupted order that is older is not sent by itself any more
+	keep   time.Duration            // the offers of an account
+	decide time.Duration            // for taking a server out of our own list
+	limits map[string]time.Duration // for each state of an order. It normally works out several times over in that time
+}
+
+var usual = timings{
+	settle: 5 * time.Second, lag: 2 * time.Minute, away: 2 * time.Minute, create: 5 * time.Minute, stale: time.Hour, keep: 10 * time.Minute, decide: 2 * time.Minute,
+	limits: map[string]time.Duration{
+		stateOrdering: 15 * time.Minute, stateStarting: 30 * time.Minute, stateMeeting: 15 * time.Minute,
+		statePreparing: 30 * time.Minute, stateLeaving: 20 * time.Minute,
+	},
+}
+
+// Service implements httpx.Module.
+type Service struct {
+	o     Options
+	st    *store.Store
+	kinds []*kind
+	http  *http.Client
+	tm    timings
+	now   func() time.Time
+	wait  func(ctx context.Context, d time.Duration) error // tests let time pass without waiting
+
+	saving sync.Mutex // one new account, key or order at a time, so that no two get the same key or name and no order begins with a key that goes
+
+	mu      sync.Mutex
+	run     context.Context // of everything that is under way
+	end     context.CancelFunc
+	wg      sync.WaitGroup
+	jobs    map[string]*job   // by order
+	shelves map[string]*shelf // by account
+}
+
+func New(o Options) *Service {
+	if o.Person == nil {
+		o.Person = func(c *gin.Context) { httpx.Fail(c, errPerson) }
+	}
+	s := &Service{o: o, st: o.Store, kinds: companies, http: client(), tm: usual, now: time.Now, wait: wait, jobs: map[string]*job{}, shelves: map[string]*shelf{}}
+	s.run, s.end = context.WithCancel(context.Background())
+	return s
+}
+
+func wait(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// Routes implements httpx.Module.
+func (s *Service) Routes(_, api *gin.RouterGroup) {
+	g := api.Group("/rent", httpx.Need(core.CapServers))
+	g.GET("", s.index)
+	g.GET("/accounts/:id/offers", s.show)
+	p := g.Group("", s.o.Person)
+	p.POST("/accounts", s.connect)
+	p.PATCH("/accounts/:id", s.change)
+	p.DELETE("/accounts/:id", s.disconnect)
+	p.POST("/orders", s.buy)
+	p.POST("/orders/:id/retry", s.retry)
+	p.DELETE("/orders/:id", s.remove)
+	p.POST("/orders/:id/forget", s.forget)
+}
+
+// Run goes on with the orders that were under way when Gocker ended, and ends with ctx. Nothing works here while no
+// order is under way.
+func (s *Service) Run(ctx context.Context) {
+	defer s.Close()
+	for {
+		err := s.resume(ctx)
+		if err == nil {
+			break
+		}
+		slog.Error("the orders for servers cannot be read", "err", err)
+		if s.wait(ctx, time.Minute) != nil {
+			return
+		}
+	}
+	<-ctx.Done()
+}
+
+// Close stops what is under way and waits until it is written down. The next start goes on with it.
+func (s *Service) Close() {
+	s.mu.Lock() // whoever begins something holds it and looks at the context, so nothing new begins after this
+	s.end()
+	s.mu.Unlock()
+	s.wg.Wait()
+}
+
+// Busy tells whether an order is under way.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.jobs) > 0
+}
+
+// kind returns a company, nil when this version does not know it.
+func (s *Service) kind(id string) *kind {
+	for _, k := range s.kinds {
+		if k.ID == id {
+			return k
+		}
+	}
+	return nil
+}
+
+type companyView struct {
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Servers bool        `json:"servers"`
+	Names   bool        `json:"names"`
+	Fields  []Field     `json:"fields"`
+	Make    string      `json:"make"`
+	Steps   []core.Text `json:"steps"`
+	Note    core.Text   `json:"note"`
+	Net     bool        `json:"net"`
+}
+
+func (s *Service) index(c *gin.Context) {
+	ctx := c.Request.Context()
+	known := make([]companyView, 0, len(s.kinds))
+	for _, k := range s.kinds {
+		known = append(known, companyView{k.ID, k.Name, k.open != nil, k.names != nil, filled(k.Fields), k.Make, filled(k.Steps), k.Note, k.Net})
+	}
+	accounts, err := s.accounts(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	orders, err := s.orders(ctx, "")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	views := make([]orderView, 0, len(orders))
+	for _, o := range orders {
+		views = append(views, s.view(o))
+	}
+	httpx.OK(c, gin.H{"companies": known, "accounts": accounts, "orders": views})
+}
+
+// filled makes a list that was never made an empty one, as JSON.
+func filled[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
+// account is a connection to a company. Its key stays sealed until somebody asks the company something.
+type account struct {
+	ID        string   `json:"id"`
+	Company   string   `json:"company"`
+	Name      string   `json:"name"`
+	Zones     []string `json:"zones"`
+	CreatedAt int64    `json:"createdAt"`
+	sealed    string
+}
+
+func keyScope(id string) string { return "rent_accounts:" + id }
+
+// sealKey and openKey are the only ways in which the key of an account goes into the database and comes out of it.
+func (s *Service) sealKey(id string, k key) (string, error) {
+	raw, err := json.Marshal(k)
+	if err != nil {
+		return "", err
+	}
+	return s.st.Box.Seal(keyScope(id), string(raw)), nil
+}
+
+func (s *Service) openKey(a account) (k key, err error) {
+	raw, err := s.st.Box.Open(keyScope(a.ID), a.sealed)
+	if err != nil {
+		return nil, err
+	}
+	return k, json.Unmarshal([]byte(raw), &k)
+}
+
+func (s *Service) accounts(ctx context.Context) ([]account, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, zones, created_at, key_enc FROM rent_accounts ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []account{}
+	for rows.Next() {
+		var a account
+		var zones string
+		if err := rows.Scan(&a.ID, &a.Company, &a.Name, &zones, &a.CreatedAt, &a.sealed); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(zones), &a.Zones); err != nil {
+			return nil, err
+		}
+		a.Zones = filled(a.Zones)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) account(ctx context.Context, id string) (account, error) {
+	all, err := s.accounts(ctx)
+	if err != nil {
+		return account{}, err
+	}
+	if i := slices.IndexFunc(all, func(a account) bool { return a.ID == id }); i >= 0 {
+		return all[i], nil
+	}
+	return account{}, core.ErrNotFound
+}
+
+const maxKey = 16 << 10 // the longest are files of about 3 KB
+
+// fit checks what somebody typed against what the key of this company consists of.
+func (k *kind) fit(in map[string]string) (key, error) {
+	out := key{}
+	for _, f := range k.Fields {
+		v := strings.TrimSpace(in[f.ID])
+		if v == "" {
+			return nil, core.Bad(f.ID, "key_missing", core.Tf("Please fill in “%s”.", "Lütfen “%s” alanını doldurun.", f.Label))
+		}
+		if len(v) > maxKey || !f.Long && strings.ContainsFunc(v, unicode.IsControl) {
+			return nil, core.Bad(f.ID, "bad_key", core.Tf("“%s” does not look right. Please copy it again.", "“%s” doğru görünmüyor. Lütfen yeniden kopyalayın.", f.Label))
+		}
+		out[f.ID] = v
+	}
+	for id := range in {
+		if _, ok := out[id]; !ok {
+			return nil, errUnread("key")
+		}
+	}
+	return out, nil
+}
+
+// speak opens the way to a company. It repeats neither the key nor one of the other words in an error.
+func (s *Service) speak(k *kind, words key, hushed ...string) (company, error) {
+	if k.open == nil {
+		return nil, errNoServers(k.Name)
+	}
+	q := quiet{name: k.Name, hushed: append(k.secrets(words), hushed...)}
+	c, err := k.open(words, s.base(k, k.Base), s.http)
+	if err != nil {
+		return nil, q.hide(err)
+	}
+	q.company = c
+	return q, nil
+}
+
+// base is where the API of a company answers: at its own address, except in trials.
+func (s *Service) base(k *kind, own string) string {
+	if s.o.Base != nil {
+		if other := s.o.Base(k.ID); other != "" {
+			return other
+		}
+	}
+	return own
+}
+
+// dial opens the way to the company of an account that is in the list.
+func (s *Service) dial(ctx context.Context, id string, hushed ...string) (company, *kind, error) {
+	a, err := s.account(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	k := s.kind(a.Company)
+	if k == nil {
+		return nil, nil, errUnknown(a.Company)
+	}
+	words, err := s.openKey(a)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := s.speak(k, words, hushed...)
+	return c, k, err
+}
+
+// try tells whether a key works.
+func (s *Service) try(ctx context.Context, k *kind, words key) error {
+	if k.open == nil && k.names != nil { // it looks after names only
+		b, err := k.names(words, s.base(k, cmp.Or(k.NBase, k.Base)), s.http)
+		if err == nil {
+			err = b.try(ctx)
+		}
+		return quiet{name: k.Name, hushed: k.secrets(words)}.hide(err)
+	}
+	c, err := s.speak(k, words)
+	if err == nil {
+		err = c.check(ctx)
+	}
+	return err
+}
+
+func (s *Service) connect(c *gin.Context) {
+	var in struct {
+		Company string            `json:"company"`
+		Name    string            `json:"name"`
+		Key     map[string]string `json:"key"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	ctx, p := c.Request.Context(), httpx.User(c)
+	k, name := s.kind(in.Company), strings.TrimSpace(in.Name)
+	if k == nil {
+		httpx.Fail(c, errUnread("company"))
+		return
+	}
+	words, err := k.fit(in.Key)
+	if err == nil && name != "" {
+		err = checkLabel(name)
+	}
+	if err == nil {
+		err = s.try(ctx, k, words)
+	}
+	var a account
+	if err == nil {
+		a, err = s.addAccount(ctx, p, k, name, words)
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, p, "rent.connect", "rent_account", a.ID, map[string]any{"name": a.Name, "company": k.Name})
+	httpx.OK(c, gin.H{"item": a})
+}
+
+// addAccount keeps an account whose key was tried. Without a name it is called as the company.
+func (s *Service) addAccount(ctx context.Context, p *core.Principal, k *kind, name string, words key) (account, error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	all, err := s.accounts(ctx)
+	if err == nil {
+		err = s.unknown(all, k, words)
+	}
+	if err != nil {
+		return account{}, err
+	}
+	if name == "" {
+		name = k.Name
+		for n := 2; slices.ContainsFunc(all, func(a account) bool { return strings.EqualFold(a.Name, name) }); n++ {
+			name = k.Name + " " + strconv.Itoa(n)
+		}
+	}
+	a := account{ID: core.NewID("rac"), Company: k.ID, Name: name, Zones: []string{}, CreatedAt: core.Now()}
+	if a.sealed, err = s.sealKey(a.ID, words); err != nil {
+		return account{}, err
+	}
+	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO rent_accounts (id, company, name, key_enc, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`, a.ID, a.Company, a.Name, a.sealed, p.UserID, a.CreatedAt)
+	if store.IsUnique(err) {
+		err = errAccountName
+	}
+	return a, err
+}
+
+// unknown refuses a key that another account has already: two of them would show every server twice.
+func (s *Service) unknown(all []account, k *kind, words key) error {
+	for _, a := range all {
+		if a.Company != k.ID {
+			continue
+		}
+		if had, err := s.openKey(a); err != nil {
+			slog.Warn("the key of an account cannot be read", "account", a.Name, "err", err)
+		} else if maps.Equal(had, words) {
+			return core.Conflict("account_known", core.Tf("This key is connected already, as “%s”.", "Bu anahtar “%s” adıyla zaten bağlı.", a.Name))
+		}
+	}
+	return nil
+}
+
+func (s *Service) change(c *gin.Context) {
+	var in struct {
+		Name *string           `json:"name"`
+		Key  map[string]string `json:"key"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	ctx := c.Request.Context()
+	a, err := s.account(ctx, c.Param("id"))
+	if err == nil && in.Name != nil {
+		a.Name = strings.TrimSpace(*in.Name)
+		err = checkLabel(a.Name)
+	}
+	if err == nil && in.Key != nil {
+		err = s.changeKey(ctx, a, in.Key)
+	} else if err == nil {
+		_, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=? WHERE id=?`, a.Name, a.ID)
+	}
+	if store.IsUnique(err) {
+		err = errAccountName
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.o.Audit.Record(ctx, httpx.User(c), "rent.update", "rent_account", a.ID, map[string]any{"name": a.Name, "key": in.Key != nil})
+	httpx.OK(c, gin.H{"item": a})
+}
+
+// changeKey puts another key in the place of the one that is there, and keeps the name of a with it. It must open the
+// same account at the company: with the key of another one we would lose sight of our servers, and they would go on
+// costing money.
+func (s *Service) changeKey(ctx context.Context, a account, in map[string]string) error {
+	k := s.kind(a.Company)
+	if k == nil {
+		return errUnknown(a.Company)
+	}
+	words, err := k.fit(in)
+	if err != nil {
+		return err
+	}
+	before, err := s.settled(ctx, a.ID)
+	if err == nil {
+		err = s.try(ctx, k, words)
+	}
+	if err == nil {
+		err = s.belongs(ctx, before, k, words)
+	}
+	if err != nil {
+		return err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	after, err := s.settled(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.EqualFunc(before, after, func(a, b order) bool { return a.ID == b.ID && a.Remote == b.Remote && a.Offer.Asked == b.Offer.Asked }) {
+		return errOrdering // what we asked the company about is no longer all there is
+	}
+	all, err := s.accounts(ctx)
+	if err != nil {
+		return err
+	}
+	others := slices.DeleteFunc(all, func(o account) bool { return o.ID == a.ID })
+	if err := s.unknown(others, k, words); err != nil {
+		return err
+	}
+	sealed, err := s.sealKey(a.ID, words)
+	if err != nil {
+		return err
+	}
+	if _, err = s.st.DB.ExecContext(ctx, `UPDATE rent_accounts SET name=?, key_enc=? WHERE id=?`, a.Name, sealed, a.ID); err == nil {
+		s.clear(a.ID)
+	}
+	return err
+}
+
+// settled returns the orders of an account when none of them is just making a server.
+func (s *Service) settled(ctx context.Context, id string) ([]order, error) {
+	all, err := s.orders(ctx, `WHERE o.account_id=?`, id)
+	if err == nil && slices.ContainsFunc(all, func(o order) bool { return o.State == stateOrdering && o.Problem.IsZero() }) {
+		err = errOrdering
+	}
+	return all, err
+}
+
+// belongs looks for our servers with another key of their account. One that is found is proof enough.
+func (s *Service) belongs(ctx context.Context, all []order, k *kind, words key) error {
+	if len(all) == 0 {
+		return nil
+	}
+	c, err := s.speak(k, words)
+	if err != nil {
+		return err
+	}
+	known, doubt := false, ""
+	for _, o := range all {
+		switch {
+		case o.Remote != "":
+			known = true
+			if _, err = c.look(ctx, o.Remote); errors.Is(err, errGone) {
+				continue
+			}
+		case o.Offer.Asked != 0:
+			var found []machine
+			if found, err = c.find(ctx, o.Mark); err == nil && len(found) == 0 {
+				doubt = o.Name
+				continue
+			}
+		default:
+			continue
+		}
+		return err
+	}
+	if doubt != "" && !known {
+		return core.Conflict("order_in_doubt", core.Tf("It is not certain yet whether %s opened the server %s, and with this key it cannot be found. First try that order again, delete it or take it out of the list.",
+			"%s şirketinin %s sunucusunu açıp açmadığı henüz kesin değil ve bu anahtarla sunucu bulunamıyor. Önce o siparişi yeniden deneyin, silin ya da listeden çıkarın.", k.Name, doubt))
+	}
+	if !known {
+		return nil
+	}
+	return core.Conflict("other_account", core.Tf("With this key none of your servers at %s can be found, so it belongs to another account. Connect that one as a new account.",
+		"Bu anahtarla %s üzerindeki sunucularınızın hiçbiri bulunamıyor, yani başka bir hesaba ait. O hesabı yeni bir hesap olarak bağlayın.", k.Name))
+}
+
+func (s *Service) disconnect(c *gin.Context) {
+	ctx := c.Request.Context()
+	a, err := s.account(ctx, c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	// An order holds on to its account in the database too, so one that comes at this moment is noticed.
+	if _, err = s.st.DB.ExecContext(ctx, `DELETE FROM rent_accounts WHERE id=?`, a.ID); store.IsForeignKey(err) {
+		err = errAccountUsed
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.clear(a.ID)
+	s.o.Audit.Record(ctx, httpx.User(c), "rent.disconnect", "rent_account", a.ID, map[string]any{"name": a.Name})
+	httpx.OK(c, nil)
+}
+
+func checkLabel(name string) error {
+	if n := len([]rune(name)); n == 0 || n > 60 || strings.ContainsFunc(name, unicode.IsControl) {
+		return core.Bad("name", "bad_name", core.T("Give the account a name of up to 60 characters.", "Hesaba en çok 60 karakterlik bir ad verin."))
+	}
+	return nil
+}
+
+// shelf keeps for a while what can be opened with an account, so that looking around does not ask the company again and
+// again.
+type shelf struct {
+	turn chan struct{} // whoever puts something in may ask the company
+	at   time.Time     // when the question began; this and got are guarded by Service.mu
+	got  Offers
+}
+
+func (s *Service) show(c *gin.Context) {
+	got, err := s.offers(c.Request.Context(), c.Param("id"), c.Query("fresh") == "1")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, got)
+}
+
+// offers returns what can be opened with an account. fresh means as it is at this moment. Two who ask at the same time
+// share one answer.
+func (s *Service) offers(ctx context.Context, id string, fresh bool) (Offers, error) {
+	if _, err := s.account(ctx, id); err != nil {
+		return Offers{}, err
+	}
+	since := s.now()
+	if !fresh {
+		since = since.Add(-s.tm.keep)
+	}
+	s.mu.Lock()
+	sh := s.shelves[id]
+	if sh == nil {
+		sh = &shelf{turn: make(chan struct{}, 1)}
+		s.shelves[id] = sh
+	}
+	s.mu.Unlock()
+	select {
+	case sh.turn <- struct{}{}:
+		defer func() { <-sh.turn }()
+	case <-ctx.Done():
+		return Offers{}, ctx.Err()
+	}
+	s.mu.Lock()
+	at, got := sh.at, sh.got
+	s.mu.Unlock()
+	if !at.Before(since) {
+		return got, nil
+	}
+	at = s.now()
+	got, err := s.ask(ctx, id)
+	if err != nil {
+		return Offers{}, err
+	}
+	s.mu.Lock()
+	sh.at, sh.got = at, got
+	s.mu.Unlock()
+	time.AfterFunc(s.tm.keep, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.shelves[id] == sh && sh.at.Equal(at) {
+			delete(s.shelves, id)
+		}
+	})
+	return got, nil
+}
+
+func (s *Service) ask(ctx context.Context, id string) (Offers, error) {
+	c, _, err := s.dial(ctx, id)
+	if err != nil {
+		return Offers{}, err
+	}
+	got, err := c.offers(ctx)
+	if err != nil {
+		return Offers{}, err
+	}
+	got.tidy()
+	got.Places, got.Sizes, got.Systems = filled(got.Places), filled(got.Sizes), filled(got.Systems)
+	return got, nil
+}
+
+// clear forgets the offers of an account.
+func (s *Service) clear(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.shelves, id)
+}
+
+// quiet is a company that does not repeat secrets. Some quote what they were sent when they refuse it.
+type quiet struct {
+	company
+	name   string
+	hushed []string
+}
+
+// secrets are the parts of a key that must not stand in an error, line by line.
+func (k *kind) secrets(words key) (out []string) {
+	for _, f := range k.Fields {
+		if !f.Secret {
+			continue
+		}
+		for line := range strings.Lines(words[f.ID]) {
+			if line = strings.TrimSpace(line); len(line) > 5 {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
+}
+
+func (q quiet) hide(err error) error {
+	if err == nil {
+		return nil
+	}
+	said := err.Error()
+	if !slices.ContainsFunc(q.hushed, func(v string) bool { return strings.Contains(said, v) }) {
+		return err
+	}
+	return (&wire{name: q.name}).no(refused(err).Status, nil)
+}
+
+func (q quiet) check(ctx context.Context) error { return q.hide(q.company.check(ctx)) }
+
+func (q quiet) offers(ctx context.Context) (Offers, error) {
+	o, err := q.company.offers(ctx)
+	return o, q.hide(err)
+}
+
+func (q quiet) create(ctx context.Context, w wish) (machine, error) {
+	m, err := q.company.create(ctx, w)
+	return m, q.hide(err)
+}
+
+func (q quiet) find(ctx context.Context, mark string) ([]machine, error) {
+	found, err := q.company.find(ctx, mark)
+	return found, q.hide(err)
+}
+
+func (q quiet) look(ctx context.Context, id string) (machine, error) {
+	m, err := q.company.look(ctx, id)
+	return m, q.hide(err)
+}
+
+func (q quiet) remove(ctx context.Context, id string) error { return q.hide(q.company.remove(ctx, id)) }
+
+var (
+	errPerson      = &core.Error{Status: 403, Code: "confirm_required", Message: core.T("Please type your password again to continue.", "Devam etmek için lütfen şifrenizi yeniden yazın.")}
+	errAccountName = core.Conflict("name_taken", core.T("Another account already has this name.", "Bu adı başka bir hesap kullanıyor."))
+	errOrdering    = core.Conflict("order_under_way", core.T("A server is being ordered with this account at the moment. Please change the key when that is done.", "Şu anda bu hesapla bir sunucu sipariş ediliyor. Lütfen anahtarı bu iş bitince değiştirin."))
+	errAccountUsed = core.Conflict("account_in_use", core.T("Servers that were opened with this account are still in the list. Delete them first, or take them out of the list.", "Bu hesapla açılan sunucular hâlâ listede. Önce onları silin ya da listeden çıkarın."))
+)
+
+func errUnread(field string) *core.Error {
+	return core.Bad(field, "bad_json", core.T("The panel sent something we could not read. Reload the page and try again.", "Panel okuyamadığımız bir şey gönderdi. Sayfayı yenileyip tekrar deneyin."))
+}
+
+func errUnknown(company string) *core.Error {
+	return core.Conflict("unknown_company", core.Tf("This version of Gocker does not know the company “%s”. Update Gocker to go on.", "Gocker'ın bu sürümü “%s” şirketini tanımıyor. Devam etmek için Gocker'ı güncelleyin.", company))
+}
+
+func errNoServers(company string) *core.Error {
+	return core.Conflict("no_servers", core.Tf("%s rents out no servers.", "%s kiralık sunucu sunmuyor.", company))
+}

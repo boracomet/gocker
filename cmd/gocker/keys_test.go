@@ -78,6 +78,10 @@ func TestKeysStayOutOfTheMachines(t *testing.T) {
 		{"DELETE", "/files/transfers/x", nil},
 		{"PUT", "/terminal", m{"machine": true}},
 		{"POST", "/terminal/tickets", m{}},
+		{"POST", "/rent/accounts", m{}}, // these cost money
+		{"POST", "/rent/orders", m{}},
+		{"POST", "/rent/orders/x/retry", m{}},
+		{"DELETE", "/rent/orders/x", m{}},
 	} {
 		if code, why := ask(c.method, c.path, c.in); code != 403 || why != "token_not_allowed" {
 			t.Errorf("%s %s with a key: %d %s", c.method, c.path, code, why)

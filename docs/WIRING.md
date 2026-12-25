@@ -70,6 +70,14 @@ update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(versio
 startup.New(startup.Options{…})          // Settle: ends the panel, then settle() in cmd/gocker makes it a service of the system
 ```
 
+New in 0.4:
+
+```go
+rent.New(rent.Options{Store, Audit, Notify, Machines, Person, Base})   // Machines: internal/servers. Person: auth.RequirePerson(), because these routes cost money
+```
+
+`rent.Options.Base func(company string) string` is another address for the API of a company, for trials with a copy of it. `cmd/gocker` reads it from `GOCKER_RENT_API="hetzner=http://127.0.0.1:9000,vultr=http://127.0.0.1:9001"`; without it every company is asked at its own address.
+
 `cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.
 
 ## Decided after the review of access rights
