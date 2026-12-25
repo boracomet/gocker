@@ -93,6 +93,7 @@ type Service struct {
 	memTotal uint64 // bytes, 0 = unknown
 	now      func() time.Time
 	readLock func(ctx context.Context, host string) (lock, error)
+	withOwn  func(ctx context.Context, host string) bool // answersWithOwn
 
 	base  context.Context // ends when Run does; everything in the background hangs on it
 	stop  context.CancelFunc
@@ -163,6 +164,7 @@ func New(o Options) *Service {
 
 		routeStale: true, // the proxy knows nothing yet
 	}
+	s.withOwn = s.answersWithOwn
 	if o.HealthTimeout > 0 {
 		s.tm.health = o.HealthTimeout
 	}

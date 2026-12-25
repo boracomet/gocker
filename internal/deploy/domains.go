@@ -358,7 +358,7 @@ func (s *Service) awaitLock(app core.App, d core.Domain) {
 		case <-s.base.Done():
 			return
 		}
-		if answersSafely(s.base, d.Host) || s.answersWithOwn(s.base, d.Host) {
+		if answersSafely(s.base, d.Host) || s.withOwn(s.base, d.Host) {
 			s.setDomain(s.base, d.Host, domainActive, core.Text{})
 			return
 		}
@@ -510,6 +510,8 @@ func (s *Service) OnCert(host string, err error) {
 		set(domainActive, why, false) // visitors do not notice anything yet
 	case e != nil && e.Code == "own_certificate_ends":
 		set(domainActive, why, false) // internal/certs tells people, once for all names of the certificate
+	case e != nil && e.Code == "own_certificate_ended":
+		set(domainError, why, false)
 	case e != nil && e.Code == "certificate_not_renewed":
 		set(domainActive, why, false)
 		s.notifyCertificate(ctx, host, core.SeverityWarning, why)

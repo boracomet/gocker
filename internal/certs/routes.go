@@ -102,7 +102,13 @@ func (s *Service) add(ctx context.Context, r *row, by string) error {
 	defer s.mu.Unlock()
 	raw, _ := json.Marshal(r.names)
 	names := string(raw)
-	if len(*s.all.Load()) >= most {
+	others := 0
+	for _, o := range *s.all.Load() {
+		if !slices.Equal(o.names, r.names) {
+			others++
+		}
+	}
+	if others >= most {
 		return core.Conflict("too_many_certificates", core.Tf("At most %d certificates can be kept. Remove those that nobody needs any more.", "En fazla %d sertifika saklanabilir. Artık gerekmeyenleri kaldırın.", most))
 	}
 	err := s.st.Tx(ctx, func(tx *sql.Tx) error {

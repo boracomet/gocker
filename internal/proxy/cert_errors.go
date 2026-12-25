@@ -65,11 +65,17 @@ var (
 	errStranger = core.Unavailable("authority_not_trusted", core.T(
 		"This machine does not know the certificate of the authority's own address. Paste the root certificate of the authority in the settings.",
 		"Bu makine, kurumun kendi adresindeki sertifikayı tanımıyor. Kurumun kök sertifikasını ayarlara yapıştırın."))
+	errNotACME = core.Unavailable("not_an_authority", core.T(
+		"This address does not answer like a certificate authority. Enter the address of its ACME directory exactly as the authority shows it.",
+		"Bu adres bir sertifika kurumu gibi yanıt vermiyor. ACME dizininin adresini kurumun gösterdiği gibi girin."))
+	errNotJoined = core.Unavailable("authority_refused", core.T(
+		"The certificate authority did not let Gocker sign up. The details are in Gocker's log.",
+		"Sertifika kurumu Gocker'ın kaydolmasına izin vermedi. Ayrıntılar Gocker günlüğünde."))
 	errOwnEnds = core.Unavailable("own_certificate_ends", core.T(
 		"Your own certificate for this name ends soon. Add the new one in the settings. After the end Gocker tries to get a certificate by itself.",
 		"Bu ad için kendi eklediğiniz sertifikanın süresi yakında doluyor. Yenisini ayarlarda ekleyin. Süre dolunca Gocker kendisi bir sertifika almayı dener."))
 	// These come with the reason, see because.
-	errOwnEnded = core.Unavailable("certificate_expired", core.T(
+	errOwnEnded = core.Unavailable("own_certificate_ended", core.T(
 		"Your own certificate for this name has ended, so browsers warn visitors. Add the new one in the settings. Gocker also tries to get a certificate by itself.",
 		"Bu ad için kendi eklediğiniz sertifikanın süresi doldu, bu yüzden tarayıcılar ziyaretçileri uyarıyor. Yenisini ayarlarda ekleyin. Gocker kendisi de bir sertifika almayı dener."))
 	errExpired = core.Unavailable("certificate_expired", core.T(
@@ -138,7 +144,7 @@ func theirs(e *core.Error) *core.Error {
 
 // isCheap tells that a try used up nothing at the authority, so the next one may come soon.
 func isCheap(e *core.Error) bool {
-	return slices.ContainsFunc([]*core.Error{errNoName, errStar, errOffline, errDisk, errClock, errAccountKey, errKeyNeeded, errStranger}, func(c *core.Error) bool { return c.Code == e.Code })
+	return slices.ContainsFunc([]*core.Error{errNoName, errStar, errOffline, errDisk, errClock, errAccountKey, errKeyNeeded, errStranger, errNotACME}, func(c *core.Error) bool { return c.Code == e.Code })
 }
 
 // explainCert turns the error of a try into words. wait is how long the authority wants us to stay away.

@@ -608,8 +608,8 @@ func TestFrontTrust(t *testing.T) {
 		t.Error(c)
 	}
 	at = core.Authority{URL: "https://ca.example.net/dir", KeyID: "kid", Key: "bWFj"}
-	if c := config("me@example.com"); !strings.Contains(c, `{"ca":"https://ca.example.net/dir","email":"me@example.com","external_account":{"key_id":"kid","mac_key":"bWFj"},"module":"acme"}`) {
-		t.Error(c)
+	if c := config("me@example.com"); !strings.Contains(c, `{"ca":"https://ca.example.net/dir","email":"me@example.com","external_account":{"key_id":"kid","mac_key":"bWFj"},"module":"acme"},{"email":"me@example.com","module":"acme"}`) {
+		t.Error(c) // Let's Encrypt comes second, or a key that is accepted only once would leave the sites without any
 	}
 	at.Root = "only this panel knows it"
 	if c := config(""); strings.Contains(c, "ca.example.net") {

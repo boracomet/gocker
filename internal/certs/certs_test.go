@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"net/http/httptest"
 	"path/filepath"
@@ -243,6 +244,45 @@ func TestTheEndIsTold(t *testing.T) {
 		if strings.Contains(e.Title.EN, "of a.example.com ends") {
 			t.Errorf("another one covers the name: %s", e.Title.EN)
 		}
+	}
+}
+
+// Who has as many as can be kept must still be able to renew one.
+func TestRenewWhenFull(t *testing.T) {
+	b, ca := newBench(t), newCompany(t)
+	cert, key := ca.give(start.Add(-day), start.Add(90*day), "a.example.com")
+	b.add(cert, key)
+	for i := range most - 1 {
+		if _, err := b.st.DB.Exec(`INSERT INTO certificates (id, names, chain, key_enc, created_by, created_at) VALUES (?,?,'','','u',1)`, fmt.Sprint(i), fmt.Sprintf(`["%d.example.org"]`, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.restart()
+	if code, out := b.add(cert, key); code != 200 {
+		t.Errorf("%d %s", code, out)
+	}
+	cert, key = ca.give(start.Add(-day), start.Add(90*day), "b.example.com")
+	if code, _ := b.add(cert, key); code != 409 {
+		t.Errorf("one more than can be kept: %d", code)
+	}
+}
+
+// The end of one is handed on, also when the next one cannot be written down.
+func TestTheEndWithABrokenDatabase(t *testing.T) {
+	storetest.FileOnly(t)
+	b, ca := newBench(t), newCompany(t)
+	for _, name := range []string{"a.example.com", "b.example.com"} {
+		cert, key := ca.give(start.Add(-day), start.Add(30*day), name)
+		b.add(cert, key)
+	}
+	last := (*b.all.Load())[1].id
+	if _, err := b.st.DB.Exec(`CREATE TRIGGER broken BEFORE UPDATE ON certificates WHEN OLD.id='` + last + `' BEGIN SELECT RAISE(ABORT, 'full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	b.changed, b.clock = 0, start.Add(31*day)
+	b.look(t.Context())
+	if len(b.notes.all) != 1 || b.changed != 1 {
+		t.Errorf("told %d times, changed %d", len(b.notes.all), b.changed)
 	}
 }
 

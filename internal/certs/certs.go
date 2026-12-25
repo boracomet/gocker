@@ -241,7 +241,7 @@ func (s *Service) look(ctx context.Context) {
 		}
 		if _, err := s.st.DB.ExecContext(ctx, `UPDATE certificates SET told=? WHERE id=?`, stage, r.id); err != nil {
 			slog.Error("a warning about a certificate was not written down", "err", err)
-			return // rather late than every hour again
+			break // rather late than every hour again
 		}
 		r.told = stage
 		ended = ended || stage == toldEnded

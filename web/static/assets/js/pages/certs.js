@@ -44,6 +44,6 @@ function authority(a, refresh) {
   closed();
   return card(t('Who gives out the certificates', 'Sertifikaları kim veriyor'), h('div', { class: 'stack' },
     a.url ? h('p', { class: 'mono break' }, a.url) : h('p', { class: 'muted' }, t("Let's Encrypt, free of charge. A company can use its own authority, or another one that speaks ACME.", "Let's Encrypt, ücretsiz. Bir şirket kendi kurumunu ya da ACME konuşan başka bir kurumu kullanabilir.")),
-    a.root && note('info', t("Servers that receive their visitors themselves do not know this root certificate. They go on with Let's Encrypt.", "Ziyaretçilerini kendileri karşılayan sunucular bu kök sertifikayı tanımaz. Onlar Let's Encrypt ile devam eder.")),
+    a.url && note('info', a.root ? t("Servers that receive their visitors themselves do not know this root certificate. They go on with Let's Encrypt.", "Ziyaretçilerini kendileri karşılayan sunucular bu kök sertifikayı tanımaz. Onlar Let's Encrypt ile devam eder.") : t("Servers that receive their visitors themselves ask this authority too. If it refuses them, they go on with Let's Encrypt.", "Ziyaretçilerini kendileri karşılayan sunucular da bu kuruma başvurur. Kurum onları reddederse Let's Encrypt ile devam ederler.")),
     box));
 }

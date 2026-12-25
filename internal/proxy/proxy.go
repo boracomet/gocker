@@ -129,6 +129,10 @@ func (p *Proxy) CertsChanged() { p.certs.wakeUp() }
 func (p *Proxy) TryAuthority(ctx context.Context, a core.Authority) error {
 	if _, err := p.certs.issuer.register(ctx, a); err != nil {
 		e, _ := explainCert(err)
+		if e.Code == errNoCert.Code { // no name is meant yet
+			e = errNotJoined.With(err)
+		}
+		slog.Warn("no account at the certificate authority", "url", a.URL, "err", err)
 		return theirs(e)
 	}
 	return nil

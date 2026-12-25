@@ -69,6 +69,7 @@ type certs struct {
 	mu     sync.Mutex
 	state  map[string]*certState
 	pauses map[string]pause // as in the file
+	era    int              // grows when another authority is chosen
 }
 
 // pause is what the authority wants from us for a host. It outlives Gocker: one that starts again and again would
@@ -134,12 +135,13 @@ func (c *certs) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	}
 	c.mu.Lock()
 	name := c.best(host)
-	c.mu.Unlock()
-	cert, err := c.obtain(ctx, name)
-	if err != nil && own != nil { // a visitor can still decide to go on with that one
+	if own != nil && !c.good(name) { // a visitor can still decide to go on with that one
+		c.start(name, c.of(name))
+		c.mu.Unlock()
 		return own, nil
 	}
-	return cert, err
+	c.mu.Unlock()
+	return c.obtain(ctx, name)
 }
 
 // own is what people brought along for a name, nil without.
@@ -159,7 +161,7 @@ func (c *certs) shown(host string, s *certState) (cert *tls.Certificate, e *core
 			e = errOwnEnds
 		}
 		return mine, e, true
-	case mine != nil && (s == nil || s.cert == nil):
+	case mine != nil && (s == nil || s.cert == nil || !now.Before(s.cert.Leaf.NotAfter)):
 		var why *core.Error
 		if s != nil {
 			why = s.cause
@@ -301,12 +303,13 @@ func (c *certs) start(host string, s *certState) <-chan struct{} { // c.mu is he
 	}
 	running := make(chan struct{})
 	s.running = running
-	c.busy.Go(func() { c.try(host, s) })
+	era := c.era
+	c.busy.Go(func() { c.try(host, s, era) })
 	return running
 }
 
 // try asks once and records the result.
-func (c *certs) try(host string, s *certState) {
+func (c *certs) try(host string, s *certState, era int) {
 	data, cert, err := c.ask(host)
 	var full error
 	if err == nil {
@@ -317,8 +320,9 @@ func (c *certs) try(host string, s *certState) {
 	c.mu.Lock()
 	close(s.running)
 	s.running = nil
-	if stopping && err != nil { // it says nothing about the host
+	if err != nil && (stopping || era != c.era) { // it says nothing about the host
 		c.mu.Unlock()
+		c.wakeUp()
 		return
 	}
 	s.last = c.now()
@@ -541,6 +545,7 @@ func (c *certs) retry(host string) {
 // startOver forgets every wait, because another authority is asked from now on.
 func (c *certs) startOver() {
 	c.mu.Lock()
+	c.era++
 	for _, s := range c.state {
 		s.asked, s.settled, s.next, s.fails, s.cause, s.told = time.Time{}, time.Time{}, time.Time{}, 0, nil, ""
 	}

@@ -144,6 +144,7 @@ func TestCertificateNews(t *testing.T) {
 	for _, c := range []struct{ host, code, status string }{
 		{"a.example.com", "certificate_not_saved", domainActive},
 		{"a.example.com", "own_certificate_ends", domainActive}, // others tell about it, once for all its names
+		{"a.example.com", "own_certificate_ended", domainError},
 		{"a.example.com", "certificate_not_renewed", domainActive},
 		{"a.example.com", "certificate_expired", domainError},
 		{"panel.example.com", "certificate_expired", domainError},

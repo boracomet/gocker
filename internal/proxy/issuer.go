@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -170,6 +171,19 @@ func (i *issuer) register(ctx context.Context, at core.Authority) (*acme.Client,
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 		hc.Transport = tr
+	}
+	if at.URL != "" { // a wrong address is not the fault of the key
+		_, err := client.Discover(ctx)
+		var p *acme.Error
+		var u *url.Error
+		switch {
+		case errors.As(err, &p) && (p.StatusCode >= 500 || p.StatusCode == http.StatusTooManyRequests):
+			return nil, errOffline.With(err)
+		case err != nil && !errors.As(err, &u) && ctx.Err() == nil:
+			return nil, errNotACME.With(err)
+		case err != nil:
+			return nil, err
+		}
 	}
 	key, err := i.files.account(file)
 	if err != nil {

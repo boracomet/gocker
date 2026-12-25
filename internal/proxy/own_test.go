@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -133,13 +135,7 @@ func TestAccountKey(t *testing.T) {
 // The address of a company's own authority has a certificate that no other machine knows.
 func TestAuthorityWithItsOwnRoot(t *testing.T) {
 	ca := newAuthority(t, checkHTTP)
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/broken" {
-			http.NotFound(w, r)
-			return
-		}
-		ca.ServeHTTP(w, r)
-	}))
+	srv := httptest.NewUnstartedServer(ca)
 	srv.Config.ErrorLog = New(Options{}).log
 	srv.StartTLS()
 	defer srv.Close()
@@ -196,5 +192,90 @@ func TestEndsSoon(t *testing.T) {
 		if got := EndsSoon(&x509.Certificate{NotBefore: end.Add(-c.life * 24 * time.Hour), NotAfter: end}, now); got != c.want {
 			t.Errorf("%d of %d days left: %v", c.left, c.life, got)
 		}
+	}
+}
+
+// After the end nobody waits for the authority: a visitor gets the old one at once, while a try runs beside.
+func TestNobodyWaitsAfterTheEnd(t *testing.T) {
+	b := newBench(t, "a.example.com")
+	mine := brought(t, "a.example.com", b.clock.Add(-48*time.Hour), b.clock.Add(-24*time.Hour))
+	b.kept = func(string) *tls.Certificate { return mine }
+	asked, answer := make(chan struct{}), make(chan struct{})
+	issue := b.issue
+	b.issue = func(ctx context.Context, host string) ([]byte, error) {
+		close(asked)
+		<-answer
+		return issue(ctx, host)
+	}
+	got := make(chan *tls.Certificate, 1)
+	go func() { c, _ := greet(b, "a.example.com"); got <- c }()
+	select {
+	case c := <-got:
+		if c != mine {
+			t.Error("not the old one")
+		}
+	case <-time.After(patience / 2):
+		t.Error("the visitor waits")
+	}
+	<-asked
+	close(answer)
+	b.busy.Wait()
+	if c, err := greet(b, "a.example.com"); err != nil || c == mine {
+		t.Errorf("the new one is not used: %v", err)
+	}
+	b.clock = b.clock.Add(2 * life) // both have ended
+	if v := b.list()[0]; !v.Own || !strings.HasPrefix(v.Error.EN, "Your own certificate") {
+		t.Errorf("shown as %+v", v)
+	}
+}
+
+// What the authority from before answers after the change says nothing about the new one.
+func TestLateAnswerOfTheOldAuthority(t *testing.T) {
+	b := newBench(t, "a.example.com")
+	asked, answer := make(chan struct{}, 2), make(chan struct{})
+	b.issue = func(context.Context, string) ([]byte, error) {
+		asked <- struct{}{}
+		<-answer
+		return nil, &acme.Error{StatusCode: 429, ProblemType: "urn:ietf:params:acme:error:rateLimited"}
+	}
+	done := make(chan struct{})
+	go func() { b.round(t.Context()); close(done) }()
+	<-asked
+	b.startOver()
+	close(answer)
+	<-done
+	b.busy.Wait()
+	if len(b.files.pauses()) != 0 || !b.list()[0].Error.IsZero() {
+		t.Errorf("the new authority has to wait for what the old one said: %+v", b.list()[0])
+	}
+	b.round(t.Context())
+	if len(asked) != 1 {
+		t.Error("the new one is not asked")
+	}
+}
+
+// A wrong address is not the fault of the account key.
+func TestAddressThatIsNoAuthority(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/page":
+			_, _ = w.Write([]byte("<html>"))
+		case "/empty":
+			_, _ = w.Write([]byte("{}"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	p := New(Options{CertDir: t.TempDir()})
+	for path, want := range map[string]*core.Error{"/": errNotACME, "/page": errNotACME, "/empty": errNotACME} {
+		for _, id := range []string{"", "kid-1"} {
+			if err := p.TryAuthority(t.Context(), core.Authority{URL: srv.URL + path, KeyID: id, Key: "c2VjcmV0"}); !errors.Is(err, want) {
+				t.Errorf("%s with key %q: %v", path, id, err)
+			}
+		}
+	}
+	if files, _ := os.ReadDir(string(p.certs.files)); len(files) != 0 {
+		t.Errorf("%d keys for accounts nobody has", len(files))
 	}
 }

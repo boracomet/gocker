@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"html"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -213,18 +214,23 @@ func (t trust) config(email string) object {
 		}
 		out["certificates"] = object{"load_pem": load}
 	}
-	issuer := object{"module": "acme"}
+	usual := object{"module": "acme"}
 	if email != "" {
-		issuer["email"] = email
+		usual["email"] = email
 	}
+	issuers := []object{usual}
 	if t.authority.URL != "" {
-		issuer["ca"] = t.authority.URL
+		// Let's Encrypt stays behind it: the sites keep what they have from there, and an authority that takes an account
+		// key only once has given it to the panel already.
+		first := maps.Clone(usual)
+		first["ca"] = t.authority.URL
+		if t.authority.KeyID != "" {
+			first["external_account"] = object{"key_id": t.authority.KeyID, "mac_key": t.authority.Key}
+		}
+		issuers = []object{first, usual}
 	}
-	if t.authority.KeyID != "" {
-		issuer["external_account"] = object{"key_id": t.authority.KeyID, "mac_key": t.authority.Key}
-	}
-	if len(issuer) > 1 {
-		out["automation"] = object{"policies": []object{{"issuers": []object{issuer}}}}
+	if len(issuers) > 1 || email != "" {
+		out["automation"] = object{"policies": []object{{"issuers": issuers}}}
 	}
 	return out
 }

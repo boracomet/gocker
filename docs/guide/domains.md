@@ -73,7 +73,7 @@ Normally you do nothing: Gocker gets free certificates from Let's Encrypt and re
 
 Under **Settings → Panel → Who gives out the certificates** you can enter the ACME directory of another authority, for example the one of your company. If it gave you an account key (often called EAB, with a key ID and an HMAC key), enter that too. Gocker signs up there before it saves anything, so you see at once whether it works. Certificates that work stay until they have to be renewed.
 
-> Many authorities accept an account key only once. A server that receives its visitors itself signs up on its own, so it may be refused there. If you entered a root certificate, such servers go on with Let's Encrypt.
+> A server that receives its visitors itself signs up there on its own. Many authorities accept an account key only once and refuse it, so such a server goes on with Let's Encrypt when that happens. If you entered a root certificate, it always does. Let's Encrypt puts every name it gives a certificate for on a public list.
 
 ## Decide who can open an app
 
