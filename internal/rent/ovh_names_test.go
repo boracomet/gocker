@@ -120,8 +120,9 @@ func (c *ovhNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
 	say := func(status int, v any) { w.WriteHeader(status); _ = json.NewEncoder(w).Encode(v) }
-	no := func(status int, code, message string) {
-		say(status, map[string]string{"errorCode": code, "httpCode": fmt.Sprint(status, " ", http.StatusText(status)), "message": message})
+	no := func(status int, message string) {
+		class := map[int]string{400: "Client::BadRequest", 403: "Client::Forbidden", 404: "Client::NotFound", 500: "Server::InternalServerError"}[status]
+		say(status, map[string]string{"class": class, "message": message})
 	}
 	if r.URL.Path == "/auth/time" {
 		say(200, time.Now().Add(time.Hour).Unix())
@@ -136,24 +137,24 @@ func (c *ovhNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case h.Get("X-Ovh-Application") != ovhNamesKey["app"]:
-		no(403, "INVALID_KEY", "This application key is invalid")
+		no(403, "This application key is invalid")
 		return
 	case h.Get("X-Ovh-Consumer") != ovhNamesKey["consumer"]:
-		no(403, "NOT_CREDENTIAL", "This credential does not exist")
+		no(403, "This credential does not exist")
 		return
 	case time.Until(time.Unix(sec, 0).Add(-time.Hour)).Abs() > time.Minute:
-		no(400, "QUERY_TIME_OUT", "Query out of time")
+		no(400, "Query out of time")
 		return
 	case h.Get("X-Ovh-Signature") != fmt.Sprintf("$1$%x", sum):
-		no(400, "INVALID_SIGNATURE", "Invalid signature")
+		no(400, "Invalid signature")
 		return
 	case !granted:
-		no(403, "NOT_GRANTED_CALL", "This call has not been granted")
+		no(403, "This call has not been granted")
 		return
 	}
 	if method, end, _ := strings.Cut(c.fail, " "); c.fail != "" && r.Method == method && strings.HasSuffix(r.URL.Path, end) {
 		c.fail = ""
-		no(500, "INTERNAL_SERVER_ERROR", "Internal server error")
+		no(500, "Internal server error")
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
@@ -166,14 +167,14 @@ func (c *ovhNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := strings.Split(strings.TrimPrefix(r.URL.Path, "/domain/zone/"), "/")
 	if !slices.Contains(c.zones, p[0]) || len(p) < 2 {
-		no(404, "NOT_FOUND", "This service does not exist")
+		no(404, "This service does not exist")
 		return
 	}
 	n := -1
 	if len(p) == 3 {
 		n = slices.IndexFunc(c.all, func(l ovhNamesLine) bool { return l.Zone == p[0] && strconv.FormatInt(l.ID, 10) == p[2] })
 		if n < 0 {
-			no(404, "NOT_FOUND", "The requested object (id = "+p[2]+") does not exist")
+			no(404, "The requested object (id = "+p[2]+") does not exist")
 			return
 		}
 	}
@@ -181,7 +182,7 @@ func (c *ovhNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "POST" && p[1] == "refresh":
 		c.refresh(p[0])
-		say(200, nil)
+		w.WriteHeader(204) // it has answered 200 with null too
 	case r.Method == "GET" && len(p) == 2:
 		ids := []int64{}
 		for _, l := range c.all {
@@ -200,7 +201,7 @@ func (c *ovhNamesCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST":
 		var l ovhNamesLine
 		if err := json.Unmarshal(body, &l); err != nil || l.SubDomain == nil || l.TTL < 60 || !slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, l.FieldType) {
-			no(400, "INVALID_ARGUMENT", "Invalid parameter")
+			no(400, "Invalid parameter")
 			return
 		}
 		c.next++
@@ -307,7 +308,6 @@ func TestOVHNamesRightsOfTheKey(t *testing.T) {
 
 // The search of the company finds more than what was asked for, and other people write lines that look like ours.
 func TestOVHNamesLeavesOthersAlone(t *testing.T) {
-
 	b, c := ovhNamesOpen(t, func(c *ovhNamesCopy) {
 		c.put("example.com", "xacme-challenge", "TXT", "Kx3")
 		c.put("example.com", "_acme-challenge.shop", "TXT", "Kx3")
@@ -346,6 +346,52 @@ func TestOVHNamesLeavesOthersAlone(t *testing.T) {
 	}
 	if got := c.lines(zone); !slices.Equal(got, was) {
 		t.Errorf("there stands %v, want %v", got, was)
+	}
+}
+
+// The company puts the domain behind every name that does not end with a point, also when it holds the domain already.
+func TestOVHNamesWithTheDomainTwice(t *testing.T) {
+	b, c := ovhNamesOpen(t, func(c *ovhNamesCopy) {
+		c.nameless = true // then the whole list is read
+		c.put("example.com", "example.com", "A", "198.51.100.7")
+		c.put("example.com", "blog", "CNAME", "shop.example.com")
+	})
+	ctx, zone := t.Context(), "example.com"
+	was := c.lines(zone)
+	for _, r := range []record{
+		{Type: "A", Name: "example.com", Value: "198.51.100.7"},
+		{Type: "CNAME", Name: "blog.example.com", Value: "shop.example.com"},
+	} {
+		if got, err := b.records(ctx, zone, r.Name); err != nil || slices.ContainsFunc(got, r.same) {
+			t.Errorf("%s: %+v %v", r.Name, got, err)
+		}
+		if err := b.drop(ctx, zone, r); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.lines(zone); !slices.Equal(got, was) {
+			t.Errorf("%s: there stands\n%v\nwant\n%v", r.Name, got, was)
+		}
+	}
+}
+
+// When an answer took too long and we asked again, our line can stand there twice. None of the two may stay.
+func TestOVHNamesOurLineTwice(t *testing.T) {
+	b, c := ovhNamesOpen(t, nil)
+	ctx, zone, r := t.Context(), "example.com", record{Type: "A", Name: "shop.example.com", Value: "198.51.100.7"}
+	was := c.lines(zone)
+	twice := func() { c.put(zone, "shop", "A", r.Value); c.put(zone, "shop", "A", r.Value) }
+	twice()
+	if err := b.drop(ctx, zone, r); err != nil || !slices.Equal(c.lines(zone), was) {
+		t.Errorf("%v %v", c.lines(zone), err)
+	}
+	twice()
+	got, err := b.records(ctx, zone, r.Name)
+	if err != nil || len(got) < 2 {
+		t.Fatal(got, err)
+	}
+	n := len(c.lines(zone))
+	if err := b.drop(ctx, zone, got[0]); err != nil || len(c.lines(zone)) != n-1 {
+		t.Errorf("one of two that were read: %v %v", c.lines(zone), err)
 	}
 }
 

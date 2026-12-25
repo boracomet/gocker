@@ -178,15 +178,16 @@ func (b ovhBook) records(ctx context.Context, zone, name string) ([]record, erro
 			return nil, err
 		}
 		// The search takes _ for any letter, so that _acme-challenge finds others too.
-		r := record{Type: a.FieldType, Name: full(zone, a.SubDomain), Value: a.Target, TTL: a.TTL, id: id}
-		if !strings.EqualFold(r.Name, name) {
+		if !strings.EqualFold(a.SubDomain, short) {
 			continue
 		}
+		r := record{Type: a.FieldType, Name: name, Value: a.Target, TTL: a.TTL, id: id}
 		switch r.Type {
 		case "A", "AAAA":
 		case "CNAME":
-			if r.Value = strings.TrimSuffix(a.Target, "."); r.Value == a.Target { // without a point it is a name inside the domain
-				r.Value = full(zone, a.Target)
+			// Without a point the domain is put behind it, even when it stands there already.
+			if r.Value = strings.TrimSuffix(a.Target, "."); r.Value == a.Target {
+				r.Value += "." + zone
 			}
 		case "TXT":
 			r.Value = unquoted(a.Target)
@@ -221,8 +222,11 @@ func (b ovhBook) drop(ctx context.Context, zone string, r record) error {
 	if err != nil {
 		return err
 	}
-	if i := slices.IndexFunc(there, func(o record) bool { return o.same(r) && (r.id == "" || r.id == o.id) }); i >= 0 {
-		err := b.do(ctx, "DELETE", ovhNamesPath(zone, "/record/"+there[i].id), nil, nil, nil)
+	for _, o := range there {
+		if !o.same(r) || r.id != "" && r.id != o.id { // the same line can stand there twice, when an answer to add came too late
+			continue
+		}
+		err := b.do(ctx, "DELETE", ovhNamesPath(zone, "/record/"+o.id), nil, nil, nil)
 		if err != nil && refused(err).Status != http.StatusNotFound {
 			return err
 		}
