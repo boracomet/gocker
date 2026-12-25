@@ -5,7 +5,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 ## Rules
 
 1. **Clean room.** Gocker is an independent design. Nobody working on it reads, copies or translates the source code of haloy or any other deployment tool, and that includes API clients written for them. Public standards and official docs (Docker Engine API, GitHub REST API, RFCs, WireGuard) are fine.
-2. **Few resources.** Target: under 40 MB of memory when idle, no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. What only some need is made when it is first used: package variables hold regular expressions of `internal/lazyre`, not of `regexp`. Releases and the tests on GitHub are built with `GOFLAGS=-tags=nomsgpack`, which leaves out a data format of the web framework that Gocker never speaks. No new dependency without a strong reason; the standard library comes first.
+2. **Few resources.** Target: as little memory as possible when idle (45 MB in 0.4, see BENCHMARK.md), no background work faster than every 10 seconds unless somebody is watching, no polling from hidden browser tabs. What only some need is made when it is first used: package variables hold regular expressions of `internal/lazyre`, not of `regexp`. Releases and the tests on GitHub are built with `GOFLAGS=-tags=nomsgpack`, which leaves out a data format of the web framework that Gocker never speaks. No new dependency without a strong reason; the standard library comes first.
 3. **Safe by default.** The panel listens on 127.0.0.1 only. Secrets are sealed in the database, never logged and never returned by the API. Apps publish their ports on 127.0.0.1 only; the proxy is the only thing that faces the internet, also for the ports that people open for apps which do not speak HTTP.
 4. **Plain words.** Every sentence a person can read is a `core.Text` and exists in every language. It says what happened and what to do next, without jargon. English is the main language and the default everywhere.
 5. **Honest.** Show "not checked" when something was not checked. Never show an invented number.
@@ -56,6 +56,10 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/shield` | shuts attackers out, closes sites to countries, tells a rush of visitors from an attack and writes the port rules of the machine (nftables) |
 | `internal/mcp` | lets AI assistants use the public API with a key of their own |
 | `internal/cli`, `internal/tui` | the client commands and the interactive terminal interface; both only use the public API |
+| `internal/ignore` | understands `.gitignore` files |
+| `internal/prom` | writes numbers in the text format of Prometheus |
+| `internal/s3` | keeps files in storage that speaks S3 |
+| `internal/startup` | whether Gocker starts together with the computer |
 | `cmd/gocker` | command line and wiring |
 | `web` | the panel's pages: plain HTML, CSS and ES modules, no build step, embedded in the binary |
 
