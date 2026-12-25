@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages when something breaks | Gocker docs</title>
+<meta name="description" content="Hear by mail, chat, phone or on-call service when an app stops, a backup fails or a site is down, and read the last messages in the panel.">
+<link rel="canonical" href="https://gocker.org/docs/messages/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Gocker">
+<meta property="og:url" content="https://gocker.org/docs/messages/">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Messages when something breaks | Gocker docs">
+<meta property="og:description" content="Hear by mail, chat, phone or on-call service when an app stops, a backup fails or a site is down, and read the last messages in the panel.">
+<meta property="og:image" content="https://gocker.org/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gocker: your apps online, no Docker knowledge needed. A whale pulls three small ships with containers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f9ecdb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14263d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/docs.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Messages when something breaks", "description": "Hear by mail, chat, phone or on-call service when an app stops, a backup fails or a site is down, and read the last messages in the panel.", "url": "https://gocker.org/docs/messages/", "inLanguage": "en", "image": "https://gocker.org/img/share.png", "isPartOf": {"@type": "WebSite", "name": "Gocker", "url": "https://gocker.org/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Gocker", "item": "https://gocker.org/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://gocker.org/docs/"}, {"@type": "ListItem", "position": 3, "name": "Messages when something breaks", "item": "https://gocker.org/docs/messages/"}]}]}</script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="hero">
+  <nav class="nav wrap" aria-label="Main menu">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <div class="nav-links">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#features">Features</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+    </div>
+    <a class="nav-gh" href="https://github.com/boracomet/gocker">GitHub</a>
+  </nav>
+  <div class="docs-title wrap">
+    <p class="crumb"><a href="/docs/">Documentation</a></p><h1>Messages when something breaks</h1>
+    <p>Hear by mail, chat, phone or on-call service when an app stops, a backup fails or a site is down, and read the last messages in the panel.</p>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <i class="wave far"></i>
+    <svg class="ship" viewBox="0 -62 160 112"><g class="bob">
+      <path d="M8-38h22V2H8Z" fill="#f4e9d8"/><path d="M12-31h14v10H12Z" fill="#7fb4c9"/>
+      <path d="M0 0h156c-2 24-12 44-28 48H24C10 44 2 24 0 0Z" fill="#16233d"/><path d="M2 10h152l-2 9H4Z" fill="#f4e9d8"/>
+      <rect x="36" y="-54" width="104" height="54" rx="3" fill="#35558c"/>
+      <path d="M46-52V-4M58-52V-4M70-52V-4M82-52V-4M94-52V-4M106-52V-4M118-52V-4M130-52V-4" stroke="#000" stroke-opacity=".14" stroke-width="3"/>
+      <text x="88" y="-20" fill="#fff">ntfy</text>
+    </g></svg>
+    <i class="wave mid"></i>
+    <i class="wave near"></i>
+  </div>
+</header>
+<main class="docs-page wrap" id="content">
+  <nav class="docs-menu" aria-label="Documentation"><details open><summary>All pages</summary><div><b>Start</b><ul><li><a href="/docs/install/">Install</a></li><li><a href="/docs/first-app/">Your first app</a></li><li><a href="/docs/coolify-dokploy/">From Coolify or Dokploy</a></li></ul></div><div><b>Every day</b><ul><li><a href="/docs/versions/">Versions</a></li><li><a href="/docs/domains/">Domains</a></li><li><a href="/docs/backups/">Backups</a></li><li><a href="/docs/messages/" aria-current="page">Messages</a></li></ul></div><div><b>Growing</b><ul><li><a href="/docs/servers/">Servers</a></li><li><a href="/docs/private-access/">Access and people</a></li><li><a href="/docs/security/">Security</a></li></ul></div><div><b>Tools</b><ul><li><a href="/docs/command-line/">Command line</a></li><li><a href="/docs/gocker-yaml/">gocker.yaml</a></li><li><a href="/docs/assistants/">Claude and assistants</a></li></ul></div><div><b>Reference</b><ul><li><a href="/docs/configuration/">Configuration</a></li><li><a href="/docs/benchmark/">Benchmark</a></li><li><a href="/docs/good-to-know/">Good to know</a></li></ul></div></details></nav>
+  <article>
+<p>Gocker tells you when an app stops, a backup fails, a site is down, a certificate cannot be renewed, a newer image is there for an app and more. First choose where it shall tell you.</p>
+<h2 id="where-messages-go">Where messages go</h2>
+<p>Open <b>Mail and alerts</b>, then the tab <b>Alerts</b>, and press <b>Add</b>.</p>
+<div class="table" tabindex="0"><table><thead><tr><th scope="col">Kind</th><th scope="col">What you need</th></tr></thead><tbody><tr><th scope="row">E-mail</th><td>A mail account under the tab <b>Mail account</b></td></tr><tr><th scope="row">Slack, Discord, Mattermost, Microsoft Teams</th><td>The address of a webhook that you make there</td></tr><tr><th scope="row">Telegram</th><td>A bot from @BotFather and the number of the chat</td></tr><tr><th scope="row">ntfy</th><td>The address with the topic at the end, like <code>https://ntfy.sh/my-topic</code>. Whoever knows a topic on ntfy.sh can read it, so choose a name nobody guesses</td></tr><tr><th scope="row">Gotify, Pushover</th><td>The key of an application you make there</td></tr><tr><th scope="row">PagerDuty</th><td>The integration key of a service, kind "Events API V2"</td></tr><tr><th scope="row">Webhook</th><td>Any address of yours. It gets the message as <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">JSON with a signature</a></td></tr></tbody></table></div>
+<p>You choose for each one what it hears about. Press <b>Test</b> to see whether it arrives.</p>
+<p>PagerDuty only gets problems. When a site, a server or a warning is fine again, Gocker closes the incident there by itself.</p>
+<h2 id="when-the-line-is-down">When the line is down</h2>
+<p>A message that cannot be delivered is tried again for a day, with longer and longer pauses, also after a restart. When something new happens, or you test or change the channel, Gocker tries at once. When it arrives late, it says when it happened.</p>
+<p>The tab <b>Last messages</b> keeps the newest 500 messages. You can read there what happened, also when no place was chosen or a place did not take a message. A mail counts as delivered once it waits to be sent; the tab <b>Sent mail</b> shows whether it really left.</p>
+<h2 id="a-service-in-your-own-network">A service in your own network</h2>
+<p>Gocker only sends to addresses on the open internet. For ntfy, Gotify, Mattermost or a webhook at home, an owner can turn on <b>This service is in my own network</b> for that one place. It then also works without https inside the network. Addresses where clouds keep the keys of a machine stay closed in any case.</p>
+<h2 id="warnings-about-the-machine">Warnings about the machine</h2>
+<p>Under <b>Resources</b>, at <b>Warn me when</b>, you choose limits: for example when the disk is 90 percent full for ten minutes, or an app needs too much memory. You get one message when it begins and one when it is over.</p>
+<h2 id="is-my-site-up">Is my site up?</h2>
+<p>Under <b>Sites</b> Gocker opens an address regularly, every minute if you like. You hear when it does not answer several times in a row, when it works again, and before its certificate ends.</p>
+<aside class="note"><p>Gocker cannot tell you that its own machine is off. For that, let a service outside look at one of your sites.</p></aside>
+<h2 id="a-status-page-for-your-visitors">A status page for your visitors</h2>
+<p>Under <b>Sites</b>, at <b>Public status page</b>, press <b>Set up</b>. Type a name of its own such as <code>status.example.com</code>, choose which checks the page shows and what each is called there. Then create the DNS record for the name, as for the domain of an app. Gocker gets the certificate by itself.</p>
+<p>Everybody can open the page. It shows for every check you chose whether it works now, how many looks of the last 90 days worked, and the outages. You can also write a message on top, for example when it will work again. Visitors never see addresses, error messages or checks you did not choose.</p>
+<p>After an update from an older Gocker the page begins with what is still known, at most 30 days, and grows from there.</p>
+<aside class="note"><p>The page comes from the same machine as Gocker. When that machine is off, the page is gone too. It does not work through a permanent tunnel, so ports 80 and 443 have to be open to the internet.</p></aside>
+<h2 id="new-versions-of-gocker">New versions of Gocker</h2>
+<p>Gocker installs new versions by itself unless you turn that off under <b>Settings, Panel</b>. You hear how it went. It waits while somebody uses a terminal, a temporary address is open or a backup runs. If a new version cannot be installed for more than a day, you get a message with the reason.</p>
+    <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/messages.md">See this page on GitHub</a></p>
+    <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/backups/"><span>Before</span>Backups</a><a rel="next" href="/docs/servers/"><span>Next</span>Several machines</a></nav>
+  </article>
+  <nav class="docs-parts" aria-label="On this page"><b>On this page</b><ul><li><a href="#where-messages-go">Where messages go</a></li><li><a href="#when-the-line-is-down">When the line is down</a></li><li><a href="#a-service-in-your-own-network">A service in your own network</a></li><li><a href="#warnings-about-the-machine">Warnings about the machine</a></li><li><a href="#is-my-site-up">Is my site up?</a></li><li><a href="#a-status-page-for-your-visitors">A status page for your visitors</a></li><li><a href="#new-versions-of-gocker">New versions of Gocker</a></li></ul></nav>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/mark.svg" width="40" height="40" alt="">Gocker</a>
+    <nav aria-label="More">
+      <a href="/docs/">Documentation</a>
+      <a href="https://github.com/boracomet/gocker">GitHub</a>
+      <a href="https://github.com/boracomet/gocker/releases">Releases</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/docs/API.md">API</a>
+      <a href="https://github.com/boracomet/gocker/blob/main/LICENSE">License</a>
+    </nav>
+    <p>The mascot is an original drawing inspired by the Go gopher designed by Renée French (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Gocker is an independent, open source project (Apache 2.0) and not for profit. It is not affiliated with Docker, Inc. or the Go project.</p>
+  </div>
+</footer>
+<script src="/site.js" defer></script>
+</body>
+</html>
