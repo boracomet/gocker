@@ -133,7 +133,7 @@ type oraNo struct {
 
 func no(status int, code, said string) { panic(oraNo{status, code, said}) }
 
-func missing() {
+func oracleMissing() {
 	no(404, "NotAuthorizedOrNotFound", "Authorization failed or requested resource not found.")
 }
 
@@ -168,7 +168,7 @@ func (o *oraReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	op := r.Method + " " + path
 	if o.forbid != "" && strings.HasPrefix(op, o.forbid) {
-		missing()
+		oracleMissing()
 	}
 	o.asked = append(o.asked, op)
 	var out any
@@ -260,14 +260,14 @@ func (o *oraReplica) identity(op string, r *http.Request) any {
 	case "GET availabilityDomains/":
 		out := []map[string]any{}
 		if r.URL.Query().Get("compartmentId") != oraTenancy {
-			missing()
+			oracleMissing()
 		}
 		for _, d := range oraHomes[strings.Split(r.Host, ".")[1]] {
 			out = append(out, map[string]any{"name": d, "id": "ocid1.availabilitydomain.oc1.." + d, "compartmentId": oraTenancy})
 		}
 		return out
 	}
-	missing()
+	oracleMissing()
 	return nil
 }
 
@@ -341,7 +341,7 @@ func (o *oraReplica) get(region, kind string, id any) *oraThing {
 			return t
 		}
 	}
-	missing()
+	oracleMissing()
 	return nil
 }
 
@@ -386,7 +386,7 @@ func (o *oraReplica) iaas(r *http.Request, region, path string, body []byte) any
 			want = oraTenancy
 		}
 		if at != want {
-			missing()
+			oracleMissing()
 		}
 	}
 	// In the API description four of the lists end with a slash and the others do not.
