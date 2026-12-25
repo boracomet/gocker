@@ -58,8 +58,8 @@ func (s *Service) design(v *server) bool {
 			}
 		}
 		shut := s.Shelter.Shelter(apps)
+		shut.Lands, open = fitting(shut.Lands)
 		config, watch = frontConfig(routes, email, &shut), shut.Watch
-		_, open = sheltered(shut, routes)
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -103,6 +103,9 @@ func (s *Service) publish(ctx context.Context, v *server) {
 		if bare {
 			v.retryAt = time.Now().Add(shelterRetry)
 		}
+		if len(want) == 0 {
+			v.shelter.files = nil // they went with it
+		}
 	}
 	v.frontErr = why
 	event := v.missedFront(why)
@@ -140,10 +143,9 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut) []byte {
 	// Caddy puts its own redirects from http to https before the last route, which has no name.
 	plain = append(plain, object{"handle": []object{{"handler": "static_response", "status_code": http.StatusNotFound, "body": "There is no site with this name here.\n"}}})
 	if shut != nil {
-		first, _ := sheltered(*shut, routes)
-		plain = append([]object{first}, plain...)
+		plain = append([]object{sheltered(*shut, routes, false)}, plain...)
 		if len(secure) > 0 {
-			secure = append([]object{first}, secure...)
+			secure = append([]object{sheltered(*shut, routes, true)}, secure...)
 		}
 	}
 	servers := object{"plain": object{"listen": []string{":80"}, "routes": plain}}

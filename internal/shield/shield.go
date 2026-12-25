@@ -194,10 +194,22 @@ func New(o Options) (*Service, error) {
 			s.set = saved
 		}
 	}
+	if s.set.needsGeo() { // before the first visitor, and before other servers get their rules again
+		s.recallGeo()
+	}
 	if err := s.loadBans(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// recallGeo takes the list of countries of an earlier download. Only New and the beginning of Run call it.
+func (s *Service) recallGeo() {
+	if g, err := s.loadGeo(); err == nil {
+		s.useGeo(g)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("the list of countries cannot be read; it is fetched again", "err", err)
+	}
 }
 
 func newID() string { return core.NewID("atk") }
@@ -328,10 +340,8 @@ func (s *Service) Run(ctx context.Context) {
 		slog.Error("earlier attacks were not closed", "err", err)
 	}
 	s.readOwners(ctx)
-	if g, err := s.loadGeo(); err == nil {
-		s.useGeo(g)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		slog.Warn("the list of countries cannot be read; it is fetched again", "err", err)
+	if s.geo == nil {
+		s.recallGeo()
 	}
 	s.startWall(ctx)
 	second, piece, minute := time.NewTicker(time.Second), time.NewTicker(window), time.NewTicker(time.Minute)

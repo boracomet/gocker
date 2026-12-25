@@ -91,12 +91,28 @@ func listed(folder string) object {
 	return object{"file": object{"root": shelterDir + "/" + folder, "try_files": []string{"/ip-{http.request.remote.host}", "/net-" + varHome}}}
 }
 
-// sheltered is what a request passes before it gets to a site. open lists the apps whose rule did not fit.
-func sheltered(shut core.Shut, routes []core.Route) (first object, open []string) {
+// fitting leaves out the countries that are too many networks, the longest lists first. open are the apps they belong to.
+func fitting(all []core.Lands) (lands []core.Lands, open []string) {
+	all, left := slices.Clone(all), maxLands
+	slices.SortStableFunc(all, func(a, b core.Lands) int { return len(a.Nets) - len(b.Nets) })
+	for i, l := range all {
+		if left -= len(l.Nets); left < 0 {
+			for _, l := range all[i:] {
+				open = append(open, l.Apps...)
+			}
+			return all[:i], open
+		}
+	}
+	return all, nil
+}
+
+// sheltered is what a request passes before it gets to a site. secure tells which of the two ports it is for: a name with
+// https is only sent on from the other one, and a list of networks is long.
+func sheltered(shut core.Shut, routes []core.Route, secure bool) object {
 	hosts := map[string][]string{}
 	for _, r := range routes {
 		for _, h := range r.Hosts {
-			if r.Redirect == nil {
+			if r.Redirect == nil && h.HTTPS == secure {
 				hosts[r.AppID] = append(hosts[r.AppID], h.Host)
 			}
 		}
@@ -110,20 +126,15 @@ func sheltered(shut core.Shut, routes []core.Route) (first object, open []string
 		}
 		return m
 	}
-	ban := func(m object) object {
-		return object{"match": []object{except(m, shut.Always)}, "handle": bannedOut, "terminal": true}
-	}
-	list := []object{{"handle": []object{homes}}, ban(listed("shut"))}
+	list := []object{{"handle": []object{homes}}, {"match": []object{except(listed("shut"), shut.Always)}, "handle": bannedOut, "terminal": true}}
 	if len(shut.Nets) > 0 {
-		list = append(list, ban(from(shut.Nets)))
-	}
-	lands, left := slices.Clone(shut.Lands), maxLands
-	slices.SortStableFunc(lands, func(a, b core.Lands) int { return len(a.Nets) - len(b.Nets) })
-	for _, l := range lands {
-		if left -= len(l.Nets); left < 0 {
-			open = append(open, l.Apps...)
-			continue
+		wide := object{"handle": []object{{"handler": "subroute", "routes": branches(shut.Nets, bannedOut)}}}
+		if len(shut.Always) > 0 {
+			wide["match"] = []object{except(object{}, shut.Always)}
 		}
+		list = append(list, wide)
+	}
+	for _, l := range shut.Lands {
 		var names []string
 		for _, app := range l.Apps {
 			names = append(names, hosts[app]...)
@@ -139,7 +150,7 @@ func sheltered(shut core.Shut, routes []core.Route) (first object, open []string
 		list = append(list, object{"match": []object{except(object{"host": names}, slices.Concat(shut.Always, shut.Near), listed("open"))},
 			"handle": []object{{"handler": "subroute", "routes": rules}}})
 	}
-	return object{"handle": []object{{"handler": "subroute", "routes": list}}}, open
+	return object{"handle": []object{{"handler": "subroute", "routes": list}}}
 }
 
 // branches finds an address among many networks. Caddy compares one after the other, so they hang on a tree: four
@@ -296,10 +307,7 @@ func (s *Service) tell(ctx context.Context, v *server) {
 	}
 	have := st.files
 	st.changed = false
-	var also []netip.Prefix
-	if a, err := netip.ParseAddr(v.facts.caller); err == nil && public(a.Unmap()) { // the panel looks whether its sites work
-		also = append(also, homeOf(a.Unmap()))
-	}
+	also := v.panelHome()
 	v.mu.Unlock()
 
 	out := s.Shelter.Out()
@@ -336,6 +344,15 @@ func (s *Service) tell(ctx context.Context, v *server) {
 			st.next = st.next.Add(gapFar)
 		}
 	}
+}
+
+// panelHome is from where the panel comes. It looks whether the sites there work, and its owner often lives there, so
+// nobody asks for a country or takes offence. v.mu is held.
+func (v *server) panelHome() []netip.Prefix {
+	if a, err := netip.ParseAddr(v.facts.caller); err == nil && public(a.Unmap()) {
+		return []netip.Prefix{homeOf(a.Unmap())}
+	}
+	return nil
 }
 
 func homeOf(a netip.Addr) netip.Prefix {
@@ -420,11 +437,18 @@ func (s *Service) Sheltered() []core.Sheltered {
 	for _, v := range s.list() {
 		v.mu.Lock()
 		if st := &v.shelter; len(v.want) > 0 {
-			x := core.Sheltered{ID: v.row.ID, Name: v.row.Name, On: v.applied && !v.bare && st.files != nil && st.problem.EN == "", Problem: st.problem,
+			x := core.Sheltered{ID: v.row.ID, Name: v.row.Name, Problem: st.problem,
+				On:       v.online && v.applied && !v.bare && bytes.Equal(v.have, v.want) && st.files != nil && st.problem.EN == "",
 				Watching: st.seeing, Blind: st.blind, Left: st.left, Open: append([]string{}, st.open...)}
-			if v.bare {
+			switch {
+			case x.On:
+			case v.missed > 0 && v.applied && !v.bare:
+				x.Problem = core.T("The panel cannot reach this server. What was blocked before stays blocked there, and changes arrive when it answers again.", "Panel bu sunucuya ulaşamıyor. Önceden engellenenler orada engelli kalır, değişiklikler sunucu yeniden yanıt verince iletilir.")
+			case v.bare:
 				x.Problem = core.T("The web server there does not take the protection, so its sites are open to everybody, as before.", "Oradaki web sunucusu korumayı kabul etmiyor. Siteler önceki gibi herkese açık.")
-			} else if !x.On && x.Problem.EN == "" {
+			case v.frontErr.EN != "":
+				x.Problem = v.frontErr
+			case x.Problem.EN == "":
 				x.Problem = core.T("Not told yet. The page shows it as soon as the server answers.", "Henüz iletilmedi. Sunucu yanıt verince burada görünür.")
 			}
 			out = append(out, x)

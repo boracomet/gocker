@@ -1,10 +1,13 @@
 package runtime
 
 import (
+	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // frontNames lists the fronts there, "+" behind those that run.
@@ -69,7 +72,16 @@ func TestRenewFront(t *testing.T) {
 		t.Error("certificates are precious")
 	}
 
+	// Somebody removes the server at that moment: he waits, otherwise the newer one would stay there for good.
 	code = 0
+	f.exec = func(string, execRequest, io.Reader, io.Writer) int {
+		ctx, cancel := context.WithTimeout(bg, 10*time.Millisecond)
+		defer cancel()
+		if err := d.RemoveFront(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("two at once: %v", err)
+		}
+		return 0
+	}
 	if changed, err := d.RenewFront(bg); !changed || err != nil {
 		t.Errorf("%v %v", changed, err)
 	}

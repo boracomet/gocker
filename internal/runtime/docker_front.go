@@ -67,6 +67,16 @@ func (c container) isFront(panel string) bool {
 	return c.Config.Labels.ours(panel) && c.Config.Labels[labelFront] != ""
 }
 
+// holdFront lets one at a time change the front: a server can be removed while its front is being renewed.
+func (d *Docker) holdFront(ctx context.Context) (release func(), err error) {
+	select {
+	case d.fronts <- struct{}{}:
+		return func() { <-d.fronts }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // settleFront clears up when a change to a newer front was cut off in the middle: one that runs stays, otherwise the
 // one from before comes back.
 func settleFront(ctx context.Context, e *engine, panel string) error {
@@ -118,6 +128,14 @@ func (d *Docker) RenewFront(ctx context.Context) (changed bool, err error) {
 	}
 	if i.ID == "" || i.ID == c.Image {
 		return false, nil
+	}
+	release, err := d.holdFront(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if c, ok, err = d.front(ctx); err != nil || !ok || !c.State.Running { // somebody took it away meanwhile
+		return false, err
 	}
 	if err := settleFront(ctx, e, panel); err != nil {
 		return false, d.engineError(err)

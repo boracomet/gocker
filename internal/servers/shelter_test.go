@@ -154,6 +154,8 @@ var shopRoutes = []core.Route{
 type visitor struct {
 	host, addr string
 	files      map[string]bool
+	header     map[string]string
+	notes      map[string]any // in the log
 	vars       map[string]string
 	checks     int
 }
@@ -188,6 +190,15 @@ func (v *visitor) fits(set map[string]any) bool {
 			m := x.(map[string]any)
 			for _, f := range strs(m["try_files"]) {
 				ok = ok || v.files[strings.TrimPrefix(m["root"].(string), shelterDir+"/")+v.text(f)]
+			}
+		case "header":
+			for k, want := range x.(map[string]any) {
+				has, there := v.header[k]
+				ok = there == (want != nil) && (want == nil || len(want.([]any)) == 0 || slices.Contains(strs(want), has))
+			}
+		case "header_regexp":
+			for k, re := range x.(map[string]any) {
+				ok = regexp.MustCompile(re.(map[string]any)["pattern"].(string)).MatchString(v.header[k])
 			}
 		case "vars":
 			for k, want := range x.(map[string]any) {
@@ -232,6 +243,10 @@ func (v *visitor) walk(routes []any) int {
 						break
 					}
 				}
+			case "log_append":
+				v.notes[h["key"].(string)] = h["value"]
+			case "authentication":
+				return 401
 			case "static_response":
 				return int(h["status_code"].(float64))
 			case "reverse_proxy":
@@ -290,6 +305,7 @@ func TestShelterRules(t *testing.T) {
 		{"shop.example.com", "2001:db8:1:3::1", 200, "the neighbour of that home"},
 		{"shop.example.com", "198.51.100.8", 403, "a network"},
 		{"shop.example.com", "2001:db8:66:7::1", 403, "a network of IPv6"},
+		{"shop.example.com", "2001:db8:67::1", 200, "the network beside it"},
 		{"shop.example.com", "198.51.100.7", 200, "always let in"},
 		{"shop.example.com", "5.1.2.3", 403, "a closed country"},
 		{"shop.example.com", "2a01:4f8::1", 403, "a closed country over IPv6"},
@@ -364,9 +380,21 @@ func TestShelterManyNetworks(t *testing.T) {
 	for i := range big {
 		big[i] = netip.PrefixFrom(netip.AddrFrom4([4]byte{20, byte(i >> 16), byte(i >> 8), byte(i)}), 32)
 	}
-	_, open := sheltered(core.Shut{Lands: []core.Lands{{Apps: []string{"a"}, Nets: big}, {Apps: []string{"b"}, Nets: list[:10]}}}, shopRoutes)
-	if !slices.Equal(open, []string{"a"}) {
+	lands, open := fitting([]core.Lands{{Apps: []string{"a"}, Nets: big}, {Apps: []string{"b"}, Nets: list[:10]}})
+	if !slices.Equal(open, []string{"a"}) || len(lands) != 1 || lands[0].Apps[0] != "b" {
 		t.Errorf("what does not fit is named, and the small rule stays: %v", open)
+	}
+
+	// Whoever types in a whole list of networks makes nobody wait either.
+	routes = routesOf(t, frontConfig(shopRoutes, "", &core.Shut{Nets: list}), "plain")
+	for _, p := range list[:50] {
+		if code, n := askRoutes(routes, "blog.example.com", p.Addr().String(), nil); code != 403 || n > 300 {
+			t.Errorf("%s: %d after %d", p, code, n)
+		}
+	}
+	// A name with https needs its list only on the port for https.
+	if raw := frontConfig(shopRoutes, "", &core.Shut{Lands: []core.Lands{{Apps: []string{"b"}, Nets: list}}}); len(raw) > len(config)+1000 || strings.Contains(string(mustJSON(routesOf(t, raw, "secure"))), varLand) {
+		t.Error("the list is there twice")
 	}
 }
 
@@ -503,6 +531,32 @@ func TestBansReachOtherServers(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 
+	v.online, v.missed = false, 1
+	if got := w.s.Sheltered(); got[0].On || !strings.Contains(got[0].Problem.EN, "cannot reach") {
+		t.Errorf("a new ban does not arrive there: %+v", got)
+	}
+	v.online, v.missed = true, 0
+	shield.shut.Nets = nets("198.51.100.0/24")
+	w.s.Spread(true)
+	if got := w.s.Sheltered(); got[0].On {
+		t.Errorf("the new rules are not there yet: %+v", got)
+	}
+	w.s.publish(ctx, v)
+	if got := w.s.Sheltered(); !got[0].On {
+		t.Errorf("%+v", got)
+	}
+
+	// Without sites the container goes, and the next one knows nobody.
+	w.s.Apply(map[string][]core.Route{})
+	w.s.publish(ctx, v)
+	must(t, os.RemoveAll(filepath.Join(f.dir, "gocker", "shut")))
+	w.s.Apply(map[string][]core.Route{"srv_1": shopRoutes})
+	w.s.publish(ctx, v)
+	w.s.tell(ctx, v)
+	if got := f.names("shut"); len(got) != 2 {
+		t.Errorf("%v", got)
+	}
+
 	f.broken = true
 	shield.out.Banned = nil
 	w.s.Spread(false)
@@ -557,6 +611,8 @@ func TestVisited(t *testing.T) {
 		{"plain", "blog.example.com", "", 401, "", &core.Watched{AppID: "b", Status: 401}},
 		{"plain", "blog.example.com", "", 401, door, &core.Watched{AppID: "b", Status: 401, Door: true}},
 		{"plain", "blog.example.com", "", 401, tried, &core.Watched{AppID: "b", Status: 401, Door: true, Wrong: true}},
+		{"plain", "blog.example.com", "", 401, tried + `,"gocker_page":"yes"`, &core.Watched{AppID: "b", Status: 401}},
+		{"plain", "blog.example.com", "", 401, door + `,"gocker_page":"yes"`, &core.Watched{AppID: "b", Status: 401, Door: true}},
 		{"plain", "blog.example.com", "guest", 401, tried, &core.Watched{AppID: "b", Status: 401}},
 		{"plain", "203.0.113.200", "", 404, "", &core.Watched{Status: 404}},
 		{"plain", "shop.example.com", "", 308, "", nil},
@@ -576,6 +632,8 @@ func TestVisited(t *testing.T) {
 		}
 	}
 	shield.seen = nil
+	v.facts.caller = "8.8.4.4" // the panel looks from there whether its sites work, and its owner lives there
+	w.s.visited(v, fmt.Appendf(nil, loggedLine, "secure", "8.8.4.4", "shop.example.com", "/.env", "", 404, ""))
 	for _, broken := range []string{"", "{", "null", "[]", `"x"`, `{"status":"200"}`, `{"status":200,"request":{"remote_ip":"nobody"}}`, `{"status":200}`, "\x00\x00"} {
 		w.s.visited(v, []byte(broken))
 	}
@@ -664,10 +722,26 @@ func TestVisitLog(t *testing.T) {
 	config := frontConfig([]core.Route{{AppID: "a", Inside: "in:80", Hosts: []core.RouteHost{{Host: "a.example.com"}}, Guard: &core.Guard{Lock: &core.Lock{Bcrypt: "x"}, Blocked: nets("9.9.9.0/24")}}}, "", &core.Shut{Watch: true})
 	s := string(config)
 	for _, want := range []string{`"logs":{"default_logger_name":"plain"}`, `"include":["http.log.access"]`, `"exclude":["http.log.access"]`, `"filename":"/dev/shm/gocker-seen"`, `"roll":false`,
-		`"request\u003eheaders":{"filter":"delete"}`, `"sampling":{"first":300,"thereafter":1000}`, `{"handler":"log_append","key":"gocker_door","value":"yes"}`,
-		`"match":[{"header":{"Authorization":["Basic *"]}}]`, `"log_skip":true`} {
+		`"request\u003eheaders":{"filter":"delete"}`, `"sampling":{"first":300,"interval":1000000000,"thereafter":1000}`, `{"handler":"log_append","key":"gocker_door","value":"yes"}`,
+		`"log_skip":true`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%s is missing in %s", want, s)
+		}
+	}
+	for _, x := range []struct {
+		header map[string]string
+		want   string
+	}{
+		{nil, "map[gocker_door:yes]"},
+		{map[string]string{"Authorization": "Basic eDp5"}, "map[gocker_door:yes gocker_tried:yes]"},
+		{map[string]string{"Authorization": "bAsIC eDp5"}, "map[gocker_door:yes gocker_tried:yes]"},
+		{map[string]string{"Authorization": "Bearer x"}, "map[gocker_door:yes]"},
+		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "navigate"}, "map[gocker_door:yes gocker_tried:yes]"},
+		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "cors"}, "map[gocker_door:yes gocker_page:yes gocker_tried:yes]"},
+	} {
+		v := &visitor{host: "a.example.com", addr: "5.5.5.5", header: x.header, notes: map[string]any{}, vars: map[string]string{}}
+		if code := v.walk(routesOf(t, config, "plain")); code != 401 || fmt.Sprint(v.notes) != x.want {
+			t.Errorf("%v: %d %v", x.header, code, v.notes)
 		}
 	}
 	if s := string(frontConfig(shopRoutes, "", &core.Shut{})); strings.Contains(s, "logging") || strings.Contains(s, "log_append") {

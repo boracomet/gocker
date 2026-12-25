@@ -220,9 +220,7 @@ func TestRealServer(t *testing.T) {
 	until("the closed country on the server", func() bool { return page() == 403 })
 	rule(true, func() { shield.shut.Lands = nil })
 	until("the open country on the server", func() bool { return page() == 200 })
-	if got := w.s.Sheltered()[0]; !got.On || !got.Watching {
-		t.Errorf("%+v", got)
-	}
+	until("the panel to know that all of it is there", func() bool { got := w.s.Sheltered()[0]; return got.On && got.Watching })
 	// The panel's connection is no part of that way.
 	v.link.close()
 	if code, _, _ := visit("http://blog.example.com/x.txt"); code != 200 {

@@ -3,12 +3,15 @@ package shield
 import (
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/proxy"
 )
 
 func watched(addr, app, method, uri string, status int) core.Watched {
@@ -119,6 +122,7 @@ func TestShelter(t *testing.T) {
 	put("203.0.113.4/32", "probe", now.Add(-time.Hour), now)
 	put("192.168.1.7/32", "hand", now, time.Time{})
 	put("198.51.100.0/24", "hand", now, time.Time{})
+	put("198.51.100.128/25", "hand", now, time.Time{}) // lies in the one above
 	put("10.0.0.0/8", "hand", now, time.Time{})
 	s.owners = map[netip.Addr]bool{netip.MustParseAddr("2001:db8::7"): true, netip.MustParseAddr("127.0.0.1"): true}
 	out := s.Out()
@@ -134,6 +138,41 @@ func TestShelter(t *testing.T) {
 	}
 	if nets := s.Shelter(nil).Nets; fmt.Sprint(nets) != "[198.51.100.0/24]" {
 		t.Errorf("a network at home is another one there: %v", nets)
+	}
+}
+
+// After a restart a closed country is closed from the first moment, here and in what other servers are told.
+func TestCountriesAfterRestart(t *testing.T) {
+	s, _, _ := service(t)
+	if _, err := s.change(t.Context(), func(n *Settings) error {
+		n.Countries = Countries{Mode: countriesBlock, List: []string{"TR"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var v4, v6 strings.Builder
+	for i := range 2 * fewRanges {
+		code := "TR"
+		if i%2 == 1 {
+			code = string([]byte{'A' + byte(i/2%200/26), 'A' + byte(i/2%200%26)})
+		}
+		fmt.Fprintf(&v4, "%d.%d.%d.0\t%d.%d.%d.255\t%s\n", 1+i>>16, i>>8&255, i&255, 1+i>>16, i>>8&255, i&255, code)
+		fmt.Fprintf(&v6, "2001:%x::\t2001:%x:ffff:ffff:ffff:ffff:ffff:ffff\t%s\n", i, i, code)
+	}
+	for i, all := range []string{v4.String(), v6.String()} {
+		if err := os.WriteFile(filepath.Join(s.o.Dir, geoFiles[i]), []byte(all), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := New(s.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Shelter([]string{"app_1"}); len(got.Lands) != 1 || len(got.Lands[0].Nets) == 0 {
+		t.Errorf("%d rules", len(got.Lands))
+	}
+	if again.Admit(from("1.0.2.1", "app_1", "GET", "/")) != proxy.Abroad {
+		t.Error("the country is open")
 	}
 }
 

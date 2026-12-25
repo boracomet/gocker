@@ -166,6 +166,11 @@ func (d *Docker) Front(ctx context.Context, config []byte) error {
 	if err != nil {
 		return err
 	}
+	release, err := d.holdFront(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	name := frontName(panel)
 	if err := settleFront(ctx, e, panel); err != nil {
 		return d.engineError(err)
@@ -260,6 +265,11 @@ func (d *Docker) RemoveFront(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	release, err := d.holdFront(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := settleFront(ctx, e, panel); err != nil {
 		return d.engineError(err)
 	}

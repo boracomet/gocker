@@ -20,7 +20,7 @@ type Shelter interface {
 type Shut struct {
 	Always []netip.Prefix // never stopped
 	Near   []netip.Prefix // nobody asks these for their country
-	Nets   []netip.Prefix // whole networks that are shut out
+	Nets   []netip.Prefix // whole networks that are shut out, sorted, none inside another one
 	Lands  []Lands
 	Watch  bool // somebody wants to know how the visitors behave
 }

@@ -23,7 +23,7 @@ Visitors can go straight to that server, or keep coming through the panel's mach
 
 Gocker puts a small web server there, [Caddy](https://caddyserver.com). It goes on working while the panel is away.
 
-- Once a month Gocker looks for a newer version, at night by the clock of the panel's machine. Changing to it takes a few seconds. The certificates stay, and when the new one does not start, the old one goes on. The page of the server shows which version runs.
+- Once a month Gocker looks for a newer version, at night by the clock of the panel's machine. If it is more than a week late, for example because the panel sleeps at night or this server is new to it, it does so at any hour. The sites are away for some seconds while it changes. The certificates stay, and when the new one does not start, the old one goes on. The page of the server shows which version runs.
 - If somebody removes it, the panel puts it back within a minute or so.
 - It gets and renews the certificates by itself. Once a day the panel looks at them and tells you before one runs out.
 - It keeps blocked addresses and closed countries out too. [Security](security.md) says what works there and what does not.

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ const (
 
 	noteDoor  = "gocker_door"
 	noteTried = "gocker_tried"
+	notePage  = "gocker_page" // a page asked for it by itself, nobody typed anything
 )
 
 // noted writes a word into the log line of a request.
@@ -43,7 +45,7 @@ var visitLog = object{
 	"gocker": object{
 		"include":  []string{"http.log.access"},
 		"writer":   object{"output": "file", "filename": shelterLog, "roll": false}, // tellScript empties it
-		"sampling": object{"first": maxLines, "thereafter": 1000},
+		"sampling": object{"interval": time.Second, "first": maxLines, "thereafter": 1000},
 		"encoder": object{"format": "filter", "wrap": object{"format": "json"}, "fields": object{
 			"request>headers": object{"filter": "delete"}, "request>tls": object{"filter": "delete"}, "request>proto": object{"filter": "delete"},
 			"request>remote_port": object{"filter": "delete"}, "request>client_ip": object{"filter": "delete"}, "resp_headers": object{"filter": "delete"},
@@ -209,6 +211,7 @@ func (s *Service) visited(v *server, raw []byte) {
 		User    string `json:"user_id"`
 		Door    string `json:"gocker_door"`
 		Tried   string `json:"gocker_tried"`
+		Page    string `json:"gocker_page"`
 		Request struct {
 			From   string `json:"remote_ip"`
 			Method string `json:"method"`
@@ -226,14 +229,16 @@ func (s *Service) visited(v *server, raw []byte) {
 	}
 	v.mu.Lock()
 	to, known := find(v.shelter.places, in.Request.Host)
+	own := slices.Contains(v.panelHome(), homeOf(addr.Unmap()))
 	v.mu.Unlock()
-	if to.elsewhere || to.https && strings.HasSuffix(in.Logger, ".plain") { // only sent on
+	if own || to.elsewhere || to.https && strings.HasSuffix(in.Logger, ".plain") { // only sent on
 		return
 	}
 	if !known {
 		to.app = ""
 	}
-	door := in.Door != "" && in.User == ""
+	// An open page goes on sending a password that was changed. That is no guessing, only an answer that says no.
+	door := in.Door != "" && in.User == "" && (in.Tried == "" || in.Page == "")
 	s.Shelter.Watched(core.Watched{AppID: to.app, Addr: addr, Method: in.Request.Method, URI: in.Request.URI, Status: in.Status,
 		Door: door, Wrong: door && in.Tried != "" && in.Status == http.StatusUnauthorized})
 }

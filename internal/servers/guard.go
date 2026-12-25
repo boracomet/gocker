@@ -48,8 +48,15 @@ func guarded(g *core.Guard, handle []object, watch bool) []object {
 		forget := object{"handler": "headers", "request": object{"delete": []string{"Authorization"}}} // it was not meant for the app
 		inside = append([]object{ask, forget}, inside...)
 		if watch {
-			tried := object{"match": []object{{"header": object{"Authorization": []string{"Basic *"}}}}, "handle": []object{noted(noteTried)}}
-			inside = append([]object{noted(noteDoor), {"handler": "subroute", "routes": []object{tried}}}, inside...)
+			mode := func(is ...string) object {
+				return object{"header": object{"Sec-Fetch-Mode": append([]string{}, is...)}}
+			}
+			page := mode()
+			page["not"] = []object{mode("navigate")}
+			inside = append([]object{noted(noteDoor), {"handler": "subroute", "routes": []object{
+				{"match": []object{{"header_regexp": object{"Authorization": object{"pattern": "(?i)^basic "}}}}, "handle": []object{noted(noteTried)}},
+				{"match": []object{page}, "handle": []object{noted(notePage)}},
+			}}}, inside...)
 		}
 	}
 	add(nil, inside)

@@ -1,6 +1,7 @@
 package shield
 
 import (
+	"cmp"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -67,6 +68,14 @@ func (s *Service) Shelter(apps []string) core.Shut {
 	}
 	s.mu.Unlock()
 	slices.SortFunc(out.Nets, netip.Prefix.Compare)
+	last := netip.Prefix{}
+	out.Nets = slices.DeleteFunc(out.Nets, func(p netip.Prefix) bool { // a network comes before what lies inside it
+		if last.IsValid() && last.Overlaps(p) {
+			return true
+		}
+		last = p
+		return false
+	})
 	type rule struct {
 		only  bool
 		codes string
@@ -114,10 +123,7 @@ func (s *Service) Out() core.Out {
 			}
 			return 1
 		}
-		if a.Since != b.Since {
-			return int(b.Since - a.Since)
-		}
-		return a.net.Compare(b.net)
+		return cmp.Or(cmp.Compare(b.Since, a.Since), a.net.Compare(b.net))
 	})
 	for _, b := range list {
 		e := core.Ending{Home: b.net}
