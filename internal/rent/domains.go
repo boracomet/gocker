@@ -28,7 +28,7 @@ type Domains struct {
 	mu     sync.Mutex
 	loaded bool
 	list   []keeper                 // the oldest first
-	wanted bool                     // somebody used the list since we last looked whether it is old
+	wanted bool                     // somebody used a list that is old
 	tried  map[string]time.Time     // when an account was last asked for its domains, also in vain
 	live   map[string]int           // texts a certificate waits for at this moment
 	turns  map[string]chan struct{} // one change at a time in an account: some companies only take all records of a name at once
@@ -100,8 +100,8 @@ func (d *Domains) changed() {
 func (d *Domains) use() []keeper {
 	all := d.keepers()
 	d.mu.Lock()
-	d.wanted = true
 	old := slices.ContainsFunc(all, d.old)
+	d.wanted = d.wanted || old
 	d.mu.Unlock()
 	if old {
 		d.Wake()

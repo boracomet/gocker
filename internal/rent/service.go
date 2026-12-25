@@ -425,12 +425,12 @@ func (s *Service) connect(c *gin.Context) {
 	}
 	ctx, p := c.Request.Context(), httpx.User(c)
 	k, name := s.kind(in.Company), strings.TrimSpace(in.Name)
-	if k == nil || in.Names && k.names == nil {
-		httpx.Fail(c, errUnread("company"))
-		return
-	}
 	if !in.Names && !p.Can(core.CapServers) {
 		httpx.Fail(c, core.ErrForbidden)
+		return
+	}
+	if k == nil || in.Names && k.names == nil {
+		httpx.Fail(c, errUnread("company"))
 		return
 	}
 	words, err := k.fit(in.Key)

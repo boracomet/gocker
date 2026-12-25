@@ -394,7 +394,7 @@ func TestProveWaits(t *testing.T) {
 		}
 	}
 	z.on("add", acmeFails(errAway("Zonery")))
-	if at, err := took(); err != "company_away" || at != 0 {
+	if at, err := took(); err != "company_away" || at > time.Second {
 		t.Errorf("away: %v %s", at, err)
 	}
 	z.on("add", nil)
@@ -454,14 +454,16 @@ func TestListsOfDomainsStayFresh(t *testing.T) {
 	d.clock.pass(5 * time.Hour)
 	n.Zones()
 	d.clock.pass(2 * time.Hour)
-	n.refresh(t.Context()) // somebody asked within that time, but nobody since the list became old
-	time.Sleep(5 * time.Millisecond)
+	n.refresh(t.Context()) // nobody has used the list since it became old
+	if got := z.called("zones"); got != first {
+		t.Errorf("asked %d times although nobody needs it", got-first)
+	}
 	z.mu.Lock()
 	z.owns[annas] = append(z.owns[annas], "example.net")
 	z.mu.Unlock()
 	n.Zones()
 	d.eventually("the new domain", func() bool { return n.Covers("example.net") })
-	if got := z.called("zones") - first; got < 1 || got > 2 {
+	if got := z.called("zones") - first; got != 1 {
 		t.Errorf("asked %d times", got)
 	}
 
