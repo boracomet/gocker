@@ -47,7 +47,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
 | `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
-| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
+| `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage or in a folder over SFTP (`box.go`); opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
 | `internal/update` | replaces Gocker by a newer release and goes back when that does not come up |

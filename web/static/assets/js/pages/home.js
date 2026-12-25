@@ -117,7 +117,7 @@ function checklist({ items, repos, access, backups }) {
     can('apps.create') && [items.length > 0, 'rocket', t('Publish your first app', 'İlk uygulamanızı yayınlayın'), t('From your code or ready-made.', 'Kendi kodunuzdan ya da hazır olarak.'), '#/apps/new'],
     [state.me.twoFactor, 'phone', t('Turn on two-step sign-in', 'İki adımlı girişi açın'), t('A stolen password is then not enough.', 'Parolanız çalınsa bile yetmez.'), '#/settings/profile'],
     access && [access.mode !== 'local' || decided(), 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],
-    backups && can('*') && [backups.schedule.panel, 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
+    backups && can('*') && [backups.schedule.panel && (backups.schedule.all || !backups.left.length), 'archive', t('Turn on daily backups', 'Günlük yedeği açın'), backups.schedule.panel ? t('Some apps that keep data are in no backup yet.', 'Veri saklayan bazı uygulamalar henüz hiçbir yedekte yok.') : t('For the day something goes wrong.', 'Bir gün bir şey ters giderse diye.'), '#/backups'],
   ].filter(Boolean);
   const left = steps.filter((s) => !s[0]);
   if (!left.length) return null;

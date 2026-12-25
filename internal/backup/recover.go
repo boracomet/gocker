@@ -54,13 +54,19 @@ func (s *Service) recoverJobs(ctx context.Context) {
 }
 
 func (s *Service) interrupted(ctx context.Context, r record) {
+	again := s.interruptedDaily(ctx, r)
 	r.Status, r.Note, r.Size, r.SHA256 = statusFailed, textInterrupted, 0, ""
+	if again {
+		r.Note = textInterruptedAgain
+	}
 	if err := s.settle(ctx, &r); err != nil {
 		logIf("interrupted backup not marked", err, "backup", r.ID)
 		return
 	}
 	logIf("file not removed", s.removeFile(r), "backup", r.ID)
-	s.tellFailed(ctx, r.Kind, s.appOf(ctx, r), r.Note, false)
+	if !again {
+		s.tellFailed(ctx, r.Kind, s.appOf(ctx, r), r.Note, false)
+	}
 }
 
 // adoptRunning keeps a backup that was complete although nobody wrote that down any more. A file gets its final name
@@ -74,7 +80,11 @@ func (s *Service) adoptRunning(ctx context.Context, r record) {
 		s.interrupted(ctx, r)
 	default:
 		r.Status = statusDone
-		logIf("finished backup not marked", s.settle(ctx, &r), "backup", r.ID)
+		if err := s.settle(ctx, &r); err != nil {
+			logIf("finished backup not marked", err, "backup", r.ID)
+			return
+		}
+		s.queue(ctx, r, s.appOf(ctx, r))
 	}
 }
 

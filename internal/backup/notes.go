@@ -16,6 +16,8 @@ const (
 	settingPaused = "backup.paused." // paused: a job has stopped the app
 	settingHalf   = "backup.half."   // half: its data is broken until a restore works
 	settingRoom   = "backup.room."   // bytes on the disk that were not enough for a copy of its data
+
+	settingNothing = "backup.nothing." // true: it had no storage when the schedule looked last
 )
 
 // paused is an app that a job has stopped.
@@ -72,7 +74,7 @@ func (s *Service) pausedApps(ctx context.Context) (map[string]paused, error) {
 
 // forgetDeleted removes the notes about apps that no longer exist.
 func (s *Service) forgetDeleted(ctx context.Context) error {
-	for _, key := range []string{settingPaused, settingHalf, settingRoom} {
+	for _, key := range []string{settingPaused, settingHalf, settingRoom, settingNothing} {
 		_, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key LIKE ?1 || '%' AND substr(key, length(?1)+1) NOT IN (SELECT id FROM apps)`, key)
 		if err != nil {
 			return err

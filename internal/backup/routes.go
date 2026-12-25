@@ -35,6 +35,7 @@ type view struct {
 	Kind      string `json:"kind"`
 	AppID     string `json:"appId"`
 	AppName   string `json:"appName"`
+	File      string `json:"file"`
 	Size      int64  `json:"size"`
 	SHA256    string `json:"sha256"`
 	Status    string `json:"status"`
@@ -53,13 +54,11 @@ type tried struct {
 }
 
 func (s *Service) view(r record, app core.App, p *core.Principal) view {
-	v := view{ID: r.ID, Kind: r.Kind, AppID: r.AppID, AppName: app.Name, Size: r.Size, SHA256: r.SHA256, Status: r.Status, Error: join(r.From, r.Note).In(p.Locale), CreatedAt: r.CreatedAt}
+	v := view{ID: r.ID, Kind: r.Kind, AppID: r.AppID, AppName: app.Name, File: r.File, Size: r.Size, SHA256: r.SHA256, Status: r.Status, Error: join(r.From, r.Note).In(p.Locale), CreatedAt: r.CreatedAt}
 	if s.isRestoring(r.ID) {
 		v.Status = statusRunning // the page then shows that something is going on and keeps looking
 	}
-	if r.Tried.At > 0 {
-		v.Tried = &tried{r.Tried.At, r.Tried.OK, r.Tried.Bad, r.Tried.Text.In(p.Locale)}
-	}
+	v.Tried = r.Tried.seen(p)
 	return v
 }
 
@@ -125,12 +124,17 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	choice, err := s.choice(ctx, p, apps)
+	stored, err := s.storing(ctx)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"items": items, "apps": choice, "schedule": plan.seenBy(p, apps), "folder": s.folder, "remote": s.connected(ctx)})
+	left, err := s.left(ctx, plan.schedule, stored)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"items": items, "apps": names(p, stored), "left": names(p, left), "schedule": plan.seenBy(p, apps, stored), "planned": plan.Since > 0 || !plan.empty(), "folder": s.folder, "remote": s.connected(ctx)})
 }
 
 type appName struct {
@@ -138,30 +142,42 @@ type appName struct {
 	Name string `json:"name"`
 }
 
-// choice returns the apps with storage that somebody may manage. For the others there is nothing to copy.
-func (s *Service) choice(ctx context.Context, p *core.Principal, apps map[string]core.App) ([]appName, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT app_id FROM app_volumes UNION SELECT id FROM apps WHERE driver='compose'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// names returns those of some apps that somebody may manage, in the order of the alphabet.
+func names(p *core.Principal, all []core.App) []appName {
 	out := []appName{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		if app, there := apps[id]; there && may(p, app) {
+	for _, app := range all {
+		if may(p, app) {
 			out = append(out, appName{app.ID, app.Name})
 		}
 	}
 	slices.SortFunc(out, func(a, b appName) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	return out, rows.Err()
+	return out
 }
 
-// seenBy leaves out the apps that somebody may not manage, and deleted ones.
-func (v schedule) seenBy(p *core.Principal, apps map[string]core.App) schedule {
-	v.Apps = slices.DeleteFunc(slices.Clone(v.Apps), func(id string) bool { app, there := apps[id]; return !there || !may(p, app) })
+// left returns the apps with stored data that no daily backup holds.
+func (s *Service) left(ctx context.Context, plan schedule, stored []core.App) ([]core.App, error) {
+	chosen := plan.chosen(stored)
+	var out []core.App
+	for _, a := range stored {
+		if a.Preview.Of != "" || slices.Contains(chosen, a.ID) {
+			continue
+		}
+		var nothing bool
+		if _, err := s.st.Setting(ctx, settingNothing+a.ID, &nothing); err != nil {
+			return nil, err
+		}
+		if !nothing {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// seenBy names the apps that are copied, without those that somebody may not manage, and deleted ones.
+func (v schedule) seenBy(p *core.Principal, apps map[string]core.App, stored []core.App) schedule {
+	hidden := func(id string) bool { app, there := apps[id]; return !there || !may(p, app) }
+	v.Apps = append([]string{}, slices.DeleteFunc(v.chosen(stored), hidden)...)
+	v.Skip = slices.DeleteFunc(slices.Clone(v.Skip), hidden)
 	return v
 }
 
@@ -263,6 +279,8 @@ func (s *Service) putSchedule(c *gin.Context) {
 	var in struct {
 		Panel bool     `json:"panel"`
 		Apps  []string `json:"apps"`
+		All   *bool    `json:"all"`  // left out: as it was
+		Skip  []string `json:"skip"` // with all: not these
 		Hour  *int     `json:"hour"`
 		Keep  int      `json:"keep"`
 		Try   *bool    `json:"try"` // left out: as it was
@@ -289,8 +307,11 @@ func (s *Service) putSchedule(c *gin.Context) {
 	if in.Try == nil {
 		in.Try = &old.Try
 	}
-	// These four concern every app and the panel itself.
-	if !p.Can(core.CapAll) && (in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep || *in.Try != old.Try) {
+	if in.All == nil {
+		in.All = &old.All
+	}
+	// These five concern every app and the panel itself.
+	if !p.Can(core.CapAll) && (*in.All != old.All || in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep || *in.Try != old.Try) {
 		httpx.Fail(c, errNotYourSchedule)
 		return
 	}
@@ -299,12 +320,25 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	chosen, err := s.scheduledApps(ctx, p, apps, in.Apps, old.Apps)
+	chosen, err := s.scheduledApps(ctx, p, apps, in.Apps, old.Apps, *in.All)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, Hour: *in.Hour, Keep: in.Keep, Try: *in.Try}, old.Since}
+	var skip []string
+	if *in.All {
+		if skip, err = s.scheduledApps(ctx, p, apps, in.Skip, old.Skip, true); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		chosen = slices.DeleteFunc(chosen, func(id string) bool { return slices.Contains(skip, id) })
+	}
+	stored, err := s.storing(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, All: *in.All, Skip: skip, Hour: *in.Hour, Keep: in.Keep, Try: *in.Try}, old.Since}
 	if old.empty() || old.Hour != next.Hour {
 		next.Since = s.now().UnixMilli()
 	}
@@ -312,13 +346,13 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "hour": next.Hour, "keep": next.Keep, "try": next.Try})
-	httpx.OK(c, next.seenBy(p, apps))
+	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "all": next.All, "hour": next.Hour, "keep": next.Keep, "try": next.Try})
+	httpx.OK(c, next.seenBy(p, apps, stored))
 }
 
 // scheduledApps checks the chosen apps. Apps that this person may not manage are not shown to them, so they stay as
-// they were. IDs of apps that were deleted meanwhile are dropped.
-func (s *Service) scheduledApps(ctx context.Context, p *core.Principal, apps map[string]core.App, ids, before []string) ([]string, error) {
+// they were. IDs of apps that were deleted meanwhile are dropped. With loose, apps without storage are fine as well.
+func (s *Service) scheduledApps(ctx context.Context, p *core.Principal, apps map[string]core.App, ids, before []string, loose bool) ([]string, error) {
 	out := []string{}
 	for _, id := range before {
 		if app, there := apps[id]; there && !may(p, app) {
@@ -333,7 +367,7 @@ func (s *Service) scheduledApps(ctx context.Context, p *core.Principal, apps map
 		if !may(p, app) {
 			return nil, core.ErrNotFound
 		}
-		if !slices.Contains(before, id) {
+		if !loose && !slices.Contains(before, id) {
 			switch err := s.hasStorage(ctx, app); {
 			case errors.Is(err, errNoStorage):
 				return nil, core.Bad("apps", "no_storage", core.Tf(

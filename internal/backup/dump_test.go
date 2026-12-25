@@ -92,6 +92,46 @@ func TestDatabaseIsNotStopped(t *testing.T) {
 	}
 }
 
+// A database that somebody started from its image is the same thing as one from the catalogue.
+func TestDatabaseFromAnImageIsNotStopped(t *testing.T) {
+	for _, c := range []struct {
+		image, path string
+		more        bool
+		stops       bool
+	}{
+		{image: "postgres:16-alpine", path: "/var/lib/postgresql/data"},
+		{image: "docker.io/library/postgres@sha256:0", path: "/var/lib/postgresql"},
+		{image: "postgres:16", path: "/backups", stops: true}, // the data of the database is not in there
+		{image: "postgres:16", path: "/var/lib/postgresql/data", more: true, stops: true},
+		{image: "example.org/postgres:16", path: "/var/lib/postgresql/data", stops: true},
+	} {
+		w := newWorld(t)
+		holds := map[string]string{"roles": "CREATE ROLE x", "app": "v1"}
+		app := w.database("", holds)
+		_, err := w.st.DB.Exec(`UPDATE apps SET image=? WHERE id=?`, c.image, app.ID)
+		must(t, err)
+		_, err = w.st.DB.Exec(`UPDATE app_volumes SET path=? WHERE app_id=?`, c.path, app.ID)
+		must(t, err)
+		if c.more {
+			_, err = w.st.DB.Exec(`INSERT INTO app_volumes (app_id, name, path) VALUES (?, 'extra', '/extra')`, app.ID)
+			must(t, err)
+			w.drv.set("app_a", "extra", map[string]string{"x": "y"})
+		}
+		made := w.make(`{"kind":"app","appId":"app_a"}`)
+		if did := w.dep.did(); made.Status != statusDone || strings.Contains(did, "stop") != c.stops {
+			t.Errorf("%+v: %s, did %q", c, made.Status, did)
+		}
+		if c.stops {
+			continue
+		}
+		holds["app"] = "v2"
+		w.ok("POST", "/backups/"+made.ID+"/restore", `{}`, nil)
+		if w.idle(); holds["app"] != "v1" {
+			t.Errorf("%+v: not put back", c)
+		}
+	}
+}
+
 func TestDatabaseThatCannotDump(t *testing.T) {
 	w := newWorld(t)
 	w.database("mysql", nil)

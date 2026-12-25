@@ -25,12 +25,13 @@ type Server struct {
 	bucket, key, secret string
 	files               map[string][]byte
 	parts               map[string]map[int][]byte
+	begun               map[string]string // the file of an upload
 	n                   int
 }
 
 // New makes an empty bucket.
 func New(bucket, key, secret string) *Server {
-	return &Server{bucket: bucket, key: key, secret: secret, files: map[string][]byte{}, parts: map[string]map[int][]byte{}}
+	return &Server{bucket: bucket, key: key, secret: secret, files: map[string][]byte{}, parts: map[string]map[int][]byte{}, begun: map[string]string{}}
 }
 
 // Files returns a copy of what is stored.
@@ -96,7 +97,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && q.Has("uploads"):
 		s.n++
 		id = "upload " + strconv.Itoa(s.n)
-		s.parts[id] = map[int][]byte{}
+		s.parts[id], s.begun[id] = map[int][]byte{}, key
 		fmt.Fprintf(w, `<InitiateMultipartUploadResult><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, id)
 	case id != "" && s.parts[id] == nil:
 		fail(w, 404, "NoSuchUpload")
@@ -139,6 +140,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodDelete:
 		delete(s.files, key)
 		w.WriteHeader(204)
+	case r.Method == http.MethodGet && key == "" && q.Has("uploads"):
+		type upload struct{ Key, UploadId string }
+		var all struct {
+			XMLName xml.Name `xml:"ListMultipartUploadsResult"`
+			Upload  []upload
+		}
+		for id := range s.parts {
+			if strings.HasPrefix(s.begun[id], q.Get("prefix")) {
+				all.Upload = append(all.Upload, upload{s.begun[id], id})
+			}
+		}
+		_ = xml.NewEncoder(w).Encode(all)
 	case r.Method == http.MethodGet && key == "":
 		s.list(w, q.Get("prefix"), q.Get("continuation-token"))
 	case s.files[key] == nil && !slices.Contains(slices.Collect(maps.Keys(s.files)), key):

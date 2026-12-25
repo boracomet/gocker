@@ -12,13 +12,17 @@ import (
 	"github.com/boracomet/gocker/internal/store"
 )
 
-const backupFresh = 7 * 24 * time.Hour
+const (
+	backupFresh = 7 * 24 * time.Hour
+	backupNew   = 48 * time.Hour // so long an app may wait for its first one
+)
 
 func (s *Service) panelChecks() []check {
 	return []check{
 		{"panel.2fa", groupPanel, 8, core.T("Two-step sign-in", "İki adımlı giriş"), s.twoFactor},
 		{"panel.https", groupPanel, 8, core.T("Encrypted connection to the panel", "Panele şifreli bağlantı"), s.https},
 		{"panel.backup", groupPanel, 4, core.T("Panel backup", "Panel yedeği"), s.backup},
+		{"panel.appbackup", groupPanel, 4, core.T("Backups of the apps", "Uygulamaların yedekleri"), s.appBackups},
 		{"panel.root", groupPanel, 1, core.T("Account Gocker runs as", "Gocker'ın çalıştığı hesap"), s.root},
 		{"panel.datadir", groupPanel, 6, core.T("Who can read Gocker's data", "Gocker'ın verilerini kim okuyabiliyor"), s.dataDir},
 		{"panel.tokens", groupPanel, 2, core.T("API tokens", "API anahtarları"), s.tokens},
@@ -27,9 +31,9 @@ func (s *Service) panelChecks() []check {
 }
 
 // count runs a query that returns one number; ok is false when the database cannot answer.
-func (s *Service) count(ctx context.Context, query string) (int64, bool) {
+func (s *Service) count(ctx context.Context, query string, args ...any) (int64, bool) {
 	var n int64
-	err := s.o.Store.DB.QueryRowContext(ctx, query).Scan(&n)
+	err := s.o.Store.DB.QueryRowContext(ctx, query, args...).Scan(&n)
 	return n, err == nil
 }
 
@@ -141,6 +145,28 @@ func (s *Service) backup(ctx context.Context, e *env) *Check {
 	return warn(core.T("No recent backup of the panel", "Panelin güncel bir yedeği yok"),
 		core.T("Without one, a broken disk loses all your settings, people and app configuration.", "Yedek olmazsa bozulan bir disk tüm ayarlarınızı, kişileri ve uygulama yapılandırmalarını yok eder."),
 		core.T("Make a panel backup, turn on the daily schedule and keep a copy somewhere else.", "Bir panel yedeği alın, günlük zamanlamayı açın ve bir kopyasını başka bir yerde saklayın.")).at("/backups")
+}
+
+func (s *Service) appBackups(ctx context.Context, e *env) *Check {
+	const keeps = `SELECT COUNT(*) FROM apps a WHERE a.current_id <> '' AND a.preview = '' AND a.created_at < ?
+		AND (a.driver = 'compose' OR EXISTS (SELECT 1 FROM app_volumes v WHERE v.app_id = a.id))
+		AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = 'backup.nothing.' || a.id)`
+	since := e.now().Add(-backupNew).UnixMilli()
+	all, ok := s.count(ctx, keeps, since)
+	left, ok2 := s.count(ctx, keeps+` AND NOT EXISTS (SELECT 1 FROM backups b WHERE b.kind = 'app' AND b.app_id = a.id AND b.status = 'done' AND b.created_at >= ?)`,
+		since, e.now().Add(-backupFresh).UnixMilli())
+	switch {
+	case !ok || !ok2:
+		return unreadableDB(core.T("Backups of the apps", "Uygulamaların yedekleri"))
+	case all == 0:
+		return nil
+	case left == 0:
+		return okay(core.T("Every app that keeps data was backed up recently", "Veri saklayan her uygulama yakın zamanda yedeklendi"),
+			core.T("You can get its data back if something breaks.", "Bir şey bozulursa verilerini geri alabilirsiniz."))
+	}
+	return warn(core.Tf("Apps that keep data without a recent backup: %d", "Veri saklayıp güncel yedeği olmayan uygulama: %d", left),
+		core.T("Their data would be lost with a broken disk or a wrong command. A compose project counts until a daily backup has looked and found nothing stored.", "Bozulan bir disk ya da yanlış bir komutla verileri kaybolur. Bir compose projesi, günlük yedek bakıp saklanan veri bulamayana kadar sayılır."),
+		core.T("Open the backups. They name the apps, and one switch takes in every new app as well.", "Yedekleri açın. Uygulamaların adı orada yazar ve tek bir anahtar her yeni uygulamayı da ekler.")).at("/backups")
 }
 
 func (s *Service) root(_ context.Context, e *env) *Check {

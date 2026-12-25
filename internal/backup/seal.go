@@ -125,8 +125,8 @@ func (v *sealedView) load(no int64) error {
 		return nil
 	}
 	plain := make([]byte, min(sealPiece, v.s.n-no*sealPiece), sealPiece+sealTag)
-	if _, err := v.s.src.ReadAt(plain, no*sealPiece); err != nil && (err != io.EOF || len(plain) > 0 && no != v.s.pieces()-1) {
-		return fmt.Errorf("the file changed while it was sent: %w", err)
+	if n, err := v.s.src.ReadAt(plain, no*sealPiece); n < len(plain) {
+		return errUnreadable.With(err)
 	}
 	v.piece = v.s.aead.Seal(plain[:0], pieceNonce(no, no == v.s.pieces()-1), plain, v.s.head)
 	v.no = no

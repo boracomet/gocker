@@ -293,6 +293,47 @@ func TestEveryTextInBothLanguages(t *testing.T) {
 	}
 }
 
+func TestAppsWithoutABackup(t *testing.T) {
+	s := newService(t)
+	ctx, e := t.Context(), fake{goos: "linux"}.env()
+	look := func(want string) {
+		t.Helper()
+		if c := s.appBackups(ctx, e); status(c) != want {
+			t.Errorf("%+v, want %s", c, want)
+		}
+	}
+	do := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.o.Store.DB.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(id, driver string, age time.Duration, vols ...core.Volume) {
+		t.Helper()
+		a := core.App{ID: id, Slug: id, Name: id, Source: "image", Driver: driver, CurrentID: "d", Desired: "running", CreatedBy: "x", CreatedAt: testNow.Add(-age).UnixMilli()}
+		if err := s.o.Store.CreateApp(ctx, a, nil, vols); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := 24 * time.Hour
+	disk := core.Volume{Name: "data", Path: "/data"}
+	add("plain", "docker", 30*day)
+	add("new", "docker", time.Hour, disk)
+	look("none")
+	add("db", "docker", 30*day, disk)
+	look("warn")
+	backup := `INSERT INTO backups (id, kind, app_id, file, status, created_at) VALUES (?, 'app', 'db', ?, ?, ?)`
+	do(backup, "b1", "f1", "done", testNow.Add(-10*day).UnixMilli())
+	do(backup, "b2", "f2", "failed", testNow.UnixMilli())
+	look("warn")
+	do(backup, "b3", "f3", "done", testNow.Add(-day).UnixMilli())
+	look("ok")
+	add("project", "compose", 30*day)
+	look("warn")
+	do(`INSERT INTO settings (key, value) VALUES ('backup.nothing.project', 'true')`)
+	look("ok")
+}
+
 func newService(t *testing.T) *Service {
 	t.Helper()
 	dir := t.TempDir()

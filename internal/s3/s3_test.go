@@ -117,6 +117,25 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+func TestLineThatIsAwayForMinutes(t *testing.T) {
+	b, fake := bucket(t)
+	fake.Fail = 9 // so often in a row
+	roundTrip(t, b, "large", 500, 100)
+}
+
+func TestPiecesOfAKilledProgramGo(t *testing.T) {
+	b, fake := bucket(t)
+	for _, key := range []string{"large", "large too"} {
+		if _, err := b.ask(t.Context(), http.MethodPost, key, url.Values{"uploads": {""}}, []byte{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roundTrip(t, b, "large", 500, 100)
+	if n := fake.Open(); n != 1 { // the other file may still be on its way
+		t.Errorf("%d uploads are open", n)
+	}
+}
+
 // TestReal runs against a real server, which the tests on GitHub start.
 func TestReal(t *testing.T) {
 	at := os.Getenv("GOCKER_TEST_S3")

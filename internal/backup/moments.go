@@ -98,6 +98,7 @@ type history struct {
 	told       bool
 	copyAgain  time.Time // not before, after a copy that did not work
 	copyWrong  core.Text
+	lost       bool // what was there before could not be read, and nobody was told yet
 }
 
 var errGone = errors.New("the history was turned off")
@@ -117,16 +118,34 @@ func (s *Service) historyOf(id string) (*history, error) {
 	if err == nil {
 		err = json.Unmarshal(raw, &h.stretches)
 	}
+	var disk *fs.PathError
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
+	case errors.As(err, &disk): // it may be readable again in a moment
 		return nil, err
+	case err != nil:
+		if err := h.putAside(err); err != nil {
+			return nil, err
+		}
 	}
 	h.stretches = slices.DeleteFunc(h.stretches, func(t stretch) bool { return !volumePattern.MatchString(t.ID) || t.Segment == 0 })
 	h.ctx, h.cancel = context.WithCancel(s.base)
 	h.sweep()
 	s.histories[id] = h
 	return h, nil
+}
+
+const brokenEnd = ".broken" // of a history whose state cannot be read
+
+// putAside keeps the files of a history that nobody can use any more, for somebody who knows PostgreSQL well, and lets a
+// new one begin.
+func (h *history) putAside(why error) error {
+	slog.Error("backup: the state of a history is damaged, so it begins anew", "app", h.app, "kept", h.dir+brokenEnd, "err", why)
+	if err := os.RemoveAll(h.dir + brokenEnd); err != nil {
+		return err
+	}
+	h.stretches, h.lost = nil, true
+	return os.Rename(h.dir, h.dir+brokenEnd)
 }
 
 // sweep deletes what an interrupted job left.
@@ -152,8 +171,8 @@ func (h *history) sweep() {
 	}
 }
 
-// change alters the state and writes it down. sure waits for the disk.
-func (h *history) change(sure bool, alter func() error) error {
+// change alters the state and writes it down. It is on the disk when change returns.
+func (h *history) change(alter func() error) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gone {
@@ -169,20 +188,23 @@ func (h *history) change(sure bool, alter func() error) error {
 	if err := os.MkdirAll(h.dir, 0o700); err != nil {
 		return err
 	}
-	name := filepath.Join(h.dir, "state.json")
+	return replaceFile(filepath.Join(h.dir, "state.json"), raw)
+}
+
+// replaceFile writes a small file anew, so that after a power cut there is either the old one or the new one.
+func replaceFile(name string, raw []byte) error {
 	f, err := os.OpenFile(name+".new", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(raw)
-	if err == nil && sure {
+	if _, err = f.Write(raw); err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
 		err = os.Rename(name+".new", name)
 	}
-	if err == nil && sure {
-		err = syncDir(h.dir)
+	if err == nil {
+		err = syncDir(filepath.Dir(name))
 	}
 	return err
 }
@@ -261,8 +283,22 @@ func (s *Service) followOnce(ctx context.Context) {
 				logIf("history not opened", err, "app", id)
 				continue
 			}
+			s.tellLost(ctx, h, app)
 			h.do(s, &h.following, func(ctx context.Context) { s.follow(ctx, h, app, plan) })
 		}
+	}
+}
+
+func (s *Service) tellLost(ctx context.Context, h *history, app core.App) {
+	h.mu.Lock()
+	lost := h.lost
+	h.lost = false
+	h.mu.Unlock()
+	if lost {
+		s.notify(ctx, core.Event{Severity: core.SeverityWarning, AppID: app.ID, Title: core.Tf(
+			"%s: its earlier moments are lost", "%s: önceki anlar kayboldu", app.Name),
+			Body: core.T("The file that describes them was damaged, for example by a power cut. Gocker begins again from now. The daily backups are not affected.",
+				"Onları tanımlayan dosya, örneğin bir elektrik kesintisinde bozulmuş. Gocker şu andan itibaren yeniden başlıyor. Günlük yedekler etkilenmedi.")})
 	}
 }
 
@@ -504,7 +540,7 @@ func (s *Service) readOn(ctx context.Context, h *history, d *server) error {
 	if err := os.MkdirAll(h.folder(t), 0o700); err != nil {
 		return err
 	}
-	if err := h.change(true, func() error { h.stretches = append(h.stretches, t); return nil }); err != nil {
+	if err := h.change(func() error { h.stretches = append(h.stretches, t); return nil }); err != nil {
 		return err
 	}
 	return s.bring(ctx, h, d, t, p)
@@ -554,13 +590,13 @@ func (s *Service) bring(ctx context.Context, h *history, d *server, t stretch, p
 			return fmt.Errorf("the log ended at %d instead of %d", in.pos, to)
 		}
 		t.Next, t.Tail = in.pos, in.tail
-		if err := h.store(true, t); err != nil {
+		if err := h.store(t); err != nil {
 			return err
 		}
 	}
 	// What was finished in this very moment may not be in the log yet.
 	t.Until = max(t.Until, p.at-s.tm.late.Milliseconds())
-	if err := h.store(false, t); err != nil {
+	if err := h.store(t); err != nil {
 		return err
 	}
 	if t.Next > before {
@@ -574,8 +610,8 @@ func (s *Service) bring(ctx context.Context, h *history, d *server, t stretch, p
 }
 
 // store writes down how far the last stretch is.
-func (h *history) store(sure bool, t stretch) error {
-	return h.change(sure, func() error {
+func (h *history) store(t stretch) error {
+	return h.change(func() error {
 		i := len(h.stretches) - 1
 		if i < 0 || h.stretches[i].ID != t.ID {
 			return errGone
@@ -794,7 +830,7 @@ func (s *Service) copyFiles(ctx context.Context, h *history, d *server, app core
 	}
 	b, err := s.copyBase(ctx, h, d, t)
 	if err == nil {
-		err = h.change(true, func() error {
+		err = h.change(func() error {
 			last := &h.stretches[len(h.stretches)-1]
 			if last.ID != t.ID {
 				return errLogBroken
@@ -913,7 +949,7 @@ func (h *history) prune(before time.Time) error {
 	cut := before.UnixMilli()
 	errNothing := errors.New("nothing is that old")
 	var old []string
-	err := h.change(true, func() error {
+	err := h.change(func() error {
 		if h.using > 0 {
 			return errNothing
 		}
@@ -1029,7 +1065,7 @@ func (s *Service) dropHistory(id string) error {
 	h.mu.Unlock()
 	h.cancel()
 	h.jobs.Wait()
-	err = os.RemoveAll(h.dir)
+	err = errors.Join(os.RemoveAll(h.dir), os.RemoveAll(h.dir+brokenEnd))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.histories, id)
