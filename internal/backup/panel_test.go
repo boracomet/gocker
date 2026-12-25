@@ -436,3 +436,44 @@ func putBackPanel(t *testing.T, archive, dir string) error {
 	_, err := PutPanelBack(archive, dir, storetest.Source(t, filepath.Join(dir, dbName)))
 	return err
 }
+
+// Gocker can end at any moment of a restore. Then the next start has the panel from before it, never an empty one.
+func TestRestoreCutOff(t *testing.T) {
+	for moved := range 5 {
+		dir := t.TempDir()
+		names := []string{dbName, dbName + "-wal", keyName}
+		for _, name := range names {
+			must(t, os.WriteFile(filepath.Join(dir, name), []byte("mine "+name), 0o600))
+		}
+		must(t, swapNote{Suffix: keptSuffix, Old: names, New: []string{engineName}}.write(dir))
+		for _, name := range names[:min(moved, 3)] {
+			must(t, os.Rename(filepath.Join(dir, name), filepath.Join(dir, name+keptSuffix)))
+		}
+		if moved > 3 {
+			for _, name := range []string{dbName, engineName} {
+				must(t, os.WriteFile(filepath.Join(dir, name), []byte("new"), 0o600))
+			}
+		}
+		must(t, FinishSwap(dir))
+		must(t, FinishSwap(dir))
+		if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+			t.Errorf("after %d steps: %v", moved, entries)
+		}
+		for _, name := range names {
+			if readFile(t, dir, name) != "mine "+name {
+				t.Errorf("after %d steps %s is another one", moved, name)
+			}
+		}
+	}
+}
+
+func TestSwapLeavesNoNote(t *testing.T) {
+	from, dir := t.TempDir(), t.TempDir()
+	must(t, os.WriteFile(filepath.Join(dir, dbName), []byte("mine"), 0o600))
+	must(t, os.WriteFile(filepath.Join(from, dbName), []byte("new"), 0o600))
+	must(t, swap(&manifest{Files: []manifestFile{{Name: dbName}}}, from, dir, true, nil))
+	must(t, FinishSwap(dir))
+	if entries, _ := os.ReadDir(dir); readFile(t, dir, dbName) != "new" || len(entries) != 2 {
+		t.Errorf("%v", entries)
+	}
+}

@@ -39,6 +39,7 @@ func (s *Service) recoverJobs(ctx context.Context) {
 		sweep(s.folder, workPrefix, s.held),
 		sweep(filepath.Clean(s.o.DataDir), restorePrefix, nil)))
 	logIf("old notes not removed", s.forgetDeleted(ctx))
+	logIf("interrupted restores not told", s.tellLoading(ctx))
 	apps, err := s.pausedApps(ctx)
 	logIf("paused apps not read", err)
 	// After a restart of the whole machine Docker may need some minutes.
