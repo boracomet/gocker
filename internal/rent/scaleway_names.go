@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -46,7 +47,7 @@ type scalewayBookZone struct {
 
 type scalewayBookLine struct {
 	ID   string `json:"id,omitempty"`
-	Name string `json:"name"` // as it stands inside the zone, "" for the zone itself
+	Name string `json:"name"` // always as it stands inside the zone, "" for the zone itself
 	Type string `json:"type"`
 	Data string `json:"data"`
 	TTL  int    `json:"ttl"`
@@ -62,15 +63,19 @@ func (l scalewayBookLine) plain() bool {
 	return l.Geo == nil && l.Health == nil && l.Weight == nil && l.View == nil
 }
 
-func (l scalewayBookLine) record(zone string) record {
+func (l scalewayBookLine) record(name string) record {
 	v := l.Data
 	switch l.Type {
 	case "TXT":
 		v = strings.ReplaceAll(unquoted(v), `\\`, `\`)
 	case "CNAME":
 		v = strings.ToLower(strings.TrimSuffix(v, "."))
+	case "AAAA":
+		if ip, err := netip.ParseAddr(v); err == nil {
+			v = ip.String()
+		}
 	}
-	return record{Type: l.Type, Name: full(zone, l.Name), Value: v, TTL: l.TTL, id: l.ID}
+	return record{Type: l.Type, Name: name, Value: v, TTL: l.TTL, id: l.ID}
 }
 
 func (s *scalewayBook) try(ctx context.Context) error {
@@ -111,7 +116,7 @@ func (s *scalewayBook) records(ctx context.Context, zone, name string) ([]record
 	var out []record
 	for _, l := range lines {
 		if slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, l.Type) {
-			out = append(out, l.record(zone))
+			out = append(out, l.record(name))
 		}
 	}
 	return out, err
@@ -133,33 +138,40 @@ func (s *scalewayBook) add(ctx context.Context, zone string, r record) error {
 		return err
 	}
 	for _, o := range lines {
-		if o.Type != r.Type {
-			continue
-		}
-		if o.plain() && o.record(zone).same(r) {
+		switch {
+		case r.Type != "TXT" && (o.Type == "ALIAS" || !o.plain()): // ours beside it would take a part of the visitors
+			return core.Conflict("name_forwarded", core.Tf(
+				"At Scaleway %s already leads somewhere else through a special record (%s). Delete it there first, under “DNS zones”.",
+				"Scaleway'de %s zaten özel bir kayıtla (%s) başka bir yere yönleniyor. Önce oradaki “DNS zones” bölümünde bu kaydı silin.", r.Name, o.Type))
+		case o.Type != r.Type:
+		case o.record(r.Name).same(r):
 			return nil
+		default:
+			l.TTL = o.TTL // all values of one name and kind share it, and the others keep theirs
 		}
-		l.TTL = o.TTL // all values of one name and kind share it, and the others keep theirs
 	}
 	return s.change(ctx, zone, map[string]any{"add": map[string]any{"records": []scalewayBookLine{l}}})
 }
 
+// drop looks again when the line it wanted to delete is not there any more: a line that somebody writes anew at the
+// same moment may have another ID.
 func (s *scalewayBook) drop(ctx context.Context, zone string, r record) error {
-	lines, err := s.lines(ctx, zone, r.Name)
-	if err != nil {
-		return err
-	}
-	for _, l := range lines {
-		if l.ID == "" || !l.plain() || !l.record(zone).same(r) {
-			continue
+	var gone error
+	for range 3 {
+		lines, err := s.lines(ctx, zone, r.Name)
+		if err != nil {
+			return err
 		}
-		err := s.change(ctx, zone, map[string]any{"delete": map[string]any{"id": l.ID}})
-		if refused(err).Status == http.StatusNotFound {
-			return nil // somebody was faster
+		i := slices.IndexFunc(lines, func(l scalewayBookLine) bool { return l.ID != "" && l.plain() && l.record(r.Name).same(r) })
+		if i < 0 {
+			return nil
 		}
-		return err
+		gone = s.change(ctx, zone, map[string]any{"delete": map[string]any{"id": lines[i].ID}})
+		if refused(gone).Status != http.StatusNotFound {
+			return gone
+		}
 	}
-	return nil
+	return gone
 }
 
 // change sends one change. Without the ban, Scaleway makes a new zone when there is none of this name.
@@ -171,14 +183,14 @@ func (s *scalewayBook) change(ctx context.Context, zone string, what map[string]
 
 // lines returns everything under exactly this name.
 func (s *scalewayBook) lines(ctx context.Context, zone, name string) (out []scalewayBookLine, err error) {
-	q := url.Values{}
-	if short := under(zone, name, ""); short != "" { // an empty filter is none, so for the zone itself we read it all
+	q, short := url.Values{}, under(zone, name, "")
+	if short != "" { // an empty filter is none, so for the zone itself we read it all
 		q.Set("name", short)
 	}
 	err = s.pages(ctx, scalewayBookPath(zone), q, func(raw json.RawMessage) error {
 		var l scalewayBookLine
 		err := json.Unmarshal(raw, &l)
-		if err == nil && strings.EqualFold(full(zone, l.Name), name) {
+		if err == nil && strings.EqualFold(strings.TrimPrefix(l.Name, "@"), short) {
 			out = append(out, l)
 		}
 		return err
@@ -190,10 +202,11 @@ func scalewayBookPath(zone string) string {
 	return "/domain/v2beta1/dns-zones/" + url.PathEscape(zone) + "/records"
 }
 
-// pages reads a list to its end. A list that ends too early is an error: what is missing would look deleted.
+// pages reads a list to its end. A list that ends too early or changes meanwhile is an error: what we missed would look
+// deleted.
 func (s *scalewayBook) pages(ctx context.Context, path string, q url.Values, each func(json.RawMessage) error) error {
 	q.Set("page_size", "100")
-	for page, got := 1, 0; ; page++ {
+	for page, got, total := 1, 0, -1; ; page++ {
 		q.Set("page", strconv.Itoa(page))
 		var in struct {
 			Total   *int              `json:"total_count"`
@@ -211,11 +224,12 @@ func (s *scalewayBook) pages(ctx context.Context, path string, q url.Values, eac
 		}
 		got += len(part)
 		switch {
-		case in.Total == nil || len(part) == 0 && got < *in.Total:
+		case in.Total == nil || len(part) == 0 && got < *in.Total || total >= 0 && total != *in.Total:
 			return errAway(s.name).With(errors.New("the list is not complete"))
 		case got >= *in.Total:
 			return nil
 		}
+		total = *in.Total
 	}
 }
 

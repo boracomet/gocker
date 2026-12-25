@@ -34,6 +34,7 @@ type scwNames struct {
 	made    int
 	patches int
 	short   bool                           // the second page of a list is lost
+	between func()                         // somebody else, after the first page of a list
 	before  func(change map[string]any)    // somebody else, a moment before a change
 	refuse  func(http.ResponseWriter) bool // instead of a change
 }
@@ -106,6 +107,10 @@ func (s *scwNames) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			part = nil
 		}
 		say(200, map[string]any{"total_count": len(all), field: append([]map[string]any{}, part...)})
+		if s.between != nil {
+			s.between()
+			s.between = nil
+		}
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/domain/v2beta1/dns-zones")
 	if ok && rest == "" && r.Method == "GET" {
@@ -335,5 +340,69 @@ func TestScalewayNamesRefusals(t *testing.T) {
 	}
 	if got := r.lines("example.com"); len(got) != 3 || len(r.records) != 2 {
 		t.Errorf("%v", got)
+	}
+}
+
+// Something else already decides where these names lead, and an address of ours beside it would share the visitors.
+func TestScalewayNamesBesideOthers(t *testing.T) {
+	b, r := scwNamesOpen(t)
+	zone := "example.com"
+	r.line(zone, map[string]any{"name": "", "type": "ALIAS", "data": "shop.example.net.", "ttl": 3600})
+	r.line(zone, map[string]any{"name": "geo", "type": "A", "data": "203.0.113.5", "ttl": 60, "geo_ip_config": map[string]any{"default": "203.0.113.5"}})
+	start := r.lines(zone)
+	for _, x := range []record{{Type: "A", Name: zone, Value: "198.51.100.7"}, {Type: "A", Name: "geo.example.com", Value: "198.51.100.7"}, {Type: "AAAA", Name: "geo.example.com", Value: "2001:db8::7"}} {
+		var told *core.Error
+		if err := b.add(t.Context(), zone, x); !errors.As(err, &told) || told.Code != "name_forwarded" {
+			t.Errorf("%s %s: %v", x.Name, x.Type, err)
+		}
+	}
+	if got := r.lines(zone); !slices.Equal(got, start) {
+		t.Errorf("there stands %v", got)
+	}
+	if err := b.add(t.Context(), zone, record{Type: "TXT", Name: zone, Value: "x"}); err != nil {
+		t.Errorf("a text is in nobody's way: %v", err)
+	}
+}
+
+// Names are always short there: "example.com" in example.com is example.com.example.com, a slip people make by hand.
+func TestScalewayNamesShortNames(t *testing.T) {
+	b, r := scwNamesOpen(t)
+	ctx, zone := t.Context(), "example.com"
+	r.line(zone, map[string]any{"name": zone, "type": "A", "data": "198.51.100.7", "ttl": 3600})
+	x := record{Type: "A", Name: zone, Value: "198.51.100.7", TTL: 60}
+	if err := b.drop(ctx, zone, x); err != nil || len(r.lines(zone)) != 4 {
+		t.Errorf("somebody else's record is gone: %v %v", r.lines(zone), err)
+	}
+	if err := b.add(ctx, zone, x); err != nil || len(r.lines(zone)) != 5 {
+		t.Errorf("the domain itself leads nowhere: %v %v", r.lines(zone), err)
+	}
+}
+
+func TestScalewayNamesStaysNotForEver(t *testing.T) {
+	b, r := scwNamesOpen(t)
+	ctx, zone := t.Context(), "example.com"
+	mine := record{Type: "AAAA", Name: "shop.example.com", Value: "2001:db8::7", TTL: 60}
+	r.line(zone, map[string]any{"name": "shop", "type": "AAAA", "data": "2001:0DB8:0:0:0:0:0:7", "ttl": 60})
+	r.before = func(map[string]any) { // somebody writes the same line anew, and it has another ID
+		l := r.records[zone][len(r.records[zone])-1]
+		r.records[zone] = r.records[zone][:len(r.records[zone])-1]
+		r.line(zone, maps.Clone(l))
+		r.before = nil
+	}
+	if err := b.drop(ctx, zone, mine); err != nil || len(r.lines(zone)) != 3 {
+		t.Errorf("ours is still there: %v %v", r.lines(zone), err)
+	}
+
+	// While we read, a line on the first page goes, and ours moves from the second page to the first.
+	for n := range 97 {
+		r.line(zone, map[string]any{"name": fmt.Sprintf("n%d", n), "type": "A", "data": "203.0.113.1", "ttl": 3600})
+	}
+	apex := record{Type: "A", Name: zone, Value: "198.51.100.7", TTL: 60}
+	if err := b.add(ctx, zone, apex); err != nil {
+		t.Fatal(err)
+	}
+	r.between = func() { r.records[zone] = r.records[zone][1:] }
+	if err := b.drop(ctx, zone, apex); err == nil && slices.Contains(r.lines(zone), "example.com A 198.51.100.7") {
+		t.Error("ours is still there, and nobody hears of it")
 	}
 }
