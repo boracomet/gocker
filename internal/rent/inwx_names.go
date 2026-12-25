@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/json"
@@ -36,16 +37,20 @@ var inwxKind = &kind{
 			"Yalnızca bu hesap bir uygulamadan kod istiyorsa gerekir. Altı haneli kod değil, Mobile TAN açılırken INWX'in gösterdiği uzun harf ve rakam dizisidir.")},
 	},
 	Steps: []core.Text{
-		core.T("Sign in to INWX and create a sub-account in your customer area, with a password of its own. Do not use your main account.", "INWX'te oturum açın ve müşteri alanınızda kendi parolası olan bir alt hesap oluşturun. Ana hesabınızı kullanmayın."),
-		core.T("Give the sub-account only the role for DNS, and take every other role away from it. Then it can change names, but cannot order or delete domains.", "Alt hesaba yalnızca DNS rolünü verin, diğer bütün rolleri kaldırın. Böylece adları değiştirebilir ama alan adı sipariş edemez ya da silemez."),
-		core.T("Leave Mobile TAN off for the sub-account. If it has to be on, it is under \"Settings\", \"Access details\": copy the secret that is shown there while you switch it on.", "Alt hesapta Mobile TAN'ı kapalı bırakın. Açık olması gerekiyorsa \"Settings\" altında \"Access details\" bölümündedir: açarken orada gösterilen gizli anahtarı kopyalayın."),
-		core.T("Enter the user name and the password of the sub-account here.", "Alt hesabın kullanıcı adını ve parolasını buraya girin."),
+		core.T("Best is a sub-account only for this, with a password of its own. INWX offers sub-accounts to its larger customers; ask its support if you find none in your customer area.", "En iyisi, yalnızca bu iş için açılmış, kendi parolası olan bir alt hesaptır. INWX alt hesapları büyük müşterilerine sunuyor; müşteri alanınızda bulamazsanız destek ekibine sorun."),
+		core.T("Give the sub-account only the role DNS, and take every other role away from it. Then it can change names, but cannot order or delete domains.", "Alt hesaba yalnızca DNS rolünü verin, diğer bütün rolleri kaldırın. Böylece adları değiştirebilir ama alan adı sipariş edemez ya da silemez."),
+		core.T("When Mobile TAN is on for the account (\"Settings\", \"Access details\"), its secret is needed here too. You get it while you switch Mobile TAN on.", "Hesapta Mobile TAN açıksa (\"Settings\", \"Access details\") onun gizli anahtarı da burada gerekir. Bu anahtarı Mobile TAN'ı açarken alırsınız."),
+		core.T("Enter the user name and the password of the account here.", "Hesabın kullanıcı adını ve parolasını buraya girin."),
 	},
 	Note: core.T(
-		"INWX has no keys, only a user name and a password. The role for DNS counts for all domains of your account. If you had INWX limit its API to certain addresses, the address of this machine has to be among them.",
-		"INWX'te anahtar yoktur, yalnızca kullanıcı adı ve parola vardır. DNS rolü hesabınızdaki bütün alan adları için geçerlidir. INWX'ten API'yi belirli adreslerle sınırlamasını istediyseniz bu makinenin adresi de aralarında olmalıdır."),
+		"INWX has no keys, only a user name and a password. Those of your main account can do everything there, also order and delete domains. The role DNS counts for all domains of the account. If you had INWX limit its API to certain addresses, the address of this machine has to be among them.",
+		"INWX'te anahtar yoktur, yalnızca kullanıcı adı ve parola vardır. Ana hesabınızınkilerle orada her şey yapılabilir, alan adı siparişi ve silme de. DNS rolü hesabınızdaki bütün alan adları için geçerlidir. INWX'ten API'yi belirli adreslerle sınırlamasını istediyseniz bu makinenin adresi de aralarında olmalıdır."),
 	names: inwxNames,
 }
+
+// inwxBooks holds the books that are signed in. Every task asks for a new one, but INWX limits the number of sessions, and
+// takes a code from an app only once.
+var inwxBooks sync.Map
 
 // inwxNames needs the fields "user" and "password", and "secret" when two-step sign-in is on.
 func inwxNames(k key, base string, c *http.Client) (book, error) {
@@ -54,6 +59,11 @@ func inwxNames(k key, base string, c *http.Client) (book, error) {
 	if err != nil {
 		return nil, errInwxSecret()
 	}
+	user, password := strings.TrimSpace(k["user"]), strings.Trim(k["password"], "\r\n")
+	id := sha256.Sum256([]byte(strings.Join([]string{base, user, password, secret}, "\x00")))
+	if b, ok := inwxBooks.Load(id); ok {
+		return b.(*inwxBook), nil
+	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, err
@@ -61,7 +71,7 @@ func inwxNames(k key, base string, c *http.Client) (book, error) {
 	own := *c
 	own.Jar = jar // the session is a cookie
 	return &inwxBook{wire: wire{name: "INWX", base: base, http: &own, words: inwxWords},
-		user: strings.TrimSpace(k["user"]), password: strings.Trim(k["password"], "\r\n"), seed: seed, now: time.Now}, nil
+		id: id, user: user, password: password, seed: seed, now: time.Now}, nil
 }
 
 func errInwxSecret() *core.Error {
@@ -72,6 +82,7 @@ func errInwxSecret() *core.Error {
 
 type inwxBook struct {
 	wire
+	id             [sha256.Size]byte
 	user, password string
 	seed           []byte
 	now            func() time.Time
@@ -100,7 +111,7 @@ func inwxWords(_ int, body []byte) (code, said string) {
 // inwxStatus says a result code of INWX, which always answers with 200, as a status of HTTP.
 func inwxStatus(code int) int {
 	switch {
-	case code == 2200 || code == 2501:
+	case code == 1200 || code == 2200 || code == 2501:
 		return http.StatusUnauthorized
 	case code == 2201:
 		return http.StatusForbidden
@@ -162,6 +173,7 @@ func (b *inwxBook) enter(ctx context.Context) error {
 		}
 	}
 	b.in = true
+	inwxBooks.Store(b.id, b)
 	return nil
 }
 
@@ -207,18 +219,23 @@ func (t *inwxText) UnmarshalJSON(b []byte) error {
 
 func (t inwxText) number() int { n, _ := strconv.Atoi(string(t)); return n }
 
-// try also asks for a record in the testing mode of INWX, which writes nothing: every role may read, not every one may write.
+// try also asks for a record in the testing mode of INWX, which writes nothing: every role may read, not every one may
+// write. The documentation says no more about that mode, so we look whether something stands there all the same.
 func (b *inwxBook) try(ctx context.Context) error {
 	all, err := b.zones(ctx)
 	if err != nil || len(all) == 0 {
 		return err
 	}
+	r := record{Type: "TXT", Name: "_gocker-check." + all[0], Value: "check"}
 	err = b.ask(ctx, "nameserver.createRecord", map[string]any{
-		"domain": all[0], "type": "TXT", "name": "_gocker-check", "content": "check", "ttl": inwxLeast, "testing": true}, nil)
+		"domain": all[0], "type": r.Type, "name": "_gocker-check", "content": r.Value, "ttl": inwxLeast, "testing": 1}, nil)
 	if refused(err).Status == http.StatusConflict { // about this one domain, not about the key
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return b.drop(ctx, all[0], r)
 }
 
 // zones leaves out domains that INWX only copies from the server of somebody else.
@@ -234,7 +251,7 @@ func (b *inwxBook) zones(ctx context.Context) ([]string, error) {
 		}
 		for _, d := range out.Domains {
 			if !strings.EqualFold(d.Type, "SLAVE") {
-				all = append(all, full(d.Domain, ""))
+				all = append(all, strings.ToLower(strings.TrimSuffix(d.Domain, ".")))
 			}
 		}
 		if seen += len(out.Domains); len(out.Domains) == 0 || seen >= out.Count.number() {

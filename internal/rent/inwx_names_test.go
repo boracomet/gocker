@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,8 @@ type inwxCopy struct {
 	sessions map[string]bool // true = unlocked
 	logins   int
 	readOnly bool
-	short    bool // names come without their domain
+	short    bool // names come without their domain, and texts with quotation marks
+	careless bool // the testing mode writes all the same
 }
 
 func newInwx(t *testing.T) *inwxCopy {
@@ -140,11 +142,14 @@ func (x *inwxCopy) answer(w http.ResponseWriter, r *http.Request, method string,
 		out := []any{}
 		for _, l := range x.all {
 			if l.zone == text("domain") {
-				name := l.name
+				name, content := l.name, l.content
 				if x.short {
 					name = strings.TrimSuffix(strings.TrimSuffix(name, l.zone), ".")
+					if l.kind == "TXT" {
+						content = strconv.Quote(content)
+					}
 				}
-				out = append(out, map[string]any{"id": l.id, "name": name, "type": l.kind, "content": l.content, "ttl": l.ttl, "prio": 0})
+				out = append(out, map[string]any{"id": l.id, "name": name, "type": l.kind, "content": content, "ttl": l.ttl, "prio": 0})
 			}
 		}
 		return 1000, "", map[string]any{"roId": 1, "domain": text("domain"), "type": kind, "count": len(out), "record": out}
@@ -172,7 +177,10 @@ func (x *inwxCopy) answer(w http.ResponseWriter, r *http.Request, method string,
 				return 2302, "record exists", nil
 			}
 		}
-		if on, _ := p["testing"].(bool); on {
+		if p["testing"] != nil && p["testing"] != 1.0 && p["testing"] != 0.0 {
+			return 2005, "a boolean is 0 or 1", nil
+		}
+		if p["testing"] == 1.0 && !x.careless {
 			return 1000, "", nil
 		}
 		return 1000, "", map[string]any{"id": x.put(text("domain"), name, text("type"), text("content"), number("ttl", 3600))}
@@ -215,7 +223,7 @@ func inwxCode(err error) string {
 
 func TestInwxManyDomains(t *testing.T) {
 	b, _ := inwxTrial(func(x *inwxCopy) {
-		x.zones = append(x.zones, [2]string{"copied.example.net", "SLAVE"}, [2]string{"shop.example.com", "MASTER"})
+		x.zones = append(x.zones, [2]string{"copied.example.net", "SLAVE"}, [2]string{"Shop.Example.com", "MASTER"})
 		for i := range 250 {
 			x.zones = append(x.zones, [2]string{fmt.Sprintf("d%d.example", i), "MASTER"})
 		}
@@ -233,6 +241,52 @@ func TestInwxMayOnlyRead(t *testing.T) {
 	}
 	if len(r.lines("example.com")) != 3 {
 		t.Error(r.lines("example.com"))
+	}
+}
+
+func TestInwxTryLeavesNothing(t *testing.T) {
+	b, r := inwxTrial(func(x *inwxCopy) { x.careless = true }).open(t, key{"user": "names", "password": "right"}, nil)
+	if err := b.try(t.Context()); err != nil || r.(*inwxCopy).next != 105 {
+		t.Error(err, r.(*inwxCopy).next)
+	}
+	if got := r.lines("example.com"); len(got) != 3 {
+		t.Error(got)
+	}
+}
+
+// Every task opens the book anew. INWX limits the number of sessions, and takes a code from an app only once.
+func TestInwxOneSessionForAll(t *testing.T) {
+	x := newInwx(t)
+	x.tan = []string{"081804"}
+	s := httptest.NewServer(x)
+	defer s.Close()
+	for i := range 3 {
+		b, err := inwxNames(key{"user": "names", "password": "right", "secret": inwxSeed}, s.URL, client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			b.(*inwxBook).now = func() time.Time { return time.Unix(1111111109, 0) }
+		}
+		if _, err := b.zones(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if x.logins != 1 {
+		t.Errorf("%d times signed in", x.logins)
+	}
+	b, err := inwxNames(key{"user": "names", "password": "wrong", "secret": inwxSeed}, s.URL, client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inwxCode(b.try(t.Context())); got != "bad_key key" {
+		t.Errorf("another password with the session of the right one: %s", got)
+	}
+}
+
+func TestInwxPasswordDoesNotMatch(t *testing.T) {
+	if got := inwxStatus(1200); got != http.StatusUnauthorized { // the only code below 2000 that is a refusal
+		t.Error(got)
 	}
 }
 
