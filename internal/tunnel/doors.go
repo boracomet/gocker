@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -44,6 +45,10 @@ type Machines interface {
 	Machine(id string) (core.MachineState, bool)
 	Reach(ctx context.Context, id, addr string) (net.Conn, error) // a connection that begins there
 	SSH(ctx context.Context, id string) (net.Conn, error)         // one to its SSH server
+
+	Host(id string) (addr string, ssh int) // where devices on the internet find it, and the port of its SSH server
+	Account(id string) (system string, root bool)
+	Script(ctx context.Context, id, script string, out io.Writer) error
 }
 
 type doorsSettings struct {
@@ -204,6 +209,9 @@ func (s *Service) reconcile(ctx context.Context) error {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM tunnel_places WHERE server_id = ?`, id); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM tunnel_own WHERE server_id = ?`, id); err != nil {
+				return err
+			}
 		}
 		numbers, err := doorNumbers(ctx, tx)
 		if err != nil {
@@ -361,7 +369,8 @@ func textBusy(port int) core.Text {
 		"Bu makinedeki başka bir program %[1]s portunu zaten kullanıyor, bu yüzden kapı açılamıyor. O adreste giriş yapmayın. Başka bir numara almak için kapıyı kapatıp yeniden açın.", strconv.Itoa(port))
 }
 
-// Run keeps the doors open until ctx ends. While they are switched off it only waits for a change.
+// Run keeps the doors open until ctx ends, and the servers with a tunnel of their own up to date. While there is nothing
+// to do it only waits for a change.
 func (s *Service) Run(ctx context.Context) {
 	s.lobby.mu.Lock()
 	s.lobby.run = ctx
@@ -374,12 +383,14 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.look(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("the doors of the tunnel were not looked at", "err", err)
 		}
-		var again <-chan time.Time
+		wait := s.tendOwns(ctx) // 0 = until something changes
 		if s.inside.Load().On {
-			wait := doorsEvery
-			if soon > 0 && s.anyBusy() {
+			if wait = doorsEvery; soon > 0 && s.anyBusy() {
 				soon, wait = soon-1, doorsSoon
 			}
+		}
+		var again <-chan time.Time
+		if wait > 0 {
 			again = time.After(wait)
 		}
 		select {

@@ -147,3 +147,51 @@ func TestSSHDoor(t *testing.T) {
 		t.Error("nobody waits any more")
 	}
 }
+
+func TestScript(t *testing.T) {
+	w, d := newWorld(t), newSSHD(t)
+	v, ctx := w.join(d), t.Context()
+	id := v.row.ID
+	var out strings.Builder
+	must(t, w.s.Script(ctx, id, "sh <<'END'\nread -r nothing\necho \"$(id -u) in\"\nEND\necho after", &out))
+	if !strings.HasSuffix(out.String(), "after\n") {
+		t.Errorf("%q", out.String())
+	}
+	var failed *ssh.ExitError
+	if err := w.s.Script(ctx, id, "exit 4", io.Discard); !errors.As(err, &failed) || failed.ExitStatus() != 4 {
+		t.Errorf("a script that fails: %v", err)
+	}
+	if err := w.s.Script(ctx, "srv_none", "exit 0", io.Discard); !errors.Is(err, errGone) {
+		t.Error(err)
+	}
+	v.link.mu.Lock()
+	v.link.taken = offline("server_taken", core.T("x", "x"))
+	v.link.mu.Unlock()
+	out.Reset()
+	if err := w.s.Script(ctx, id, "echo ran", &out); code(err) != "server_taken" || out.Len() > 0 {
+		t.Errorf("a server of another panel: %v %q", err, out.String())
+	}
+}
+
+func TestHost(t *testing.T) {
+	w, d := newWorld(t), newSSHD(t)
+	v := w.join(d)
+	for _, c := range []struct {
+		host  string
+		addrs []string
+		want  string
+	}{
+		{"203.0.113.9", []string{"203.0.113.4"}, "203.0.113.9"}, {"10.0.0.4", []string{"203.0.113.4"}, "203.0.113.4"},
+		{"10.0.0.4", nil, "10.0.0.4"}, {"a.example.com", []string{"203.0.113.4"}, "a.example.com"},
+	} {
+		v.mu.Lock()
+		v.row.Host, v.row.Addrs, v.facts = c.host, c.addrs, facts{kernel: "Linux", root: true}
+		v.mu.Unlock()
+		if got, port := w.s.Host(v.row.ID); got != c.want || port != d.port {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+	if system, root := w.s.Account(v.row.ID); system != "Linux" || !root {
+		t.Error(system, root)
+	}
+}

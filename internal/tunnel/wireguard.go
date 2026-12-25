@@ -79,6 +79,7 @@ func freeAddress(network netip.Prefix, used map[netip.Addr]bool, last netip.Addr
 
 type serverPeer struct {
 	name, publicKey, preshared, address string
+	servers                             bool
 }
 
 // serverFile is the server's config. No NAT and no forwarding: devices only talk to this machine. It has all addresses
@@ -101,6 +102,10 @@ func serverFile(private string, network, doors netip.Prefix, port int, peers []s
 
 // deviceFile is a split tunnel: only the addresses of the panel and of the doors go through it, and DNS stays as it is.
 func deviceFile(private, address, serverKey, preshared, endpoint string, port int, allowed string) string {
-	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = %d\n",
-		private, address, serverKey, preshared, net.JoinHostPort(endpoint, strconv.Itoa(port)), allowed, keepalive)
+	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32\n\n", private, address) + devicePeer(serverKey, preshared, endpoint, port, allowed)
+}
+
+func devicePeer(serverKey, preshared, endpoint string, port int, allowed string) string {
+	return fmt.Sprintf("[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = %d\n",
+		serverKey, preshared, net.JoinHostPort(endpoint, strconv.Itoa(port)), allowed, keepalive)
 }

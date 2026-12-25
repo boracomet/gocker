@@ -98,10 +98,15 @@ func takeOver(do func(string, ...any) error, each func(string, func(id, text str
 		`DELETE FROM tunnel_places WHERE server_id=?`,
 		`UPDATE tunnel_places SET server_id=? WHERE server_id=''`,
 		`UPDATE tunnel_doors SET server_id=? WHERE server_id='' AND kind<>'app'`,
+		`DELETE FROM tunnel_own WHERE server_id=?`,
 	} {
 		if err := do(q, old); err != nil {
 			return err
 		}
+	}
+	// The tunnel of the panel comes to this machine now, and both would have a way to the same devices.
+	if err := do(`DELETE FROM tunnel_own WHERE server_id=?`, b.Server); err != nil {
+		return err
 	}
 	// These visitors come through this machine from now on, and it has none of the certificates yet.
 	if err := do(`UPDATE domains SET status='pending', last_error='' WHERE app_id IN (SELECT id FROM apps WHERE also_on<>'' OR server_id=? OR

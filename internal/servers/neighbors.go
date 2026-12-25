@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -61,6 +62,58 @@ func (s *Service) User(id string) string {
 		return ""
 	}
 	return v.link.target().User
+}
+
+// Host is where devices on the internet find a server: the address the panel uses, or a public one that the server
+// knows. ssh is the port of its SSH server.
+func (s *Service) Host(id string) (addr string, ssh int) {
+	v := s.get(id)
+	if v == nil {
+		return "", 0
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	addr = v.row.Host
+	if ip, err := netip.ParseAddr(addr); err == nil && !public(ip) && len(v.row.Addrs) > 0 {
+		addr = v.row.Addrs[0]
+	}
+	return addr, v.row.Port
+}
+
+// Account tells which system a server has, "" when nobody knows yet, and whether the panel is an administrator there.
+func (s *Service) Account(id string) (system string, root bool) {
+	v := s.get(id)
+	if v == nil {
+		return "", false
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.facts.kernel, v.facts.root
+}
+
+// Script gives a script to the shell of a server. The error is a sentence when the script never ran, and an
+// *ssh.ExitError when it ran and failed.
+func (s *Service) Script(ctx context.Context, server, script string, out io.Writer) error {
+	v := s.get(server)
+	if v == nil {
+		return errGone
+	}
+	l := v.link
+	if _, err := l.connect(ctx); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	taken := l.taken
+	l.mu.Unlock()
+	if taken != nil {
+		return taken
+	}
+	err := l.run(ctx, script, out)
+	var failed *ssh.ExitError
+	if err == nil || ctx.Err() != nil || errors.As(err, &failed) {
+		return err
+	}
+	return explain(err, l.name(), l.target())
 }
 
 // Reach is From for people: every error is a sentence, and a server that belongs to another panel now is left alone.

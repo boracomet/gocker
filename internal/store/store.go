@@ -249,7 +249,7 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL, changed_at INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE tunnel_peers ADD COLUMN servers INTEGER NOT NULL DEFAULT 0; -- may use the doors
-ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '' or 'doors'
+ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '', or 'doors' and servers with a tunnel of their own
 CREATE TABLE tunnel_places ( -- the address of a machine inside the tunnel
   server_id TEXT PRIMARY KEY, place INTEGER NOT NULL UNIQUE -- '' = the panel's machine
 ) STRICT;
@@ -259,6 +259,10 @@ CREATE TABLE tunnel_doors ( -- openings to other machines. The place says at whi
   host TEXT NOT NULL DEFAULT '', target INTEGER NOT NULL DEFAULT 0, web INTEGER NOT NULL DEFAULT 0,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE (place, port)
+) STRICT;
+CREATE TABLE tunnel_own ( -- servers with a tunnel of their own beside the doors
+  server_id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, port INTEGER NOT NULL,
+  public_key TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '' -- the key is made there; applied tells which settings it has
 ) STRICT;`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.

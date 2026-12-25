@@ -21,7 +21,7 @@ Visitors can go straight to that server, or keep coming through the panel's mach
 
 ## Reach your servers from your phone and laptop
 
-SSH, a database or an admin page on a server can be opened from your own devices without a port to the internet. Your devices go through the tunnel of the panel, and one tunnel is enough for all servers. How it works stands under [Private access](private-access.md).
+SSH, a database or an admin page on a server can be opened from your own devices without a port to the internet. Your devices go through the tunnel of the panel, and one tunnel is enough for all servers. A server can also have a tunnel of its own, which works when the panel's machine is off. How it works stands under [Private access](private-access.md).
 
 ## Several copies of an app
 

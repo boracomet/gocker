@@ -176,6 +176,9 @@ func (s *Service) nextSteps(t tunnelSettings, running, outdated bool, peers int,
 	case outdated:
 		steps = append(steps, tellServerStep(link))
 	}
+	if running {
+		steps = append(steps, s.endOwnHere(s.host)...)
+	}
 	if s.Mode() == modeLocal {
 		steps = append(steps, openPanelStep)
 	}
