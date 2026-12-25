@@ -66,13 +66,17 @@ func (v *Value) UnmarshalYAML(n ast.Node) error {
 	return nil
 }
 
-// MarshalYAML implements yaml.BytesMarshaler. A tab outside of quotes would get lost when the file is read, and the
-// lines of a longer text would lose their place.
-func (v Value) MarshalYAML() ([]byte, error) {
-	if strings.ContainsFunc(string(v), func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return []byte(strconv.Quote(string(v))), nil // such a string is YAML too
+// MarshalYAML implements yaml.BytesMarshaler.
+func (v Value) MarshalYAML() ([]byte, error) { return quoted(string(v)) }
+
+// quoted puts a text in quotes unless it means the same without them.
+func quoted(text string) ([]byte, error) {
+	raw, err := yaml.Marshal(text)
+	var back any
+	if err != nil || strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) || yaml.Unmarshal(raw, &back) != nil || back != any(text) {
+		return []byte(strconv.Quote(text)), nil // such a string is YAML too
 	}
-	return yaml.Marshal(string(v))
+	return bytes.TrimSpace(raw), nil
 }
 
 // Read returns the text of the file in folder, "" when there is none. Links do not lead out of the code.

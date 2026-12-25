@@ -198,7 +198,7 @@ func TestApplyMakesAnApp(t *testing.T) {
 	for _, r := range []string{"PATCH /apps/app_new", "PATCH /apps/app_new/guard", "POST /apps/app_new/domains"} {
 		f.json(r, `{}`)
 	}
-	file := writeFile(t, "projects: {Blogs: {environments: {Live: }}}\napps:\n  blog:\n    name: My blog\n    repo: acme/blog\n    project: Blogs\n    port: 3000\n    copies: 2\n    secrets: [KEY]\n    access: {password: true}\n    domains: [blog.example.com]\n")
+	file := writeFile(t, "projects: {Blogs: {environments: {Live: }}}\napps:\n  blog:\n    name: My blog\n    repo: acme/blog\n    project: Blogs\n    port: 3000\n    copies: 2\n    secrets: [KEY]\n    access: {password: true, limit: 300}\n    domains: [{host: blog.example.com, https: false}]\n")
 	gocker(t, "apply", file, "--yes").want(t, 1, "blog: KEY", "Nothing was changed")
 	if made || len(changesOf(f)) > 0 {
 		t.Fatal("began although a secret is missing")
@@ -208,7 +208,7 @@ func TestApplyMakesAnApp(t *testing.T) {
 		s.keyboard = true
 		s.readHidden = func() (string, error) { v := typed[0]; typed = typed[1:]; return v, nil }
 	}, "apply", file, "--yes")
-	r.want(t, 0, "blog (new)", "+ secret KEY", "+ access password", "gocker versions blog")
+	r.want(t, 0, "blog (new)", "+ secret KEY", "+ access password", "+ access limit: 300", "blog.example.com, https false", "gocker versions blog")
 	if strings.Contains(r.out+r.err, "s3cret-value") || strings.Contains(r.out+r.err, "visitors-word") {
 		t.Error("a secret was printed")
 	}
@@ -219,10 +219,10 @@ func TestApplyMakesAnApp(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.body("POST /apps")), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body["name"] != "blog" || body["repoId"] != "r9" || body["environmentId"] != "env_b" || body["address"] != false || body["port"] != 3000.0 {
+	if body["slug"] != "blog" || body["repoId"] != "r9" || body["environmentId"] != "env_b" || body["address"] != false || body["port"] != 3000.0 {
 		t.Errorf("made with %v", body)
 	}
-	if !strings.Contains(f.body("POST /apps"), `"value":"s3cret-value"`) || !strings.Contains(f.body("PATCH /apps/app_new"), `"copies":2`) || f.body("PATCH /apps/app_new/guard") != `{"password":"visitors-word"}` {
+	if !strings.Contains(f.body("POST /apps"), `"value":"s3cret-value"`) || !strings.Contains(f.body("PATCH /apps/app_new"), `"copies":2`) || f.body("PATCH /apps/app_new/guard") != `{"password":"visitors-word","perMinute":300}` {
 		t.Errorf("%s\n%s\n%s", f.body("POST /apps"), f.body("PATCH /apps/app_new"), f.body("PATCH /apps/app_new/guard"))
 	}
 }
@@ -238,7 +238,101 @@ func TestApplyChecks(t *testing.T) {
 	f.json("POST /checks", `{}`)
 	f.json("PUT /checks/chk_1", `{}`)
 	gocker(t, "apply", writeFile(t, "checks:\n  - {name: Front page, url: https://shop.example.com, every: 300}\n  - {name: API, url: https://api.example.com}\n"), "--yes").want(t, 0, "Front page, every: 60 → 300", "+ API")
+	gocker(t, "apply", writeFile(t, "checks: [{name: Front page, url: \" https://shop.example.com\", method: get}]")).want(t, 0, "already as the file says")
 	if b := f.body("POST /checks"); !strings.Contains(b, `"every":60`) || !strings.Contains(b, `"enabled":true`) {
 		t.Error(b)
+	}
+}
+
+// twoApps has a name that is about to go from the second app to the first, which comes earlier in the alphabet.
+func twoApps(t *testing.T) *fakePanel {
+	f := newFake(t)
+	signIn(t, f)
+	f.json("GET /projects", `{"items":[]}`)
+	f.json("GET /apps", `{"items":[
+		{"id":"app_a","slug":"a","name":"a","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"currentDeploymentId":"d1","domains":[]},
+		{"id":"app_b","slug":"b","name":"b","level":"manage","source":"image","driver":"docker","image":"nginx:1","copies":1,"domains":[{"id":"dom_1","host":"www.example.com","https":true}]}]}`)
+	for _, a := range []string{"app_a", "app_b"} {
+		f.json("GET /apps/"+a, `{"item":{},"volumes":[]}`)
+		f.json("GET /apps/"+a+"/env", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/tasks", `{"items":[]}`)
+		f.json("GET /apps/"+a+"/guard", `{"item":{}}`)
+		f.json("POST /apps/"+a+"/domains", `{}`)
+	}
+	f.json("DELETE /apps/app_b/domains/dom_1", `{}`)
+	return f
+}
+
+func TestApplyMovesAName(t *testing.T) {
+	f := twoApps(t)
+	file := writeFile(t, "apps: {a: {domains: [www.example.com]}, b: {domains: []}}")
+	gocker(t, "apply", file, "--yes").want(t, 1, "www.example.com leads to b", "Nothing was changed")
+	gocker(t, "apply", writeFile(t, "apps: {a: {domains: [www.example.com]}, b: {domains: [WWW.example.com]}}"), "--yes", "--delete").want(t, 1, "www.example.com is there twice")
+	if got := changesOf(f); len(got) > 0 {
+		t.Fatalf("changed all the same: %v", got)
+	}
+	gocker(t, "apply", file, "--yes", "--delete").want(t, 0, "- domains www.example.com", "+ domains www.example.com")
+	if got := changesOf(f); !slices.Equal(got, []string{"DELETE /apps/app_b/domains/dom_1", "POST /apps/app_a/domains"}) {
+		t.Errorf("%v", got)
+	}
+}
+
+// The first version may have failed: a pipeline that starts again must not hear that all is well.
+func TestApplySaysWhatIsNotOnline(t *testing.T) {
+	twoApps(t)
+	gocker(t, "apply", writeFile(t, "apps: {a: {image: \"nginx:1\"}, b: {image: \"nginx:1\"}}")).want(t, 0, "already as the file says", "not online: b\n")
+}
+
+func TestApplyNamesSettingsTheFileLeavesOut(t *testing.T) {
+	statePanel(t)
+	r := gocker(t, "apply", writeFile(t, "apps: {shop: {memory: 512}}"))
+	r.want(t, 0, "already as the file says", "shop has settings that the file does not name", "tags", "project", "access")
+	if strings.Contains(r.err, "health") {
+		t.Errorf("that one comes from the code: %s", r.err)
+	}
+}
+
+func TestApplyReadsSettingsAsThePanelDoes(t *testing.T) {
+	f := statePanel(t)
+	f.json("GET /apps", `{"items":[{"id":"app_shop","slug":"shop","name":"Shop","level":"manage","source":"git","driver":"docker","buildMethod":"dockerfile","dockerfile":"docker/Dockerfile","rootDir":"web","watch":["libs"],"cpuMilli":333,"copies":1,"currentDeploymentId":"d"}]}`)
+	f.json("GET /apps/app_shop/guard", `{"item":{"people":["@example.com","devs"]}}`)
+	gocker(t, "apply", writeFile(t, "apps: {shop: {folder: ./web/, dockerfile: ./docker/Dockerfile, watch: [libs/, libs], cpu: 0.3333, access: {people: [devs, \"@Example.com\"]}}}")).want(t, 0, "already as the file says")
+}
+
+// A shared variable that the file calls a secret of the app itself needs a value of its own.
+func TestApplyOwnValueInPlaceOfAShared(t *testing.T) {
+	f := statePanel(t)
+	answerChanges(f)
+	file := writeFile(t, "apps: {shop: {secrets: [SMTP, STRIPE], build-secrets: [NPM]}}")
+	gocker(t, "apply", file, "--yes").want(t, 1, "shop: SMTP")
+	runWith(t, func(s *session) {
+		s.keyboard, s.readHidden = true, func() (string, error) { return "typed", nil }
+	}, "apply", file, "--yes").want(t, 0, "secret SMTP")
+	if b := f.body("PUT /apps/app_shop/env"); !strings.Contains(b, `{"key":"SMTP","value":"typed","secret":true,"build":false,"shared":""}`) {
+		t.Error(b)
+	}
+}
+
+// People who open an app with an account of the company: without this line a second panel would show it to everybody.
+func TestStateKeepsWhoMayOpen(t *testing.T) {
+	f := statePanel(t)
+	f.json("GET /apps/app_shop/guard", `{"item":{"people":["@example.com"],"company":"Work"}}`)
+	gocker(t, "export").want(t, 0, "people:", "- \"@example.com\"")
+	f.json("GET /apps/app_shop/guard", `{"item":{}}`)
+	answerChanges(f)
+	gocker(t, "apply", writeFile(t, `apps: {shop: {access: {people: ["@example.com"]}}}`), "--yes").want(t, 0, "access people")
+	if b := f.body("PATCH /apps/app_shop/guard"); b != `{"people":["@example.com"]}` {
+		t.Error(b)
+	}
+	gocker(t, "apply", writeFile(t, `apps: {shop: {access: {password: true, people: [devs]}}}`), "--yes").want(t, 1, "either a password or people")
+}
+
+func TestExportTellsOfPasswordsInCommands(t *testing.T) {
+	f := statePanel(t)
+	f.json("GET /apps/app_shop/tasks", `{"items":[{"id":"task_1","name":"night","command":"psql postgres://app:hunter2hunter2@db/app","schedule":"0 3 * * *","timeout":3600,"enabled":true}]}`)
+	gocker(t, "export").want(t, 0, "shop: tasks night")
+	r := gocker(t, "apply", writeFile(t, "apps: {shop: {tasks: [{name: night, schedule: 0 3 * * *, command: date}]}}"))
+	if strings.Contains(r.out+r.err, "hunter2") {
+		t.Errorf("a password in the log of a pipeline: %s", r.out)
 	}
 }

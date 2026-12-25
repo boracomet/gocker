@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"iter"
 	"net/http"
 	"net/url"
 	"slices"
@@ -189,6 +190,8 @@ func (w world) describe(a appRow, d details) appfile.PanelApp {
 		f.Image, f.Auto = &a.Image, &a.AutoDeploy
 	case core.SourceTemplate: // its image is the affair of the panel: a database must not go back to an older one
 		f.Template, f.Auto = &a.TemplateID, &a.AutoDeploy
+	case core.SourceCompose: // a ready-made app of several containers
+		f.Template = said(a.TemplateID)
 	}
 	if a.HasCode() {
 		f.Folder, f.Watch = said(a.RootDir), a.Watch.List()
@@ -237,6 +240,22 @@ func (w world) describe(a appRow, d details) appfile.PanelApp {
 		leaveOut(&f, name)
 	}
 	return f
+}
+
+// commandsOf yields every command of an app with the place where it stands.
+func commandsOf(f appfile.PanelApp) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for i, c := range []*string{f.Build, f.Before, f.Start} {
+			if c != nil && !yield([]string{"build", "before", "start"}[i], *c) {
+				return
+			}
+		}
+		for _, t := range f.Tasks {
+			if !yield("tasks "+t.Name, t.Command) {
+				return
+			}
+		}
+	}
 }
 
 // said is nil for what goes without saying.
@@ -293,12 +312,12 @@ func access(g guardState) *appfile.Access {
 	for _, l := range []struct {
 		to   *[]string
 		from []string
-	}{{&a.From, g.From}, {&a.Blocked, g.Blocked}, {&a.Open, g.Open}} {
+	}{{&a.People, g.People}, {&a.From, g.From}, {&a.Blocked, g.Blocked}, {&a.Open, g.Open}} {
 		if len(l.from) > 0 {
 			*l.to = l.from
 		}
 	}
-	if a.Password == nil && a.Both == nil && a.Limit == nil && a.From == nil && a.Blocked == nil && a.Open == nil {
+	if a.Password == nil && a.People == nil && a.Both == nil && a.Limit == nil && a.From == nil && a.Blocked == nil && a.Open == nil {
 		return nil
 	}
 	return &a
@@ -345,7 +364,7 @@ func (s *session) export(ctx context.Context, in input) error {
 		}
 	}
 	file := appfile.Panel{}
-	var left, open []string
+	var left, open, written []string
 	loose := func(where string, vars []storedVar) {
 		for _, v := range vars {
 			if !v.Secret && v.Value != nil && scan.LooksSecret(v.Key, *v.Value) {
@@ -391,7 +410,13 @@ func (s *session) export(ctx context.Context, in input) error {
 			return err
 		}
 		loose(a.Slug, d.vars)
-		file.Apps[a.Slug] = w.describe(a, d)
+		f := w.describe(a, d)
+		file.Apps[a.Slug] = f
+		for where, text := range commandsOf(f) {
+			if scan.LooksSecret("", text) {
+				written = append(written, a.Slug+": "+where)
+			}
+		}
 	}
 	if len(in.words) == 0 {
 		checks, err := listOf[checkRow](ctx, s, "/checks")
@@ -403,6 +428,9 @@ func (s *session) export(ctx context.Context, in input) error {
 		}
 		for _, c := range checks {
 			file.Checks = append(file.Checks, c.check().Short())
+			if scan.LooksSecret("", c.URL) {
+				written = append(written, c.Name+": url")
+			}
 		}
 	}
 	text, err := file.Text()
@@ -416,6 +444,10 @@ func (s *session) export(ctx context.Context, in input) error {
 	if len(open) > 0 {
 		s.note(core.Tf("These look like secrets but are not marked as such, so only their names were written:\n  %s\nTo hide one in the panel too, set it again: gocker env APP set NAME --secret",
 			"Bunlar gizli değere benziyor ama öyle işaretlenmemiş, bu yüzden yalnızca adları yazıldı:\n  %s\nPanelde de gizlemek için yeniden kaydedin: gocker env UYGULAMA set AD --secret", strings.Join(open, "\n  ")))
+	}
+	if len(written) > 0 {
+		s.warn(core.Tf("A password or key seems to stand in these lines of the file. Put it in a secret variable before you share the file:\n  %s",
+			"Dosyanın şu satırlarında bir parola ya da anahtar var gibi görünüyor. Dosyayı paylaşmadan önce onu gizli bir değişkene taşıyın:\n  %s", strings.Join(written, "\n  ")))
 	}
 	if len(left) > 0 {
 		s.note(core.Tf("You may not manage these, so their settings are not in the file:\n  %s", "Bunları yönetme yetkiniz yok, bu yüzden ayarları dosyada değil:\n  %s", strings.Join(left, "\n  ")))

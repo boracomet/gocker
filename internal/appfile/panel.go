@@ -88,6 +88,7 @@ type Compose struct {
 // Access is who may open an app. The password itself is a secret.
 type Access struct {
 	Password *bool    `yaml:"password,omitempty"`
+	People   []string `yaml:"people,omitzero"` // who opens it with an account at the sign-in provider
 	From     []string `yaml:"from,omitzero"`
 	Both     *bool    `yaml:"both,omitempty"`
 	Blocked  []string `yaml:"blocked,omitzero"`
@@ -171,6 +172,7 @@ func (t Task) Short() Task {
 }
 
 func (c Check) Filled() Check {
+	c.Method, c.URL, c.Keyword = strings.ToUpper(c.Method), strings.TrimSpace(c.URL), strings.TrimSpace(c.Keyword)
 	or(&c.Method, usualCheck.Method)
 	or(&c.Every, usualCheck.Every)
 	or(&c.Timeout, usualCheck.Timeout)
@@ -289,6 +291,9 @@ func (a PanelApp) check(name string) error {
 	case a.Environment != nil && a.Project == nil:
 		return core.Bad("", "bad_file", core.Tf("%s: an environment needs its project beside it.", "%s: environment satırının yanında project satırı da olmalı.", name))
 	}
+	if x := a.Access; x != nil && x.Password != nil && *x.Password && len(x.People) > 0 {
+		return core.Bad("", "bad_file", core.Tf("%s: under access write either a password or people, not both.", "%s: access altına ya password ya da people yazın, ikisini birden değil.", name))
+	}
 	for _, d := range a.Domains {
 		if d.Host == "" {
 			return core.Bad("", "bad_file", core.Tf("%s: a domain has no name.", "%s: bir alan adının adı yok.", name))
@@ -320,6 +325,6 @@ func (v Vars) check(where string) error {
 
 // Text writes the file.
 func (p Panel) Text() (string, error) {
-	raw, err := yaml.MarshalWithOptions(p, yaml.UseLiteralStyleIfMultiline(true), yaml.IndentSequence(true))
+	raw, err := yaml.MarshalWithOptions(p, yaml.CustomMarshaler(quoted), yaml.IndentSequence(true))
 	return string(raw), err
 }

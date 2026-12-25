@@ -86,20 +86,21 @@ checks:
     url: https://shop.example.com
 ```
 
-`build`, `before`, `start`, `port`, `web`, `health`, `dockerfile`, `volumes`, `watch` and `env` mean the same as in `gocker.yaml`. These are there too: `tag` (follow tags such as `v*`), `folder`, `auto` (new code goes live by itself), `server` and `also` (names of servers, `panel` for the panel's machine), `tags`, `noindex`, `container: false` (directly on the machine), `compose` with `file`, `service` and `trusted`, `build-secrets` (the build gets them too) and `shared` (name: the shared variable it comes from). `access` also knows `from`, `both`, `open` and `limit`.
+`build`, `before`, `start`, `port`, `web`, `health`, `dockerfile`, `volumes`, `watch` and `env` mean the same as in `gocker.yaml`. These are there too: `tag` (follow tags such as `v*`), `folder`, `auto` (new code goes live by itself), `server` and `also` (names of servers, `panel` for the panel's machine), `tags`, `noindex`, `container: false` (directly on the machine), `compose` with `file`, `service` and `trusted`, `build-secrets` (the build gets them too) and `shared` (name: the shared variable it comes from). `access` also knows `people` (who opens it with a company account, in place of a password), `from`, `both`, `open` and `limit`.
 
 ## What apply does and does not do
 
-- What the file does not name stays as it is. With `--delete` it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line `domains`, no domain is touched. An app, its data, a project or an environment is never deleted this way.
+- What the file does not name stays as it is, and the command tells you what that is. With `--delete` it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line `domains`, no domain is touched. An app, its data, a project or an environment is never deleted this way.
+- A domain moves from one app to another when both apps are in the file with their domains, and only with `--delete`.
 - Secrets that the panel does not have yet are asked for, before anything is changed. In a pipeline nobody can answer, so it stops there and changes nothing. A ready-made app makes up its own passwords.
 - A variable that looks like a password but is not marked as a secret is written as a name only. When you apply the file, it becomes a secret and keeps its value.
 - Without `--yes` a pipeline only sees the difference. The exit code is 1 when there is one, and 0 when the panel is already as the file says.
-- A new app is published at once. Changes to one that is online count after its next deployment where they need one, and the command says so.
+- A new app is published at once. The command does not wait for that: `gocker versions APP` tells how it went, and the next `gocker apply` names the apps that never came online. With a line `access` and no `domains`, it gets no address by itself. Changes to one that is online count after its next deployment where they need one, and the command says so.
 - When something fails, it stops and says where. What was done stays, and the same command goes on from there.
 - It does not move an app to another server and does not give it another repository. It says so and changes nothing.
-- A ready-made app gets the version the panel comes with. Its version is not in the file, because a database must not go back to an older one by accident.
+- A ready-made app gets the version the panel comes with. Its version, or a compose file you changed, is not in the file: a database must not go back to an older one by accident.
 - An app from a folder, or one with a compose file of its own, has to be on the panel first: its code is not in the file.
 
-Not in the file: the values of secrets, the code, files you wrote for an app, stored data, who has to approve a version, the maintenance page, the protection of a site, people and roles (no key may change those) and the settings of the panel itself.
+Not in the file: the values of secrets, the code, files you wrote for an app, stored data, who has to approve a version, the maintenance page, the protection of a site, backups, previews, whether an app is stopped, people and roles (no key may change those) and the settings of the panel itself.
 
-Look through commands and addresses before you share the file. They stand there as people wrote them.
+Look through commands and addresses before you share the file. They stand there as people wrote them. `gocker export` warns when it sees a password or key in one.

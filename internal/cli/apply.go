@@ -4,10 +4,12 @@ import (
 	"context"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +30,10 @@ type planner struct {
 	parts []*section
 	asks  []*ask
 	late  []*appRow // they use the changes after their next deployment
+	open  bool      // a new app still lacks a value
+
+	hosts map[string]string // every domain in the file, and its app there
+	goes  map[string]string // the domains to take away, and their paths
 }
 
 // section is one app, one project or the checks.
@@ -36,6 +42,7 @@ type section struct {
 	fresh bool
 	lines []mark
 	stay  []string // on the panel, not in the file
+	more  []string // settings the file does not name
 	steps []func(context.Context) error
 }
 
@@ -66,12 +73,13 @@ func (s *session) apply(ctx context.Context, in input) error {
 	if err != nil {
 		return err
 	}
-	p := &planner{s: s, w: w, file: file, remove: in.has("delete")}
+	p := &planner{s: s, w: w, file: file, remove: in.has("delete"), hosts: map[string]string{}, goes: map[string]string{}}
 	if err := p.plan(ctx); err != nil {
 		return err
 	}
 	if !p.show() {
 		s.good(core.T("Everything is already as the file says.", "Her şey zaten dosyada yazdığı gibi."))
+		p.waiting()
 		return nil
 	}
 	if err := p.mayAsk(); err != nil {
@@ -134,6 +142,11 @@ func (p *planner) show() bool {
 			s.note(core.Tf("%s has more than the file names. It stays as it is; --delete takes it away: %s", "%s, dosyada yazandan fazlasını içeriyor. Olduğu gibi kalır; --delete kaldırır: %s", x.name, strings.Join(x.stay, ", ")))
 		}
 	}
+	for _, x := range p.parts {
+		if len(x.more) > 0 {
+			s.note(core.Tf("%s has settings that the file does not name. They stay as they are: %s", "%s, dosyada yazmayan ayarlara sahip. Oldukları gibi kalırlar: %s", x.name, strings.Join(x.more, ", ")))
+		}
+	}
 	if p.file.Apps != nil {
 		var others []string
 		for _, a := range p.w.apps {
@@ -185,7 +198,12 @@ func (p *planner) run(ctx context.Context) error {
 			}
 		}
 	}
-	p.s.good(core.T("Done. The panel is as the file says.", "Bitti. Panel artık dosyada yazdığı gibi."))
+	if p.open {
+		p.s.good(core.T("Done, except for the values named above.", "Bitti, yukarıda adı geçen değerler dışında."))
+	} else {
+		p.s.good(core.T("Done. The panel is as the file says.", "Bitti. Panel artık dosyada yazdığı gibi."))
+	}
+	p.waiting()
 	var names []string
 	for _, a := range p.late {
 		if !slices.Contains(names, a.Slug) {
@@ -198,6 +216,19 @@ func (p *planner) run(ctx context.Context) error {
 	return nil
 }
 
+// waiting names the apps that never went live: their settings are right, but the first version failed or is on its way.
+func (p *planner) waiting() {
+	var names []string
+	for _, a := range p.w.apps {
+		if _, there := p.file.Apps[a.Slug]; there && a.CurrentID == "" {
+			names = append(names, a.Slug)
+		}
+	}
+	if len(names) > 0 {
+		p.s.note(core.Tf("These apps are not online: %s\nSee why: gocker versions %s", "Bu uygulamalar yayında değil: %s\nNedenini görmek için: gocker versions %s", strings.Join(names, ", "), names[0]))
+	}
+}
+
 func (p *planner) plan(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(p.file.Projects)) {
 		if err := p.project(ctx, name, p.file.Projects[name]); err != nil {
@@ -207,6 +238,14 @@ func (p *planner) plan(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(p.file.Apps)) {
 		if err := p.app(ctx, name, p.file.Apps[name]); err != nil {
 			return err
+		}
+	}
+	for _, a := range p.w.apps {
+		for _, d := range a.Domains {
+			if app, there := p.hosts[host(d.Host)]; there && app != a.Slug && p.goes[host(d.Host)] == "" {
+				return problem("domain_taken", "%s: %s leads to %s on the panel. Write that app with its domains in the file too and add --delete, so that the name can move. Nothing was changed.",
+					"%s: %s panelde %s uygulamasına götürüyor. Adın taşınabilmesi için o uygulamayı da alan adlarıyla dosyaya yazın ve --delete ekleyin. Hiçbir şey değiştirilmedi.", app, d.Host, a.Slug)
+			}
 		}
 	}
 	if p.file.Checks != nil {
@@ -428,14 +467,21 @@ func (p *planner) varChanges(x *section, at varsPlace, want appfile.Vars) (chang
 	secret := func(key string, build bool) {
 		was, there := have[key]
 		name := at.prefix + "secret " + key
-		if !there {
+		if !there || shared(was) != "" { // the value of a shared one is not its own
 			if p.created {
+				p.open = true
 				p.s.note(core.Tf("%s still needs a value for %s: gocker env %s set %s --secret", "%s için %s değeri hâlâ eksik: gocker env %s set %s --secret", at.where, key, at.where, key))
 				return
 			}
 			x.add('+', name)
 			a := p.want(at.where, key)
-			changes[key] = func() storedVar { return storedVar{Key: key, Value: &a.value, Secret: true, Build: &build} }
+			changes[key] = func() storedVar {
+				v := storedVar{Key: key, Value: &a.value, Secret: true, Build: &build}
+				if there {
+					v.Shared = &none
+				}
+				return v
+			}
 			return
 		}
 		builds := was.Build != nil && *was.Build
@@ -457,10 +503,16 @@ func (p *planner) varChanges(x *section, at varsPlace, want appfile.Vars) (chang
 	}
 	for _, key := range slices.Sorted(maps.Keys(want.Shared)) {
 		from := want.Shared[key]
-		if shared(have[key]) == from {
+		switch was, there := have[key]; {
+		case !there:
+			x.add('+', "shared "+key+": "+from)
+		case shared(was) == from:
 			continue
+		case shared(was) != "":
+			x.change("shared "+key, shared(was), from)
+		default:
+			x.add('~', "shared "+key+": "+from+" "+p.s.text("(in place of its own value)", "(kendi değerinin yerine)"))
 		}
-		x.add('+', at.prefix+"shared "+key+": "+from)
 		changes[key] = func() storedVar { return storedVar{Key: key, Shared: &from} }
 	}
 	named := map[string]bool{}
@@ -500,18 +552,16 @@ func (p *planner) extra(x *section, what string) (remove bool) {
 
 // shownVariable hides what somebody forgot to mark as a secret: this also lands in the log of a pipeline.
 func shownVariable(key, value string) string {
-	if scan.LooksSecret(key, value) {
+	switch {
+	case value == "":
+		return `""`
+	case scan.LooksSecret(key, value):
 		return "••••••"
 	}
-	return shownText(value)
+	return short(shownValue(value), 80)
 }
 
-func shownText(v string) string {
-	if v == "" {
-		return `""`
-	}
-	return short(shownValue(v), 80)
-}
+func shownText(v string) string { return shownVariable("", v) }
 
 // setting is one line of an app in the file beside what the panel has.
 type setting struct {
@@ -540,7 +590,7 @@ func (l *settings) add(x setting) { *l = append(*l, x) }
 
 func plain[T any](v T) any { return v }
 
-func (l *settings) text(word, api string, want, have *string) {
+func (l *settings) str(word, api string, want, have *string) {
 	if want != nil {
 		trimmed := strings.TrimSpace(*want)
 		want = &trimmed
@@ -548,53 +598,131 @@ func (l *settings) text(word, api string, want, have *string) {
 	see(l, word, api, want, have, shownText, plain[string])
 }
 
+// path is a text that names a place in the code.
+func (l *settings) path(word, api string, want, have *string) {
+	if want != nil {
+		clean := inside(*want)
+		want = &clean
+	}
+	l.str(word, api, want, have)
+}
+
+// inside writes a path the way the panel keeps it.
+func inside(p string) string {
+	if p = strings.TrimSpace(p); p != "" {
+		p = path.Clean(p)
+	}
+	if p == "." {
+		return ""
+	}
+	return p
+}
+
+func each(list []string, do func(string) string) []string {
+	if list == nil {
+		return nil
+	}
+	out := make([]string, len(list))
+	for i, v := range list {
+		out[i] = do(v)
+	}
+	return out
+}
+
 func (l *settings) list(word, api string, want, have []string) {
 	if want == nil {
 		return
 	}
-	want, have = slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(have))
+	want, have = slices.Compact(slices.Sorted(slices.Values(want))), slices.Sorted(slices.Values(have))
 	l.add(setting{word: word, api: api, was: shownText(strings.Join(have, ", ")), is: shownText(strings.Join(want, ", ")), same: slices.Equal(want, have), body: map[string]any{api: want}})
 }
 
 func compare(want, have appfile.PanelApp) settings {
 	var l settings
 	yes := true
-	l.text("name", "name", want.Name, have.Name)
-	l.text("repo", "", want.Repo, have.Repo)
-	l.text("template", "", want.Template, have.Template)
-	l.text("image", "image", want.Image, have.Image)
+	l.str("name", "name", want.Name, have.Name)
+	l.str("repo", "", want.Repo, have.Repo)
+	l.str("template", "", want.Template, have.Template)
+	l.str("image", "image", want.Image, have.Image)
 	if want.Server != nil && *want.Server == "" {
 		want.Server = nil
 	}
-	l.text("server", "", want.Server, or(have.Server, core.OnPanel))
+	l.str("server", "", want.Server, or(have.Server, core.OnPanel))
 	see(&l, "container", "", want.Container, or(have.Container, yes), strconv.FormatBool, plain[bool])
-	l.text("branch", "branch", want.Branch, have.Branch)
-	l.text("tag", "tagPattern", want.TagPattern, have.TagPattern)
-	l.text("folder", "rootDir", want.Folder, have.Folder)
-	l.list("watch", "watch", want.Watch, have.Watch)
+	l.str("branch", "branch", want.Branch, have.Branch)
+	l.str("tag", "tagPattern", want.TagPattern, have.TagPattern)
+	l.path("folder", "rootDir", want.Folder, have.Folder)
+	l.list("watch", "watch", each(want.Watch, inside), have.Watch)
+	if want.Compose != nil {
+		c := *want.Compose
+		c.File = inside(c.File)
+		want.Compose = &c
+	}
 	see(&l, "compose", "compose", want.Compose, have.Compose, showCompose, func(c appfile.Compose) any {
 		return map[string]any{"file": c.File, "service": c.Service, "trusted": c.Trusted}
 	})
 	see(&l, "auto", "autoDeploy", want.Auto, have.Auto, strconv.FormatBool, plain[bool])
-	l.text("dockerfile", "dockerfile", want.Dockerfile, have.Dockerfile)
+	l.path("dockerfile", "dockerfile", want.Dockerfile, have.Dockerfile)
 	if n := len(l) - 1; want.Dockerfile != nil {
 		l[n].body["buildMethod"] = core.BuildDockerfile
 		if *want.Dockerfile == "" {
 			l[n].body["buildMethod"] = core.BuildAuto
 		}
 	}
-	l.text("build", "buildCmd", want.Build, have.Build)
-	l.text("before", "beforeCmd", want.Before, have.Before)
-	l.text("start", "runCmd", want.Start, have.Start)
+	l.str("build", "buildCmd", want.Build, have.Build)
+	l.str("before", "beforeCmd", want.Before, have.Before)
+	l.str("start", "runCmd", want.Start, have.Start)
 	see(&l, "port", "port", want.Port, have.Port, strconv.Itoa, plain[int])
 	see(&l, "web", "web", want.Web, have.Web, strconv.FormatBool, plain[bool])
-	l.text("health", "healthPath", want.Health, have.Health)
+	l.str("health", "healthPath", want.Health, have.Health)
 	see(&l, "memory", "memoryMb", want.Memory, have.Memory, strconv.Itoa, plain[int])
-	see(&l, "cpu", "cpuMilli", want.CPU, have.CPU, func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }, func(v float64) any { return int(v*1000 + 0.5) })
+	if want.CPU != nil {
+		cpu := math.Round(*want.CPU*1000) / 1000 // the panel counts in thousandths
+		want.CPU = &cpu
+	}
+	see(&l, "cpu", "cpuMilli", want.CPU, have.CPU, func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }, func(v float64) any { return int(math.Round(v * 1000)) })
 	see(&l, "copies", "copies", want.Copies, have.Copies, strconv.Itoa, plain[int])
 	see(&l, "noindex", "noIndex", want.NoIndex, have.NoIndex, strconv.FormatBool, plain[bool])
 	l.list("tags", "tags", want.Tags, have.Tags)
 	return l
+}
+
+// alwaysThere are the settings that every app has. The others are only worth a word when somebody set them.
+var alwaysThere = []string{"name", "repo", "template", "image", "branch", "auto", "port", "web", "memory", "cpu", "copies", "compose"}
+
+// unnamed finds what is set on the panel although the file does not name it.
+func unnamed(want, have appfile.PanelApp) (out []string) {
+	named := func(l settings, word string) bool {
+		return slices.ContainsFunc(l, func(f setting) bool { return f.word == word })
+	}
+	told := compare(want, have)
+	for _, f := range compare(have, appfile.PanelApp{}) {
+		if !slices.Contains(alwaysThere, f.word) && !named(told, f.word) {
+			out = append(out, f.word)
+		}
+	}
+	if have.Also != nil && want.Also == nil {
+		out = append(out, "also")
+	}
+	if have.Project != nil && want.Project == nil {
+		out = append(out, "project")
+	}
+	switch {
+	case have.Access == nil:
+	case want.Access == nil:
+		out = append(out, "access")
+	default:
+		told := compareAccess(*want.Access, *have.Access)
+		for _, f := range compareAccess(*have.Access, appfile.Access{}) {
+			if !named(told, f.word) {
+				out = append(out, f.word)
+			}
+		}
+		if have.Access.Password != nil && want.Access.Password == nil && len(want.Access.People) == 0 {
+			out = append(out, "access password")
+		}
+	}
+	return out
 }
 
 func or[T any](v *T, usual T) *T {
@@ -610,6 +738,12 @@ func showCompose(c appfile.Compose) string {
 
 func (p *planner) app(ctx context.Context, name string, want appfile.PanelApp) error {
 	x := p.section(name)
+	for _, d := range want.Domains {
+		if _, there := p.hosts[host(d.Host)]; there {
+			return problem("double_domain", "%s is there twice in the file. A name can only lead to one place. Nothing was changed.", "%s dosyada iki kez yazılmış. Bir ad yalnızca tek bir yere götürebilir. Hiçbir şey değiştirilmedi.", host(d.Host))
+		}
+		p.hosts[host(d.Host)] = name
+	}
 	i := slices.IndexFunc(p.w.apps, func(a appRow) bool { return a.Slug == name })
 	if i < 0 {
 		return p.newApp(ctx, x, name, want)
@@ -679,6 +813,9 @@ func (p *planner) machines(ctx context.Context, names []string) ([]string, error
 // differences plans everything an app needs to become what the file says.
 func (p *planner) differences(ctx context.Context, x *section, a *appRow, d details, want appfile.PanelApp) error {
 	have, path := p.w.describe(*a, d), appPath(a.appView)
+	if !p.created {
+		x.more = unnamed(want, have)
+	}
 	if err := p.vars(ctx, x, varsPlace{where: a.Slug, app: a, path: func() string { return path + "/env" }, have: d.vars}, want.Vars); err != nil {
 		return err
 	}
@@ -814,15 +951,23 @@ func (p *planner) volumes(x *section, a *appRow, have []core.Volume, want map[st
 	return nil
 }
 
-func (p *planner) access(x *section, a *appRow, have guardState, want appfile.Access) {
+func compareAccess(want, have appfile.Access) settings {
 	var l settings
-	l.list("access from", "from", networks(want.From), networks(have.From))
-	see(&l, "access both", "both", want.Both, &have.Both, strconv.FormatBool, plain[bool])
-	l.list("access blocked", "blocked", networks(want.Blocked), networks(have.Blocked))
-	l.list("access open", "open", want.Open, have.Open)
-	see(&l, "access limit", "perMinute", want.Limit, &have.PerMinute, strconv.Itoa, plain[int])
-	body := map[string]any{}
-	for _, f := range l {
+	l.list("access people", "people", each(want.People, account), have.People)
+	l.list("access from", "from", each(want.From, network), have.From)
+	see(&l, "access both", "both", want.Both, have.Both, strconv.FormatBool, plain[bool])
+	l.list("access blocked", "blocked", each(want.Blocked, network), have.Blocked)
+	l.list("access open", "open", each(want.Open, strings.TrimSpace), have.Open)
+	see(&l, "access limit", "perMinute", want.Limit, have.Limit, strconv.Itoa, plain[int])
+	return l
+}
+
+func (p *planner) access(x *section, a *appRow, have guardState, want appfile.Access) {
+	body, was := map[string]any{}, access(have)
+	if was == nil {
+		was = &appfile.Access{}
+	}
+	for _, f := range compareAccess(want, *was) {
 		if !f.same {
 			x.change(f.word, f.was, f.is)
 			maps.Copy(body, f.body)
@@ -849,25 +994,27 @@ func (p *planner) access(x *section, a *appRow, have guardState, want appfile.Ac
 	})
 }
 
-// networks writes addresses the way the panel keeps them. What is none is left for the panel to refuse.
-func networks(list []string) []string {
-	if list == nil {
-		return nil
-	}
-	out := make([]string, len(list))
-	for i, text := range list {
-		out[i] = strings.TrimSpace(text)
-		if n, err := netip.ParsePrefix(out[i]); err == nil {
-			if n = n.Masked(); n.IsSingleIP() {
-				out[i] = n.Addr().String()
-			} else {
-				out[i] = n.String()
-			}
-		} else if a, err := netip.ParseAddr(out[i]); err == nil {
-			out[i] = a.Unmap().WithZone("").String()
+// network writes an address the way the panel keeps it. What is none is left for the panel to refuse.
+func network(text string) string {
+	text = strings.TrimSpace(text)
+	if n, err := netip.ParsePrefix(text); err == nil {
+		if n = n.Masked(); n.IsSingleIP() {
+			return n.Addr().String()
 		}
+		return n.String()
 	}
-	return out
+	if a, err := netip.ParseAddr(text); err == nil {
+		return a.Unmap().WithZone("").String()
+	}
+	return text
+}
+
+// account does the same for a person or a group.
+func account(who string) string {
+	if who = strings.TrimSpace(who); strings.Contains(who, "@") {
+		return strings.ToLower(who)
+	}
+	return who
 }
 
 // pairs finds for every entry of the file the one of the panel with the same name, -1 for a new one. Names can be there
@@ -910,9 +1057,9 @@ func (p *planner) tasks(x *section, a *appRow, have []taskRow, want []appfile.Ta
 				continue
 			}
 			var l settings
-			l.text("schedule", "", &t.Schedule, &was.Schedule)
-			l.text("command", "", &t.Command, &was.Command)
-			l.text("service", "", &t.Service, &was.Service)
+			l.str("schedule", "", &t.Schedule, &was.Schedule)
+			l.str("command", "", &t.Command, &was.Command)
+			l.str("service", "", &t.Service, &was.Service)
 			see(&l, "timeout", "", &t.Timeout, &was.Timeout, strconv.Itoa, plain[int])
 			see(&l, "off", "", &t.Off, &was.Off, strconv.FormatBool, plain[bool])
 			l.tell(x, what)
@@ -940,30 +1087,59 @@ func (l settings) tell(x *section, what string) {
 	}
 }
 
+func host(h string) string { return strings.TrimSuffix(fold(h), ".") }
+
+func shownDomain(d appfile.Domain) string {
+	text := "domains " + d.Host
+	if !d.Secure() {
+		text += ", https false"
+	}
+	if d.Service != "" || d.Port != 0 {
+		text += ", service " + shownText(d.Service) + ", port " + strconv.Itoa(d.Port)
+	}
+	if d.Via != "" {
+		text += ", via " + d.Via
+	}
+	return text
+}
+
+// letGo takes a name away from its app: when that app has its turn, or before another one gets the name.
+func (p *planner) letGo(ctx context.Context, host string) error {
+	path := p.goes[host]
+	if path == "" {
+		return nil
+	}
+	delete(p.goes, host)
+	return p.send(ctx, nil, http.MethodDelete, path, nil)
+}
+
 func (p *planner) domains(x *section, a *appRow, want []appfile.Domain) error {
 	base := appPath(a.appView) + "/domains"
-	host := func(h string) string { return strings.TrimSuffix(fold(h), ".") }
 	found, left := pairs(want, a.Domains, func(w appfile.Domain, h core.Domain) bool { return host(w.Host) == host(h.Host) })
-	for _, i := range left { // first, so that a name can go from one app to another in one run
+	for _, i := range left {
 		if d := a.Domains[i]; p.extra(x, "domains "+d.Host) {
-			x.do(func(ctx context.Context) error {
-				return p.send(ctx, nil, http.MethodDelete, base+"/"+url.PathEscape(d.ID), nil)
-			})
+			p.goes[host(d.Host)] = base + "/" + url.PathEscape(d.ID)
+			x.do(func(ctx context.Context) error { return p.letGo(ctx, host(d.Host)) })
 		}
 	}
 	for i, d := range want {
 		if at := found[i]; at >= 0 {
-			if was := a.Domains[at]; was.HTTPS != d.Secure() || was.Service != d.Service || was.Port != d.Port {
+			if was := a.Domains[at]; was.HTTPS != d.Secure() || was.Service != d.Service || was.Port != d.Port || d.Via != "" && was.Via != d.Via {
 				return problem("domain_differs",
-					"%s: %s leads to the app in another way than the file says (https, service or port). That cannot be changed while it is in use: take it away with gocker domain %s --remove %s, then run this command again. Nothing was changed.",
-					"%s: %s uygulamaya dosyada yazandan farklı bir yolla götürüyor (https, service ya da port). Kullanımdayken değiştirilemez: gocker domain %s --remove %s ile kaldırın, sonra bu komutu yeniden çalıştırın. Hiçbir şey değiştirilmedi.",
+					"%s: %s leads to the app in another way than the file says (https, service, port or via). That cannot be changed while it is in use: take it away with gocker domain %s --remove %s, then run this command again. Nothing was changed.",
+					"%s: %s uygulamaya dosyada yazandan farklı bir yolla götürüyor (https, service, port ya da via). Kullanımdayken değiştirilemez: gocker domain %s --remove %s ile kaldırın, sonra bu komutu yeniden çalıştırın. Hiçbir şey değiştirilmedi.",
 					a.Slug, d.Host, a.Slug, d.Host)
 			}
 			continue
 		}
-		x.add('+', "domains "+d.Host)
+		x.add('+', shownDomain(d))
 		body := map[string]any{"host": d.Host, "https": d.Secure(), "service": d.Service, "port": d.Port, "via": d.Via}
-		x.do(func(ctx context.Context) error { return p.send(ctx, nil, http.MethodPost, base, body) })
+		x.do(func(ctx context.Context) error {
+			if err := p.letGo(ctx, host(d.Host)); err != nil {
+				return err
+			}
+			return p.send(ctx, nil, http.MethodPost, base, body)
+		})
 	}
 	return nil
 }
@@ -987,15 +1163,15 @@ func (p *planner) checks(ctx context.Context) error {
 				continue
 			}
 			var l settings
-			l.text("url", "", &c.URL, &was.URL)
-			l.text("method", "", &c.Method, &was.Method)
+			l.str("url", "", &c.URL, &was.URL)
+			l.str("method", "", &c.Method, &was.Method)
 			for _, n := range []struct {
 				word      string
 				want, was *int
 			}{{"every", &c.Every, &was.Every}, {"timeout", &c.Timeout, &was.Timeout}, {"expect", &c.Expect, &was.Expect}, {"fails", &c.Fails, &was.Fails}} {
 				see(&l, n.word, "", n.want, n.was, strconv.Itoa, plain[int])
 			}
-			l.text("keyword", "", &c.Keyword, &was.Keyword)
+			l.str("keyword", "", &c.Keyword, &was.Keyword)
 			see(&l, "off", "", &c.Off, &was.Off, strconv.FormatBool, plain[bool])
 			l.tell(x, c.Name)
 			method, path = http.MethodPut, "/checks/"+url.PathEscape(have[at].ID)
@@ -1017,7 +1193,7 @@ func (p *planner) checks(ctx context.Context) error {
 // it is there, and who may open it is settled before a domain leads to it.
 func (p *planner) newApp(ctx context.Context, x *section, name string, want appfile.PanelApp) error {
 	x.fresh = true
-	body := map[string]any{"name": name} // it gives the short name; what people read follows
+	body := map[string]any{"name": name, "slug": name} // what people read follows
 	switch {
 	case want.Repo != nil:
 		id, err := p.repo(ctx, name, *want.Repo)
@@ -1036,13 +1212,14 @@ func (p *planner) newApp(ctx context.Context, x *section, name string, want appf
 	}
 	if want.Container != nil && !*want.Container {
 		body["driver"] = core.DriverProcess
-	} else if want.Compose != nil {
+	} else if want.Compose != nil && want.Template == nil { // a ready-made one knows it by itself
 		body["driver"] = core.DriverCompose
 	}
 	for _, f := range compare(want, appfile.PanelApp{}) {
 		x.add('+', f.word+": "+f.is)
-		switch f.word {
-		case "name", "repo", "template", "server", "container", "copies", "noindex", "tags": // said already, or it follows
+		switch {
+		case f.word == "compose" && want.Template != nil: // the same
+		case slices.Contains([]string{"name", "repo", "template", "server", "container", "copies", "noindex", "tags"}, f.word): // said already, or it follows
 		default:
 			maps.Copy(body, f.body)
 		}
@@ -1087,15 +1264,20 @@ func (p *planner) newApp(ctx context.Context, x *section, name string, want appf
 		return err
 	}
 	var password *ask
-	if want.Access != nil && want.Access.Password != nil && *want.Access.Password {
-		x.add('+', "access password")
-		password = p.want(name, p.s.text("The password for visitors", "Ziyaretçilerin parolası"))
+	if want.Access != nil {
+		if want.Access.Password != nil && *want.Access.Password {
+			x.add('+', "access password")
+			password = p.want(name, p.s.text("The password for visitors", "Ziyaretçilerin parolası"))
+		}
+		for _, f := range compareAccess(*want.Access, appfile.Access{}) {
+			x.add('+', f.word+": "+f.is)
+		}
 	}
 	for _, t := range want.Tasks {
 		x.add('+', "tasks "+t.Name+": "+t.Schedule+"  "+shownText(t.Command))
 	}
 	for _, d := range want.Domains {
-		x.add('+', "domains "+d.Host)
+		x.add('+', shownDomain(d))
 	}
 	if want.Domains != nil || want.Access != nil {
 		body["address"] = false
@@ -1135,16 +1317,11 @@ func (p *planner) create(ctx context.Context, name string, want appfile.PanelApp
 	if a.ID == "" {
 		return errNotGocker
 	}
-	if a.Slug != name {
-		return problem("name_taken",
-			"The panel has an app called %s already that you may not see, so the new one is called %s. Delete the new one, or write %[2]s in the file.",
-			"Panelde göremediğiniz %s adında bir uygulama zaten var, bu yüzden yenisinin adı %s oldu. Yenisini silin ya da dosyaya %[2]s yazın.", name, word(a.Slug))
-	}
 	d, err := p.s.details(ctx, *a)
 	if err != nil {
 		return err
 	}
-	rest := &planner{s: p.s, w: p.w, file: p.file, created: true}
+	rest := &planner{s: p.s, w: p.w, file: p.file, created: true, goes: p.goes}
 	x := &section{}
 	if err := rest.differences(ctx, x, a, d, want); err != nil {
 		return err
@@ -1159,7 +1336,7 @@ func (p *planner) create(ctx context.Context, name string, want appfile.PanelApp
 			return err
 		}
 	}
-	p.late = append(p.late, rest.late...)
+	p.late, p.open = append(p.late, rest.late...), p.open || rest.open
 	if made.Deployment.ID != "" {
 		return p.s.follow(ctx, a.appView, made.Deployment, true)
 	}
