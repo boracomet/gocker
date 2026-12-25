@@ -99,6 +99,8 @@ async function one({ id, tab }, signal, refresh) {
     can('*') && tabs([['overview', t('Overview', 'Genel'), base], ['terminal', t('Terminal', 'Terminal'), base + '/terminal']], tab || 'overview', t('Parts of this server', 'Bu sunucunun bölümleri'))];
   if (tab === 'terminal' && can('*')) return [...top, h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('Commands run on the server, as {0}.', 'Komutlar sunucuda, {0} hesabıyla çalışır.', s.user)), screen('', signal, id))];
 
+  const inside = can('*') && (await get('/tunnel/servers', { signal }).catch(() => null)); // the page works without it
+  const place = inside?.on && inside.items.find((x) => x.id === id)?.address;
   const body = h('div', { class: 'stack-l' }), charts = h('div', { class: 'grid two' }), output = h('pre', { class: 'log', style: 'max-height:22rem;overflow:auto;white-space:pre-wrap' });
   const recheck = async () => { const r = await post(`/servers/${id}/check`); s = { ...s, ...r.item, apps: s.apps }; draw(); };
   const claim = async () => { if (!await confirm(t('Look after this server again?', 'Bu sunucuya yeniden bu panel mi baksın?'), t('This panel then looks after all its servers and the other panel leaves them alone. Do this only when the other one is no longer needed: this panel does not know what was changed there since the move.', 'O zaman tüm sunucularına bu panel bakar, diğer panel dokunmaz. Bunu yalnızca diğerine artık gerek yoksa yapın: bu panel, taşımadan sonra orada nelerin değiştiğini bilmez.'), t('Yes, this one', 'Evet, bu panel'), { danger: true })) return; const r = await post(`/servers/${id}/claim`); s = { ...s, ...r.item, apps: s.apps }; draw(); };
@@ -126,6 +128,7 @@ async function one({ id, tab }, signal, refresh) {
       card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, look(s), h('div', { class: 'row' }, btn(t('Check now', 'Şimdi kontrol et'), recheck, { kind: 's', icon: 'restart' }), btn(t('Change', 'Değiştir'), () => change(s, refresh), { kind: 's' }))),
         h('div', { class: 'grid two' }, h('dl', { class: 'kv' },
           h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, `${s.user}@${s.host}` + (s.port === 22 ? '' : ':' + s.port)),
+          place && [h('dt', null, t('In the tunnel', 'Tünelde')), h('dd', null, h('a', { href: '#/access/servers' }, place))],
           s.os && [h('dt', null, t('System', 'Sistem')), h('dd', null, [s.os, s.arch, s.cores && t('{0} cores', '{0} çekirdek', s.cores)].filter(Boolean).join(' · '))],
           s.version && [h('dt', null, t('Containers', 'Konteynerler')), h('dd', null, `${s.engine} ${s.version}`)],
           s.uptime > 0 && [h('dt', null, t('On for', 'Açık kalma süresi')), h('dd', null, duration(s.uptime * 1000))],

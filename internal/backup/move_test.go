@@ -134,6 +134,7 @@ func movingPanel(t *testing.T) (*world, *atomic.Int32, string) {
 	for id, key := range map[string]string{"srv_far": "ssh-ed25519 AAAAfar", "srv_near": farKey} {
 		w.exec(`INSERT INTO servers (id, name, host, port, username, host_key, created_at) VALUES (?, ?, '203.0.113.7', 22, 'root', ?, 1)`, id, id, key)
 	}
+	w.openDoors()
 	must(t, w.st.SetSetting(t.Context(), core.SettingBuilds, core.BuildsOn{On: "srv_near"}))
 	must(t, w.st.SetSetting(t.Context(), core.SettingWall, map[string]any{"on": true, "rest": "closed", "rules": []string{}}))
 	again := w.movable()
@@ -334,6 +335,9 @@ func TestMove(t *testing.T) {
 	engine = readFile(t, to.dir, engineName)
 	if adopted != 0 || servers != 1 || near != "" || farArtifact == "" || oldArtifact != "" || turn != 1 || engine != `{"panel":"pnl_old","pulled":[]}` {
 		t.Errorf("adopted %d, servers %d, near %q, far %q, old %q, turn %d, engine %s", adopted, servers, near, farArtifact, oldArtifact, turn, engine)
+	}
+	if got, want := to.doorsNow(), "db@1:25432> ssh@1:20022> ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1> place 2>srv_far"; got != want {
+		t.Errorf("doors:\n%s, want\n%s", got, want)
 	}
 	var builds core.BuildsOn // the new computer made the versions as a server, and goes on doing so
 	if _, err := to.st.Setting(t.Context(), core.SettingBuilds, &builds); err != nil || builds.On != core.BuildsOnPanel {

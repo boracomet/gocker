@@ -46,7 +46,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/sftp` | the files of a server through its SSH connection. What the server answers is not trusted: a name with `/` in it is refused |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
-| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
+| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard; doors through which devices in the tunnel reach the servers |
 | `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage; opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
@@ -127,6 +127,18 @@ The panel stays one program on one machine. A server needs SSH and Docker, nothi
 Every panel writes a number (its turn) to its servers. When a panel moves to another computer the new one takes the next number, and an old panel that sees a higher one than its own does not touch that server any more.
 
 A version is made where its app runs, unless a machine was chosen for that under Servers (`internal/deploy/builder.go`). Then that machine builds the image, the panel passes it on to the machine of the app, and the first one forgets it. When the two have different processors the app's own machine builds after all; when the chosen one does not answer, the deployment fails and says so, because building on a small server without being asked could take down what runs there.
+
+## Doors to other machines
+
+Devices in the tunnel can reach the servers too, without a tunnel on the servers and without an open port. The last /27 of the tunnel's network belongs to the machines: every server gets the next free address of it (`tunnel_places`), and this machine normally the first. A door (`tunnel_doors`) is a port at such an address, usually the real port plus 20000, so that browsers never refuse it and nothing else on the machine has it by accident.
+
+- **Gocker itself listens** at these addresses, and only while a person has switched it on and the tunnel is up. Nothing is forwarded by the system, so there is no `ip_forward` and no rule for NAT. A connection to a server goes through its SSH connection, one to an app to where the app runs now.
+- **All 30 addresses stand in the settings of WireGuard from the start**, also in those of the devices. A server or a door that comes later therefore changes neither the tunnel nor a device. A tunnel from before needs one restart, and a device from before one changed line; the panel says so.
+- **Who gets in:** WireGuard proves the address of a device, and Gocker looks up whether this device has the right. Everybody else is cut off before anything is dialled. Taking the right away, removing the device or closing the door ends open connections.
+- **The panel does not answer there.** Browsers send a cookie to every port of an address, so the panel refuses these addresses as its name and never listens at them, also not with a wide list of networks.
+- Address and port are fixed. They stay when the panel moves to another computer and when a standby takes over; there they lead to the same machines as before.
+
+The /27 before the last one is kept free for tunnels that servers may get of their own.
 
 ## Moving the panel
 

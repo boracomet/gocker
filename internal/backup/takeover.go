@@ -94,6 +94,10 @@ func takeOver(do func(string, ...any) error, each func(string, func(id, text str
 		`UPDATE apps SET server_id=? WHERE server_id='' AND driver<>'` + core.DriverProcess + `'`,
 		`UPDATE deployments SET server_id=? WHERE server_id='' AND app_id IN (SELECT id FROM apps WHERE driver<>'` + core.DriverProcess + `')`,
 		`UPDATE left_behind SET server_id=? WHERE server_id=''`,
+		// The addresses in the tunnel stay, and lead to the same machines as before.
+		`DELETE FROM tunnel_places WHERE server_id=?`,
+		`UPDATE tunnel_places SET server_id=? WHERE server_id=''`,
+		`UPDATE tunnel_doors SET server_id=? WHERE server_id='' AND kind<>'app'`,
 	} {
 		if err := do(q, old); err != nil {
 			return err

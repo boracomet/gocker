@@ -159,7 +159,7 @@ func TestDevice(t *testing.T) {
 	private, psk := field(t, a.Config, "PrivateKey"), field(t, a.Config, "PresharedKey")
 	decodeKey(t, private)
 	decodeKey(t, psk)
-	want := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.77.0.2/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = [2001:4860::8]:51820\nAllowedIPs = 10.77.0.1/32\nPersistentKeepalive = 25\n", private, v.PublicKey, psk)
+	want := fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.77.0.2/32\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = [2001:4860::8]:51820\nAllowedIPs = 10.77.0.1/32, 10.77.0.224/27\nPersistentKeepalive = 25\n", private, v.PublicKey, psk)
 	if a.Config != want {
 		t.Errorf("device config:\n%s", a.Config)
 	}
@@ -180,9 +180,18 @@ func TestDevice(t *testing.T) {
 	}
 	p.ok("GET", "/tunnel/server-config?os=linux", nil, &c)
 	serverKey := field(t, c.Config, `PrivateKey`)
-	want = fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.77.0.1/24\nListenPort = 51820\n\n# ayse-phone\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = 10.77.0.2/32\n", serverKey, publicOf(t, private), psk)
+	addresses := "10.77.0.1/24"
+	for n := 225; n < 255; n++ {
+		addresses += fmt.Sprintf(", 10.77.0.%d/32", n)
+	}
+	want = fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nListenPort = 51820\n\n# ayse-phone\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = 10.77.0.2/32\n", serverKey, addresses, publicOf(t, private), psk)
 	if _, rest, _ := strings.Cut(c.Config, "\n"); rest != want || publicOf(t, serverKey) != v.PublicKey || c.Path != "/etc/wireguard/gocker.conf" {
 		t.Errorf("server config at %s:\n%s", c.Path, c.Config)
+	}
+	for line := range strings.Lines(c.Config) {
+		if len(line) > 1000 { // a terminal takes no longer one when somebody pastes it
+			t.Errorf("a line of %d characters", len(line))
+		}
 	}
 
 	// The device's key is stored nowhere; the others only sealed. Nothing else ever shows them.
@@ -259,7 +268,7 @@ func TestAddressesAreUnique(t *testing.T) {
 	if len(got) != 5 || full != 3 {
 		t.Fatalf("%d devices, %d refused; a /29 has room for 5", len(got), full)
 	}
-	// A freed address is used again.
+	// There is no other one left, so a freed address is used again.
 	p.ok("DELETE", "/tunnel/peers/"+got["192.168.77.4"], nil, nil)
 	var a peerAnswer
 	p.ok("POST", "/tunnel/peers", obj{"name": "new", "os": "linux"}, &a)

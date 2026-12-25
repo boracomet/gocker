@@ -19,6 +19,10 @@ Open the app and choose **Move to another machine**. It goes there with its data
 
 Visitors can go straight to that server, or keep coming through the panel's machine.
 
+## Reach your servers from your phone and laptop
+
+SSH, a database or an admin page on a server can be opened from your own devices without a port to the internet. Your devices go through the tunnel of the panel, and one tunnel is enough for all servers. How it works stands under [Private access](private-access.md).
+
 ## Several copies of an app
 
 Under **How many copies run** an app gets more copies, and with **Run on several machines** they spread over your servers. The copies share the visitors, and when one stops, the others answer.

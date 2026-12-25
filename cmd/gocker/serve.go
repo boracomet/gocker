@@ -194,7 +194,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if cfg.HTTPSPort != "" && cfg.HTTPSPort != "443" {
 		httpsPort = ":" + cfg.HTTPSPort
 	}
-	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), SecureURL: func(host string) string {
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: func(host string) string {
 		if front == nil || !front.Secure(host) {
 			return ""
 		}
@@ -287,9 +287,15 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	})
 	git.SetDeployer(apps)
 	machines.Changed, machines.Where = apps.Reroute, apps.Where
+	tun.Machines, tun.Where, tun.HereSSH = machines, apps.Where, func(ctx context.Context) int {
+		if ports, _ := security.SSHPorts(ctx); len(ports) > 0 {
+			return ports[0]
+		}
+		return 0
+	}
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
-	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
+	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass})
 	usage.Export(apps.Export, visits.Export, sites.Export)
@@ -386,7 +392,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, tun.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

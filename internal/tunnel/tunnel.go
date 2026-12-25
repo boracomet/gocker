@@ -83,6 +83,7 @@ type tunnelAnswer struct {
 	Status tunnelStatus `json:"status"`
 	Peers  []peer       `json:"peers"`
 	Steps  []Step       `json:"steps"`
+	Doors  bool         `json:"servers"` // devices may reach the servers, too
 }
 
 func (s *Service) getTunnel(c *gin.Context) { s.answerTunnel(c) }
@@ -100,7 +101,7 @@ func (s *Service) answerTunnel(c *gin.Context, first ...Step) {
 		httpx.Fail(c, err)
 		return
 	}
-	a := tunnelAnswer{Enabled: enabled, tunnelSettings: t, Peers: peers}
+	a := tunnelAnswer{Enabled: enabled, tunnelSettings: t, Peers: peers, Doors: s.inside.Load().On}
 	if !enabled {
 		a.Endpoint, a.Port, a.Network = s.suggestEndpoint(ctx), s.freePort(), s.suggestNetwork(peers) // for the form
 		a.Status = s.status(tunnelSettings{}, false)
@@ -121,7 +122,7 @@ func (s *Service) compare(ctx context.Context, t tunnelSettings, peers []peer) (
 	if !s.up(t.server()) {
 		return false
 	}
-	outdated = s.oldPort(t)
+	outdated = s.oldPort(t) || s.lacksDoors()
 	seen, ok := s.live(ctx, t.PublicKey)
 	if !ok {
 		return outdated
@@ -342,7 +343,7 @@ func (s *Service) serverConfig(c *gin.Context) {
 		if s.oldPort(t) {
 			steps = append(steps, s.firewallStep(target, t))
 		}
-		steps = append(steps, refreshStep(target))
+		steps = append(steps, s.refreshSteps(target, t)...)
 	} else {
 		steps = s.serverSteps(target, t, settingsHere(target))
 	}
