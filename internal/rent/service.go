@@ -252,7 +252,7 @@ func (s *Service) openKey(a account) (k key, err error) {
 }
 
 func (s *Service) accounts(ctx context.Context) ([]account, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, servers, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, id`)
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, servers, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
