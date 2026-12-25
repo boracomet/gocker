@@ -186,13 +186,16 @@ func TestTrial(t *testing.T) {
 	if err != nil || !until.Equal(c.t.Add(trialTime)) || !k.stands || saved().On {
 		t.Fatalf("%v %v, stands %v, saved %+v", until, err, k.stands, saved())
 	}
+	if s.KeepsKeys() {
+		t.Error("the security check trusts rules that may be gone in a minute")
+	}
 	s.takeBack(until)
 	if k.stands || s.wall.set.On {
 		t.Fatal("the rules stay without an answer")
 	}
 
 	until, _ = s.SetWall(ctx, server)
-	if err := s.KeepWall(ctx); err != nil || !saved().On || !k.stands {
+	if err := s.KeepWall(ctx); err != nil || !saved().On || !k.stands || !s.KeepsKeys() {
 		t.Fatalf("%v %+v", err, saved())
 	}
 	if s.takeBack(until); !k.stands { // the clock that was already running

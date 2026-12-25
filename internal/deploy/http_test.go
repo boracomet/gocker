@@ -437,6 +437,37 @@ func TestAppLogsOfACopy(t *testing.T) {
 	}
 }
 
+// Open logs end when the app moves to a place that the person does not see.
+func TestLogsOfAnAppThatMovesAway(t *testing.T) {
+	w := newWeb(t)
+	app := w.addApp(nil, nil, nil)
+	w.must(w.st.CreateProject(bg, core.Project{ID: "prj", Name: "Shop", Environments: []core.Environment{{ID: "env", ProjectID: "prj", Name: "Live"}, {ID: "env2", ProjectID: "prj", Name: "Test"}}}))
+	w.must(w.st.SetAppEnvironment(bg, app.ID, "env"))
+	open := make(chan *gin.Context, 1)
+	r := gin.New()
+	r.GET("/apps/:id/logs", func(c *gin.Context) {
+		httpx.SetUser(c, &core.Principal{UserID: "u", Grants: grants(core.GrantEnvironment, "env", core.LevelView)})
+		open <- c
+		w.appLogs(c)
+	})
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+	ctx, leave := context.WithCancel(bg)
+	defer leave()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/apps/"+app.ID+"/logs", nil)
+	res, err := http.DefaultClient.Do(req)
+	w.must(err)
+	defer res.Body.Close()
+	c := <-open
+	if res.StatusCode != 200 || !httpx.Still(c) {
+		t.Fatalf("nothing changed, and it ends: %d", res.StatusCode)
+	}
+	w.must(w.st.SetAppEnvironment(bg, app.ID, "env2"))
+	if httpx.Still(c) {
+		t.Error("it goes on")
+	}
+}
+
 func TestAppLogsHideSecrets(t *testing.T) {
 	w := newWeb(t)
 	app := w.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2hunter2", Secret: true}}, nil)

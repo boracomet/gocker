@@ -80,7 +80,7 @@ type ticket struct {
 	until         time.Time
 }
 
-// Busy reports whether somebody works in a terminal.
+// mayOpen tells why p may not open a terminal in a, nil when they may.
 func mayOpen(p *core.Principal, a core.App) error {
 	switch l := p.LevelOn(a); {
 	case l < core.LevelView:
@@ -93,15 +93,7 @@ func mayOpen(p *core.Principal, a core.App) error {
 	return nil
 }
 
-// stillMay looks at the app again: it may have moved to a project that this person does not see.
-func (s *Service) stillMay(ctx context.Context, p *core.Principal, id string) bool {
-	a, err := s.o.Store.App(ctx, id)
-	if err != nil {
-		return !errors.Is(err, core.ErrNotFound)
-	}
-	return mayOpen(p, a) == nil
-}
-
+// Busy reports whether somebody works in a terminal.
 func (s *Service) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -330,6 +322,9 @@ func (s *Service) serve(c *gin.Context) {
 		return
 	}
 	defer s.leave(t.user)
+	if t.app != nil {
+		httpx.StillOn(c, s.o.Store.App, t.app.ID, func(a core.App) bool { return mayOpen(p, a) == nil })
+	}
 
 	var last atomic.Int64 // when something was typed or shown
 	touch := func() { last.Store(time.Now().UnixNano()) }
@@ -372,7 +367,7 @@ func (s *Service) serve(c *gin.Context) {
 			case <-tick.C:
 			}
 			switch {
-			case !httpx.Still(c) || t.app != nil && !s.stillMay(ctx, p, t.app.ID):
+			case !httpx.Still(c):
 				cancel(errRights)
 			case time.Since(time.Unix(0, last.Load())) > s.idle:
 				cancel(errIdle)

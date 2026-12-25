@@ -43,6 +43,12 @@ func (s *Service) live(c *gin.Context, produce func(ctx context.Context, send fu
 	<-done
 }
 
+// whileSeen ends a stream about an app that the person no longer sees.
+func (s *Service) whileSeen(c *gin.Context, appID string) {
+	p := httpx.User(c)
+	httpx.StillOn(c, s.st.App, appID, func(a core.App) bool { return p.LevelOn(a) >= core.LevelView })
+}
+
 func isOver(status string) bool {
 	switch status {
 	case core.DeployQueued, core.DeployBuilding, core.DeployStarting:
@@ -54,10 +60,11 @@ func isOver(status string) bool {
 // streamDeployment sends the lines so far, then every new one. Messages from the bus only wake it up:
 // the lines come from the file, so none is lost or sent twice even when the browser is slow.
 func (s *Service) streamDeployment(c *gin.Context) {
-	d, _, ok := s.deployment(c, core.LevelView)
+	d, app, ok := s.deployment(c, core.LevelView)
 	if !ok {
 		return
 	}
+	s.whileSeen(c, app.ID)
 	s.live(c, func(ctx context.Context, send func(events.Message) bool) {
 		news, stop := s.o.Bus.Subscribe(events.DeployTopic(d.ID))
 		defer stop()
@@ -120,6 +127,7 @@ func (s *Service) appLogs(c *gin.Context) {
 	if !ok {
 		return
 	}
+	s.whileSeen(c, app.ID)
 	tail, ok := number(c, "tail", 300, 1, 5000)
 	if !ok {
 		return

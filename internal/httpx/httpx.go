@@ -252,6 +252,21 @@ func Still(c *gin.Context) bool {
 	return !ok || f.(func() bool)()
 }
 
+// StillOn makes Still look at an app again too: it may have moved to a place that this person does not see.
+func StillOn(c *gin.Context, app func(context.Context, string) (core.App, error), id string, may func(core.App) bool) {
+	before, _ := c.Get(stillKey)
+	c.Set(stillKey, func() bool {
+		if f, ok := before.(func() bool); ok && !f() {
+			return false
+		}
+		a, err := app(c.Request.Context(), id)
+		if err != nil {
+			return !errors.Is(err, core.ErrNotFound) // a database that is away for a moment takes nothing from anybody
+		}
+		return may(a)
+	})
+}
+
 var errRightsChanged = &core.Error{Status: 403, Code: "rights_changed", Message: core.T("What you may do has just changed. Reload the page.", "Yapabilecekleriniz az önce değişti. Sayfayı yenileyin.")}
 
 // User returns the signed-in person. Only valid on routes of the api group.

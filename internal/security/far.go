@@ -39,7 +39,8 @@ func farChecks() []check {
 }
 
 // gather says everything those checks want to know, in one go. Lines of files and programs begin with a tab, so that
-// nothing in them can be taken for one of ours. Like all of this it only reads and never uses sudo.
+// nothing in them can be taken for one of ours. Like all of this it only reads and never uses sudo. What sshd includes is
+// read line by line, because "for" would put the names of the files in the place of the pattern.
 const gather = `export LC_ALL=C LANG=C; PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
 say() { printf '%s\n' "$*"; }
 body() { head -c 262144 | sed 's/^/	/'; echo; }
@@ -54,7 +55,7 @@ for f in /etc/os-release /etc/ufw/ufw.conf /etc/dnf/automatic.conf; do file $f; 
 files '/etc/apt/apt.conf.d/*'
 for c in /etc/ssh/sshd_config /usr/etc/ssh/sshd_config; do
   file $c
-  [ -r $c ] && for p in $(tr -d '"' <$c | sed -n 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]=]*//p'); do
+  [ -r $c ] && tr -d '"' <$c | sed -n 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]=]*//p' | tr -s ' \t' '\n\n' | while read -r p; do
     case $p in /*) ;; *) p=/etc/ssh/$p ;; esac
     files "$p"
   done

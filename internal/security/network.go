@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -60,7 +61,8 @@ func describe(l listener) string {
 	if risky[l.port] != "" {
 		parts = append(parts, risky[l.port])
 	}
-	if name := []rune(l.process); len(name) > 0 {
+	// A program names itself, and people read this in a terminal too.
+	if name := slices.DeleteFunc([]rune(l.process), unicode.IsControl); len(name) > 0 {
 		parts = append(parts, string(name[:min(len(name), 30)]))
 	}
 	if len(parts) == 0 {

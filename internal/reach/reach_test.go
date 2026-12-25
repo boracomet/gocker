@@ -285,3 +285,36 @@ func TestWhoMayConnect(t *testing.T) {
 		t.Error("no limit")
 	}
 }
+
+// A connection must not outlive the way to its app: here the app moves to a place that this person does not see.
+func TestAppThatMovesAway(t *testing.T) {
+	w := setup(t)
+	w.s.pulse = 5 * time.Millisecond
+	for _, err := range []error{
+		w.st.CreateProject(t.Context(), core.Project{ID: "prj", Name: "Shop", Environments: []core.Environment{{ID: "env", ProjectID: "prj", Name: "Live"}, {ID: "env2", ProjectID: "prj", Name: "Test"}}}),
+		w.st.SetAppEnvironment(t.Context(), "db", "env"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.who.Store(&core.Principal{UserID: "u", Grants: []core.Grant{{Kind: core.GrantEnvironment, TargetID: "env", Level: core.LevelManage}}})
+	c := w.dial()
+	hear(t, c, "hello")
+	_, _ = io.WriteString(c, "still here")
+	hear(t, c, "still here")
+	if err := w.st.SetAppEnvironment(t.Context(), "db", "env2"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Time{})
+	over := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, c)
+		close(over)
+	}()
+	select {
+	case <-over:
+	case <-time.After(20 * time.Second):
+		t.Error("it goes on")
+	}
+}

@@ -24,7 +24,7 @@ var capOptions = []capOption{
 	{core.CapAlerts, core.T("Manage alerts", "Uyarıları yönetme"),
 		core.T("Decide when the panel warns and where the messages go. The messages name every app, also those this role cannot see. Checks of addresses can also ask machines inside your network whether they answer.", "Panelin ne zaman uyaracağını ve iletilerin nereye gideceğini belirler. İletilerde, bu rolün göremediği uygulamalar dahil tüm uygulamaların adı geçer. Adres denetimleri, ağınızın içindeki makinelere yanıt verip vermediklerini de sorabilir."), false},
 	{core.CapSecurity, core.T("See the security check", "Güvenlik denetimini görme"),
-		core.T("See what is safe on this server and what should be fixed.", "Bu sunucuda nelerin güvenli olduğunu ve nelerin düzeltilmesi gerektiğini görür."), false},
+		core.T("See what is safe on this machine and on your other servers, and what should be fixed.", "Bu makinede ve diğer sunucularınızda nelerin güvenli olduğunu, nelerin düzeltilmesi gerektiğini görür."), false},
 	{core.CapMail, core.T("Manage e-mail", "E-postayı yönetme"),
 		core.T("Send a test message, see which messages were sent and check the mail records of a domain. Only owners and administrators can choose the mail server.", "Deneme iletisi gönderir, hangi iletilerin gönderildiğini görür ve bir alan adının e-posta kayıtlarını denetler. E-posta sunucusunu yalnızca sahipler ve yöneticiler seçebilir."), false},
 	{core.CapBackups, core.T("Manage backups", "Yedekleri yönetme"),

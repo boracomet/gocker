@@ -214,7 +214,7 @@ func (s *Service) applyAgain(ctx context.Context) {
 func (s *Service) KeepsKeys() bool {
 	s.wall.mu.Lock()
 	defer s.wall.mu.Unlock()
-	return s.wall.set.On && s.wall.set.Keys && s.wall.problem == nil
+	return s.wall.set.On && s.wall.set.Keys && s.wall.problem == nil && s.wall.until.IsZero() // new rules may still be taken back
 }
 
 // put replaces the table. The lock of the wall is held.

@@ -88,6 +88,10 @@ func TestAnotherServer(t *testing.T) {
 		"\tInst openssl [3.0] (3.1 Ubuntu)\n\tInst curl [8] (9 Ubuntu)\n", "", `"1"`, `"0"`).Replace(said)
 	check(good, map[string]string{"network.ssh-password": "ok", "network.ssh-root": "ok", "network.ports": "ok", "network.cloud-keys": "ok", "machine.updates": "ok", "machine.autoupdates": "warn"})
 
+	if got := describe(listener{"*", 9000, "a\x1b[2Jb"}); got != "9000 (a[2Jb)" {
+		t.Errorf("a program writes into the terminal of the reader: %q", got)
+	}
+
 	// What could not be read, or was not asked for, is not known.
 	check(strings.Replace(said, "glob /etc/ssh/sshd_config.d/*.conf", "glob /etc/ssh/sshd_config.d/*.conf\nlocked /etc/ssh/sshd_config.d/50-cloud.conf", 1), map[string]string{"network.ssh-password": "unknown"})
 	check(strings.Replace(said, "glob /etc/ssh/sshd_config.d/*.conf\n", "", 1), map[string]string{"network.ssh-password": "unknown"})
@@ -115,31 +119,39 @@ func programs(t *testing.T, all map[string]string) string {
 func TestGather(t *testing.T) {
 	quiet := map[string]string{"dnf": "", "zypper": "", "apk": "", "pacman": "", "wget": "", "docker": "", "id": "echo 0", "uname": "echo Linux",
 		"apt-get": `[ "$*" = "-s -o Debug::NoLocking=true --with-new-pkgs upgrade" ] && echo "Inst openssl"; printf 'end'`,
-		"ss":      `echo 'LISTEN 0 1 *:6379 *:* users:(("redis-server",pid=1,fd=3))'`, "curl": "exit 0",
+		"ss":      `echo 'LISTEN 0 1 *:6379 *:* users:(("redis-server",pid=1,fd=3))'; echo 'LISTEN 0 1 *:22 *:*'`, "curl": "exit 0",
 		"systemctl": `[ "$2" = gocker-keys ] && echo active || { echo inactive; exit 3; }`, "nft": "", "iptables": "echo '-P INPUT ACCEPT'"}
 	shell := "sh"
 	if p, err := exec.LookPath("dash"); err == nil { // what sh is on Debian and Ubuntu, and stricter than others
 		shell = p
 	}
+	ssh := t.TempDir()
+	for name, text := range map[string]string{"sshd_config": "Include " + ssh + "/sshd_config.d/*.conf\nPasswordAuthentication yes\n",
+		"sshd_config.d/50-cloud.conf": "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"} {
+		_ = os.MkdirAll(filepath.Join(ssh, "sshd_config.d"), 0o755)
+		if err := os.WriteFile(filepath.Join(ssh, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c := exec.Command(shell, "-s")
 	c.Env = []string{programs(t, quiet), "HOME=" + t.TempDir()}
-	c.Stdin = strings.NewReader("main() {\n" + gather + "\n}\nmain </dev/null\n") // as internal/servers gives it
+	c.Stdin = strings.NewReader("main() {\n" + strings.ReplaceAll(gather, "/etc/ssh", ssh) + "\n}\nmain </dev/null\n") // as internal/servers gives it
 	out, err := c.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, ended := farEnv(string(out), testNow)
+	e, ended := farEnv(strings.ReplaceAll(string(out), ssh, "/etc/ssh"), testNow)
 	if !ended || e.goos != "linux" || !e.admin {
 		t.Fatalf("%s", out)
 	}
 	list, err := e.listeners(t.Context())
-	if err != nil || len(list) != 1 || list[0] != (listener{"*", 6379, "redis-server"}) {
+	if err != nil || len(list) != 2 || list[0] != (listener{"*", 6379, "redis-server"}) {
 		t.Errorf("%v %v", list, err)
 	}
 	if up, code, err := e.run(t.Context(), "apt-get", "-s", "-o", "Debug::NoLocking=true", "--with-new-pkgs", "upgrade"); up != "Inst openssl\nend\n" || code != 0 || err != nil {
 		t.Errorf("%q %d %v", up, code, err)
 	}
-	if got := found(runChecks(t.Context(), e, farChecks())); got["network.cloud-keys"] != "ok" || got["network.ports"] != "bad" {
+	if got := found(runChecks(t.Context(), e, farChecks())); got["network.cloud-keys"] != "ok" || got["network.ports"] != "bad" || got["network.ssh-password"] != "ok" {
 		t.Errorf("%v", got)
 	}
 }

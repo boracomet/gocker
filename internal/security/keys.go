@@ -41,7 +41,7 @@ func cloudKeys(ctx context.Context, e *env) *Check {
 	why := core.T("At many cloud companies a machine can ask an address inside itself for its keys and its start script. An app with a hole, or the code of a preview, could do that too.",
 		"Birçok bulut şirketinde makine, anahtarlarını ve başlangıç betiğini kendi içindeki bir adresten sorabilir. Açığı olan bir uygulama ya da bir önizlemenin kodu da bunu yapabilir.")
 	if e.keysKept() || active(ctx, e, keysUnit) {
-		return okay(core.T("Apps cannot ask for the keys of this machine", "Uygulamalar bu makinenin anahtarlarını soramıyor"), why)
+		return okay(core.T("Containers cannot ask for the keys of this machine", "Konteynerler bu makinenin anahtarlarını soramıyor"), why)
 	}
 	var cmds []Command
 	if e.has("systemctl") {

@@ -11,7 +11,9 @@ Open **Security check**. Gocker looks for open ports, password sign-in over SSH,
 
 Gocker never changes your machine by itself.
 
-**Your other servers** have a part of their own below. There Gocker looks at what it can read over SSH: open ports, sign-in with passwords, waiting and automatic updates, and the keys of the cloud company. It does not look at the firewall, the disk and the clock there. A server that is away, or that does not run Linux, is named as not checked and does not count in the number at the top. Gocker asks the servers when somebody opens the page, at most once an hour. **Check again** asks right away.
+![The security check: one finding is open and shows the two commands that fix it](security.webp)
+
+**Your other servers** have a part of their own below. There Gocker looks at what it can read over SSH: open ports, sign-in with passwords, waiting and automatic updates, and the keys of the cloud company. It does not look at the firewall, the disk and the clock there. A server that is away, or that does not run Linux, is named as not checked and does not count in the number at the top. Gocker asks the servers when somebody opens this page or the start page, at most once an hour. **Check again** asks right away.
 
 ### The keys of a cloud machine
 
@@ -21,7 +23,7 @@ At many cloud companies a machine can ask an address inside itself, 169.254.169.
 - on servers that Gocker opens for you at a company, when it prepares them.
 - on all others, the security check shows the command.
 
-![The security check: one finding is open and shows the two commands that fix it](security.webp)
+This holds for apps in containers of their own. An app that runs without Docker, or in the network of the machine, is part of the machine and can still ask.
 
 ## Firewall
 
