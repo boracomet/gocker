@@ -525,7 +525,7 @@ func (r *rollout) start(ctx context.Context) (core.Instance, error) {
 	}
 	if err == nil {
 		r.say(core.T("Waiting until it answers", "Yanıt vermesi bekleniyor"))
-		inst, err = r.s.waitHealthy(ctx, r.drv, r.app, r.s.hostOf(ctx, r.app), inst)
+		inst, err = r.s.waitLonger(ctx, r.drv, r.app, r.s.hostOf(ctx, r.app), inst, r.say)
 		if err != nil && ctx.Err() == nil {
 			r.lastWords(ctx, inst.ID)
 		}

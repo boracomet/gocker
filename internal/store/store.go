@@ -251,7 +251,9 @@ CREATE TABLE rent_orders ( -- servers opened there. A row is written before the 
 ALTER TABLE deployments ADD COLUMN again INTEGER NOT NULL DEFAULT 0; -- it was tried once more by itself
 CREATE TABLE names_due ( -- names whose DNS record still has to follow: to where the app is now, or away when nobody uses the name
   host TEXT PRIMARY KEY
-) STRICT;`
+) STRICT;
+ALTER TABLE left_behind ADD COLUMN driver TEXT NOT NULL DEFAULT 'docker'; -- what ran the app there, once the app itself is deleted
+ALTER TABLE left_behind ADD COLUMN drop_data INTEGER NOT NULL DEFAULT 0; -- the app was deleted with its data`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

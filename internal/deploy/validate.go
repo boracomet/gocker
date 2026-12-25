@@ -226,14 +226,21 @@ func (s *Service) checkLimits(a core.App) error {
 			"Sınırlar yalnızca konteynerde çalışan uygulamalarda geçerlidir. Bellek ve işlemci için 0 yazın ya da bu uygulamayı Docker ile çalıştırın."))
 	}
 	total, cores := int(s.memTotal>>20), runtime.NumCPU()
-	if a.ServerID != "" { // its engine lowers what is too much
-		total, cores = 0, 1024
+	if a.ServerID != "" {
+		total, cores = 0, 1024 // when it does not answer: its engine lowers what is too much
+		ctx, cancel := context.WithTimeout(s.base, 5*time.Second)
+		defer cancel()
+		if m, ok := s.o.Drivers.Get(a.Place()).(mover); ok {
+			if is, err := m.Machine(ctx); err == nil && is.Memory > 0 && is.Cores > 0 {
+				total, cores = int(is.Memory>>20), is.Cores
+			}
+		}
 	}
 	if a.MemoryMB != 0 && (a.MemoryMB < minMemoryMB || (total > 0 && a.MemoryMB > total)) {
 		if total > 0 {
 			return core.Bad("memoryMb", "bad_memory", core.Tf(
-				"The memory limit must be between %d MB and the %d MB this machine has, or 0 for no limit.",
-				"Bellek sınırı %d MB ile bu makinedeki %d MB arasında olmalı; sınır istemiyorsanız 0 yazın.", minMemoryMB, total))
+				"The memory limit must be between %d MB and the %d MB its machine has, or 0 for no limit.",
+				"Bellek sınırı %d MB ile çalıştığı makinedeki %d MB arasında olmalı; sınır istemiyorsanız 0 yazın.", minMemoryMB, total))
 		}
 		return core.Bad("memoryMb", "bad_memory", core.Tf("The memory limit must be at least %d MB, or 0 for no limit.",
 			"Bellek sınırı en az %d MB olmalı; sınır istemiyorsanız 0 yazın.", minMemoryMB))

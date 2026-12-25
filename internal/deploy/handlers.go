@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"log/slog"
 	"net/netip"
 	"strings"
 
@@ -110,13 +111,30 @@ func (s *Service) deleteApp(c *gin.Context) {
 			return
 		}
 	}
-	if err := s.Delete(ctx, app, data); err != nil {
+	gone := c.Query("gone") == "1"
+	later, err := s.deleteFrom(ctx, app, data, gone)
+	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
+	if gone { // its previews are on the same server
+		apps, err := s.st.Apps(ctx)
+		for _, a := range apps {
+			if a.Preview.Of == app.ID && err == nil {
+				_, err = s.deleteFrom(ctx, a, true, true)
+			}
+		}
+		if err != nil {
+			slog.Warn("previews of a deleted app not deleted yet", "app", app.ID, "err", err)
+		}
+	}
 	s.o.Audit.Record(ctx, p, "app.delete", "app", app.ID, map[string]any{"name": app.Name, "data": data})
 	s.LookAtChanges() // its previews go too, and a place may be free
-	httpx.OK(c, nil)
+	names := []core.Text{}
+	for _, server := range later {
+		names = append(names, s.whereText(server))
+	}
+	httpx.OK(c, gin.H{"later": names})
 }
 
 func (s *Service) deployApp(c *gin.Context) {

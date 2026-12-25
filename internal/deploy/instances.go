@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -355,12 +356,31 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 		if eerr != nil {
 			return inst, eerr
 		}
+		if err := s.fetch(ctx, drv, app, cur.Artifact); err != nil {
+			return inst, err
+		}
 		if inst, err = s.launch(ctx, drv, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}); err != nil {
 			return inst, err
 		}
 		s.setUnlaid(ctx, app.ID, false)
 	}
 	return inst, nil
+}
+
+// fetch downloads the image of an app again when somebody cleaned it away. That may take far longer than a start.
+func (s *Service) fetch(ctx context.Context, drv core.Driver, app core.App, image string) error {
+	m, ok := drv.(mover)
+	if !ok || app.HasCode() || app.Driver != core.DriverDocker {
+		return nil
+	}
+	if has, err := m.HasImage(ctx, image); err != nil || has {
+		return nil // starting it says what is wrong
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.tm.build)
+	defer cancel()
+	defer context.AfterFunc(s.base, cancel)()
+	_, err := drv.Pull(ctx, image, io.Discard)
+	return err
 }
 
 // The containers of a compose app are changed in place and do not say which version they are from. When Gocker ends in
@@ -460,11 +480,18 @@ func (s *Service) retire(drv core.Driver, id string) {
 // Delete removes an app: a deployment on its way is canceled, then instances, stored versions and routes go.
 // Stored data goes only with withData.
 func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error {
+	_, err := s.deleteFrom(ctx, app, withData, false)
+	return err
+}
+
+// deleteFrom does that. gone: when the server of the app does not answer, the app is forgotten all the same. later are
+// the servers on which something of it goes as soon as they answer again.
+func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone bool) (later []string, err error) {
 	l := s.lane(app.ID)
 	s.mu.Lock()
 	if l.deleted {
 		s.mu.Unlock()
-		return core.ErrNotFound
+		return nil, core.ErrNotFound
 	}
 	l.deleted = true // from here on no new deployment gets in
 	waiting, running := l.waiting, l.running
@@ -491,30 +518,44 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		select {
 		case <-running.done:
 		case <-wait.Done():
-			return errBusy.With(wait.Err())
+			return nil, errBusy.With(wait.Err())
 		}
 	}
 	if err := s.acquire(wait, l); err != nil {
-		return errBusy.With(err)
+		return nil, errBusy.With(err)
 	}
 	defer s.release(l)
-	if err := s.removeAll(ctx, app, withData); err != nil {
-		return err
+	err = s.removeAll(ctx, app, withData)
+	if err != nil && gone && app.ServerID != "" {
+		if !s.answers(ctx, app.Place()) {
+			err = nil
+			if app.Compose.Project == "" { // else it goes on without us
+				later = append(later, app.ServerID)
+			}
+		}
 	}
-	var left []string
+	if err != nil {
+		return nil, err
+	}
+	if withData {
+		later = append(later, s.dropLeft(ctx, app.ID)...)
+	}
 	if app.Driver == core.DriverDocker {
-		left = s.removeAway(ctx, app)
+		later = append(later, s.removeAway(ctx, app)...)
 	}
 	logs, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=?`, app.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names, err := s.st.Domains(ctx, app.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	slices.Sort(later)
+	later = slices.Compact(later)
+	s.noteGone(ctx, app, later, withData) // first: nobody could tell any more afterwards
 	if err := s.st.DeleteApp(ctx, app.ID); err != nil {
-		return err
+		return nil, err
 	}
 	done = true
 	s.endShare(app.ID)
@@ -522,7 +563,6 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		s.removeLog(id)
 	}
 	s.forgetApp(ctx, app.ID)
-	s.noteGone(ctx, app.ID, left)
 	s.mu.Lock()
 	delete(s.lanes, app.ID)
 	delete(s.looks, app.ID)
@@ -533,7 +573,16 @@ func (s *Service) Delete(ctx context.Context, app core.App, withData bool) error
 		s.o.Code.TidyUploads(ctx)
 	}
 	s.tell(app, stateDeleted, nil) // open lists drop it
-	return nil
+	return later, nil
+}
+
+// answers tells whether a machine can be asked what runs there.
+func (s *Service) answers(ctx context.Context, place string) bool {
+	drv, err := s.driver(ctx, place)
+	if err == nil {
+		_, err = s.list(ctx, drv)
+	}
+	return err == nil
 }
 
 // removeAll takes away what the driver holds for an app.
@@ -602,9 +651,6 @@ func (s *Service) removeAll(ctx context.Context, app core.App, withData bool) er
 	}
 	for _, a := range artifacts {
 		s.dropArtifact(ctx, drv, app.ID, app.ServerID, a)
-	}
-	if withData {
-		s.dropLeft(ctx, app.ID)
 	}
 	return nil
 }

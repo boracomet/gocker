@@ -173,6 +173,7 @@ func (s *Service) fitPreviews(ctx context.Context, app core.App, r core.PreviewR
 			there = still || err != nil
 		} else if there {
 			s.refreshPreview(ctx, app, a, c)
+			s.firstVersion(ctx, a)
 		}
 		if there && kept >= r.Most { // fewer are wanted now
 			l.waiting++
@@ -229,6 +230,18 @@ func (s *Service) openPreview(ctx context.Context, from core.App, by string, c c
 	}
 	s.o.Audit.Record(ctx, nil, "app.create", "app", made.ID, map[string]any{"name": made.Name, "from": from.Name, "request": c.Number})
 	return nil
+}
+
+// firstVersion starts a preview that Gocker made and could not start any more before it ended.
+func (s *Service) firstVersion(ctx context.Context, a core.App) {
+	var any bool
+	err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE app_id=?)`, a.ID).Scan(&any)
+	if err == nil && !any {
+		_, err = s.Deploy(ctx, core.DeployRequest{AppID: a.ID, Trigger: core.TriggerCreate})
+	}
+	if err != nil {
+		slog.Warn("first version of a preview not started", "app", a.ID, "err", err)
+	}
 }
 
 // refreshPreview keeps what the panel says about a request up to date.

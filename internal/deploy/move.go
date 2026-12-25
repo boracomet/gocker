@@ -271,7 +271,7 @@ func (r *rollout) carry(ctx context.Context) error {
 	r.wrote = true
 	for i, n := range names {
 		r.say(core.Tf("Copying the data, part %d of %d.", "Veriler kopyalanıyor, bölüm %d / %d.", i+1, len(names)))
-		size, err := copyVolume(ctx, r.from, r.drv, r.app.ID, n)
+		size, err := copyVolume(ctx, r.from, r.drv, r.app.ID, r.app.ID, n)
 		if errors.Is(err, core.ErrNotFound) {
 			continue // never used
 		}
@@ -295,8 +295,8 @@ func sizeText(n int64) string {
 }
 
 // copyVolume copies one storage and reads the copy back to compare every file. It returns the size of the files.
-func copyVolume(ctx context.Context, src, dst core.Driver, appID, name string) (int64, error) {
-	in, err := src.ReadVolume(ctx, appID, name)
+func copyVolume(ctx context.Context, src, dst core.Driver, from, to, name string) (int64, error) {
+	in, err := src.ReadVolume(ctx, from, name)
 	if err != nil {
 		return 0, err
 	}
@@ -313,7 +313,7 @@ func copyVolume(ctx context.Context, src, dst core.Driver, appID, name string) (
 		_, _ = io.Copy(io.Discard, pr)
 		sent <- result{sum, size, err}
 	}()
-	err = dst.WriteVolume(ctx, appID, name, io.TeeReader(in, pw))
+	err = dst.WriteVolume(ctx, to, name, io.TeeReader(in, pw))
 	if err == nil { // what follows the last file, so that the reader above sees the end too
 		_, err = io.Copy(pw, in)
 	}
@@ -322,7 +322,7 @@ func copyVolume(ctx context.Context, src, dst core.Driver, appID, name string) (
 	if err = errors.Join(err, was.err); err != nil {
 		return 0, err
 	}
-	back, err := dst.ReadVolume(ctx, appID, name)
+	back, err := dst.ReadVolume(ctx, to, name)
 	if err != nil {
 		return 0, err
 	}
@@ -489,15 +489,15 @@ func (s *Service) dropData(ctx context.Context, drv core.Driver, appID, server s
 	return forgetLeft(ctx, s.st.DB, appID, server)
 }
 
-// dropLeft deletes what an app left on other machines. One that cannot be reached keeps it.
-func (s *Service) dropLeft(ctx context.Context, appID string) {
+// dropLeft deletes what an app left on other machines, and returns those where that did not work.
+func (s *Service) dropLeft(ctx context.Context, appID string) (failed []string) {
 	items, err := s.leftBehind(ctx, appID)
 	if err != nil {
 		slog.Warn("data on other machines not looked up", "app", appID, "err", err)
 	}
 	app, err := s.st.App(ctx, appID)
 	if err != nil {
-		return
+		return nil
 	}
 	for _, l := range items {
 		drv, err := s.driver(ctx, core.Place(app.Driver, l.ServerID))
@@ -505,9 +505,11 @@ func (s *Service) dropLeft(ctx context.Context, appID string) {
 			err = s.dropData(ctx, drv, appID, l.ServerID)
 		}
 		if err != nil {
-			slog.Warn("data of a deleted app stays on another machine", "app", appID, "server", s.serverName(l.ServerID), "err", err)
+			slog.Warn("data of a deleted app stays until its machine answers", "app", appID, "server", s.serverName(l.ServerID), "err", err)
+			failed = append(failed, l.ServerID)
 		}
 	}
+	return failed
 }
 
 // left is data of an app on a machine where it does not run any more.

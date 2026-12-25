@@ -679,6 +679,38 @@ func (c *Compose) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	return c.removeParts(ctx, e, id, projectName(app), all)
+}
+
+// EndGone removes what is left of an app that is no longer in the panel, and its storage with data.
+func (c *Compose) EndGone(ctx context.Context, appID string, data bool) error {
+	if !idPattern.MatchString(appID) {
+		return core.ErrNotFound
+	}
+	e, panel, err := c.connect(ctx)
+	if err != nil {
+		return err
+	}
+	all, err := c.parts(ctx, e, panel, appID)
+	if err != nil {
+		return err
+	}
+	if len(all) > 0 {
+		if err := c.removeParts(ctx, e, appID, all[0].Config.Labels[labelProject], all); err != nil {
+			return err
+		}
+	}
+	if !data {
+		return nil
+	}
+	names, err := c.d.StoredVolumes(ctx, appID)
+	for _, n := range names {
+		err = errors.Join(err, c.d.RemoveVolume(ctx, appID, n))
+	}
+	return err
+}
+
+func (c *Compose) removeParts(ctx context.Context, e *engine, appID, project string, all []composePart) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*stopTimeout)
 	defer cancel()
 	for _, x := range all {
@@ -691,15 +723,15 @@ func (c *Compose) Remove(ctx context.Context, id string) error {
 		Id     string
 		Labels labels
 	}
-	if err := e.call(ctx, http.MethodGet, "/networks", withLabels(labels{labelProject: projectName(app)}), nil, &nets); err != nil {
+	if err := e.call(ctx, http.MethodGet, "/networks", withLabels(labels{labelProject: project}), nil, &nets); err != nil {
 		return c.d.engineError(err)
 	}
 	for _, n := range nets {
-		if n.Labels[labelProject] != projectName(app) {
+		if project == "" || n.Labels[labelProject] != project {
 			continue
 		}
 		if err := e.call(ctx, http.MethodDelete, "/networks/"+n.Id, nil, nil, nil); err != nil && !hasStatus(err, http.StatusNotFound) {
-			slog.Warn("compose: a network was not removed", "app", app.ID, "err", err)
+			slog.Warn("compose: a network was not removed", "app", appID, "err", err)
 		}
 	}
 	return nil

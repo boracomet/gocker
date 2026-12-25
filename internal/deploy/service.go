@@ -52,6 +52,7 @@ type Options struct {
 // timing holds every waiting time in one place, so tests can shorten them.
 type timing struct {
 	health     time.Duration // a new version must answer within this time
+	slow       time.Duration // the same while it runs and nothing answers yet
 	healthTick time.Duration
 	settle     time.Duration // an app without a port is fine when it survives this long
 	drain      time.Duration // the old version finishes its requests
@@ -133,11 +134,11 @@ func New(o Options) *Service {
 	s := &Service{
 		o: o, st: o.Store, now: time.Now,
 		tm: timing{
-			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
+			health: 90 * time.Second, slow: 10 * time.Minute, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
 			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour, again: time.Minute,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
-			logLook: 10 * time.Second, sortOut: 45 * time.Second,
+			logLook: 10 * time.Second, sortOut: 90 * time.Second,
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),
@@ -289,6 +290,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps/:id/move", httpx.Need(core.CapAppsCreate), s.moveApp)
 	api.GET("/apps/:id/left", s.getLeft)
 	api.DELETE("/apps/:id/left", s.o.Confirm, s.deleteLeft)
+	api.GET("/kept", httpx.Need(core.CapAll), s.listKept)
+	api.DELETE("/kept/:id", httpx.Need(core.CapAll), s.o.Confirm, s.deleteKept)
+	api.POST("/kept/:id/use", httpx.Need(core.CapAll), s.o.Confirm, s.useKept)
 	api.GET("/apps/:id/deployments", s.appDeployments)
 	api.GET("/apps/:id/logs", s.appLogs)
 	api.GET("/apps/:id/domains", s.listDomains)

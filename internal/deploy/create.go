@@ -113,6 +113,9 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return d, core.Bad("driver", "bad_driver", core.T("Choose how the app runs: in a container or directly on the machine.", "Uygulamanın nasıl çalışacağını seçin: konteynerde ya da doğrudan makinede."))
 	}
 	if a.Driver == core.DriverCompose {
+		if a.MemoryMB != 0 || a.CPUMilli != 0 {
+			return d, errComposeLimits
+		}
 		a.Compose = core.Compose{File: b.Compose.File, Service: b.Compose.Service, Trusted: b.Compose.Trusted}
 		if len(d.vols) > 0 || (!a.HasCode() && a.Source != core.SourceCompose) {
 			return d, core.Bad("source", "bad_source", core.T("A compose project comes from a repository, a folder or its own file.", "Bir compose projesi bir depodan, bir klasörden ya da kendi dosyasından gelir."))

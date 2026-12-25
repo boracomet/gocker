@@ -117,6 +117,9 @@ func (s *Service) reconcile(ctx context.Context) {
 			if a.Driver == core.DriverDocker && other.ok && server != a.ServerID && name == core.Place(core.DriverDocker, server) {
 				away[server] = seenOn{other.drv, other.found[a.ID]}
 			}
+			if a.Driver == core.DriverCompose && a.Compose.Project == "" && other.ok && home.ok && server != a.ServerID && name == core.Place(a.Driver, server) && len(other.found[a.ID]) > 0 {
+				s.spawn(func() { s.endStray(a, gens[a.ID], home.drv, other.drv, server) })
+			}
 		}
 		if !home.ok && len(a.Others()) == 0 {
 			continue // not reachable: we know nothing, so we change nothing
@@ -128,11 +131,9 @@ func (s *Service) reconcile(ctx context.Context) {
 			repairs = append(repairs, r)
 		}
 	}
-	for server, list := range gone {
-		if from := answers[core.Place(core.DriverDocker, server)]; from != nil && from.ok {
-			for _, id := range list {
-				s.endGone(ctx, from.drv, id, server, from.found[id])
-			}
+	for _, g := range gone {
+		if from := answers[g.place()]; from != nil && from.ok {
+			s.endGone(ctx, from.drv, g, from.found[g.id])
 		}
 	}
 	s.routeMu.Lock()
@@ -221,7 +222,7 @@ func (s *Service) setDown(name string, why core.Text) {
 
 // toAsk lists the places to look at: where apps run, and now and then every other machine too. An app can have been
 // taken off a machine while that was away.
-func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bool {
+func (s *Service) toAsk(apps []core.App, gone []goneApp) map[string]bool {
 	ask := map[string]bool{}
 	for _, a := range apps {
 		ask[a.Place()] = true
@@ -229,9 +230,10 @@ func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bo
 			ask[core.Place(a.Driver, server)] = true
 		}
 	}
-	for server := range gone {
-		ask[core.Place(core.DriverDocker, server)] = true
+	for _, g := range gone {
+		ask[g.place()] = true
 	}
+	composed := slices.ContainsFunc(apps, func(a core.App) bool { return a.Driver == core.DriverCompose })
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, l := range s.lanes {
@@ -241,7 +243,8 @@ func (s *Service) toAsk(apps []core.App, gone map[string][]string) map[string]bo
 	}
 	now := s.now()
 	for place := range s.o.Drivers.All() {
-		if server := core.ServerOf(place); place == core.Place(core.DriverDocker, server) && now.Sub(s.roamed).Abs() >= roamTime {
+		server := core.ServerOf(place)
+		if (place == core.Place(core.DriverDocker, server) || composed && place == core.Place(core.DriverCompose, server)) && now.Sub(s.roamed).Abs() >= roamTime {
 			ask[place] = true
 		}
 	}

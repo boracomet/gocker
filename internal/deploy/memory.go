@@ -99,7 +99,4 @@ func (s *Service) forgetApp(ctx context.Context, appID string) {
 	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key IN (?,?,?)`, keyPastVolumes+appID, keyLiveSecrets+appID, keyUnlaid+appID); err != nil {
 		slog.Warn("notes about a deleted app not removed", "app", appID, "err", err)
 	}
-	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM left_behind WHERE app_id=?`, appID); err != nil {
-		slog.Warn("notes about a deleted app not removed", "app", appID, "err", err)
-	}
 }
