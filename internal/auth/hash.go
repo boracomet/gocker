@@ -68,7 +68,11 @@ func (h *hasher) hash(ctx context.Context, password string) (string, error) {
 }
 
 // verify compares a password with a stored hash. stale means the hash was made with other costs than today's.
+// Somebody who came through the sign-in provider may have no password; then none is right.
 func (h *hasher) verify(ctx context.Context, password, phc string) (ok, stale bool, err error) {
+	if phc == "" {
+		return false, false, h.waste(ctx, password)
+	}
 	p, salt, key, err := parsePHC(phc)
 	if err != nil {
 		return false, false, err

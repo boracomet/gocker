@@ -20,9 +20,8 @@ import (
 	"github.com/boracomet/gocker/internal/store"
 )
 
-// Signing in with an account somewhere else (OpenID Connect). The provider takes the place of the password and of
-// nothing more: a second step stays, only people with an account here get in, and the password is still asked for
-// before a sensitive change.
+// Signing in with an account somewhere else (OpenID Connect). The provider takes the place of the password: a second step
+// stays. Only people with an account here get in, unless the owner lets the provider bring new ones, see company.go.
 
 const (
 	providerKey    = "auth.provider"
@@ -36,6 +35,7 @@ const (
 	// What a trip is for. The page reads it from the start of the state, because it cannot read the cookie.
 	forEntry = "in"
 	forLink  = "link"
+	forSure  = "sure" // to go on with a sensitive step, for somebody without a password
 
 	byProvider = "provider"
 )
@@ -45,8 +45,8 @@ var (
 	errProviderOwn  = &core.Error{Status: 403, Code: "only_owner", Message: core.T("Only an owner can change the sign-in provider: it decides who gets in.", "Giriş sağlayıcısını yalnızca bir sahip değiştirebilir: kimin girebileceğine o karar verir.")}
 	errTrip         = core.Bad("", "trip_expired", core.T("This sign-in took too long or was started in another window. Please start again.", "Bu giriş çok uzun sürdü ya da başka bir pencerede başlatıldı. Lütfen yeniden başlayın."))
 	errStranger     = &core.Error{Status: 403, Code: "no_account", Message: core.T("There is no account here for this person. Ask an administrator of this panel for an invitation.", "Bu kişinin burada bir hesabı yok. Bu panelin bir yöneticisinden davet isteyin.")}
-	errUnverified   = &core.Error{Status: 403, Code: "email_not_verified", Message: core.T("The provider does not confirm that this e-mail address is yours. Sign in with your password once and connect it under “My account”.", "Sağlayıcı bu e-posta adresinin size ait olduğunu doğrulamıyor. Bir kez parolanızla girip “Hesabım” bölümünden bağlayın.")}
-	errOtherAccount = core.Conflict("other_identity", core.T("Your account here is connected with another account at the provider. Sign in with your password and disconnect that one first.", "Buradaki hesabınız sağlayıcıdaki başka bir hesaba bağlı. Parolanızla girip önce onu ayırın."))
+	errUnverified   = &core.Error{Status: 403, Code: "email_not_verified", Message: core.T("The provider does not confirm that this e-mail address is yours. Sign in with your password once and connect it under “My account”. If you have no password here, ask an owner of this panel.", "Sağlayıcı bu e-posta adresinin size ait olduğunu doğrulamıyor. Bir kez parolanızla girip “Hesabım” bölümünden bağlayın. Burada parolanız yoksa bu panelin bir sahibine başvurun.")}
+	errOtherAccount = core.Conflict("other_identity", core.T("Your account here is connected with another account at the provider. Sign in with your password and disconnect that one first. If you have no password here, an administrator can delete the old account.", "Buradaki hesabınız sağlayıcıdaki başka bir hesaba bağlı. Parolanızla girip önce onu ayırın. Burada parolanız yoksa bir yönetici eski hesabı silebilir."))
 	errTakenAccount = core.Conflict("identity_taken", core.T("This account at the provider already belongs to somebody else here.", "Sağlayıcıdaki bu hesap burada başka birine bağlı."))
 	errRefused      = core.Bad("", "provider_refused", core.T("The provider did not let you in, or you stopped there.", "Sağlayıcı girişe izin vermedi ya da orada vazgeçtiniz."))
 
@@ -59,6 +59,12 @@ type providerSettings struct {
 	ClientID  string `json:"clientId"`
 	SecretEnc string `json:"secretEnc"`
 	Name      string `json:"name"` // on the button; the host when empty
+
+	Domains []string    `json:"domains,omitempty"` // people with a proven address there get an account by themselves
+	Role    string      `json:"role,omitempty"`    // of such an account, see first
+	Groups  []groupRole `json:"groups,omitempty"`  // the first one somebody belongs to decides their role, at every sign-in
+	Trusted bool        `json:"trusted,omitempty"` // its addresses are right, also when it does not say so
+	Only    bool        `json:"only,omitempty"`    // only owners may still use their password
 }
 
 func (p providerSettings) title() string {
@@ -102,7 +108,14 @@ func (s *Service) getProvider(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"on": err == nil, "issuer": p.Issuer, "clientId": p.ClientID, "hasSecret": p.SecretEnc != "", "name": p.Name, "callback": callback(c.Request)})
+	scim, serr := s.scim(c.Request.Context())
+	if serr != nil {
+		httpx.Fail(c, serr)
+		return
+	}
+	httpx.OK(c, gin.H{"on": err == nil, "issuer": p.Issuer, "clientId": p.ClientID, "hasSecret": p.SecretEnc != "", "name": p.Name, "callback": callback(c.Request),
+		"domains": append([]string{}, p.Domains...), "role": p.first(), "groups": append([]groupRole{}, p.Groups...), "trusted": p.Trusted, "only": p.Only,
+		"scim": scim.Hash != "", "scimUrl": strings.TrimSuffix(callback(c.Request), "/auth/oidc/callback") + "/scim/v2"})
 }
 
 func (s *Service) putProvider(c *gin.Context) {
@@ -111,6 +124,7 @@ func (s *Service) putProvider(c *gin.Context) {
 		ClientID     string  `json:"clientId"`
 		ClientSecret *string `json:"clientSecret"` // missing: keep the stored one
 		Name         string  `json:"name"`
+		peopleRules
 	}
 	if !httpx.Bind(c, &in) {
 		return
@@ -130,6 +144,10 @@ func (s *Service) putProvider(c *gin.Context) {
 	}
 	if len([]rune(in.Name)) > 40 {
 		httpx.Fail(c, core.Bad("name", "bad_name", core.T("Use at most 40 characters.", "En fazla 40 karakter kullanın.")))
+		return
+	}
+	if err := s.cleanRules(c.Request.Context(), &in.peopleRules); err != nil {
+		httpx.Fail(c, err)
 		return
 	}
 	found, err := s.oidc.find(c.Request.Context(), in.Issuer, true)
@@ -155,11 +173,20 @@ func (s *Service) putProvider(c *gin.Context) {
 	case in.ClientSecret == nil && old.Issuer == next.Issuer: // never send a secret to another provider than it was made for
 		next.SecretEnc = old.SecretEnc
 	}
+	if old.Issuer == next.Issuer {
+		next.Domains, next.Role, next.Groups, next.Trusted, next.Only = old.Domains, old.Role, old.Groups, old.Trusted, old.Only
+	}
+	in.apply(&next)
+	if err := next.fits(); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	if err := s.storeProvider(ctx, httpx.User(c), old, &next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.store.Record(ctx, httpx.User(c), "settings.provider", "settings", "provider", map[string]any{"name": next.title(), "issuer": next.Issuer})
+	s.store.Record(ctx, httpx.User(c), "settings.provider", "settings", "provider", map[string]any{"name": next.title(), "issuer": next.Issuer,
+		"domains": next.Domains, "role": next.first(), "groups": next.Groups, "trusted": next.Trusted, "only": next.Only})
 	httpx.OK(c, nil)
 }
 
@@ -199,9 +226,19 @@ func (s *Service) storeProvider(ctx context.Context, by *core.Principal, old pro
 				return err
 			}
 		}
+		if next == nil || next.Issuer != old.Issuer { // the directory goes with its provider
+			if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, scimKey); err != nil {
+				return err
+			}
+		}
 		if next == nil {
 			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, providerKey)
 			return err
+		}
+		if next.Only && !old.Only { // whoever is in with a password that no longer counts
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE ends_at = 0 AND user_id IN (SELECT id FROM users WHERE role_id <> ?)`, core.RoleOwner); err != nil {
+				return err
+			}
 		}
 		value, err := json.Marshal(next)
 		if err != nil {
@@ -232,7 +269,7 @@ func (s *Service) getOIDC(c *gin.Context) {
 	if err == nil {
 		name = p.title()
 	}
-	httpx.OK(c, gin.H{"name": name})
+	httpx.OK(c, gin.H{"name": name, "only": p.Only})
 }
 
 // journey is what the browser carries in a sealed cookie while somebody is at the provider. So nothing has to be kept
@@ -243,34 +280,84 @@ type journey struct {
 	UserID  string `json:"userId"` // who wants to connect; empty when signing in
 	Issuer  string `json:"issuer"`
 	Expires int64  `json:"expires"`
+	Note    string `json:"note"` // for whom the trip is, see SendOff
 }
 
-func (s *Service) depart(c *gin.Context, purpose, userID string) {
-	ctx := c.Request.Context()
+// answer is what the provider gave the browser to bring back.
+type answer struct {
+	Code  string `json:"code"`
+	State string `json:"state"`
+	Iss   string `json:"iss"`
+	Error string `json:"error"`
+}
+
+// plan begins a trip. It returns where the browser goes and what it has to keep meanwhile.
+func (s *Service) plan(ctx context.Context, purpose string, j journey) (to string, kept string, state string, err error) {
 	p, err := s.provider(ctx)
 	if err != nil {
-		httpx.Fail(c, err)
-		return
+		return "", "", "", err
 	}
 	e, err := s.oidc.find(ctx, p.Issuer, false)
 	if err != nil {
 		slog.Warn("sign-in provider", "err", err)
-		httpx.Fail(c, providerProblem("", err))
-		return
+		return "", "", "", providerProblem("", err)
 	}
-	j := journey{UserID: userID, Issuer: p.Issuer, Expires: s.now().Add(tripLife).UnixMilli(),
-		trip: trip{State: purpose + "." + core.NewSecret(secretBytes), Nonce: core.NewSecret(secretBytes), Verifier: core.NewSecret(secretBytes), Redirect: callback(c.Request)}}
-	to, err := e.address(oidcClient{id: p.ClientID}, j.trip)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
+	j.Issuer, j.Expires = p.Issuer, s.now().Add(tripLife).UnixMilli()
+	j.State, j.Nonce, j.Verifier = purpose+"."+core.NewSecret(secretBytes), core.NewSecret(secretBytes), core.NewSecret(secretBytes)
+	j.groups, j.again = j.groups || len(p.Groups) > 0, purpose == forSure
+	if to, err = e.address(oidcClient{id: p.ClientID}, j.trip); err != nil {
+		return "", "", "", err
 	}
 	text, err := json.Marshal(j)
+	return to, s.store.Box.Seal(tripScope, string(text)), j.State, err
+}
+
+// settle checks the answer of the provider and returns who came back.
+func (s *Service) settle(ctx context.Context, purpose, userID, kept string, in answer) (p providerSettings, who identity, j journey, err error) {
+	text, err := s.store.Box.Open(tripScope, kept)
+	if err != nil || json.Unmarshal([]byte(text), &j) != nil {
+		return p, who, j, errTrip
+	}
+	if p, err = s.provider(ctx); err != nil {
+		return p, who, j, err
+	}
+	left := j.Expires - s.now().UnixMilli()
+	if in.State == "" || subtle.ConstantTimeCompare([]byte(in.State), []byte(j.State)) != 1 || !strings.HasPrefix(j.State, purpose+".") || j.UserID != userID ||
+		j.Issuer != p.Issuer || left <= 0 || left > tripLife.Milliseconds() {
+		return p, who, j, errTrip
+	}
+	if in.Iss != "" && in.Iss != p.Issuer { // the answer of another provider
+		return p, who, j, errTrip
+	}
+	if in.Error != "" || in.Code == "" {
+		slog.Info("sign-in provider refused", "error", shorten(in.Error))
+		return p, who, j, errRefused
+	}
+	client, err := s.providerClientOf(p)
+	if err != nil {
+		return p, who, j, err
+	}
+	e, err := s.oidc.find(ctx, p.Issuer, false)
+	if err == nil {
+		who, err = s.oidc.redeem(ctx, e, client, j.trip, in.Code)
+	}
+	if err != nil {
+		slog.Warn("sign-in provider", "err", err)
+		return p, who, j, providerProblem("", err)
+	}
+	if p.Trusted && who.unsaid && who.email != "" {
+		who.verified, who.believed = true, true
+	}
+	return p, who, j, nil
+}
+
+func (s *Service) depart(c *gin.Context, purpose, userID string) {
+	to, kept, _, err := s.plan(c.Request.Context(), purpose, journey{UserID: userID, trip: trip{Redirect: callback(c.Request)}})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	putCookie(c, tripCookie, s.store.Box.Seal(tripScope, string(text)), tripLife)
+	putCookie(c, tripCookie, kept, tripLife)
 	httpx.OK(c, gin.H{"url": to})
 }
 
@@ -295,58 +382,22 @@ func (s *Service) getOIDCCallback(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, "/#/oidc?"+out.Encode())
 }
 
-// arrive checks the answer of the provider and returns who came back. It answers the request itself when nobody did.
+// arrive reads the answer of the provider from a request and returns who came back. It answers the request itself when
+// nobody did.
 func (s *Service) arrive(c *gin.Context, purpose, userID string) (p providerSettings, who identity, ok bool) {
-	var in struct {
-		Code  string `json:"code"`
-		State string `json:"state"`
-		Iss   string `json:"iss"`
-		Error string `json:"error"`
-	}
+	var in answer
 	if !httpx.Bind(c, &in) {
 		return p, who, false
 	}
-	fail := func(err error) (providerSettings, identity, bool) {
-		httpx.Fail(c, err)
-		return p, who, false
-	}
-	ctx := c.Request.Context()
-	var j journey
 	cookie, err := c.Request.Cookie(cookieName(c.Request, tripCookie))
 	if err != nil {
-		return fail(errTrip)
+		httpx.Fail(c, errTrip)
+		return p, who, false
 	}
 	putCookie(c, tripCookie, "", -time.Second) // one try for each trip
-	text, err := s.store.Box.Open(tripScope, cookie.Value)
-	if err != nil || json.Unmarshal([]byte(text), &j) != nil {
-		return fail(errTrip)
-	}
-	if p, err = s.provider(ctx); err != nil {
-		return fail(err)
-	}
-	left := j.Expires - s.now().UnixMilli()
-	if in.State == "" || subtle.ConstantTimeCompare([]byte(in.State), []byte(j.State)) != 1 || !strings.HasPrefix(j.State, purpose+".") || j.UserID != userID ||
-		j.Issuer != p.Issuer || left <= 0 || left > tripLife.Milliseconds() {
-		return fail(errTrip)
-	}
-	if in.Iss != "" && in.Iss != p.Issuer { // the answer of another provider
-		return fail(errTrip)
-	}
-	if in.Error != "" || in.Code == "" {
-		slog.Info("sign-in provider refused", "error", shorten(in.Error))
-		return fail(errRefused)
-	}
-	client, err := s.providerClientOf(p)
-	if err != nil {
-		return fail(err)
-	}
-	e, err := s.oidc.find(ctx, p.Issuer, false)
-	if err == nil {
-		who, err = s.oidc.redeem(ctx, e, client, j.trip, in.Code)
-	}
-	if err != nil {
-		slog.Warn("sign-in provider", "err", err)
-		return fail(providerProblem("", err))
+	if p, who, _, err = s.settle(c.Request.Context(), purpose, userID, cookie.Value, in); err != nil {
+		httpx.Fail(c, err)
+		return p, who, false
 	}
 	return p, who, true
 }
@@ -361,7 +412,8 @@ func (s *Service) postOIDCFinish(c *gin.Context) {
 		return
 	}
 	ctx := context.WithoutCancel(c.Request.Context())
-	p, isNew, err := s.recognize(ctx, who)
+	a, err := s.recognize(ctx, set, who)
+	p := a.person
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -372,47 +424,9 @@ func (s *Service) postOIDCFinish(c *gin.Context) {
 		return
 	}
 	good()
-	if isNew {
-		s.linked(ctx, p.principal(c.RemoteIP()), set, who)
-	}
+	s.tellArrival(ctx, a, p.principal(c.RemoteIP()), set, who)
+	p.provided = true
 	s.enter(c, p, byProvider)
-}
-
-// recognize finds the account of somebody the provider vouches for: the one connected with them, or else the one with
-// their e-mail address, which is then connected.
-func (s *Service) recognize(ctx context.Context, who identity) (p person, isNew bool, err error) {
-	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
-		var userID string
-		err := tx.QueryRowContext(ctx, `SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?`, who.issuer, who.subject).Scan(&userID)
-		if err == nil {
-			if p, err = personByID(ctx, tx, userID); err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE user_identities SET last_used_at = ?, email = ? WHERE issuer = ? AND subject = ?`, s.now().UnixMilli(), who.email, who.issuer, who.subject)
-			return err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if who.email == "" {
-			return errStranger
-		}
-		if !who.verified {
-			// The same answer whether or not there is such an account.
-			return errUnverified
-		}
-		if p, err = personByEmail(ctx, tx, who.email); errors.Is(err, core.ErrNotFound) {
-			return errStranger
-		} else if err != nil {
-			return err
-		}
-		if p.disabled {
-			return nil
-		}
-		isNew = true
-		return s.connect(ctx, tx, p.id, who)
-	})
-	return p, isNew, err
 }
 
 func (s *Service) connect(ctx context.Context, tx *sql.Tx, userID string, who identity) error {
@@ -432,9 +446,13 @@ func (s *Service) connect(ctx context.Context, tx *sql.Tx, userID string, who id
 	return err
 }
 
+func (s *Service) noteLink(ctx context.Context, p *core.Principal, set providerSettings, who identity) {
+	s.recordOwn(ctx, p, "auth.provider_linked", map[string]any{"provider": set.title(), "email": who.email})
+}
+
 // linked leaves a trace of a new way into an account and tells the person.
 func (s *Service) linked(ctx context.Context, p *core.Principal, set providerSettings, who identity) {
-	s.recordOwn(ctx, p, "auth.provider_linked", map[string]any{"provider": set.title(), "email": who.email})
+	s.noteLink(ctx, p, set, who)
 	s.tellAccount(ctx, p.UserID, core.T("Your account is connected with a sign-in provider", "Hesabınız bir giriş sağlayıcısına bağlandı"),
 		core.Tf("You can now sign in to Gocker with %s (%s). Your password still works.\n\nIf this was not you, sign in, disconnect it under “My account” and change your password.",
 			"Artık Gocker'a %s (%s) ile girebilirsiniz. Parolanız çalışmaya devam eder.\n\nBunu yapan siz değilseniz giriş yapın, “Hesabım” bölümünden bağlantıyı kesin ve parolanızı değiştirin.", core.Plain(set.title()), core.Plain(who.email)))
@@ -457,11 +475,17 @@ func (s *Service) getLink(c *gin.Context) {
 		Email      string `json:"email"`
 		CreatedAt  int64  `json:"createdAt"`
 		LastUsedAt int64  `json:"lastUsedAt"`
+		OnlyWay    bool   `json:"onlyWay"` // it cannot be taken away
 	}{Name: p.title(), Connected: true}
 	err = s.store.DB.QueryRowContext(ctx, `SELECT email, created_at, last_used_at FROM user_identities WHERE user_id = ? AND issuer = ?`, httpx.User(c).UserID, p.Issuer).
 		Scan(&out.Email, &out.CreatedAt, &out.LastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		out.Connected, err = false, nil
+	}
+	if err == nil && out.Connected {
+		var who person
+		who, err = personByID(ctx, s.store.DB, httpx.User(c).UserID)
+		out.OnlyWay = err == nil && who.onlyThere(p)
 	}
 	if err != nil {
 		httpx.Fail(c, err)
@@ -494,6 +518,19 @@ func (s *Service) postLink(c *gin.Context) {
 
 func (s *Service) deleteLink(c *gin.Context) {
 	ctx, u := context.WithoutCancel(c.Request.Context()), httpx.User(c)
+	set, err := s.provider(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	p, err := personByID(ctx, s.store.DB, u.UserID)
+	if err == nil && p.onlyThere(set) {
+		err = errOnlyWay
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	res, err := s.store.DB.ExecContext(ctx, `DELETE FROM user_identities WHERE user_id = ?`, u.UserID)
 	if err := affected(res, err, core.ErrNotFound); err != nil {
 		httpx.Fail(c, err)

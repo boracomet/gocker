@@ -100,6 +100,9 @@ type LogOptions struct {
 	Tail   int // last lines, 0 = 200
 	Follow bool
 	New    bool // no old lines, only those that come from now on
+
+	Stamped      bool      // every line starts with its time as in time.RFC3339Nano and a space, as far as it is known
+	Since, Until time.Time // only lines from this time, zero = no limit; a driver may hand on others too
 }
 
 // InstanceStats is a snapshot of what an instance uses.

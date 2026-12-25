@@ -68,6 +68,24 @@ func (s *Store) AppsByRepo(ctx context.Context, repoID string) ([]core.App, erro
 	return collect(rows, err, scanApp)
 }
 
+// AppIDs returns the IDs of all apps there are.
+func (s *Store) AppIDs(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM apps`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
 // App returns one app or core.ErrNotFound.
 func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 	a, err := scanApp(s.DB.QueryRowContext(ctx, `SELECT `+appCols+` FROM apps WHERE id = ?`, id))

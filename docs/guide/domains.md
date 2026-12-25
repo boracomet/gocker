@@ -100,15 +100,20 @@ Under **Settings → Panel → Who gives out the certificates** you can enter th
 
 > A server that receives its visitors itself signs up there on its own. Many authorities accept an account key only once and refuse it, so such a server goes on with Let's Encrypt when that happens. If you entered a root certificate, it always does. Let's Encrypt puts every name it gives a certificate for on a public list.
 
+The backup of the panel holds the certificates you added yourself, but not the account at the authority. When you move the panel to another machine, Gocker signs up again. If the authority took your account key only once, make a new one there and enter it in the settings.
+
 ## Decide who can open an app
 
-Under **Who can open it** you choose between everybody, people who know a password, and certain addresses. Your code does not change.
+Under **Who can open it** you choose between everybody, people who know a password, people with an account of your company, and certain addresses. Your code does not change.
 
 ```sh
 gocker access blog --password
+gocker access blog --people @example.com
 gocker access blog --from 198.51.100.7
 gocker access blog --limit 300
 ```
+
+For company accounts an owner first connects the provider, see [Sign in with the company account](private-access.md#sign-in-with-the-company-account). You then write single people, everybody at `@example.com`, or a group. The page shows one address for each address of the app; add them to the redirect URIs at the provider, or it will not send people back. Visitors need no account in Gocker. Your app reads who they are from the headers `X-Forwarded-User` and `X-Forwarded-Email`. We ask again after 12 hours. A preview of a branch asks for the account too, so its address has to be allowed at the provider as well. Temporary addresses do not work with this, and neither do servers that visitors reach directly.
 
 The last line allows one visitor 300 requests per minute. This limit does not work on a server that visitors reach directly. Pages that other services have to call, such as `/hooks/pay`, can stay open to everybody.
 

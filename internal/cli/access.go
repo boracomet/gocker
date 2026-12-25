@@ -12,6 +12,8 @@ import (
 // guardState is who may open an app.
 type guardState struct {
 	Password  bool     `json:"password"`
+	People    []string `json:"people"`
+	Company   string   `json:"company"`
 	From      []string `json:"from"`
 	Both      bool     `json:"both"`
 	Blocked   []string `json:"blocked"`
@@ -32,6 +34,18 @@ func (s *session) access(ctx context.Context, in input) error {
 	list("from", "from")
 	list("block", "blocked")
 	list("open", "open")
+	if text, ok := in.options["people"]; ok { // the name of a group may have a space in it
+		people := []string{}
+		for _, who := range strings.Split(text, ",") {
+			if who = strings.TrimSpace(who); who != "" {
+				people = append(people, who)
+			}
+		}
+		if len(people) > 0 && in.has("password") {
+			return misused("An app asks for a password or for an account, not for both. Leave out --password or --people.", "Bir uygulama ya parola ya da hesap sorar, ikisini birden değil. --password ya da --people seçeneğini çıkarın.")
+		}
+		change["people"] = people
+	}
 	if _, ok := change["from"]; ok {
 		change["both"] = in.has("both")
 	} else if in.has("both") {
@@ -45,10 +59,10 @@ func (s *session) access(ctx context.Context, in input) error {
 		change["perMinute"] = n
 	}
 	if in.has("everybody") {
-		if in.has("password") || in.has("from") {
-			return misused("--everybody takes away the password and the addresses, so it does not go together with them.", "--everybody parolayı ve adresleri kaldırır, bu yüzden onlarla birlikte kullanılmaz.")
+		if in.has("password") || in.has("from") || in.has("people") {
+			return misused("--everybody takes away the password, the accounts and the addresses, so it does not go together with them.", "--everybody parolayı, hesapları ve adresleri kaldırır, bu yüzden onlarla birlikte kullanılmaz.")
 		}
-		change["password"], change["from"], change["both"] = "", []string{}, false
+		change["password"], change["people"], change["from"], change["both"] = "", []string{}, []string{}, false
 	}
 	if in.has("json") && (len(change) > 0 || in.has("password")) {
 		return misused("--json only works when nothing is changed.", "--json yalnızca bir şey değiştirmeden bakarken kullanılır.")
@@ -91,8 +105,17 @@ func (s *session) access(ctx context.Context, in input) error {
 
 func (s *session) showAccess(g guardState) {
 	who := s.text("everybody", "herkes")
-	places := strings.Join(g.From, ", ")
+	places, people := strings.Join(g.From, ", "), strings.Join(g.People, ", ")
+	if len(g.People) == 1 && people == core.AnyAccount {
+		people = s.text("everybody there", "oradaki herkes")
+	}
 	switch {
+	case people != "" && places == "":
+		who = s.textf("whoever signs in with %s: %s", "%s ile giriş yapanlar: %s", g.Company, people)
+	case people != "" && g.Both:
+		who = s.textf("whoever signs in with %s (%s) and comes from %s", "%s ile giriş yapan (%s) ve şu adreslerden gelenler: %s", g.Company, people, places)
+	case people != "":
+		who = s.textf("whoever signs in with %s (%s), and %s without it", "%s ile giriş yapanlar (%s) ve hesap sorulmadan %s", g.Company, people, places)
 	case g.Password && places == "":
 		who = s.text("whoever knows the password", "parolayı bilenler")
 	case g.Password && g.Both:

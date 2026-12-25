@@ -92,6 +92,7 @@ func (p *Proxy) forwarder(name string, targets ...string) *httputil.ReverseProxy
 			if v.secure {
 				r.Out.Header.Set("X-Forwarded-Proto", "https")
 			}
+			tellMember(r.In, r.Out.Header)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Debug("app did not answer", "app", name, "err", err)

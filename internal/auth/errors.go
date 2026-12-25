@@ -37,20 +37,21 @@ var (
 	errPasskeyTwice   = core.Conflict("passkey_known", core.T("This device is already added.", "Bu cihaz zaten ekli."))
 	errPasskeyLast    = core.Conflict("last_way", core.T("This is your only second step. Add another way first, or turn two-step sign-in off.", "Bu sizin tek ikinci adımınız. Önce başka bir yol ekleyin ya da iki adımlı girişi kapatın."))
 
-	errOwnAccount   = &core.Error{Status: 403, Code: "own_account", Message: core.T("You cannot do this to your own account. Ask another administrator.", "Bunu kendi hesabınız için yapamazsınız. Başka bir yöneticiden isteyin.")}
-	errOwnRole      = &core.Error{Status: 403, Code: "own_role", Message: core.T("You cannot change your own role. Ask another administrator.", "Kendi rolünüzü değiştiremezsiniz. Başka bir yöneticiden isteyin.")}
-	errOnlyOwner    = &core.Error{Status: 403, Code: "only_owner", Message: core.T("Only an owner can do this to an owner or make somebody an owner.", "Bir sahibi yalnızca başka bir sahip değiştirebilir; sahip rolünü de yalnızca bir sahip verebilir.")}
-	errMoreThanYou  = &core.Error{Status: 403, Code: "more_than_you_have", Message: core.T("This role may do things that your own role may not, so you cannot give, change or remove it.", "Bu rolün, sizin rolünüzde olmayan yetkileri var. Bu yüzden onu veremez, değiştiremez ya da kaldıramazsınız.")}
-	errLastOwner    = core.Conflict("last_owner", core.T("This is the last active owner. Make somebody else an owner first.", "Bu, son etkin sahip. Önce başka birini sahip yapın."))
-	errMember       = core.Conflict("already_member", core.T("Somebody with this e-mail address already has an account.", "Bu e-posta adresiyle zaten bir hesap var."))
-	errUnknownRole  = core.Bad("roleId", "unknown_role", core.T("This role no longer exists. Choose another one.", "Bu rol artık yok. Başka bir rol seçin."))
-	errBuiltinRole  = core.Conflict("builtin_role", core.T("Built-in roles cannot be changed. Create a new role instead.", "Hazır roller değiştirilemez. Bunun yerine yeni bir rol oluşturun."))
-	errRoleInUse    = core.Conflict("role_in_use", core.T("People still have this role or are invited with it. Give them another role first.", "Bu role sahip ya da bu rolle davet edilmiş kişiler var. Önce onlara başka bir rol verin."))
-	errRoleName     = &core.Error{Status: 409, Code: "name_taken", Field: "name", Message: core.T("There is already a role with this name.", "Bu adda bir rol zaten var.")}
-	errGrantTarget  = &core.Error{Status: 404, Code: "not_found", Field: "grants", Message: core.T("One of the chosen apps or repositories was not found. Reload the page and choose again.", "Seçilen uygulamalardan ya da kod depolarından biri bulunamadı. Sayfayı yenileyip yeniden seçin.")}
-	errTokenLimit   = core.Conflict("too_many_tokens", core.T("You already have 50 API tokens. Delete one you no longer use.", "Zaten 50 API anahtarınız var. Artık kullanmadığınız birini silin."))
-	errNoOwner      = core.Conflict("not_set_up", core.T("This panel has no owner yet. Open it in your browser and create your account first.", "Bu panelin henüz bir sahibi yok. Önce paneli tarayıcınızda açıp hesabınızı oluşturun."))
-	errNoSuchPerson = &core.Error{Status: 404, Code: "not_found", Message: core.T("No account uses this e-mail address.", "Bu e-posta adresini kullanan bir hesap yok.")}
+	errOwnAccount    = &core.Error{Status: 403, Code: "own_account", Message: core.T("You cannot do this to your own account. Ask another administrator.", "Bunu kendi hesabınız için yapamazsınız. Başka bir yöneticiden isteyin.")}
+	errOwnRole       = &core.Error{Status: 403, Code: "own_role", Message: core.T("You cannot change your own role. Ask another administrator.", "Kendi rolünüzü değiştiremezsiniz. Başka bir yöneticiden isteyin.")}
+	errOnlyOwner     = &core.Error{Status: 403, Code: "only_owner", Message: core.T("Only an owner can do this to an owner or make somebody an owner.", "Bir sahibi yalnızca başka bir sahip değiştirebilir; sahip rolünü de yalnızca bir sahip verebilir.")}
+	errMoreThanYou   = &core.Error{Status: 403, Code: "more_than_you_have", Message: core.T("This role may do things that your own role may not, so you cannot give, change or remove it.", "Bu rolün, sizin rolünüzde olmayan yetkileri var. Bu yüzden onu veremez, değiştiremez ya da kaldıramazsınız.")}
+	errLastOwner     = core.Conflict("last_owner", core.T("This is the last active owner. Make somebody else an owner first.", "Bu, son etkin sahip. Önce başka birini sahip yapın."))
+	errOwnerPassword = core.Conflict("no_password", core.T("This person has no password here, so an owner could be locked out by the sign-in provider. They have to choose one under “My account” first.", "Bu kişinin burada parolası yok; giriş sağlayıcısı bir sahibi dışarıda bırakabilirdi. Önce “Hesabım” bölümünden bir parola seçmesi gerekir."))
+	errMember        = core.Conflict("already_member", core.T("Somebody with this e-mail address already has an account.", "Bu e-posta adresiyle zaten bir hesap var."))
+	errUnknownRole   = core.Bad("roleId", "unknown_role", core.T("This role no longer exists. Choose another one.", "Bu rol artık yok. Başka bir rol seçin."))
+	errBuiltinRole   = core.Conflict("builtin_role", core.T("Built-in roles cannot be changed. Create a new role instead.", "Hazır roller değiştirilemez. Bunun yerine yeni bir rol oluşturun."))
+	errRoleInUse     = core.Conflict("role_in_use", core.T("People still have this role or are invited with it. Give them another role first.", "Bu role sahip ya da bu rolle davet edilmiş kişiler var. Önce onlara başka bir rol verin."))
+	errRoleName      = &core.Error{Status: 409, Code: "name_taken", Field: "name", Message: core.T("There is already a role with this name.", "Bu adda bir rol zaten var.")}
+	errGrantTarget   = &core.Error{Status: 404, Code: "not_found", Field: "grants", Message: core.T("One of the chosen apps or repositories was not found. Reload the page and choose again.", "Seçilen uygulamalardan ya da kod depolarından biri bulunamadı. Sayfayı yenileyip yeniden seçin.")}
+	errTokenLimit    = core.Conflict("too_many_tokens", core.T("You already have 50 API tokens. Delete one you no longer use.", "Zaten 50 API anahtarınız var. Artık kullanmadığınız birini silin."))
+	errNoOwner       = core.Conflict("not_set_up", core.T("This panel has no owner yet. Open it in your browser and create your account first.", "Bu panelin henüz bir sahibi yok. Önce paneli tarayıcınızda açıp hesabınızı oluşturun."))
+	errNoSuchPerson  = &core.Error{Status: 404, Code: "not_found", Message: core.T("No account uses this e-mail address.", "Bu e-posta adresini kullanan bir hesap yok.")}
 )
 
 // guard is a pair of limits: per network address and per account. Either may be left out.
@@ -62,6 +63,7 @@ var (
 	guardCode    = guard{ip: rule{"code-ip", 20, 5 * time.Second, 15 * time.Minute, time.Hour}, account: rule{"code", 6, 30 * time.Second, 30 * time.Minute, 24 * time.Hour}}
 	guardConfirm = guard{ip: rule{"confirm-ip", 20, 5 * time.Second, 15 * time.Minute, time.Hour}, account: rule{"confirm", 6, 5 * time.Second, 5 * time.Minute, time.Hour}}
 	guardForgot  = guard{ip: rule{"forgot-ip", 5, time.Minute, 30 * time.Minute, 2 * time.Hour}, account: rule{"forgot", 3, time.Minute, 30 * time.Minute, 2 * time.Hour}}
+	guardSCIM    = guard{ip: rule{"scim", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardReset   = guard{ip: rule{"reset", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardInvite  = guard{ip: rule{"invite", 10, 5 * time.Second, 15 * time.Minute, time.Hour}}
 	guardCheck   = guard{ip: rule{"check", 300, time.Second, 10 * time.Second, time.Minute}}

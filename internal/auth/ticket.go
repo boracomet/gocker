@@ -23,6 +23,7 @@ const (
 type ticket struct {
 	purpose   string
 	userID    string
+	provided  bool  // the first step was the sign-in provider
 	changedAt int64 // users.password_changed_at when the password was checked
 	expires   time.Time
 	tries     int
@@ -38,14 +39,14 @@ func newTicketBox(now func() time.Time) *ticketBox {
 	return &ticketBox{now: now, m: map[string]*ticket{}}
 }
 
-func (b *ticketBox) issue(purpose, userID string, changedAt int64) string {
+func (b *ticketBox) issue(purpose string, p person) string {
 	raw := core.NewSecret(32)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.m) >= maxTickets {
 		b.dropOld()
 	}
-	b.m[hashToken(raw)] = &ticket{purpose: purpose, userID: userID, changedAt: changedAt, expires: b.now().Add(ticketLife)}
+	b.m[hashToken(raw)] = &ticket{purpose: purpose, userID: p.id, provided: p.provided, changedAt: p.changedAt, expires: b.now().Add(ticketLife)}
 	return raw
 }
 

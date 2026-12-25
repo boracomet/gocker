@@ -1,6 +1,7 @@
 package build
 
 import (
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 var (
 	pyFlask    = lazyre.New(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:flask\.)?Flask\(`)
 	pyFactory  = lazyre.New(`(?m)^def (create_app|make_app)\(`)
+	pyPackage  = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	pyFastAPI  = lazyre.New(`(?m)^(\w+)\s*(?::\s*\w+\s*)?=\s*(?:fastapi\.)?FastAPI\(`)
 	pySettings = lazyre.New(`DJANGO_SETTINGS_MODULE["']\s*,\s*["']([A-Za-z_]\w*(?:\.\w+)*?)\.settings`)
 	pyPort     = lazyre.New(`\bport\s*=\s*(\d{2,5})\b`)
@@ -69,6 +71,40 @@ func pythonApp(s source, re *lazyre.Regexp) (target, code string) {
 	return "", ""
 }
 
+// fastAPIApp finds what uvicorn has to start. Many keep their program in a package of its own, also under src, and
+// many make it in a function.
+func fastAPIApp(s source) string {
+	if target, _ := pythonApp(s, pyFastAPI); target != "" {
+		return target
+	}
+	if target, code := pythonApp(s, pyFactory); target != "" && strings.Contains(code, "FastAPI(") {
+		return "--factory " + target
+	}
+	for _, base := range []string{"", "src/"} {
+		_, dirs := s.list(path.Join(".", base))
+		for _, d := range dirs {
+			if !pyPackage.MatchString(d) {
+				continue
+			}
+			for _, name := range []string{"main", "app", "server", "api", "__init__"} {
+				code := s.read(base + d + "/" + name + ".py")
+				how, v := "", match(pyFastAPI, code)
+				if v == "" && strings.Contains(code, "FastAPI(") {
+					how, v = "--factory ", match(pyFactory, code)
+				}
+				if v == "" {
+					continue
+				}
+				if base != "" {
+					how = "--app-dir src " + how
+				}
+				return how + strings.TrimSuffix(d+"."+name, ".__init__") + ":" + v
+			}
+		}
+	}
+	return ""
+}
+
 // pyServer is the program that answers web requests for a Python app.
 type pyServer struct {
 	pkg string // package that provides it
@@ -117,7 +153,7 @@ func detectPython(s source) (Plan, bool) {
 		p.Notes = append(p.Notes, core.T(
 			"Add your domain to ALLOWED_HOSTS in Django's settings.",
 			"Alan adınızı Django ayarlarındaki ALLOWED_HOSTS listesine ekleyin."), migrationNote("python manage.py migrate --noinput"))
-	} else if target, _ := pythonApp(s, pyFastAPI); target != "" {
+	} else if target := fastAPIApp(s); target != "" {
 		p.Label = "Python (FastAPI)"
 		server = uvicorn(target)
 		windows = server

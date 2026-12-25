@@ -58,6 +58,7 @@ type Options struct {
 	Newest     func(ctx context.Context, image string) (digest string, err error) // what a registry has behind the name of an image; nil = never asked
 	Backup     func(ctx context.Context, appID string) error                      // copies the data of an app now; it tells people itself when that fails
 	WebClosed  func(context.Context) core.Text                                    // how to open the ports for visitors when a firewall closes them; may be nil
+	Company    Company                                                            // the sign-in provider, for apps that open with an account; may be nil
 	Confirm    gin.HandlerFunc                                                    // the *confirm* rule; without it nothing can be deleted
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
@@ -207,6 +208,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer s.wg.Wait()
 	defer s.shutdown()
 
+	s.tidyOutput()
+	s.spawn(s.keepEarlier) // no app waits for it
 	s.recover(ctx)
 	s.resumeTakeover(ctx)
 	s.resumeMoved(ctx)
@@ -332,6 +335,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/kept/:id/use", httpx.Need(core.CapAll), s.o.Confirm, s.useKept)
 	api.GET("/apps/:id/deployments", s.appDeployments)
 	api.GET("/apps/:id/logs", s.appLogs)
+	api.GET("/apps/:id/logs/search", s.searchLogs)
 	api.GET("/apps/:id/domains", s.listDomains)
 	api.POST("/apps/:id/domains", s.addDomain)
 	api.POST("/apps/:id/domains/ip", s.addIPName)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 )
 
 const maxLogFile = 10 << 20 // per file; two are kept
@@ -153,8 +154,20 @@ func (l *logFile) remove() {
 	os.Remove(l.path + ".1")
 }
 
-// reader streams the last lines and, with follow, everything that comes until ctx ends.
-func (l *logFile) reader(ctx context.Context, lines int, follow bool) (io.ReadCloser, error) {
+// stampForm is how every line of an app starts in the file. All stamps are equally long.
+const stampForm = "2006-01-02T15:04:05.000000Z "
+
+// stamper writes lines with their time.
+type stamper struct{ l *logFile }
+
+func (s stamper) Write(p []byte) (int, error) {
+	_, _ = s.l.Write(append(time.Now().UTC().AppendFormat(make([]byte, 0, len(stampForm)+len(p)), stampForm), p...))
+	return len(p), nil
+}
+
+// reader streams the last lines and, with follow, everything that comes until ctx ends. cut takes the first bytes of
+// every line away.
+func (l *logFile) reader(ctx context.Context, lines int, follow bool, cut int) (io.ReadCloser, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	pos, err := l.end(), error(nil)
@@ -165,7 +178,7 @@ func (l *logFile) reader(ctx context.Context, lines int, follow bool) (io.ReadCl
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &logReader{l: l, ctx: ctx, cancel: cancel, pos: pos, stop: l.end(), follow: follow}, nil
+	return &logReader{l: l, ctx: ctx, cancel: cancel, pos: pos, stop: l.end(), follow: follow, cut: cut, left: cut}, nil
 }
 
 type logReader struct {
@@ -175,22 +188,48 @@ type logReader struct {
 	pos    int64
 	stop   int64 // where a reader that does not follow ends
 	follow bool
+	cut    int
+	left   int // of the bytes to take away from this line
+}
+
+// trim takes the start of every line away.
+func (r *logReader) trim(p []byte) int {
+	if r.cut == 0 {
+		return len(p)
+	}
+	n := 0
+	for _, b := range p {
+		if r.left > 0 && b != '\n' {
+			r.left--
+			continue
+		}
+		if b == '\n' {
+			r.left = r.cut
+		}
+		p[n] = b
+		n++
+	}
+	return n
 }
 
 func (r *logReader) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	room := p
 	for {
 		if r.ctx.Err() != nil {
 			return 0, io.EOF
 		}
+		p = room
 		r.l.mu.Lock()
 		if r.l.closed {
 			r.l.mu.Unlock()
 			return 0, io.EOF
 		}
-		r.pos = max(r.pos, r.l.oldest()) // a slow reader loses what was deleted
+		if oldest := r.l.oldest(); r.pos < oldest { // a slow reader loses what was deleted
+			r.pos, r.left = oldest, r.cut
+		}
 		if !r.follow {
 			p = p[:min(int64(len(p)), max(0, r.stop-r.pos))]
 		}
@@ -201,8 +240,11 @@ func (r *logReader) Read(p []byte) (int, error) {
 		r.pos += int64(n)
 		changed := r.l.changed
 		r.l.mu.Unlock()
-		if n > 0 || err != nil {
-			return n, err
+		if kept := r.trim(p[:n]); kept > 0 || err != nil {
+			return kept, err
+		}
+		if n > 0 {
+			continue
 		}
 		if !r.follow {
 			return 0, io.EOF

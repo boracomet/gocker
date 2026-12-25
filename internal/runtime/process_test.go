@@ -278,7 +278,7 @@ func TestProcessLeftovers(t *testing.T) {
 	}
 	note("a.json", ours.Process.Pid, "")
 	note("b.json", stranger.Process.Pid, "0")
-	writeFiles(t, dir, map[string]string{"instances/a.log": "x", "instances/c.json": "not json", "instances/d.json": `{"pid":1,"start":"1"}`})
+	writeFiles(t, dir, map[string]string{"instances/a.log": "x", "instances/prc_old.app_1.dep_1.log.1": "one\n", "instances/prc_old.app_1.dep_1.log": "two\n", "instances/c.json": "not json", "instances/d.json": `{"pid":1,"start":"1"}`})
 	p := newTestProcess(t, dir)
 	select {
 	case <-ended:
@@ -292,6 +292,16 @@ func TestProcessLeftovers(t *testing.T) {
 	}
 	if all, _ := p.List(context.Background()); len(all) != 0 {
 		t.Errorf("%+v", all)
+	}
+	var said []string
+	for range 2 { // the second time there is nothing left
+		p.EarlierLogs(context.Background(), func(id, appID, deploymentID string, log io.Reader) {
+			b, _ := io.ReadAll(log)
+			said = append(said, id+" "+appID+" "+deploymentID+": "+string(b))
+		})
+	}
+	if len(said) != 1 || said[0] != "prc_old app_1 dep_1: one\ntwo\n" {
+		t.Errorf("what the earlier run wrote: %q", said)
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "instances")); len(left) != 0 {
 		t.Errorf("%d files left", len(left))

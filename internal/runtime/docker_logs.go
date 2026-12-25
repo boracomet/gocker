@@ -23,8 +23,21 @@ func (d *Docker) Logs(ctx context.Context, id string, o core.LogOptions) (io.Rea
 	if err != nil {
 		return nil, err
 	}
-	return d.openLogs(ctx, e, c, o.Follow, false, url.Values{"tail": {strconv.Itoa(tailOf(o))}})
+	return d.openLogs(ctx, e, c, o.Follow, o.Stamped, logQuery(o))
 }
+
+func logQuery(o core.LogOptions) url.Values {
+	q := url.Values{"tail": {strconv.Itoa(tailOf(o))}}
+	for name, at := range map[string]time.Time{"since": o.Since, "until": o.Until} {
+		if !at.IsZero() {
+			q.Set(name, unixTime(at))
+		}
+	}
+	return q
+}
+
+// unixTime is how the engine wants to be told a time.
+func unixTime(t time.Time) string { return fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond()) }
 
 // openLogs reads from where q says. With stamps, every line starts with its time.
 func (d *Docker) openLogs(ctx context.Context, e *engine, c container, follow, stamps bool, q url.Values) (io.ReadCloser, error) {
@@ -152,8 +165,7 @@ func (l *dockerLogs) reopen() bool {
 		}
 		if !c.State.StartedAt.Equal(l.started) {
 			l.started = c.State.StartedAt
-			since := fmt.Sprintf("%d.%09d", l.started.Unix(), l.started.Nanosecond())
-			return l.open(c.Config.Tty, url.Values{"since": {since}}) == nil
+			return l.open(c.Config.Tty, url.Values{"since": {unixTime(l.started)}}) == nil
 		}
 		t.Reset(2 * l.retry)
 	}

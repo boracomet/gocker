@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -14,6 +15,7 @@ import (
 
 type createBody struct {
 	Name        string        `json:"name"`
+	Slug        string        `json:"slug"` // the short name it must get; without it one is made from the name
 	Source      string        `json:"source"`
 	Driver      string        `json:"driver"`
 	ServerID    string        `json:"serverId"` // "" = this machine
@@ -56,6 +58,7 @@ type draft struct {
 	vols     []core.Volume
 	template *catalog.Template
 	fields   map[string]string
+	slug     string // it gets this one or none
 	guess    bool   // nobody said whether the app has a web page
 	upload   string // the code somebody sent for it
 }
@@ -99,7 +102,12 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		return draft{}, err
 	}
 	now := core.Now()
-	d := draft{env: b.Env, vols: b.Volumes, guess: b.Web == nil, app: core.App{
+	if b.Slug != "" && slugFor(b.Slug) != b.Slug {
+		return draft{}, core.Bad("slug", "bad_slug", core.Tf(
+			"“%s” cannot be the short name of an app. Use small letters, digits and single dashes, at most %d. A few words such as panel and docker are taken.",
+			"“%s” bir uygulamanın kısa adı olamaz. Küçük harf, rakam ve tek tire kullanın, en fazla %d karakter. panel ve docker gibi birkaç sözcük ayrılmıştır.", cut(b.Slug, maxSlug), maxSlug))
+	}
+	d := draft{env: b.Env, vols: b.Volumes, slug: b.Slug, guess: b.Web == nil, app: core.App{
 		ID: core.NewID("app"), Name: b.Name, Source: b.Source, Driver: b.Driver, ServerID: b.ServerID,
 		Port: b.Port, Web: b.Port > 0, HealthPath: b.HealthPath, MemoryMB: b.MemoryMB, CPUMilli: b.CPUMilli, RunCmd: b.RunCmd, BeforeCmd: b.BeforeCmd,
 		Copies: 1, Desired: core.StateRunning, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now,
@@ -166,7 +174,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		a.Image = b.Image
 		a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
 	case core.SourceTemplate:
-		if err := s.fromTemplate(&d, b); err != nil {
+		if err := s.fromTemplate(ctx, &d, b); err != nil {
 			return d, err
 		}
 	default:
@@ -212,7 +220,7 @@ func (s *Service) usableRepo(ctx context.Context, p *core.Principal, id string) 
 }
 
 // fromTemplate fills the draft from the catalog. Entries of env named like a field answer that field.
-func (s *Service) fromTemplate(d *draft, b createBody) error {
+func (s *Service) fromTemplate(ctx context.Context, d *draft, b createBody) error {
 	var t catalog.Template
 	ok := false
 	if s.o.Template != nil {
@@ -224,14 +232,36 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 	d.template = &t
 	a := &d.app
 	a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
-	a.TemplateID, a.Image, a.RunCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, t.Port, t.Web, t.HealthPath
-	if a.MemoryMB == 0 {
+	a.TemplateID, a.Image, a.RunCmd, a.BeforeCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, cmp.Or(a.BeforeCmd, t.Before), t.Port, t.Web, t.HealthPath
+	if t.Like != "" {
+		a.TemplateID = t.Like // so that backups know a database, also after the saved one was removed
+	} else if t.From != "" {
+		a.Source = core.SourceImage
+	}
+	if t.Compose != "" {
+		if a.MemoryMB != 0 || a.CPUMilli != 0 {
+			return errComposeLimits
+		}
+		if len(d.vols) > 0 {
+			return core.Bad("volumes", "own_storage", core.T("This ready-made app brings its own storage. Leave the folders out.", "Bu hazır uygulama kendi depolama alanını getirir. Klasör yazmayın."))
+		}
+		if err := s.checkPlace(core.DriverCompose, a.ServerID); err != nil {
+			return err
+		}
+		if drv := s.o.Drivers.Get(core.Place(core.DriverCompose, a.ServerID)); drv != nil {
+			if st := drv.Status(ctx); st.Engine == "Podman" && !st.Available {
+				return core.Unavailable("needs_docker", st.Problem)
+			}
+		}
+		// Never trusted, wherever it comes from: what reaches beyond its containers is refused before it starts.
+		a.Source, a.Driver, a.Compose = core.SourceCompose, core.DriverCompose, core.Compose{Service: t.Service, Text: t.Compose}
+	} else if a.MemoryMB == 0 {
 		a.MemoryMB = t.MemoryMB
 		if total := int(s.memTotal >> 20); total > 0 && a.MemoryMB > total {
 			a.MemoryMB = 0 // a small machine: no limit is better than refusing
 		}
 	}
-	if len(d.vols) == 0 {
+	if len(d.vols) == 0 && t.Compose == "" {
 		d.vols = append([]core.Volume{}, t.Volumes...)
 	}
 	fields := map[string]bool{}
@@ -245,7 +275,7 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 			extra = append(extra, v)
 			continue
 		}
-		if len(v.Value) > maxEnvValue || hasControl(v.Value) {
+		if len(v.Value) > maxEnvValue || t.From == "" && hasControl(v.Value) {
 			return core.Bad(v.Key, "bad_field", core.T("Please use one line of normal text here.", "Lütfen buraya tek satır normal metin yazın."))
 		}
 		d.fields[v.Key] = v.Value
@@ -256,8 +286,11 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 
 // insert gives the app a free slug and saves it.
 func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
-	app, base := d.app, slugFor(d.app.Name)
-	for n := 1; n <= 50; n++ {
+	app, base, tries := d.app, slugFor(d.app.Name), 50
+	if d.slug != "" {
+		base, tries = d.slug, 1
+	}
+	for n := 1; n <= tries; n++ {
 		app.Slug = slugTry(base, n)
 		var taken bool
 		if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM apps WHERE slug=?)`, app.Slug).Scan(&taken); err != nil {
@@ -290,6 +323,9 @@ func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
 			}
 		}
 		return app, err
+	}
+	if d.slug != "" {
+		return app, core.Conflict("name_taken", core.Tf("There is already an app with the short name %s, perhaps one you may not see. Please choose another one.", "Kısa adı %s olan bir uygulama zaten var, belki de göremediğiniz bir uygulama. Lütfen başka bir ad seçin.", d.slug))
 	}
 	return app, core.Conflict("name_taken", core.T("There are already many apps with this name. Please choose another one.", "Bu adda zaten çok sayıda uygulama var. Lütfen başka bir ad seçin."))
 }

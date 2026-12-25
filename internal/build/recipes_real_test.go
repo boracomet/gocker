@@ -220,6 +220,13 @@ STATIC_ROOT = BASE_DIR / "collected"
 		"global.json": `{"sdk":{"version":"10.0.100"}}`}, pages: []page{{"/", 200, "dotnet works"}, {"/site.css", 200, "a style"}}},
 	{name: "an old dotnet", files: files{"Shop.csproj": netProject("net6.0"), "Program.cs": netProgram, "appsettings.json": `{"Greeting":"dotnet 6 works"}`}, pages: []page{{"/", 200, "dotnet 6 works"}}},
 
+	{name: "go in a folder of its own", files: files{"go.mod": "module shop\n\ngo 1.24\n", "words/words.go": "package words\n\nconst Hello = \"go in a folder works\"\n",
+		"server/main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\t\"os\"\n\n\t\"shop/words\"\n)\n\nfunc main() {\n\thttp.HandleFunc(\"/\", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, words.Hello) })\n\tpanic(http.ListenAndServe(\":\"+os.Getenv(\"PORT\"), nil))\n}\n"}, pages: []page{{"/", 200, "go in a folder works"}}},
+	{name: "fastapi made in a function, under src", files: files{"requirements.txt": "fastapi==0.115.6\n", "src/shop/__init__.py": "", "src/shop/words.py": "HELLO = \"fastapi under src works\"\n",
+		"src/shop/main.py": "from fastapi import FastAPI\nfrom shop.words import HELLO\n\ndef create_app():\n    app = FastAPI()\n\n    @app.get(\"/\")\n    def home():\n        return HELLO\n\n    return app\n"}, pages: []page{{"/", 200, "fastapi under src works"}}},
+	{name: "dotnet deep under src", files: files{"src/Company/Api/Api.csproj": netProject("net10.0"), "src/Company/Api/Program.cs": netProgram, "src/Company/Api/appsettings.json": `{"Greeting":"deep dotnet works"}`}, pages: []page{{"/", 200, "deep dotnet works"}}},
+	{name: "pages beside a formatter", files: files{"index.html": "home", "package.json": `{"private":true,"devDependencies":{"prettier":"3"}}`}, pages: []page{{"/", 200, "home"}}},
+
 	{name: "next with a handler in Go", files: files{
 		"package.json":    `{"name":"shop","version":"1.0.0","private":true,"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16.5.3","react":"19.3.1","react-dom":"19.3.1"}}`,
 		"next.config.mjs": "export default { experimental: { goRoutes: true } }\n",

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -358,7 +359,7 @@ func fits(m *manifest, app core.App) error {
 
 // restoreDump lets the running database read a verified dump. Its current data is dumped first, and read again when
 // something goes wrong. Databases that the backup does not know stay as they are.
-func (s *Service) restoreDump(ctx context.Context, f *os.File, m *manifest, app core.App, userID string) error {
+func (s *Service) restoreDump(ctx context.Context, f *os.File, m *manifest, app core.App, from, userID string) error {
 	d, err := s.serverOf(ctx, app)
 	if errors.Is(err, errNoDump) {
 		return errStartApp
@@ -388,6 +389,14 @@ func (s *Service) restoreDump(ctx context.Context, f *os.File, m *manifest, app 
 		return explain(err, textNotSaved)
 	}
 	ctx = context.WithoutCancel(ctx) // from here on it is finished or undone
+	note := loading{Backup: from}
+	if !empty {
+		note.Safety = safety.CreatedAt
+	}
+	if err := s.keep(ctx, settingDump+app.ID, note); err != nil {
+		return explain(err, textUnchanged)
+	}
+	defer func() { logIf("note not removed", s.drop(ctx, settingDump+app.ID), "app", app.ID) }()
 	err = s.load(ctx, d, f)
 	if err == nil {
 		return nil
@@ -403,11 +412,54 @@ func (s *Service) restoreDump(ctx context.Context, f *os.File, m *manifest, app 
 		old.Close()
 	}
 	if undo != nil {
-		return explain(errors.Join(err, undo), core.Tf(
-			"Part of the data may be missing now. The earlier data is in the backup of %s, which was made just before: restore that one.",
-			"Verilerin bir kısmı şu an eksik olabilir. Önceki veriler hemen öncesinde alınan %s tarihli yedekte: onu geri yükleyin.", time.UnixMilli(safety.CreatedAt).Format("2006-01-02 15:04")))
+		return explain(errors.Join(err, undo), partMissing(safety.CreatedAt))
 	}
 	return explain(err, textUndone)
+}
+
+func partMissing(safety int64) core.Text {
+	return core.Tf(
+		"Part of the data may be missing now. The earlier data is in the backup of %s, which was made just before: restore that one.",
+		"Verilerin bir kısmı şu an eksik olabilir. Önceki veriler hemen öncesinde alınan %s tarihli yedekte: onu geri yükleyin.", time.UnixMilli(safety).Format("2006-01-02 15:04"))
+}
+
+// tellLoading speaks up about databases that were reading a backup when Gocker ended.
+func (s *Service) tellLoading(ctx context.Context) error {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT key, value FROM settings WHERE key LIKE ? || '%'`, settingDump)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	notes := map[string]loading{}
+	for rows.Next() {
+		var key, raw string
+		if err := rows.Scan(&key, &raw); err != nil {
+			return err
+		}
+		var l loading
+		if err := json.Unmarshal([]byte(raw), &l); err != nil {
+			return err
+		}
+		notes[strings.TrimPrefix(key, settingDump)] = l
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, l := range notes {
+		app, err := s.st.App(ctx, id)
+		if err != nil {
+			return err
+		}
+		what := errNotLoaded.Message
+		if l.Safety != 0 {
+			what = partMissing(l.Safety)
+		}
+		if err := errors.Join(s.setNote(ctx, l.Backup, what), s.drop(ctx, settingDump+id)); err != nil {
+			return err
+		}
+		s.tellRestore(ctx, app, core.SeverityCritical, what)
+	}
+	return nil
 }
 
 func (s *Service) load(ctx context.Context, d *server, f io.ReadSeeker) error {

@@ -32,7 +32,7 @@ func (s *Service) restoreApp(ctx context.Context, r record, app core.App, userID
 		return nil, err
 	}
 	if m.Version == dumpVersion {
-		return nil, s.restoreDump(ctx, f, m, app, userID)
+		return nil, s.restoreDump(ctx, f, m, app, r.ID, userID)
 	}
 	// The current data and the new data both lie on the disk for a while, next to the safety copy.
 	if err := s.need(s.folder, 2*m.size()+uint64(r.Size)); err != nil {

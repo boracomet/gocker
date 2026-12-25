@@ -84,6 +84,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	open.POST("/auth/oidc/start", s.postOIDCStart)
 	open.GET("/auth/oidc/callback", s.getOIDCCallback)
 	open.POST("/auth/oidc/finish", s.postOIDCFinish)
+	s.scimRoutes(open.Group("/scim/v2", s.requireSCIM))
 
 	confirm := RequireConfirm()
 	api.GET("/me", s.getMe)
@@ -105,6 +106,8 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	own.POST("/me/oidc/start", confirm, s.slowDown, s.postLinkStart)
 	own.POST("/me/oidc", s.slowDown, s.postLink)
 	own.DELETE("/me/oidc", confirm, s.deleteLink)
+	own.POST("/me/oidc/confirm/start", s.slowDown, s.postSureStart)
+	own.POST("/me/oidc/confirm", s.slowDown, s.postSure)
 	own.GET("/me/sessions", s.getSessions)
 	own.DELETE("/me/sessions/:id", s.deleteSession)
 	own.POST("/me/sessions/end-others", s.slowDown, s.postEndOthers)
@@ -129,12 +132,15 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	changes.DELETE("/roles/:id", s.deleteRole)
 
 	api.GET("/audit", httpx.Need(core.CapAudit), s.getAudit)
+	api.GET("/audit/file", httpx.Need(core.CapAudit), s.getAuditFile)
 	api.GET("/settings/security", httpx.Need(core.CapSettings), s.getSettings)
 	// These settings decide who needs 2FA, so a token may read but not change them.
 	api.PUT("/settings/security", httpx.Need(core.CapSettings), SessionOnly, confirm, s.putSettings)
 	api.GET("/settings/oidc", httpx.Need(core.CapSettings), s.getProvider)
 	api.PUT("/settings/oidc", httpx.Need(core.CapSettings), SessionOnly, confirm, s.putProvider)
 	api.DELETE("/settings/oidc", httpx.Need(core.CapSettings), SessionOnly, confirm, s.deleteProvider)
+	api.POST("/settings/oidc/scim", httpx.Need(core.CapSettings), SessionOnly, confirm, s.postSCIM)
+	api.DELETE("/settings/oidc/scim", httpx.Need(core.CapSettings), SessionOnly, confirm, s.deleteSCIM)
 }
 
 const (

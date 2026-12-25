@@ -9,9 +9,10 @@ import (
 
 // guarded lets only those reach the handlers who may open the app. Caddy asks for the password in a window of the
 // browser, with core.GuardUser as the name, and cannot count requests: Guard.PerMinute does not work here. With watch the
-// log tells who was stopped at the door and who gave a password there.
+// log tells who was stopped at the door and who gave a password there. It cannot ask for an account at the sign-in provider
+// either, so an app that wants one stays closed here but for its open pages and the addresses that need none.
 func guarded(g *core.Guard, handle []object, watch bool) []object {
-	if g == nil || g.Lock == nil && len(g.From) == 0 && len(g.Blocked) == 0 {
+	if g == nil || !g.Asks() && len(g.From) == 0 && len(g.Blocked) == 0 {
 		return handle
 	}
 	var routes []object
@@ -27,6 +28,8 @@ func guarded(g *core.Guard, handle []object, watch bool) []object {
 	if watch {
 		keptOut = append([]object{noted(noteDoor)}, keptOut...)
 	}
+	needsAccount := []object{{"handler": "static_response", "status_code": http.StatusForbidden, "headers": object{"Cache-Control": []string{"no-store"}},
+		"body": "This site asks for an account, and that does not work on this server. Its owner has to let visitors come through the machine of the panel.\n"}}
 	if len(g.Blocked) > 0 {
 		add(from(g.Blocked), keptOut)
 	}
@@ -36,7 +39,7 @@ func guarded(g *core.Guard, handle []object, watch bool) []object {
 	private := object{"handler": "headers", "response": object{"deferred": true, "add": object{"Cache-Control": []string{"private"}}}}
 	inside := append([]object{private}, handle...)
 	if len(g.From) > 0 {
-		if g.Lock == nil || g.Both {
+		if !g.Asks() || g.Both {
 			add(object{"not": []object{from(g.From)}}, keptOut)
 		} else {
 			add(from(g.From), inside)
@@ -58,6 +61,9 @@ func guarded(g *core.Guard, handle []object, watch bool) []object {
 				{"match": []object{page}, "handle": []object{noted(notePage)}},
 			}}}, inside...)
 		}
+	}
+	if g.People != nil {
+		inside = needsAccount
 	}
 	add(nil, inside)
 	return []object{{"handler": "subroute", "routes": routes}}

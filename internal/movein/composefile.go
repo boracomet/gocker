@@ -6,6 +6,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 )
 
@@ -16,7 +17,7 @@ var theirNetworks = []string{"dokploy-network", "coolify"}
 func (i *Item) setCompose(text string) {
 	i.Kind, i.Source, i.App.Driver, i.Compose.Text = KindCompose, core.SourceCompose, core.DriverCompose, text
 	var doc yaml.MapSlice
-	if yaml.UnmarshalWithOptions([]byte(text), &doc, yaml.UseOrderedMap()) != nil {
+	if compose.Grows([]byte(text)) || yaml.UnmarshalWithOptions([]byte(text), &doc, yaml.UseOrderedMap()) != nil {
 		return // the reader of compose files says what is wrong with it
 	}
 	files := false

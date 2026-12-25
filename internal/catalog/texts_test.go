@@ -10,7 +10,9 @@ func TestDescriptionsSayWhatMatters(t *testing.T) {
 	type words struct{ en, tr string }
 	first := words{"right away", "hemen"} // whoever comes first becomes the administrator
 	for id, want := range map[string][]words{
-		"wordpress": {first}, "uptime-kuma": {first}, "gitea": {first}, "memos": {first}, "freshrss": {first, {"SQLite", "SQLite"}},
+		"wordpress": {first}, "ghost": {first}, "matomo": {first}, "odoo": {first}, "immich": {first}, "glitchtip": {first},
+		"jellyfin": {first, {"/media", "/media"}}, "audiobookshelf": {first}, "navidrome": {first, {"/music", "/music"}}, "actual": {first, {"https", "https"}},
+		"umami": {{"at once", "hemen"}}, "mealie": {{"at once", "hemen"}}, "vikunja": {{"SIGN_UP", "SIGN_UP"}}, "uptime-kuma": {first}, "gitea": {first}, "memos": {first}, "freshrss": {first, {"SQLite", "SQLite"}},
 		"n8n":         {first, {"N8N_WEBHOOK_URL", "N8N_WEBHOOK_URL"}, {"N8N_SECURE_COOKIE", "N8N_SECURE_COOKIE"}},
 		"metabase":    {first, {"trying it out", "denemek"}, {"PostgreSQL", "PostgreSQL"}},
 		"vaultwarden": {{"variable DOMAIN", "DOMAIN değişken"}, {"SIGNUPS_ALLOWED", "SIGNUPS_ALLOWED"}},

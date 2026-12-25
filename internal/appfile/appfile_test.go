@@ -1,6 +1,8 @@
 package appfile
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +12,18 @@ import (
 
 	"github.com/boracomet/gocker/internal/core"
 )
+
+// A dozen lines of aliases stand for gigabytes. Whoever may push code may not fill the memory of the panel with them.
+func TestParseDoesNotGrow(t *testing.T) {
+	text := "domains: &x0 [a, a, a, a, a, a, a, a]\n"
+	for i := range 9 {
+		text += fmt.Sprintf("x%d: &x%d [%s*x%d]\n", i+1, i+1, strings.Repeat(fmt.Sprintf("*x%d, ", i), 7), i)
+	}
+	var told *core.Error
+	if _, err := Parse(text); !errors.As(err, &told) || !strings.Contains(told.Message.EN, "repeats") {
+		t.Errorf("%v", err)
+	}
+}
 
 func TestParse(t *testing.T) {
 	f, err := Parse("# how it runs\nbuild: npm run build\nstart: node server.js\nport: 3000\nhealth: /up\nenv:\n  VERSION: 1.10\n  DEBUG: false\n  EMPTY:\n  TEXT: \"a: b\"\n  NUMBER: -007\n  LONG: |\n    one\n    two\n  TAG: !!str 5\nvolumes:\n  data: /app/data\n")

@@ -3,10 +3,15 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"math"
+	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -46,6 +51,66 @@ func (s *Service) getAudit(c *gin.Context) {
 		return i, err
 	})
 	answerList(c, items, err)
+}
+
+const auditPage = 500 // rows read at once for a file
+
+// getAuditFile answers with the entries of a period as a table for a spreadsheet. It reads them in small parts, so that
+// a slow download holds nothing up.
+func (s *Service) getAuditFile(c *gin.Context) {
+	from, err1 := strconv.ParseInt(c.Query("from"), 10, 64)
+	to, err2 := strconv.ParseInt(c.Query("to"), 10, 64)
+	if err1 != nil || err2 != nil || from >= to {
+		httpx.Fail(c, core.Bad("to", "bad_period", core.T("Choose a first and a last day; the first one comes earlier.", "Bir ilk, bir de son gün seçin; ilk gün daha önce olmalı.")))
+		return
+	}
+	read := func(before int64) ([][]string, int64, error) {
+		rows, err := s.store.DB.QueryContext(c.Request.Context(), `SELECT id, at, user_email, ip, action, target_kind, target_id, detail FROM audit_log
+			WHERE id < ? AND at >= ? AND at < ? ORDER BY id DESC LIMIT ?`, before, from, to, auditPage)
+		lines, err := collect(rows, err, func(r *sql.Rows) ([]string, error) {
+			var at int64
+			l := make([]string, 7)
+			err := r.Scan(&before, &at, &l[1], &l[2], &l[3], &l[4], &l[5], &l[6])
+			l[0] = time.UnixMilli(at).UTC().Format(time.RFC3339)
+			for i := range l {
+				l[i] = noFormula(l[i])
+			}
+			return l, err
+		})
+		return lines, before, err
+	}
+	lines, before, err := read(math.MaxInt64)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="gocker-activity.csv"`)
+	c.Status(http.StatusOK)
+	_, _ = c.Writer.WriteString("\ufeff") // or a spreadsheet takes ş for something else
+	w := csv.NewWriter(c.Writer)
+	_ = w.Write([]string{"time", "person", "address", "action", "kind", "target", "detail"})
+	for len(lines) > 0 {
+		if err := w.WriteAll(lines); err != nil {
+			return // they have left
+		}
+		if len(lines) < auditPage {
+			return
+		}
+		if lines, before, err = read(before); err != nil {
+			slog.Error("activity list not read to its end", "err", err)
+			panic(http.ErrAbortHandler) // a file that looks complete would be a lie
+		}
+	}
+	w.Flush()
+}
+
+// noFormula keeps a spreadsheet from running what a stranger wrote into the list, for example as a name.
+func noFormula(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 // recordOwn writes down what happened to somebody's own account. The activity list shows "name" for every entry:

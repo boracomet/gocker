@@ -11,11 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
+	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/lazyre"
 )
@@ -64,13 +67,17 @@ func (v *Value) UnmarshalYAML(n ast.Node) error {
 	return nil
 }
 
-// MarshalYAML implements yaml.BytesMarshaler. A tab outside of quotes would get lost when the file is read, and the
-// lines of a longer text would lose their place.
-func (v Value) MarshalYAML() ([]byte, error) {
-	if strings.ContainsAny(string(v), "\t\r\n") {
-		return json.Marshal(string(v)) // such a string is YAML too
+// MarshalYAML implements yaml.BytesMarshaler.
+func (v Value) MarshalYAML() ([]byte, error) { return quoted(string(v)) }
+
+// quoted puts a text in quotes unless it means the same without them.
+func quoted(text string) ([]byte, error) {
+	raw, err := yaml.Marshal(text)
+	var back any
+	if err != nil || strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) || yaml.Unmarshal(raw, &back) != nil || back != any(text) {
+		return []byte(strconv.Quote(text)), nil // such a string is YAML too
 	}
-	return yaml.Marshal(string(v))
+	return bytes.TrimSpace(raw), nil
 }
 
 // Read returns the text of the file in folder, "" when there is none. Links do not lead out of the code.
@@ -106,6 +113,11 @@ func Read(code, folder string) (string, error) {
 
 // Parse understands the text. A word it does not know is a mistake, so that a typing error does not go unnoticed.
 func Parse(text string) (f File, err error) {
+	if compose.Grows([]byte(text)) { // it comes with the code, from whoever may push
+		return f, core.Bad("", "bad_app_file", core.T(
+			"gocker.yaml repeats parts of itself (with * and &) so often that it would become far too long. Write it without that.",
+			"gocker.yaml kendi bölümlerini (* ve & ile) o kadar çok yineliyor ki aşırı uzun olurdu. Dosyayı bunlar olmadan yazın."))
+	}
 	err = yaml.NewDecoder(strings.NewReader(text), yaml.DisallowUnknownField()).Decode(&f)
 	if err == nil || errors.Is(err, io.EOF) { // only remarks
 		return f, nil

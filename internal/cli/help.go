@@ -204,19 +204,20 @@ func commands() []command {
 		},
 		{
 			name: "access", min: 1, max: 1, run: (*session).access,
-			usage: core.T("access <app> [--password] [--from ADDRESS,…] [--both] [--block ADDRESS,…] [--open PAGE,…] [--limit 300] [--everybody] [--json]", "access <uygulama> [--password] [--from ADRES,…] [--both] [--block ADRES,…] [--open SAYFA,…] [--limit 300] [--everybody] [--json]"),
+			usage: core.T("access <app> [--password] [--people WHO,…] [--from ADDRESS,…] [--both] [--block ADDRESS,…] [--open PAGE,…] [--limit 300] [--everybody] [--json]", "access <uygulama> [--password] [--people KİM,…] [--from ADRES,…] [--both] [--block ADRES,…] [--open SAYFA,…] [--limit 300] [--everybody] [--json]"),
 			about: core.T("show or change who can open an app", "bir uygulamayı kimin açabileceğini gösterir ya da değiştirir"),
 			more: core.T(
 				"Only what you write is changed, and it counts at once. The password is asked for and not shown while you type, or read from standard input. Lists are separated by commas; an empty one, such as --from \"\", takes the entries away.\nPrograms get in with the password too: curl -u guest https://blog.example.com asks for it.",
 				"Yalnızca yazdıklarınız değişir ve hemen geçerli olur. Parola sorulur ve yazarken görünmez ya da standart girdiden okunur. Listeler virgülle ayrılır; --from \"\" gibi boş bir liste kayıtları kaldırır.\nProgramlar da parolayla girebilir: curl -u guest https://blog.example.com parolayı sorar."),
 			options: []option{
 				{"password", "", core.T("only for people who know a password; asks for a new one", "yalnızca parolayı bilenler için; yeni bir parola sorar")},
+				{"people", "@example.com,…", core.T("only for people who sign in with their company account: ada@example.com, @example.com for everybody there, the name of a group, or * for everybody at the sign-in provider", "yalnızca şirket hesabıyla giriş yapanlar için: ada@example.com, oradaki herkes için @example.com, bir grubun adı ya da giriş sağlayıcısındaki herkes için *")},
 				{"from", "198.51.100.7,…", core.T("these addresses need no password; without a password nobody else gets in", "bu adreslerden parola istenmez; parola yoksa başka kimse giremez")},
 				{"both", "", core.T("with --from: ask these addresses for the password too, and keep everybody else out", "--from ile: bu adreslerden de parola ister, diğer herkesi dışarıda bırakır")},
 				{"block", "192.0.2.44,…", core.T("these addresses never get in", "bu adresler hiçbir zaman giremez")},
 				{"open", "/health,/hooks/*", core.T("pages that stay open to everybody", "herkese açık kalacak sayfalar")},
 				{"limit", "300", core.T("requests per minute from one visitor; 0 = no limit", "bir ziyaretçinin dakikadaki istek sayısı; 0 = sınırsız")},
-				{"everybody", "", core.T("take away the password and the addresses", "parolayı ve adresleri kaldırır")},
+				{"everybody", "", core.T("take away the password, the accounts and the addresses", "parolayı, hesapları ve adresleri kaldırır")},
 				asJSON,
 			},
 			example: "gocker access blog --password",
@@ -237,6 +238,28 @@ func commands() []command {
 				asJSON,
 			},
 			example: "gocker maintenance blog --on",
+		},
+		{
+			name: "export", max: 1, run: (*session).export,
+			usage: core.T("export [project]", "export [proje]"),
+			about: core.T("write projects, apps and checks as one file, for Git or a second panel", "projeleri, uygulamaları ve kontrolleri tek dosya olarak yazar; Git ya da ikinci bir panel için"),
+			more: core.T(
+				"Keep it with: gocker export > panel.yaml\nThe file has the settings, limits, domains, tasks and variables of everything you may manage. Of secrets it has only the names. Compare it or bring it to a panel with: gocker apply FILE",
+				"Saklamak için: gocker export > panel.yaml\nDosyada yönetebildiğiniz her şeyin ayarları, sınırları, alan adları, görevleri ve değişkenleri bulunur. Gizli değerlerin yalnızca adları yazılır. Karşılaştırmak ya da bir panele uygulamak için: gocker apply DOSYA"),
+			example: "gocker export",
+		},
+		{
+			name: "apply", min: 1, max: 1, run: (*session).apply,
+			usage: core.T("apply <file> [--yes] [--delete]", "apply <dosya> [--yes] [--delete]"),
+			about: core.T("show how the panel differs from such a file, then change the panel", "panelin böyle bir dosyadan farkını gösterir, sonra paneli değiştirir"),
+			more: core.T(
+				"First you see the difference, then you are asked. What the file does not name stays as it is. An app, its data and a project are never deleted this way, also not with --delete.\nSecrets the panel does not have yet are asked for and not shown while you type. In a script nothing is asked: without --yes nothing is changed, and the exit code is 1 when there is a difference.",
+				"Önce farkı görürsünüz, sonra size sorulur. Dosyada yazmayan her şey olduğu gibi kalır. Bir uygulama, verileri ve bir proje bu yolla asla silinmez, --delete ile de.\nPanelde henüz olmayan gizli değerler sorulur ve yazarken görünmez. Betiklerde soru sorulmaz: --yes yoksa hiçbir şey değişmez ve fark varsa çıkış kodu 1 olur."),
+			options: []option{
+				{"yes", "", core.T("do not ask, for scripts", "sormaz, betikler için")},
+				{"delete", "", core.T("take away domains, tasks, variables, storage and checks that the file does not name", "dosyada yazmayan alan adlarını, görevleri, değişkenleri, depolama alanlarını ve kontrolleri kaldırır")},
+			},
+			example: "gocker apply panel.yaml",
 		},
 		{
 			name: "mcp", usage: core.T("mcp", "mcp"), run: (*session).mcp,

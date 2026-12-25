@@ -37,6 +37,8 @@ Without an address you sign in to the panel on this machine.
 | `gocker access blog --password` | Only people who know the password get in |
 | `gocker maintenance blog --on` | Shows your own page instead of the app |
 | `gocker restart blog` | Stops an app and starts it again |
+| `gocker export > panel.yaml` | Writes the state of the panel as a file |
+| `gocker apply panel.yaml` | Shows the difference to such a file, then changes the panel |
 
 `gocker help <command>` explains each one with an example. Add `--json` to get the raw answer for scripts.
 
@@ -103,6 +105,19 @@ Turn off **Publish new code by itself** in the app, and let your pipeline decide
 ```
 
 The runner needs the `gocker` program, and your pipeline has to reach the panel. If your panel is private, leave automatic publishing on: Gocker asks GitHub for new commits by itself.
+
+## Keep the panel in Git
+
+```sh
+gocker export > panel.yaml
+gocker apply panel.yaml
+```
+
+The first command writes projects, apps, limits, domains, tasks, variables and checks into one file. Of secrets it has only the names. The second one compares the file with the panel, shows the difference and asks before it changes anything. Use it to review changes in Git, or to set up a second panel the same way.
+
+In a pipeline add `--yes`. Without it nothing is changed, and the step fails when the panel differs from the file. What the file does not name stays; `--delete` takes away domains, tasks, variables, storage and checks that are missing in it, never an app or its data.
+
+[Everything the file can say](https://github.com/boracomet/gocker/blob/main/docs/APP-FILE.md#a-file-for-the-whole-panel)
 
 ## The API
 

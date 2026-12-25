@@ -406,7 +406,7 @@ func TestProviderLink(t *testing.T) {
 	if r := link(ada, "sub-1"); r.code != 200 {
 		t.Fatalf("not connected: %s", r.raw)
 	}
-	if r := ada.want(200, "", "GET", "/me/oidc", nil); r.body["connected"] != true || r.str("email") != "private@elsewhere.test" {
+	if r := ada.want(200, "", "GET", "/me/oidc", nil); r.body["connected"] != true || r.body["onlyWay"] != false || r.str("email") != "private@elsewhere.test" {
 		t.Errorf("shown as %s", r.raw)
 	}
 	if r := link(ada, "sub-2"); r.errorCode() != "other_identity" {

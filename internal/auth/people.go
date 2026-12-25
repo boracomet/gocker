@@ -93,6 +93,10 @@ func (s *Service) changePerson(ctx context.Context, by *core.Principal, id strin
 			if err := mayHandle(ctx, tx, by, newRole); err != nil {
 				return err
 			}
+			// Otherwise the provider could lock an owner out.
+			if newRole.ID == core.RoleOwner && p.passwordHash == "" {
+				return errOwnerPassword
+			}
 			if p.roleID == core.RoleOwner {
 				if err := otherOwner(ctx, tx, id); err != nil {
 					return err
@@ -127,7 +131,7 @@ func (s *Service) changePerson(ctx context.Context, by *core.Principal, id strin
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE users SET disabled = ? WHERE id = ?`, *in.Disabled, id)
+		_, err = tx.ExecContext(ctx, `UPDATE users SET disabled = ?, closed = 0 WHERE id = ?`, *in.Disabled, id)
 		return err
 	})
 	if err != nil {

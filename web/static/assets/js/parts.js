@@ -28,8 +28,9 @@ export const appIcon = (a) => h('span', { class: 'tile' + (a.source === 'templat
 // readOnly shows form fields that this person may look at but not change.
 export const readOnly = (...c) => h('fieldset', { class: 'form', disabled: true, style: 'border:0;padding:0;margin:0;min-width:0' }, c);
 
-// certTerms belongs wherever https is switched on, because that asks Let's Encrypt for a certificate.
-export const certTerms = () => around(t('Using https accepts the {0}.', 'https kullanarak {0} kabul etmiş olursunuz.'), h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noopener' }, t('terms of Let’s Encrypt', 'Let’s Encrypt koşullarını')));
+// certTerms belongs wherever https is switched on, because that asks Let's Encrypt, or the authority from the settings,
+// for a certificate.
+export const certTerms = () => around(t('Using https accepts the {0}, or those of the authority chosen in the settings.', 'https kullanarak {0} ya da ayarlarda seçilen kurumun koşullarını kabul etmiş olursunuz.'), h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noopener' }, t('terms of Let’s Encrypt', 'Let’s Encrypt koşullarını')));
 // portProblems are the reasons why the proxy could not open its ports, as warnings.
 export const portProblems = (...texts) => texts.map(tx).filter(Boolean).map((text) => note('warn', text));
 

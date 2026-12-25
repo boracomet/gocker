@@ -125,7 +125,7 @@ func (in *instance) launch() (*child, error) {
 		cmd = exec.Command(in.p.exe, staticCommand, filepath.Join(in.dir, filepath.FromSlash(in.static)))
 	}
 	cmd.Dir, cmd.Env = in.dir, envList(env)
-	c, err := startChild(cmd, in.log, in.home)
+	c, err := startChild(cmd, stamper{in.log}, in.home)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (in *instance) watch(c *child, quit <-chan time.Duration, done chan<- struc
 		if time.Since(c.started) >= in.p.maxDelay { // it did work for a while
 			delay = in.p.minDelay
 		}
-		fmt.Fprintf(in.log, "[gocker] exit code %d, starting again in %s\n", c.code, delay)
+		fmt.Fprintf(stamper{in.log}, "[gocker] exit code %d, starting again in %s\n", c.code, delay)
 		for {
 			t := time.NewTimer(delay)
 			select {

@@ -27,6 +27,8 @@ type person struct {
 	appOn                   bool // codes from an authenticator app
 	twoFactor, disabled     bool // twoFactor: codes, a passkey or both
 	createdAt, changedAt    int64
+
+	provided bool // they came here through the sign-in provider just now
 }
 
 const personSelect = `SELECT u.id, u.email, u.name, u.locale, u.password_hash, u.role_id, r.name, r.caps, u.totp_enc, u.totp_on, ` + store.TwoFactorOn + `, u.disabled, u.created_at, u.password_changed_at
@@ -59,6 +61,7 @@ type me struct {
 	RoleName            string     `json:"roleName"`
 	Caps                []core.Cap `json:"caps"`
 	TwoFactor           bool       `json:"twoFactor"`
+	HasPassword         bool       `json:"hasPassword"`  // false for somebody who only ever came through the sign-in provider
 	TwoFactorApp        bool       `json:"twoFactorApp"` // codes from an authenticator app are one of the ways
 	MustEnableTwoFactor bool       `json:"mustEnableTwoFactor"`
 	CreatedAt           int64      `json:"createdAt"`
@@ -70,7 +73,7 @@ func (s *Service) view(p person) me {
 		caps = []core.Cap{}
 	}
 	return me{ID: p.id, Email: p.email, Name: p.name, Locale: p.locale, RoleID: p.roleID, RoleName: p.roleName, Caps: caps,
-		TwoFactor: p.twoFactor, TwoFactorApp: p.appOn, MustEnableTwoFactor: s.mustEnable(p.caps, p.twoFactor), CreatedAt: p.createdAt}
+		HasPassword: p.passwordHash != "", TwoFactor: p.twoFactor, TwoFactorApp: p.appOn, MustEnableTwoFactor: s.mustEnable(p.caps, p.twoFactor), CreatedAt: p.createdAt}
 }
 
 func insertPerson(ctx context.Context, q querier, p person) error {
