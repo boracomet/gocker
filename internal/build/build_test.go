@@ -189,6 +189,57 @@ func TestUnknownProject(t *testing.T) {
 	}
 }
 
+// A Go program in a folder of its own is built with the person's own command, so the project has to stay Go.
+// Without any program go.mod does not make it one: the other languages get their turn.
+func TestGoProgramInAnotherFolder(t *testing.T) {
+	const command = "go build -o bin/app ./server"
+	styles := `{"scripts":{"css":"tailwindcss -i a.css -o b.css"},"devDependencies":{"tailwindcss":"4"}}`
+	next := `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`
+	for name, c := range map[string]struct {
+		files files
+		lang  string
+	}{
+		"in a folder":                {files{"go.mod": "module x\n", "server/main.go": "package main"}, "go"},
+		"deeper":                     {files{"go.mod": "module x\n", "services/web/api/main.go": "package main"}, "go"},
+		"beside a package.json":      {files{"go.mod": "module x\n", "server/main.go": "package main", "package.json": styles}, "go"},
+		"only packages":              {files{"go.mod": "module x\n", "shop/shop.go": "package shop"}, ""},
+		"only helpers for go run":    {files{"go.mod": "module x\n", "tools/gen.go": "//go:build ignore\n\npackage main", "package.json": next}, "node"},
+		"only in packages of others": {files{"go.mod": "module x\n", "node_modules/a/main.go": "package main", "vendor/b/main.go": "package main", "a/testdata/main.go": "package main", "_old/main.go": "package main", "package.json": next}, "node"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := Detect(project(t, c.files))
+			if err != nil || p.Lang != c.lang {
+				t.Fatalf("got lang=%q, want %q (%v)", p.Lang, c.lang, err)
+			}
+			if c.lang != "go" {
+				return
+			}
+			text, err := p.Dockerfile(core.App{BuildCmd: command})
+			if err != nil || !strings.Contains(text, "FROM golang:") || !strings.Contains(text, command) {
+				t.Errorf("not built with the person's command: %v\n%s", err, text)
+			}
+		})
+	}
+}
+
+func TestSearchForGoProgramEnds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need extra rights on Windows")
+	}
+	dir := project(t, files{"go.mod": "module x\n", "a/a.go": "package a", "b/b.go": "package b"})
+	for _, link := range []string{"loop", "a/up", "b/up"} {
+		if err := os.Symlink(dir, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(".", filepath.Join(dir, "a", "self")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Detect(dir); err != nil || p.Lang != "" {
+		t.Errorf("got %q %v", p.Lang, err)
+	}
+}
+
 // What a person types must stay one argument of one instruction.
 func TestCommandsCannotAddInstructions(t *testing.T) {
 	p, err := Detect(project(t, files{"go.mod": "module x\n", "main.go": "package main"}))

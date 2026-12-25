@@ -20,6 +20,8 @@ var (
 	goMain   = lazyre.New(`(?m)^package main\b`)
 )
 
+const golangImage = "golang:1-alpine"
+
 func detectGo(s source) (Plan, bool) {
 	if !s.isFile("go.mod") {
 		return Plan{}, false
@@ -27,9 +29,8 @@ func detectGo(s source) (Plan, bool) {
 	mod := s.read("go.mod")
 	pkg, others := goMainPackage(s)
 	if pkg == "" {
-		// go.mod alone is not a program: a Next.js project can carry Go handlers
-		// (package route under src/app/api) with nothing for "go build" to build.
-		// Let the other detectors have their turn.
+		// go.mod alone is not a program: a Next.js project can carry Go handlers (package route under
+		// src/app/api) with nothing for "go build" to build. The other languages get their turn.
 		return Plan{}, false
 	}
 	p := Plan{Lang: "go", Label: "Go", Port: 8080, BuildCmd: "go build -o bin/app " + pkg, RunCmd: "./bin/app"}
@@ -44,7 +45,7 @@ func detectGo(s source) (Plan, bool) {
 		p.Notes = append(p.Notes, localOnlyNote)
 	}
 	p.recipe = recipe{
-		base: "golang:1-alpine", baseEnv: []string{"CGO_ENABLED=0"},
+		base: golangImage, baseEnv: []string{"CGO_ENABLED=0"},
 		manifests: s.existing("go.mod", "go.sum"), install: []string{"go mod download"},
 		image: alpine, setup: []string{"apk add --no-cache ca-certificates tzdata && " + addUserAlp},
 	}
@@ -72,7 +73,8 @@ func severalNote(chosen string, others []string) core.Text {
 }
 
 // goMainPackage finds the program: the top folder, or one under cmd/. others are programs it passed over.
-// pkg is "" when there is no program to build.
+// pkg is "" when the project holds no program at all. One in another folder leaves it at the top folder:
+// people name theirs in their own build command, and that needs Go. Beside Go handlers of Next.js it is a helper.
 func goMainPackage(s source) (pkg string, others []string) {
 	if s.hasMain(".") {
 		return ".", nil
@@ -88,6 +90,9 @@ func goMainPackage(s source) (pkg string, others []string) {
 		found = append([]string{"./cmd"}, found...)
 	}
 	if len(found) == 0 {
+		if !hasGoRoutes(s) && s.mainElsewhere() {
+			return ".", nil
+		}
 		return "", nil
 	}
 	best := 0
@@ -98,6 +103,24 @@ func goMainPackage(s source) (pkg string, others []string) {
 		}
 	}
 	return found[best], slices.Delete(slices.Clone(found), best, best+1)
+}
+
+// mainElsewhere looks for a program in every folder, the nearest first. Folders that Go itself passes over, and
+// packages of others, do not count. The limit also ends links that lead in a circle.
+func (s source) mainElsewhere() bool {
+	dirs := []string{"."}
+	for i := 0; i < len(dirs); i++ {
+		if s.hasMain(dirs[i]) {
+			return true
+		}
+		_, below := s.list(dirs[i])
+		for _, d := range below {
+			if len(dirs) < maxFolders && d != "vendor" && d != "node_modules" && d != "testdata" && !strings.HasPrefix(d, "_") {
+				dirs = append(dirs, path.Join(dirs[i], d))
+			}
+		}
+	}
+	return false
 }
 
 func (s source) hasMain(dir string) bool {

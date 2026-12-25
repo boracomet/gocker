@@ -39,6 +39,7 @@ type recipe struct {
 	base      string   // image of the build stage
 	baseEnv   []string // KEY=value
 	jdk       string   // image with one more JDK for the build stage
+	golang    string   // image with the Go tools, for a build stage of another language that needs them too
 	prepare   []string // shell lines before anything is copied, e.g. system packages
 	manifests []string // copied first, so that installing is cached until one of them changes; empty = copy everything first
 	install   []string // shell lines

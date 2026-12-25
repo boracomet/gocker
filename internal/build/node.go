@@ -271,6 +271,11 @@ func findFramework(s source, p packageJSON, pm packageManager) (framework, bool)
 	return framework{}, false
 }
 
+// hasGoRoutes tells whether a Next.js project says that it has handlers written in Go (route.go, proxy.go).
+func hasGoRoutes(s source) bool {
+	return strings.Contains(s.config("next.config"), "goRoutes")
+}
+
 func angularOutput(s source) string {
 	var cfg struct {
 		Projects map[string]struct {
@@ -386,7 +391,11 @@ func detectNode(s source) (Plan, bool) {
 		enter, run := enterFolder(goos, s.sub), run
 		build := withDevPackages(goos, pm.install)
 		if pkg.Scripts["build"] != "" {
-			build += " && " + enter + pm.run + "build"
+			build += " && " + enter
+			if nextNeedsGo(s, pkg) && s.isFile("go.mod") {
+				build += "go mod download && "
+			}
+			build += pm.run + "build"
 			if fw.after != "" && goos == "windows" {
 				build += ` && xcopy /E /I /Y .next\static .next\standalone\.next\static && if exist public xcopy /E /I /Y public .next\standalone\public`
 			} else {
@@ -491,7 +500,20 @@ func nodeRecipe(s source, pkg packageJSON, pm packageManager, p *Plan) {
 			r.manifests = append(r.manifests, pm.lock)
 		}
 	}
+	if nextNeedsGo(s, pkg) {
+		r.golang = golangImage
+		if s.isFile("go.mod") {
+			// Next.js does not download Go packages. It also repairs a go.mod that names the place of an earlier
+			// version of Next.js, which Go would refuse here, so the build decides whether something is missing.
+			r.copied = append(r.copied, enterFolder("linux", s.sub)+"go mod download || true")
+		}
+	}
 	p.recipe = r
+}
+
+// nextNeedsGo tells whether "next build" compiles Go. Such an app needs Go only while it is built.
+func nextNeedsGo(s source, pkg packageJSON) bool {
+	return pkg.has("next") && (hasGoRoutes(s) || s.isFile("go.mod"))
 }
 
 // installsAlone tells whether packages can be installed before the rest of the source is there.
