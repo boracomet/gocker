@@ -27,7 +27,9 @@ import (
 const (
 	lightsailName = "Amazon Lightsail"
 	lightsailHome = "us-east-1" // the region that is asked for the list of all others
-	lightsailTag  = "gocker"    // the tag that holds the mark
+	lightsailTag  = "gocker"    // the tag that holds the ID of a server, with the mark in it
+	lightsailOpen = "gocker-ports"
+	lightsailLeft = "gocker-delete" // on the disks of a server that is being deleted
 	lightsailSeen = 30 * time.Second
 
 	// lightsailRights is all the key has to be allowed to do.
@@ -47,12 +49,12 @@ var lightsailKind = &kind{
 		core.T("Choose \"JSON\", replace everything in the box with this text and choose \"Next\": "+lightsailRights, "\"JSON\" seçin, kutudaki her şeyin yerine şu metni koyun ve \"Next\" seçin: "+lightsailRights),
 		core.T("Type a name, such as gocker, and choose \"Create policy\".", "Gocker gibi bir ad yazın ve \"Create policy\" seçin."),
 		core.T("Choose \"Users\", then \"Create user\". Type a name and choose \"Next\".", "\"Users\" ve ardından \"Create user\" seçin. Bir ad yazın ve \"Next\" seçin."),
-		core.T("Choose \"Attach policies directly\", tick the policy you just made, then choose \"Next\" and \"Create user\".", "\"Attach policies directly\" seçin, az önce oluşturduğunuz izni işaretleyin, sonra \"Next\" ve \"Create user\" seçin."),
+		core.T("Choose \"Attach policies directly\", tick the policy you just made, then choose \"Next\" and \"Create user\".", "\"Attach policies directly\" seçin, az önce oluşturduğunuz policy'yi işaretleyin, sonra \"Next\" ve \"Create user\" seçin."),
 		core.T("Open the new user, then \"Security credentials\", and choose \"Create access key\". Choose \"Other\", then \"Next\" and \"Create access key\".", "Yeni kullanıcıyı ve ardından \"Security credentials\" sekmesini açıp \"Create access key\" seçin. \"Other\", sonra \"Next\" ve \"Create access key\" seçin."),
 		core.T("Copy both parts of the key and paste them here.", "Anahtarın iki parçasını da kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("The price includes the disk, the IPv4 address and an amount of traffic every month, which depends on the size and the place. What goes out beyond it costs extra for every GB. A server that is only stopped costs the same, and gets another address when it starts again. Deleting a server from here also deletes the disks and fixed addresses attached to it and all its snapshots.",
-		"Fiyata disk, IPv4 adresi ve her ay boyuta ve yere göre değişen bir trafik miktarı dahildir. Bunun üzerindeki giden trafiğin her GB'ı ayrıca ücretlidir. Yalnızca durdurulan bir sunucu aynı ücreti tutar ve yeniden başladığında başka bir adres alır. Bir sunucuyu buradan silmek, ona bağlı diskleri ve sabit adresleri ve bütün anlık görüntülerini de siler."),
+	Note: core.T("The price includes the disk, the IPv4 address and an amount of traffic every month, which depends on the size and the place. What goes out beyond it costs extra for every GB. A server that is only stopped costs the same, and gets another address when it starts again. Deleting a server from here also deletes the disks and fixed addresses attached to it and all its snapshots. A load balancer, and copies of its snapshots in other regions, stay and go on costing money until you delete them at Amazon.",
+		"Fiyata disk, IPv4 adresi ve her ay boyuta ve yere göre değişen bir trafik miktarı dahildir. Bunun üzerindeki giden trafiğin her GB'ı ayrıca ücretlidir. Yalnızca durdurulan bir sunucu aynı ücreti tutar ve yeniden başladığında başka bir adres alır. Bir sunucuyu buradan silmek, ona bağlı diskleri ve sabit adresleri ve bütün anlık görüntülerini de siler. Yük dengeleyici (load balancer) ve anlık görüntülerin başka bölgelerdeki kopyaları kalır; siz onları Amazon'da silene kadar ücretleri işlemeye devam eder."),
 	Net:  true,
 	Base: "https://lightsail." + lightsailHome + ".amazonaws.com",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -96,7 +98,6 @@ type lightsailInstance struct {
 	Tags            []lightsailMark
 	PublicIPAddress string
 	State           struct{ Name string }
-	Hardware        struct{ Disks []lightsailDisk }
 	Networking      struct {
 		Ports []struct {
 			FromPort, ToPort int
@@ -106,9 +107,9 @@ type lightsailInstance struct {
 }
 
 type lightsailDisk struct {
-	Name, Arn, State string
-	IsSystemDisk     bool
-	Tags             []lightsailMark
+	Name, Arn, State, AttachedTo string
+	IsSystemDisk                 bool
+	Tags                         []lightsailMark
 }
 
 type lightsailOperation struct {
@@ -185,6 +186,8 @@ func lightsailMeans(_ int, code, said string) *core.Error {
 		return errAway(lightsailName)
 	}
 	switch {
+	case code == "OptInRequired": // comes with status 403, but no other key would help
+		return core.Conflict("account_not_ready", core.Tf("%s is not switched on in this account. Sign in there, finish what is asked for and try again.", "%s bu hesapta etkin değil. Oraya giriş yapın, istenenleri tamamlayın ve yeniden deneyin.", lightsailName))
 	case code == "InsufficientInstanceCapacity", strings.Contains(said, "insufficientinstancecapacity"), strings.Contains(said, "not enough capacity"):
 		return errSoldOut(lightsailName)
 	case strings.Contains(said, "quota"), strings.Contains(said, "maximum limit"):
@@ -240,7 +243,13 @@ func (l *lightsail) check(ctx context.Context) error {
 	if _, err := l.regions(ctx, lightsailHome); err != nil {
 		return err
 	}
-	return l.call(ctx, lightsailHome, "GetInstances", struct{}{}, nil)
+	// All of these are needed to take a server away again, so a right that is missing is noticed before one is opened.
+	for _, what := range []string{"Bundles", "Blueprints", "Instances", "Disks", "StaticIps", "InstanceSnapshots", "DiskSnapshots"} {
+		if err := l.call(ctx, lightsailHome, "Get"+what, struct{}{}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // plans are the sizes of a region. The company gives the same size another ID in some regions, so here it is called by
@@ -339,8 +348,8 @@ func (l *lightsail) offers(ctx context.Context) (Offers, error) {
 // well, because the company takes only RSA keys, and gives them to an account that is not root.
 func lightsailStart(key, script string) string {
 	pack := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-	return "#!/bin/sh\numask 077\nmkdir -p /root/.ssh\n" +
-		"echo " + pack("\n"+key+"\n") + " | base64 -d >> /root/.ssh/authorized_keys\n" +
+	return "#!/bin/sh\n(umask 077\nmkdir -p /root/.ssh\n" +
+		"echo " + pack("\n"+key+"\n") + " | base64 -d >> /root/.ssh/authorized_keys)\n" +
 		"f=$(mktemp /root/.first-start.XXXXXX)\n" +
 		"echo " + pack(script) + " | base64 -d > \"$f\"\n" +
 		"chmod 700 \"$f\"\n\"$f\"\nr=$?\nrm -f \"$f\"\nexit $r\n"
@@ -377,6 +386,7 @@ func (l *lightsail) create(ctx context.Context, w wish) (machine, error) {
 	}
 	// A region has several zones, and one of them can be full. Another try begins at another one.
 	rand.Shuffle(len(zones), func(i, j int) { zones[i], zones[j] = zones[j], zones[i] })
+	at := lightsailAt{w.Place, w.Name, w.Mark}
 	var out struct{ Operations []lightsailOperation }
 	soldOut := errSoldOut(lightsailName)
 	err = soldOut
@@ -384,17 +394,19 @@ func (l *lightsail) create(ctx context.Context, w wish) (machine, error) {
 		// The company takes a name only once in a region, so the same order twice does not make two servers.
 		err = l.call(ctx, w.Place, "CreateInstances", map[string]any{
 			"instanceNames": []string{w.Name}, "availabilityZone": zone, "blueprintId": image, "bundleId": plan.BundleID,
-			"ipAddressType": "dualstack", "userData": lightsailStart(w.Key, w.Script), "tags": []lightsailMark{{lightsailTag, w.Mark}},
+			"ipAddressType": "dualstack", "userData": lightsailStart(w.Key, w.Script), "tags": []lightsailMark{{lightsailTag, at.id()}},
 		}, &out)
 		if !errors.Is(err, soldOut) {
 			break
 		}
 	}
-	if err != nil {
+	if err == nil {
+		err = l.appears(ctx, at, out.Operations)
+	}
+	if err != nil { // no ID, because whoever gets one takes the server for made
 		return machine{}, err
 	}
-	at := lightsailAt{w.Place, w.Name, w.Mark}
-	return machine{ID: at.id()}, l.appears(ctx, at, out.Operations)
+	return machine{ID: at.id()}, nil
 }
 
 // appears waits until the company lists a new server, so that nobody takes it for deleted, or says that it could not be
@@ -435,6 +447,8 @@ func (l *lightsail) done(ctx context.Context, region string, o *lightsailOperati
 }
 
 // lightsailAt is where a server is. Names can be used again after a server was deleted, so the mark belongs to its ID.
+// The whole ID is in the tag: Amazon copies tags to snapshots and to every server that people make from them, and such
+// a copy is not ours.
 type lightsailAt struct{ region, name, mark string }
 
 func (a lightsailAt) id() string { return a.region + "/" + a.name + "/" + a.mark }
@@ -447,9 +461,9 @@ func lightsailPlace(id string) (lightsailAt, error) {
 	return lightsailAt{p[0], p[1], p[2]}, nil
 }
 
-func lightsailMarked(tags []lightsailMark) string {
+func lightsailMarked(tags []lightsailMark, key string) string {
 	for _, t := range tags {
-		if t.Key == lightsailTag {
+		if t.Key == key {
 			return t.Value
 		}
 	}
@@ -465,11 +479,11 @@ func (l *lightsail) instance(ctx context.Context, at lightsailAt) (lightsailInst
 	if err != nil {
 		return out.Instance, err
 	}
-	switch lightsailMarked(out.Instance.Tags) {
-	case at.mark:
+	switch lightsailMarked(out.Instance.Tags, lightsailTag) {
+	case at.id():
 		return out.Instance, nil
 	case "": // ours without its tag, or somebody else's: neither may be called gone, nor be deleted
-		return out.Instance, core.Conflict("mark_missing", core.Tf("The server %s at %s has lost its tag %s, so it is not certain that it is this one. Look there: put the tag back with the value %s, or delete the server there.", "%s sunucusu (%s) %s etiketini kaybetmiş; bu yüzden aynı sunucu olduğu kesin değil. Oraya bakın: etiketi %s değeriyle geri ekleyin ya da sunucuyu orada silin.", at.name, lightsailName, lightsailTag, at.mark))
+		return out.Instance, core.Conflict("mark_missing", core.Tf("The server %s at %s has lost its tag %s, so it is not certain that it is this one. Look there: put the tag back with the value %s, or delete the server there.", "%s sunucusu (%s) %s etiketini kaybetmiş; bu yüzden aynı sunucu olduğu kesin değil. Oraya bakın: etiketi %s değeriyle geri ekleyin ya da sunucuyu orada silin.", at.name, lightsailName, lightsailTag, at.id()))
 	}
 	return out.Instance, errGone
 }
@@ -484,9 +498,9 @@ func (i *lightsailInstance) opened(port int) bool {
 	return false
 }
 
-// machine counts a server as running only when visitors reach it, so that nobody forgets to open its ports.
+// machine counts a server as running only when its ports were opened, so that nobody forgets that.
 func (i *lightsailInstance) machine(at lightsailAt) machine {
-	return machine{ID: at.id(), Address: i.PublicIPAddress, Running: i.State.Name == "running" && i.opened(443)}
+	return machine{ID: at.id(), Address: i.PublicIPAddress, Running: i.State.Name == "running" && lightsailMarked(i.Tags, lightsailOpen) != ""}
 }
 
 func (l *lightsail) find(ctx context.Context, mark string) ([]machine, error) {
@@ -507,8 +521,8 @@ func (l *lightsail) find(ctx context.Context, mark string) ([]machine, error) {
 			return nil, errs[n]
 		}
 		for _, i := range all[n] {
-			if lightsailMarked(i.Tags) == mark {
-				out = append(out, i.machine(lightsailAt{r.Name, i.Name, mark}))
+			if at := (lightsailAt{r.Name, i.Name, mark}); lightsailMarked(i.Tags, lightsailTag) == at.id() {
+				out = append(out, i.machine(at))
 			}
 		}
 	}
@@ -519,15 +533,16 @@ func (l *lightsail) find(ctx context.Context, mark string) ([]machine, error) {
 // never switched on does not know the key that the others accept. Some companies forbid their accounts whole regions:
 // then the sizes, without which nothing is ordered, are refused as well.
 func (l *lightsail) closed(ctx context.Context, region string, err error) bool {
-	if refused(err).Code == "AccessDeniedException" {
+	code := refused(err).Code
+	if code == "AccessDeniedException" {
 		err = l.call(ctx, region, "GetBundles", struct{}{}, nil)
-		return refused(err).Code == "AccessDeniedException"
+		return refused(err).Code == code
 	}
-	return region != lightsailHome && errors.Is(err, errKey(lightsailName))
+	return region != lightsailHome && (code == "UnrecognizedClientException" || code == "OptInRequired")
 }
 
-// look also opens the ports, because that takes a server that runs. A new one has 22 and 80 open; as long as 443 is
-// closed nobody has set it up, and later nothing here changes what people chose.
+// look also opens the ports, because that may take a server that runs. A new one has 22 and 80 open. Once all three are
+// seen open a tag says so, and from then on nothing here changes what people choose.
 func (l *lightsail) look(ctx context.Context, id string) (machine, error) {
 	at, err := lightsailPlace(id)
 	if err != nil {
@@ -537,24 +552,37 @@ func (l *lightsail) look(ctx context.Context, id string) (machine, error) {
 	if err != nil {
 		return machine{}, err
 	}
-	if i.State.Name == "running" && !i.opened(443) {
-		for _, port := range []int{22, 80, 443} {
-			if i.opened(port) {
-				continue
-			}
-			err := l.call(ctx, at.region, "OpenInstancePublicPorts", map[string]any{"instanceName": at.name, "portInfo": map[string]any{
-				"fromPort": port, "toPort": port, "protocol": "tcp", "cidrs": []string{"0.0.0.0/0"}, "ipv6Cidrs": []string{"::/0"},
-			}}, nil)
-			// This one means that the company is still busy with the server.
-			if err != nil && refused(err).Code != "OperationFailureException" {
-				return machine{}, err
-			}
+	if i.State.Name != "running" || i.machine(at).Running {
+		return i.machine(at), nil
+	}
+	ready := true
+	for _, port := range []int{22, 80, 443} {
+		if i.opened(port) {
+			continue
 		}
+		ready = false
+		err := l.call(ctx, at.region, "OpenInstancePublicPorts", map[string]any{"instanceName": at.name, "portInfo": map[string]any{
+			"fromPort": port, "toPort": port, "protocol": "tcp", "cidrs": []string{"0.0.0.0/0"}, "ipv6Cidrs": []string{"::/0"},
+		}}, nil)
+		// This one means that the company is still busy with the server.
+		if err != nil && refused(err).Code != "OperationFailureException" {
+			return machine{}, err
+		}
+	}
+	if ready {
+		if err := l.tag(ctx, at.region, at.name, lightsailOpen, "open"); err != nil {
+			return machine{}, err
+		}
+		i.Tags = append(i.Tags, lightsailMark{lightsailOpen, "open"})
 	}
 	return i.machine(at), nil
 }
 
-// drop deletes one thing and waits until that is done. It does not mind when it was gone.
+func (l *lightsail) tag(ctx context.Context, region, name, key, value string) error {
+	return l.drop(ctx, region, "TagResource", map[string]any{"resourceName": name, "tags": []lightsailMark{{key, value}}})
+}
+
+// drop deletes or tags one thing and waits until that is done. It does not mind when it was gone.
 func (l *lightsail) drop(ctx context.Context, region, action string, in any) error {
 	var out struct{ Operations []lightsailOperation }
 	if err := l.call(ctx, region, action, in, &out); err != nil {
@@ -572,7 +600,7 @@ func (l *lightsail) drop(ctx context.Context, region, action string, in any) err
 }
 
 // remove takes the server last of what can only be found through it. Disks come after it, because they cannot be deleted
-// while they are attached: they get the mark first, so that a second try finds them without the server.
+// while they are attached: they get a tag first, so that a second try finds them without the server.
 func (l *lightsail) remove(ctx context.Context, id string) error {
 	at, err := lightsailPlace(id)
 	if err != nil {
@@ -592,7 +620,8 @@ func (l *lightsail) remove(ctx context.Context, id string) error {
 		}
 		done := true
 		for _, d := range disks {
-			if d.IsSystemDisk || lightsailMarked(d.Tags) != at.mark {
+			// Somebody may have given it to another server meanwhile.
+			if lightsailMarked(d.Tags, lightsailLeft) != at.id() || d.AttachedTo != "" && d.AttachedTo != at.name {
 				continue
 			}
 			done = false
@@ -608,12 +637,19 @@ func (l *lightsail) remove(ctx context.Context, id string) error {
 
 func (l *lightsail) removeServer(ctx context.Context, at lightsailAt, i lightsailInstance) error {
 	from := []string{i.Arn}
-	for _, d := range i.Hardware.Disks {
-		if d.IsSystemDisk || d.Name == "" {
+	disks, err := lightsailList[lightsailDisk](ctx, l, at.region, "GetDisks")
+	if err != nil {
+		return err
+	}
+	for _, d := range disks {
+		if d.IsSystemDisk || d.AttachedTo != at.name {
 			continue
 		}
 		from = append(from, d.Arn)
-		if err := l.drop(ctx, at.region, "TagResource", map[string]any{"resourceName": d.Name, "tags": []lightsailMark{{lightsailTag, at.mark}}}); err != nil {
+		if lightsailMarked(d.Tags, lightsailLeft) == at.id() {
+			continue
+		}
+		if err := l.tag(ctx, at.region, d.Name, lightsailLeft, at.id()); err != nil {
 			return err
 		}
 	}

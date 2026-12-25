@@ -56,6 +56,7 @@ type lsServer struct {
 	tags                                                 []lsTag
 	ports                                                []lsPort
 	asked                                                int // how often somebody looked: it runs from the third time on
+	going                                                int // how often somebody looked since it was deleted: then it is gone
 }
 
 type lsRegion struct {
@@ -63,6 +64,7 @@ type lsRegion struct {
 	disks       []*lsDisk
 	addresses   map[string]string // static IP to server
 	snapshots   map[string]string // name to the ARN of its server
+	busy        bool              // the next look at the disks still shows those that were deleted
 	diskCopies  map[string]string // name to the ARN of its disk
 	ops         map[string]string // ID to how it ends
 	bundles     []map[string]any
@@ -176,7 +178,7 @@ func (c *lsCopy) got(t *testing.T, w wish) {
 	if s == nil {
 		t.Fatalf("no server %s at %s", w.Name, w.Place)
 	}
-	if !slices.Equal(s.tags, []lsTag{{"gocker", w.Mark}}) || s.blueprint != "ubuntu_24_04" || s.bundle != "micro_3_0" && s.bundle != "micro_3_2" || s.ipType != "dualstack" {
+	if !slices.Equal(s.tags, []lsTag{{"gocker", w.Place + "/" + w.Name + "/" + w.Mark}}) || s.blueprint != "ubuntu_24_04" || s.bundle != "micro_3_0" && s.bundle != "micro_3_2" || s.ipType != "dualstack" {
 		t.Errorf("%+v", s)
 	}
 	var parts []string
@@ -336,6 +338,13 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.asked++
+		if s.going > 0 {
+			if s.going++; s.going > 3 {
+				at.end(s)
+				missing(s.name)
+				return
+			}
+		}
 		answer(200, map[string]any{"instance": at.show(s, region)})
 	case "CreateInstances":
 		is := func(list []map[string]any, key, id string) bool {
@@ -385,9 +394,14 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.ports = append(s.ports, *in.PortInfo)
 		answer(200, map[string]any{"operation": started(action, s.name, "")})
 	case "TagResource":
+		if s := c.server(region, in.ResourceName); s != nil {
+			s.tags = append(s.tags, in.Tags...)
+			done(s.name)
+			return
+		}
 		for _, d := range at.disks {
 			if d.Name == in.ResourceName {
-				d.Tags = in.Tags
+				d.Tags = append(d.Tags, in.Tags...)
 				done(d.Name)
 				return
 			}
@@ -433,6 +447,12 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(at.diskCopies, in.DiskSnapshotName)
 		done(in.DiskSnapshotName)
 	case "GetDisks":
+		if in.PageToken == "" {
+			if !at.busy {
+				at.disks = slices.DeleteFunc(at.disks, func(d *lsDisk) bool { return d.State == "deleting" })
+			}
+			at.busy = false
+		}
 		page("disks", lsAny(at.disks), 1)
 	case "DeleteDisk":
 		n := slices.IndexFunc(at.disks, func(d *lsDisk) bool { return d.Name == in.DiskName })
@@ -442,29 +462,34 @@ func (c *lsCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case at.disks[n].State != "available":
 			no(400, "OperationFailureException", "The disk is attached")
 		default:
-			at.disks = slices.Delete(at.disks, n, n+1)
+			at.disks[n].State, at.busy = "deleting", true // "may remain in the deleting state for several minutes"
 			done(in.DiskName)
 		}
 	case "DeleteInstance":
-		if c.server(region, in.InstanceName) == nil {
+		s := c.server(region, in.InstanceName)
+		if s == nil {
 			missing(in.InstanceName)
 			return
 		}
-		// What was attached stays, and costs money from now on.
-		at.servers = slices.DeleteFunc(at.servers, func(s *lsServer) bool { return s.name == in.InstanceName })
-		for _, d := range at.disks {
-			if d.AttachedTo == in.InstanceName {
-				d.AttachedTo, d.IsAttached, d.State = "", false, "available"
-			}
-		}
-		for a, to := range at.addresses {
-			if to == in.InstanceName {
-				at.addresses[a] = ""
-			}
-		}
+		s.going = 1
 		done(in.InstanceName)
 	default:
 		no(404, "UnknownOperationException", action)
+	}
+}
+
+// end takes a server away. What was attached stays, and costs money from now on.
+func (r *lsRegion) end(s *lsServer) {
+	r.servers = slices.DeleteFunc(r.servers, func(x *lsServer) bool { return x == s })
+	for _, d := range r.disks {
+		if d.AttachedTo == s.name {
+			d.AttachedTo, d.IsAttached, d.State = "", false, "available"
+		}
+	}
+	for a, to := range r.addresses {
+		if to == s.name {
+			r.addresses[a] = ""
+		}
 	}
 }
 
@@ -480,13 +505,15 @@ func (r *lsRegion) show(s *lsServer, region string) map[string]any {
 	disks := []any{lsDisk{AttachedTo: s.name, IsSystemDisk: true}}
 	for _, d := range r.disks {
 		if d.AttachedTo == s.name {
-			disks = append(disks, d)
+			disks = append(disks, lsDisk{AttachedTo: s.name, IsAttached: true}) // the samples show no name here
 		}
 	}
 	out := map[string]any{"name": s.name, "arn": s.arn, "tags": s.tags, "blueprintId": s.blueprint, "bundleId": s.bundle, "username": "ubuntu", "sshKeyName": "LightsailDefaultKeyPair",
 		"location": map[string]string{"availabilityZone": s.zone, "regionName": region}, "hardware": map[string]any{"cpuCount": 2, "ramSizeInGb": 1.0, "disks": disks},
 		"networking": map[string]any{"ports": s.ports}, "state": map[string]any{"code": 0, "name": "pending"}}
-	if s.asked >= 3 {
+	if s.going > 0 {
+		out["state"] = map[string]any{"code": 32, "name": "shutting-down"}
+	} else if s.asked >= 3 {
 		out["state"], out["publicIpAddress"] = map[string]any{"code": 16, "name": "running"}, "192.0.2.4"
 	}
 	return out
@@ -499,7 +526,7 @@ var lightsailTrial = trial{
 	serve: newLightsail,
 }
 
-func lightsailOpen(t *testing.T) (company, *lsCopy) {
+func lightsailOpened(t *testing.T) (company, *lsCopy) {
 	c, r := lightsailTrial.open(t, lightsailTrial.good, nil)
 	return c, r.(*lsCopy)
 }
@@ -540,7 +567,7 @@ func TestLightsailSignature(t *testing.T) {
 }
 
 func TestLightsailOffers(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	o, err := c.offers(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -568,7 +595,7 @@ func TestLightsailOffers(t *testing.T) {
 }
 
 func TestLightsailFindEverywhere(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	w := lightsailTrial.wish(t, c)
 	for i, place := range []string{"us-east-1", "eu-central-1", "eu-central-1", "eu-central-1"} {
 		w.Place, w.Name = place, "shop-"+strconv.Itoa(i)
@@ -581,10 +608,17 @@ func TestLightsailFindEverywhere(t *testing.T) {
 	if err != nil || len(all) != 1 || all[0].ID != "eu-central-1/shop-3/gocker-last" {
 		t.Errorf("%+v %v", all, err)
 	}
+	r.regions["eu-central-1"].servers = append(r.regions["eu-central-1"].servers, &lsServer{name: "copy", tags: r.server("eu-central-1", "shop-3").tags})
+	if all, err := c.find(t.Context(), "gocker-last"); err != nil || len(all) != 1 || all[0].ID != "eu-central-1/shop-3/gocker-last" {
+		t.Errorf("a server made from a snapshot of ours: %+v %v", all, err)
+	}
 	// Where the account may do nothing at all there is no server of ours. Where only the list is refused, nobody knows.
 	r.regions["ap-southeast-2"].denied = true
 	if all, err := c.find(t.Context(), "gocker-last"); err != nil || len(all) != 1 {
 		t.Errorf("%+v %v", all, err)
+	}
+	if l := c.(*lightsail); !l.closed(t.Context(), "ap-east-1", &refusal{Code: "OptInRequired"}) || l.closed(t.Context(), "ap-east-1", &refusal{Code: "InvalidSignatureException"}) {
+		t.Error("only a region that is not switched on may be left out")
 	}
 	r.refuse["GetInstances"] = [2]string{"AccessDeniedException", "not authorized"}
 	if _, err := c.find(t.Context(), "gocker-last"); told(err) != "key_rights" {
@@ -593,7 +627,7 @@ func TestLightsailFindEverywhere(t *testing.T) {
 }
 
 func TestLightsailPorts(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	w := lightsailTrial.wish(t, c)
 	m, err := c.create(t.Context(), w)
 	if err != nil {
@@ -615,8 +649,8 @@ func TestLightsailPorts(t *testing.T) {
 		t.Error(open)
 	}
 	// A port that people close afterwards stays closed.
-	s.ports = s.ports[1:]
-	if m, err := c.look(t.Context(), m.ID); err != nil || !m.Running || len(s.ports) != 2 {
+	s.ports = s.ports[:1]
+	if m, err := c.look(t.Context(), m.ID); err != nil || !m.Running || len(s.ports) != 1 {
 		t.Errorf("%+v %v %+v", m, err, s.ports)
 	}
 }
@@ -630,10 +664,11 @@ func TestLightsailRefusals(t *testing.T) {
 		{"CreateInstances", "InvalidInputException", "Something else is wrong", "company_refused"},
 		{"CreateInstances", "AccessDeniedException", "", "key_rights"},
 		{"CreateInstances", "ThrottlingException", "The maximum API request rate has been exceeded for your account.", "company_away"},
+		{"CreateInstances", "OptInRequired", "", "account_not_ready"},
 		{"GetBundles", "RegionSetupInProgressException", "", "company_away"},
 		{"GetBlueprints", "InvalidSignatureException", "Signature expired: 20150830T123600Z is now earlier than 20150830T125100Z", "clock_wrong"},
 	} {
-		c, r := lightsailOpen(t)
+		c, r := lightsailOpened(t)
 		w := lightsailTrial.wish(t, c)
 		r.refuse[x.action] = [2]string{x.code, x.said}
 		if _, err := c.create(t.Context(), w); told(err) != x.want {
@@ -645,8 +680,19 @@ func TestLightsailRefusals(t *testing.T) {
 	}
 }
 
+// Whoever cannot take a server away again must learn it before one is opened.
+func TestLightsailCheckRights(t *testing.T) {
+	for _, action := range []string{"GetDisks", "GetStaticIps", "GetInstanceSnapshots", "GetDiskSnapshots", "GetBundles"} {
+		c, r := lightsailOpened(t)
+		r.refuse[action] = [2]string{"AccessDeniedException", ""}
+		if err := c.check(t.Context()); told(err) != "key_rights" {
+			t.Errorf("%s: %v", action, err)
+		}
+	}
+}
+
 func TestLightsailSoldOut(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	w := lightsailTrial.wish(t, c)
 	r.full[w.Place+"a"] = true
 	for i := range 8 { // whichever zone comes first
@@ -662,8 +708,8 @@ func TestLightsailSoldOut(t *testing.T) {
 	}
 	clear(r.full)
 	r.fails = "InsufficientInstanceCapacity" // the company says yes, and no a moment later
-	if _, err := c.create(t.Context(), w); told(err) != "sold_out" {
-		t.Errorf("full afterwards: %v", err)
+	if m, err := c.create(t.Context(), w); told(err) != "sold_out" || m.ID != "" {
+		t.Errorf("full afterwards: %+v %v", m, err)
 	}
 	w.Size = "nano-1-1-1"
 	if _, err := c.create(t.Context(), w); told(err) != "sold_out" {
@@ -672,7 +718,7 @@ func TestLightsailSoldOut(t *testing.T) {
 }
 
 func TestLightsailRemove(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	w := lightsailTrial.wish(t, c)
 	m, err := c.create(t.Context(), w)
 	if err != nil {
@@ -688,6 +734,9 @@ func TestLightsailRemove(t *testing.T) {
 		{Name: "theirs", Arn: "arn:theirs", AttachedTo: "other", IsAttached: true, State: "in-use"},
 		{Name: "data", Arn: "arn:data", AttachedTo: w.Name, IsAttached: true, State: "in-use", Tags: []lsTag{{"test", ""}}},
 		{Name: "loose", Arn: "arn:loose", State: "available"},
+		// Tags travel with a snapshot to what people make from it.
+		{Name: "copy", Arn: "arn:copy", State: "available", Tags: r.server(w.Place, w.Name).tags},
+		{Name: "moved", Arn: "arn:moved", AttachedTo: "other", IsAttached: true, State: "in-use", Tags: []lsTag{{"gocker-delete", m.ID}}},
 	}
 	at.addresses["fixed"], at.addresses["their-ip"] = w.Name, "other"
 	at.snapshots["monday"], at.snapshots["their-monday"] = r.server(w.Place, w.Name).arn, r.server(w.Place, "other").arn
@@ -702,10 +751,12 @@ func TestLightsailRemove(t *testing.T) {
 		t.Fatal(r.costs())
 	}
 	delete(r.refuse, "DeleteDisk")
-	if err := c.remove(t.Context(), m.ID); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second) // a disk that is somebody else's by now is not waited for
+	defer cancel()
+	if err := c.remove(ctx, m.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{" disk loose", " disk snapshot their-data", " disk theirs", " server other", " snapshot their-monday"}
+	want := []string{" disk copy", " disk loose", " disk moved", " disk snapshot their-data", " disk theirs", " server other", " snapshot their-monday"}
 	for i := range want {
 		want[i] = w.Place + want[i]
 	}
@@ -730,7 +781,7 @@ func TestLightsailRemove(t *testing.T) {
 
 // A name can come back: a server that somebody made by hand under it is not ours.
 func TestLightsailOtherServer(t *testing.T) {
-	c, r := lightsailOpen(t)
+	c, r := lightsailOpened(t)
 	w := lightsailTrial.wish(t, c)
 	m, err := c.create(t.Context(), w)
 	if err != nil {
@@ -744,7 +795,7 @@ func TestLightsailOtherServer(t *testing.T) {
 	if err := c.remove(t.Context(), m.ID); told(err) != "mark_missing" {
 		t.Error(err)
 	}
-	s.tags = []lsTag{{"gocker", "gocker-later"}}
+	s.tags = []lsTag{{"gocker", w.Place + "/" + w.Name + "/gocker-later"}}
 	if _, err := c.look(t.Context(), m.ID); !errors.Is(err, errGone) {
 		t.Error(err)
 	}
@@ -774,7 +825,7 @@ func TestLightsailFirstStart(t *testing.T) {
 		}
 	}
 	home := filepath.ToSlash(t.TempDir())
-	script := "#!/bin/bash\nset -e\n[[ -n $BASH_VERSION ]]\necho \"it's 'you' & <me> \\n $((6*7)) ğ\" > \"$OUT\"\nexit 3\n"
+	script := "#!/bin/bash\nset -e\n[[ -n $BASH_VERSION ]]\necho \"it's 'you' & <me> \\n $((6*7)) ğ\" > \"$OUT\"\numask > \"$OUT.mask\"\nexit 3\n"
 	if err := os.MkdirAll(home+"/.ssh", 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -792,6 +843,9 @@ func TestLightsailFirstStart(t *testing.T) {
 	}
 	if out, _ := os.ReadFile(home + "/out"); string(out) != "it's 'you' & <me> \\n 42 ğ\n" {
 		t.Errorf("%q", out)
+	}
+	if mask, _ := os.ReadFile(home + "/out.mask"); strings.TrimLeft(string(mask), "0") == "77\n" {
+		t.Error("the script makes files that only root can read")
 	}
 	if keys, _ := os.ReadFile(home + "/.ssh/authorized_keys"); string(keys) != "command=\"no\" ssh-rsa AAAA default\n"+ordered.Key+"\n" {
 		t.Errorf("%q", keys)
