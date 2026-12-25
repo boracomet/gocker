@@ -41,7 +41,7 @@ Game servers, databases and Git over SSH do not work through a domain alone. Und
 - **Outside the machine.** A home router or the firewall of your cloud company has to let the port through as well. Gocker cannot see that.
 - **New versions.** New connections go to the new version. Connections to the old one end with it.
 - **What the app sees.** Every connection comes from Gocker, not from the address of the visitor.
-- **UDP** works for apps in one container on the panel's machine. Messages over 16 KB are lost. A port other than the app's own, or UDP, is there after you publish the app once more.
+- **UDP** works for apps in one container on the panel's machine. Messages over 16 KB are lost. On a machine with several addresses, an answer may leave from another address than the one that was asked, and some programs do not accept that. A port other than the app's own, or UDP, is there after you publish the app once more.
 - An app on another server is reached through the panel's machine, only over TCP.
 
 ## A temporary address, without a domain

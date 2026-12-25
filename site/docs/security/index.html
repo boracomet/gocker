@@ -75,6 +75,7 @@
 <p><b>Countries.</b> Close a site for some countries, or open it only to some. When you close countries, a map shows them, and a click on a country closes or opens it. Visitors with a VPN can get around this. The panel itself stays reachable from everywhere.</p>
 <p><b>Ports.</b> On Linux, Gocker can close the ports nobody needs. New rules are tried for one minute first. If you do not confirm them, the earlier ones come back, so you cannot lock yourself out. Should it happen anyway, run this on the machine:</p>
 <div class="code copyable"><pre tabindex="0"><code>sudo gocker firewall off</code></pre></div>
+<p>A port that somebody <a href="/docs/domains/#open-a-port-for-programs-that-are-no-web-page">opened for an app</a> is let through and stands in the list of rules. Your own rules count before it.</p>
 <aside class="note"><p>An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider.</p></aside>
 <h3 id="apps-on-other-servers">Apps on other servers</h3>
 <p>Visitors who come through the panel's machine are protected like all others, wherever the app runs. A server that <a href="/docs/servers/">receives its visitors itself</a> has a small web server of its own there. This is what it can do:</p>
