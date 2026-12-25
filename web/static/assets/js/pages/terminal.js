@@ -15,10 +15,19 @@ const colors = { background: '#0b111d', foreground: '#d7e0ee', cursor: '#7fb2ff'
 
 // connect makes one terminal. o: appId (empty for a machine: this one, or the server with that id), service, focus,
 // typed (gets what is typed instead of the machine), program (called when one takes the whole screen, and when it ends).
-// It gives back the line about its state, the screen, type, live, focus, last (its last few lines) and program.
+// It gives back the line about its state, the screen, the keys for a phone, type, live, focus, last (its last few lines) and program.
 function connect(signal, o) {
   const inner = h('div'), box = h('div', { class: 'term', translate: 'no' }, inner), line = h('div', { class: 'between small grow' });
-  let term, fit, ws, seen;
+  let term, fit, ws, seen, ctrl = false;
+  // The keyboard of a phone has no keys to stop a program or to walk through earlier commands.
+  const key = (label, aria, text) => btn(label, () => { hold(false); (o.typed || type)(text()); term?.focus(); }, { kind: 's quiet', aria });
+  const arrow = (c) => () => (term?.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + c;
+  const hold = (on) => { ctrl = on; ctrlKey.setAttribute('aria-pressed', String(on)); };
+  const ctrlKey = btn('Ctrl', () => { hold(!ctrl); term?.focus(); }, { kind: 's quiet' });
+  const keys = h('div', { class: 'term-keys', role: 'group', 'aria-label': t('Keys', 'Tuşlar'), onmousedown: (e) => e.preventDefault() }, // the keyboard stays open
+    key('Ctrl+C', t('Stop the program: Ctrl and C', 'Programı durdur: Ctrl ve C'), () => '\x03'), ctrlKey, key('Esc', 'Escape', () => '\x1b'), key('Tab', 'Tab', () => '\t'),
+    key('↑', t('Up', 'Yukarı'), arrow('A')), key('↓', t('Down', 'Aşağı'), arrow('B')), key('←', t('Left', 'Sola'), arrow('D')), key('→', t('Right', 'Sağa'), arrow('C')));
+  hold(false);
   const state = (kind, text, again) => fill(line, status(kind, text), again && btn(t('Open again', 'Yeniden aç'), open, { kind: 's', icon: 'restart' }));
   const send = (v) => ws?.readyState === WebSocket.OPEN && ws.send(v);
   const encode = new TextEncoder();
@@ -37,7 +46,10 @@ function connect(signal, o) {
       fit = new FitAddon.FitAddon();
       term.loadAddon(fit);
       term.open(inner); // without a margin of its own: the last line would be cut off by as much
-      term.onData((text) => (o.typed && !ownAnswer.test(text) ? o.typed(text) : type(text)));
+      term.onData((text) => {
+        if (ctrl && !ownAnswer.test(text)) { hold(false); if (/^[a-z@[\\\]^_]$/i.test(text)) text = String.fromCharCode(text.toUpperCase().charCodeAt(0) & 31); }
+        return (o.typed && !ownAnswer.test(text) ? o.typed(text) : type(text));
+      });
       term.onBinary((s) => send(Uint8Array.from(s, (c) => c.charCodeAt(0))));
       term.buffer.onBufferChange(() => o.program?.());
       term.onResize(({ rows, cols }) => send(JSON.stringify({ rows, cols })));
@@ -67,7 +79,7 @@ function connect(signal, o) {
     return lines.join('\n');
   };
   // A program such as an editor has the whole screen of the terminal for itself, and needs the Escape key.
-  return { line, box, type, live: () => ws?.readyState === WebSocket.OPEN, focus: () => term?.focus(), last, program: () => term?.buffer.active.type === 'alternate' };
+  return { line, box, keys, type, live: () => ws?.readyState === WebSocket.OPEN, focus: () => term?.focus(), last, program: () => term?.buffer.active.type === 'alternate' };
 }
 // What a terminal says by itself (where its cursor is, what it can do, the mouse) belongs only to the program that asked.
 const ownAnswer = /^\x1b(\[[?>]?[\d;]*[cRnIO]|\[<|[\]P])/;
@@ -75,7 +87,7 @@ const ownAnswer = /^\x1b(\[[?>]?[\d;]*[cRnIO]|\[<|[\]P])/;
 // screen draws one terminal. appId is empty for a machine: this one, or the server with that id.
 export function screen(appId, signal, server = '', service = '') {
   const c = connect(signal, { appId, server, service });
-  return h('div', { class: 'stack' }, c.line, c.box);
+  return h('div', { class: 'stack' }, c.line, c.box, c.keys);
 }
 
 // How the page was left: how many terminals, and the machine of each.
@@ -149,7 +161,7 @@ export default async function terminal({ signal }) {
       }
       c = connect(stop.signal, { server: p.place, focus, program: () => whole && mark(), typed: (text) => (all && !whole ? panes : [p]).forEach((x) => x.type(text)) }); // on the whole screen nobody sees the others
       mark();
-      fill(p.el, h('div', { class: 'pane-head' }, pick, c.line, corner), c.box);
+      fill(p.el, h('div', { class: 'pane-head' }, pick, c.line, corner), c.box, c.keys);
     }
     open(!panes.length);
     return p;

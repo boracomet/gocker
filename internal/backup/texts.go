@@ -157,7 +157,7 @@ var (
 		"Bu dosya yedekler klasöründe bulundu.")
 	textTwoEngines = core.T(
 		"This machine already had apps in Docker, and so had the backup. Gocker keeps working with the containers and data of the panel that was here. The apps from the backup start without their stored data: put it back from their own backups on the Backups page.",
-		"Bu makinede zaten Docker'da çalışan uygulamalar vardı, yedekte de var. Gocker buradaki panelin kapsayıcıları ve verileriyle çalışmaya devam eder. Yedekten gelen uygulamalar saklanan verileri olmadan başlar: verileri Yedekler sayfasında kendi yedeklerinden geri yükleyin.")
+		"Bu makinede zaten Docker'da çalışan uygulamalar vardı, yedekte de var. Gocker buradaki panelin konteynerleri ve verileriyle çalışmaya devam eder. Yedekten gelen uygulamalar saklanan verileri olmadan başlar: verileri Yedekler sayfasında kendi yedeklerinden geri yükleyin.")
 	textInternal = core.T(
 		"Something went wrong on our side. The details are in Gocker's log.",
 		"Bizim tarafımızda bir sorun oldu. Ayrıntılar Gocker günlüğünde.")

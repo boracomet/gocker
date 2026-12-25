@@ -113,7 +113,8 @@ const decided = () => { try { return !!localStorage.getItem('gocker.access'); } 
 // The first steps for somebody new. It disappears once everything is done.
 function checklist({ items, repos, access, backups }) {
   const steps = [
-    can('repos.manage') && [repos?.items.length > 0, 'github', t('Connect GitHub', "GitHub'ı bağlayın"), t('So new code goes online by itself.', 'Yeni kodunuz kendiliğinden yayına çıksın.'), '#/repos'],
+    can('repos.manage') && [repos?.items.length > 0 || items.length > 0, // whoever has an app without it may not need it
+      'github', t('Connect GitHub', "GitHub'ı bağlayın"), t('So new code goes online by itself.', 'Yeni kodunuz kendiliğinden yayına çıksın.'), '#/repos'],
     can('apps.create') && [items.length > 0, 'rocket', t('Publish your first app', 'İlk uygulamanızı yayınlayın'), t('From your code or ready-made.', 'Kendi kodunuzdan ya da hazır olarak.'), '#/apps/new'],
     [state.me.twoFactor, 'phone', t('Turn on two-step sign-in', 'İki adımlı girişi açın'), t('A stolen password is then not enough.', 'Parolanız çalınsa bile yetmez.'), '#/settings/profile'],
     access && [access.mode !== 'local' || decided(), 'tunnel', t('Choose how you reach the panel', 'Panele nasıl ulaşacağınızı seçin'), t('Privately from your phone and laptop.', 'Telefon ve bilgisayarınızdan, özel olarak.'), '#/access'],

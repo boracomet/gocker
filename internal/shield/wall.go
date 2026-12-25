@@ -116,7 +116,7 @@ var (
 		"nft programı eksik. nftables paketini kurup bu sayfayı yeniden yükleyin."))
 	errWallRights = core.Conflict("wall_no_rights", core.T(
 		"Gocker may not change the firewall. It has to run as a service of the machine (sudo gocker service install), and not inside a container.",
-		"Gocker'ın güvenlik duvarını değiştirme izni yok. Makinenin bir hizmeti olarak çalışmalı (sudo gocker service install), kapsayıcı içinde değil."))
+		"Gocker'ın güvenlik duvarını değiştirme izni yok. Makinenin bir hizmeti olarak çalışmalı (sudo gocker service install), konteyner içinde değil."))
 	errWallRules = core.Conflict("wall_failed", core.T(
 		"Linux did not accept the rules. Nothing was changed.",
 		"Linux kuralları kabul etmedi. Hiçbir şey değiştirilmedi."))

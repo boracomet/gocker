@@ -91,6 +91,7 @@ func (s *Machines) Routes(_, api *gin.RouterGroup) {
 	g.POST("/folders", s.o.Confirm, s.mkdir)
 	g.POST("/rename", s.o.Confirm, s.rename)
 	g.POST("/trash", s.o.Confirm, s.discard)
+	g.DELETE("/trash", s.o.Confirm, s.emptyTrash)
 	g.GET("/transfers", s.transfers)
 	g.POST("/transfers", s.o.Confirm, s.transfer)
 	g.DELETE("/transfers/:id", s.cancel)
@@ -112,8 +113,8 @@ var (
 		"The system or your account needs this folder, so it stays where it is.",
 		"Bu klasör sisteme ya da hesabınıza gerekli; olduğu yerde kalır."))
 	errInTrash = core.Conflict("in_trash", core.T(
-		"This is in the trash already. The panel deletes nothing for good; do that in the terminal.",
-		"Bu zaten çöpte. Panel hiçbir şeyi kalıcı olarak silmez; bunu terminalde yapın."))
+		"This is in the trash already. Empty the trash to delete it for good.",
+		"Bu zaten çöpte. Kalıcı olarak silmek için çöpü boşaltın."))
 	errTrash = core.Conflict("no_trash", core.T(
 		"This could not be moved to the trash, so nothing was deleted. Often it is on another disk than the home folder.",
 		"Bu çöpe taşınamadı; hiçbir şey silinmedi. Çoğu zaman ana klasörden başka bir diskte olduğu içindir."))
@@ -458,6 +459,58 @@ func (s *Machines) discard(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, gin.H{"count": done})
+}
+
+// emptyTrash deletes for good what is in the trash of one machine.
+func (s *Machines) emptyTrash(c *gin.Context) {
+	ctx, place := c.Request.Context(), c.Query("place")
+	d, err := s.disk(ctx, place)
+	if err != nil {
+		httpx.Fail(c, told(err))
+		return
+	}
+	home, err := d.Home(ctx)
+	root := path.Join(home, trashName)
+	if err == nil {
+		var f core.File
+		if f, err = d.Look(ctx, root, false); err == nil && f.Kind != core.FileFolder { // a link somebody put there
+			err = errNoFolder
+		}
+	}
+	if err == nil {
+		s.o.Audit.Record(ctx, httpx.User(c), "files.trash_empty", "machine", place, map[string]any{"name": s.name(place)})
+		err = removeInside(ctx, d, root)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		httpx.Fail(c, told(err))
+		return
+	}
+	httpx.OK(c, gin.H{})
+}
+
+// removeInside deletes everything in a folder. A link is deleted itself, never what it leads to.
+func removeInside(ctx context.Context, d core.Disk, dir string) error {
+	for {
+		list, more, err := d.List(ctx, dir, shown)
+		if err != nil {
+			return err
+		}
+		for _, f := range list {
+			p := path.Join(dir, f.Name)
+			if f.Kind == core.FileFolder {
+				_ = d.Dress(ctx, p, 0o700, 0) // some programs protect their folders from changes
+				if err := removeInside(ctx, d, p); err != nil {
+					return err
+				}
+			}
+			if err := d.Remove(ctx, p); err != nil {
+				return err
+			}
+		}
+		if !more || len(list) == 0 {
+			return nil
+		}
+	}
 }
 
 // inside tells whether a clean path is a folder or lies in it.

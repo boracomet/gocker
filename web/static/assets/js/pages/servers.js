@@ -70,10 +70,10 @@ const builds = (on, items) => card(t('Where new versions are made', 'Yeni sürü
   field('on', t('Machine', 'Makine'), { value: on, options: [['', t('Each app on its own machine', 'Her uygulama kendi makinesinde')], ['panel', t('This machine', 'Bu makine')], ...items.map((s) => [s.id, s.name])],
     help: t('Making a version out of code needs much more memory than running it. Let a strong machine do it, and a small server only gets the finished version. Apps of several containers are always made where they run.', 'Koddan sürüm hazırlamak, onu çalıştırmaktan çok daha fazla bellek ister. Bunu güçlü bir makineye bırakırsanız küçük sunucuya yalnızca hazır sürüm gider. Birden çok konteynerli uygulamalar her zaman çalıştıkları yerde hazırlanır.') })));
 
-// again asks for fresh figures while somebody looks.
-function again(signal, fn) {
+// again asks for fresh figures while somebody looks, and says in late when they do not come.
+function again(signal, fn, late) {
   let timer;
-  const look = async () => { clearTimeout(timer); if (!document.hidden) await fn().catch(() => {}); if (!signal.aborted) timer = setTimeout(look, 5000); };
+  const look = async () => { clearTimeout(timer); if (!document.hidden) await fn().then(() => { late.hidden = true; }, (e) => { if (signal.aborted) return; late.hidden = false; fill(late, note('warn', t('What you see here is from before. The newest figures did not arrive: {0}', 'Burada gördükleriniz eski. En yeni değerler gelmedi: {0}', e.message))); }); if (!signal.aborted) timer = setTimeout(look, 5000); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); }, { signal });
   signal.addEventListener('abort', () => clearTimeout(timer));
   timer = setTimeout(look, 3000);
@@ -82,12 +82,12 @@ function again(signal, fn) {
 export default async function servers({ params, signal, refresh }) {
   if (params.id) return one(params, signal, refresh);
   const [r, here, made] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null, get('/builds', { signal })]);
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'grid' }), late = h('div', { hidden: true });
   const draw = (x) => { const refocus = keepFocus(grid); fill(grid, here && hereCard(here, x.here), x.items.map(serverCard)); refocus(); };
   draw(r);
-  again(signal, async () => draw(await get('/servers', { signal, quiet: true })));
+  again(signal, async () => draw(await get('/servers', { signal, quiet: true })), late);
   const plus = btn(t('Add a server', 'Sunucu ekle'), () => add(r.command, (s) => go('/servers/' + s.id)), { kind: 'primary', icon: 'plus' });
-  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length ? plus : null), grid, r.items.length > 0 && builds(made.on, r.items),
+  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length ? plus : null), late, grid, r.items.length > 0 && builds(made.on, r.items),
     !r.items.length && h('div', { class: 'card' }, empty(t('Only this machine so far', 'Şimdilik yalnızca bu makine'), t('Add a rented server and your apps can run there, also while this computer is off.', 'Kiraladığınız bir sunucuyu ekleyin; uygulamalarınız bu bilgisayar kapalıyken de orada çalışsın.'), plus))];
 }
 
@@ -140,6 +140,7 @@ async function one({ id, tab }, signal, refresh) {
     if (bottom) output.scrollTop = output.scrollHeight;
   }
   draw();
-  again(signal, async () => { const x = await find({ quiet: true }); if (x) { s = x; draw(); } });
-  return [...top, body];
+  const late = h('div', { hidden: true });
+  again(signal, async () => { const x = await find({ quiet: true }); if (x) { s = x; draw(); } }, late);
+  return [...top, late, body];
 }

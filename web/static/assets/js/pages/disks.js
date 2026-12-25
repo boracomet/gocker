@@ -138,12 +138,12 @@ export default async function disks({ signal }) {
     // target lets files be dropped on an element. dir tells into which folder.
     const target = (el, dir) => {
       const fits = (e) => !s.broken && (held || e.dataTransfer.types.includes('Files')) && !(held && held.place === s.place && (held.dir === dir || held.paths.some((p) => dir === p || dir.startsWith(p + '/'))));
-      const over = (e) => { if (!fits(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = held && e.shiftKey ? 'move' : 'copy'; body.classList.remove('drop'); el.classList.add('drop'); };
+      const over = (e) => { if (!fits(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = held && e.shiftKey ? 'move' : 'copy'; body.classList.remove('into'); el.classList.add('into'); };
       el.addEventListener('dragenter', over);
       el.addEventListener('dragover', over);
-      el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+      el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('into'); });
       el.addEventListener('drop', (e) => {
-        el.classList.remove('drop');
+        el.classList.remove('into');
         if (!fits(e)) return;
         e.preventDefault(); e.stopPropagation();
         if (held) { const { place: from, paths: what } = held, move = e.shiftKey; held = null; run(null, () => carry(from, what, s.place, dir, move)); }
@@ -180,7 +180,7 @@ export default async function disks({ signal }) {
       const act = (label, fn, opt = {}) => btn(label, fn, { kind: 's' + (opt.kind || ''), disabled: opt.disabled ?? !n, icon: opt.icon, aria: opt.aria });
       const across = (move) => async () => { if (o.broken) throw new Error(t('Open a folder on the other side first.', 'Önce diğer tarafta bir klasör açın.')); await carry(s.place, paths(), o.place, o.path, move); s.chosen.clear(); draw(); };
       fill(tools, act(t('New folder', 'Yeni klasör'), folder, { disabled: off, icon: 'plus' }), act(t('Upload', 'Yükle'), () => chooser.click(), { disabled: off }),
-        act(t('Download', 'İndir'), () => download(paths())), act(t('Rename', 'Adını değiştir'), rename, { disabled: n !== 1 }), !inTrash() && act(t('Delete', 'Sil'), discard, { kind: ' danger' }),
+        act(t('Download', 'İndir'), () => download(paths())), act(t('Rename', 'Adını değiştir'), rename, { disabled: n !== 1 }), inTrash() ? act(t('Empty the trash', 'Çöpü boşalt'), clean, { kind: ' danger', disabled: off || s.path === trash && !s.items.length }) : act(t('Delete', 'Sil'), discard, { kind: ' danger' }),
         h('span', { class: 'row across' }, act(right ? t('Copy →', 'Kopyala →') : t('← Copy', '← Kopyala'), across(false), { aria: t('Copy to the other side', 'Diğer tarafa kopyala') }), act(right ? t('Move →', 'Taşı →') : t('← Move', '← Taşı'), across(true), { aria: t('Move to the other side', 'Diğer tarafa taşı') })));
       const chosen = s.items.filter((f) => s.chosen.has(f.name)), size = chosen.reduce((sum, f) => sum + (f.kind === 'file' ? f.size : 0), 0);
       fill(foot, h('span', null, n ? t('{0} chosen', '{0} seçili', n) + (size ? ' · ' + bytes(size) : '') : t('{0} entries', '{0} öğe', s.items.length)),
@@ -193,6 +193,11 @@ export default async function disks({ signal }) {
       const all = [...s.chosen];
       if (!await confirm(all.length === 1 ? t('Delete {0}?', '{0} silinsin mi?', all[0]) : t('Delete {0} entries?', '{0} öğe silinsin mi?', all.length), t('It goes to the trash of that machine. You can fetch it back from there.', 'O makinenin çöpüne gider. Oradan geri alabilirsiniz.'), t('Delete', 'Sil'), { danger: true })) return;
       try { await post('/files/trash', { place: s.place, paths: paths() }); toast(t('In the trash now', 'Çöpe taşındı')); } finally { s.chosen.clear(); sides.forEach((x) => x.place === s.place && !x.broken && x.load()); }
+    };
+
+    const clean = async () => {
+      if (!await confirm(t('Empty the trash of {0}?', '{0} üzerindeki çöp boşaltılsın mı?', name(s.place)), t('Everything in it is deleted for good. This cannot be undone.', 'İçindeki her şey kalıcı olarak silinir. Bu geri alınamaz.'), t('Empty the trash', 'Çöpü boşalt'), { danger: true })) return;
+      try { await del('/files/trash?' + query({ place: s.place })); toast(t('The trash is empty', 'Çöp boş')); } finally { sides.forEach((x) => x.place === s.place && !x.broken && x.load(x === s ? '~trash' : undefined)); }
     };
 
     function draw(problem) {
@@ -218,12 +223,12 @@ export default async function disks({ signal }) {
       const dir = s.path;
       if (e.defaultPrevented || s.broken || !(held || e.dataTransfer.types.includes('Files')) || held && held.place === s.place && held.dir === dir) return;
       e.preventDefault();
-      body.classList.toggle('drop', kind !== 'drop');
+      body.classList.toggle('into', kind !== 'drop');
       if (kind !== 'drop') { e.dataTransfer.dropEffect = held && e.shiftKey ? 'move' : 'copy'; return; }
       if (held) { const { place: from, paths: what } = held, move = e.shiftKey; held = null; run(null, () => carry(from, what, s.place, dir, move)); }
       else { const found = gather(e.dataTransfer.items); run(null, async () => give(await found, dir)); }
     });
-    body.addEventListener('dragleave', (e) => { if (!body.contains(e.relatedTarget)) body.classList.remove('drop'); });
+    body.addEventListener('dragleave', (e) => { if (!body.contains(e.relatedTarget)) body.classList.remove('into'); });
     return s;
   }
 

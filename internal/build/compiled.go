@@ -133,7 +133,7 @@ func (s source) mainText(pkg string) string {
 
 var localOnlyNote = core.T(
 	"The code seems to listen on 127.0.0.1 or localhost only. Inside a container nobody can reach it there: listen on 0.0.0.0 and on the port in the PORT variable.",
-	"Kod yalnızca 127.0.0.1 ya da localhost üzerinde dinliyor gibi görünüyor. Kapsayıcı içinde oraya kimse ulaşamaz: 0.0.0.0 adresinde ve PORT değişkenindeki portta dinleyin.")
+	"Kod yalnızca 127.0.0.1 ya da localhost üzerinde dinliyor gibi görünüyor. Konteyner içinde oraya kimse ulaşamaz: 0.0.0.0 adresinde ve PORT değişkenindeki portta dinleyin.")
 
 var (
 	tomlSection = lazyre.New(`^\s*\[+\s*([^\]]+?)\s*\]+\s*(?:#.*)?$`)

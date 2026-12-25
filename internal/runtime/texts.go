@@ -77,7 +77,7 @@ var (
 		"Bir değişkenin adı geçerli değil. Yalnızca harf, rakam ve _ kullanın; rakamla başlamayın."))
 	errPanelFile = core.Unavailable("docker_state_damaged", core.T(
 		"Gocker cannot read the file it knows its containers by (docker.json in the data folder). Restore that file from a backup.",
-		"Gocker, kapsayıcılarını tanıdığı dosyayı (veri klasöründeki docker.json) okuyamıyor. Bu dosyayı bir yedekten geri yükleyin."))
+		"Gocker, konteynerlerini tanıdığı dosyayı (veri klasöründeki docker.json) okuyamıyor. Bu dosyayı bir yedekten geri yükleyin."))
 	errBadArchive = core.Bad("", "bad_archive", core.T(
 		"This backup file is damaged or is not a storage backup. The stored data was not changed.",
 		"Bu yedek dosyası bozuk ya da bir depolama yedeği değil. Kayıtlı veriler değiştirilmedi."))

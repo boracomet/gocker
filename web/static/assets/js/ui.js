@@ -207,7 +207,10 @@ export function chart(points, series, o) {
   const t0 = points[0].at, t1 = points.at(-1).at, gap = (o.stepSeconds || 60) * 2500;
   const max = o.max || Math.max(...points.flatMap((p) => series.map((s) => s.get(p) || 0)), o.min || 1) * 1.15;
   const x = (at) => L + ((at - t0) / (t1 - t0)) * (W - L - 4), y = (v) => 8 + (1 - Math.min(v, max) / max) * (H - B - 8);
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': o.label });
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${o.label}. ` + series.map((q) => { // the picture in words
+    const all = points.map(q.get).filter((v) => v !== null && v !== undefined);
+    return all.length ? t('{0}: now {1}, at most {2}', '{0}: şu an {1}, en çok {2}', q.label, o.format(all.at(-1)), o.format(Math.max(...all))) : '';
+  }).filter(Boolean).join('. ') });
   for (const f of [0, 0.5, 1]) { s.append(svg('line', { class: 'grid-line', x1: L, x2: W, y1: y(max * f), y2: y(max * f), 'vector-effect': 'non-scaling-stroke' })); }
   for (const [i, line] of series.entries()) {
     let d = '', prev = 0;

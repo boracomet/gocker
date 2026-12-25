@@ -329,6 +329,29 @@ func TestChanges(t *testing.T) {
 		t.Errorf("%v", list)
 	}
 	d.want(409, "in_trash", "POST", "/trash", gin.H{"paths": []string{list["path"].(string)}})
+
+	d.put("stays/kept.txt", "kept")
+	if runtime.GOOS != "windows" {
+		outside, _ := native(d.home + "/stays")
+		if err := os.Symlink(outside, filepath.Join(n, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(n, "x", "closed", "in"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(n, "x", "closed"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		d.want(200, "", "DELETE", "/trash", nil)
+		if left := d.want(200, "", "GET", "?path=~trash", nil); len(left["items"].([]any)) != 0 {
+			t.Errorf("still in the trash: %v", left)
+		}
+	}
+	if got := d.read("stays/kept.txt"); got != "kept" {
+		t.Errorf("a link in the trash took away what it led to: %q", got)
+	}
 }
 
 func TestDownload(t *testing.T) {

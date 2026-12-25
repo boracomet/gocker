@@ -413,6 +413,7 @@ Nothing is deleted for good: what is deleted or replaced goes to `.gocker-trash`
 | `POST /files/folders` *confirm* | `{place, path, name}` → `{path}` |
 | `POST /files/rename` *confirm* | `{place, path, name}` |
 | `POST /files/trash` *confirm* | `{place, paths}` → `{count}`. 409 `kept` for the folders at the top of a system and the home folder, `no_trash` when it is on another disk |
+| `DELETE /files/trash?place=` *confirm* | Deletes for good what is in the trash of one machine → `{}` |
 | `GET /files/transfers` | → `{items: [{id, from, to, names, count, dir, move, state: "running"\|"done"\|"failed"\|"canceled", error: Text, files, filesDone, bytes, bytesDone, left, skipped, startedAt, finishedAt}]}`; `left` are devices and the like, which cannot be copied |
 | `POST /files/transfers` *confirm* | `{from, paths, to, dir, move, conflict}` → `{id}`, or `{taken: [name]}` when names are there already and `conflict` is empty. At most four at once. It ends when the person who began it signs out or loses the right |
 | `DELETE /files/transfers/:id` | stops it, or takes it off the list when it is over |

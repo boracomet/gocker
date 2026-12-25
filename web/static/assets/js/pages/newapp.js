@@ -128,7 +128,7 @@ export default async function newapp({ query, signal, refresh }) {
     if (!usable.length) return fill(body, back(t('Back', 'Geri'), start), h('div', { class: 'card' }, empty(t('No code connected yet', 'Henüz bağlı kod yok'), can('repos.manage') ? t('Connect GitHub once, then pick a repository here.', "GitHub'ı bir kez bağlayın, sonra buradan bir depo seçin.") : t('Ask an administrator to give your role a repository.', 'Bir yöneticiden rolünüze bir depo vermesini isteyin.'), can('repos.manage') && btn(t('Connect GitHub', "GitHub'ı bağla"), null, { href: '#/repos', kind: 'primary', icon: 'github' }), true)));
     const wanted = usable.find((r) => r.id === query.get('repo'));
     const details = h('div', { class: 'stack-l' });
-    const pick = field('repoId', t('Repository', 'Depo'), { value: wanted?.id, options: [['', t('Choose…', 'Seçin…')], ...usable.map((r) => [r.id, r.fullName])], onchange: (e) => branches(e.target.value) });
+    const pick = field('repoId', t('Repository', 'Depo'), { value: wanted?.id, options: [['', t('Choose…', 'Seçin…')], ...usable.map((r) => [r.id, r.fullName])], onchange: (e) => branches(e.target.value), help: can('repos.manage') && [t('Is it not in the list?', 'Listede yok mu?'), ' ', h('a', { href: '#/repos' }, t('Add a repository', 'Depo ekleyin'))] });
     fill(body, back(t('Back', 'Geri'), start), h('section', { class: 'card stack' }, h('div', { style: 'max-width:560px' }, pick), details));
     let turn = 0; // only the newest question may draw
     async function branches(id) {
