@@ -10,6 +10,7 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 - **Live** routes are server-sent events: `event: <name>`, `data: <json>`.
 - *(cap)* after a route is the capability it needs; *(view/use/manage)* the level on that app or repository. Routes marked *open* need no sign-in.
 - **confirm**: routes marked *confirm* answer 403 `confirm_required` unless the person typed their password in this session within the last 10 minutes (`POST /auth/confirm`; signing in counts too). Of the API tokens only those with full rights pass (`full`, see `POST /me/tokens`); others get 403 `token_not_allowed`. No token can change people, passwords, two-step sign-in or tokens, open the terminal or see the files of the machines.
+- **person**: like *confirm*, but no API token passes, also none with full rights.
 
 ## Setup and sign-in — `internal/auth`
 
@@ -487,7 +488,7 @@ Nothing is deleted for good: what is deleted or replaced goes to `.gocker-trash`
 
 `Own`: `{on, address, endpoint, port, ssh, state: ""\|"working"\|"running"\|"outdated"\|"unknown"\|"failed", problem: Text, output, command}`. While `on` is false `endpoint` and `port` are suggestions. `ssh` is the port of the SSH server there. `outdated`: the server does not know the newest devices, so a removed one can still connect. `unknown`: the panel could not ask, or nobody ran `command` yet.
 
-`Door`: `{id, kind, name, appId, host, target, address, port, web, state: "open"\|"waiting"\|"busy", problem: Text, lastAt, lastDevice}`. `address` and `port` are where devices in the tunnel connect; they never change. `problem` of an open door is what the last try met. `lastAt` is 0 when nobody came through since Gocker started. *person*: the password again, and never with a key.
+`Door`: `{id, kind, name, appId, host, target, address, port, web, state: "open"\|"waiting"\|"busy", problem: Text, lastAt, lastDevice}`. `address` and `port` are where devices in the tunnel connect; they never change. `problem` of an open door is what the last try met. `lastAt` is 0 when nobody came through since Gocker started.
 
 ## Firewall — `internal/shield`
 
@@ -514,7 +515,7 @@ All routes need *(network.manage)*. Attackers are stopped in the proxy on every 
 | `GET /backups` *(backups.manage)* | lists app backups only for apps the person may *manage*, panel backups only for `*` → `{items: [{id, kind: "panel"\|"app", appId, appName, file, size, sha256, status: "running"\|"done"\|"failed", error, createdAt, tried: {at, ok: bool, bad: bool, text}\|null}], apps: [{id, name}] (with storage, and theirs to *manage*), left: [{id, name}], schedule: {panel: bool, apps: [id], all: bool, skip?: [id], hour: 0-23, keep: 1-60, try: bool}, planned: bool, folder}`. `file` is its name in `folder`. `schedule.apps` are all apps that are copied every day, with `all` also those that came later; `left` are the ones that ran, keep data and are not. `planned`: somebody has set the schedule. `tried` tells how it went when somebody, or the schedule, last opened that backup; `bad` means that the backup does not work, and neither `ok` nor `bad` that it could not be tried |
 | `POST /backups` *(backups.manage)* | `{kind, appId?}` → `{item}`; runs in the background. `kind: "panel"` needs `*`: it holds every secret of the panel and its key, and up to 200 MB of the code that people sent; `error` of the finished item names the apps whose code is not in it. `gocker backup <file>` takes all of it |
 | `PUT /backups/schedule` *(backups.manage)* | the schedule. With `try` it opens the newest backup of every target once a week, like `POST /backups/:id/try`; left out it stays as it was. With `all` it takes every app with stored data, also one that is added later, except those in `skip` and the copies for change requests; left out, `all` and `skip` stay as they were, and an app named in `apps` leaves `skip`. An app whose server or Docker does not answer is tried again for three hours, then it gets a failed entry and people get the message `backup.failed`. `panel`, `all`, `hour`, `keep` and `try` can only be changed by `*` (others send them back as they are, else 403), and `apps` and `skip` only gain or lose apps the person may *manage* |
-| `GET /backups/:id/download` *(backups.manage)* *confirm* | the file |
+| `GET /backups/:id/download` *(backups.manage)* *confirm* | the file; *person* when it is a copy of the whole panel |
 | `POST /backups/:id/restore` *(backups.manage)* *confirm* | `{appId?}` → `{}`; app backups only: stops the app, puts its storage back, starts it, in the background (the item shows `running` meanwhile). `appId` puts it into another app that has storage with the same names, for example after the first one was deleted; needs *manage* there too. Panel backups are restored with `gocker restore <file>` |
 | `POST /backups/:id/try` *(backups.manage)* | opens the backup without touching anything in use, in the background (the item shows `running` meanwhile) → `{}`. The file is compared with its checksum and read to the end. The database of a panel backup is opened beside the real one. What a database wrote out goes into a copy of its app that has no network and is deleted afterwards. The result is in `tried`; when it is not good, people get the message `backup.failed` |
 | `POST /backups/upload?appId=` *(backups.manage, manage on the app)* *confirm* | the file as the request's body (`application/octet-stream`), an app backup from this or another Gocker → `{item}`: checked, then listed as a backup of that app, so it can be restored |
@@ -540,7 +541,7 @@ All *(`*`)*, because the panel's own backup goes there with every secret in it. 
 | Route | Body → answer |
 |---|---|
 | `GET /backups/remote` | → `{on: bool, settings?: {endpoint, hostKey, region, bucket, folder, accessKey, apps: bool, keep, try: bool}, copies: [{id, kind, appName, size, status: "waiting"\|"done", error, createdAt, nextAt, here: bool, tried: {at, ok, bad, text}\|null}]}`; `here`: the file is on this machine too. A copy waits as long as its file is here and is tried again at least every six hours; while the storage takes nothing, all wait together. With `try` the newest copy of every target is read from the storage once a month; `tried` tells how that went |
-| `PUT /backups/remote` *confirm* | the settings with `secret` and `passphrase` (`""` = as it is); any storage that speaks S3, or a folder on another computer over SFTP: `endpoint` is then `sftp://host[:port]`, `accessKey` the user, `secret` the password, and `hostKey` the fingerprint that the person has compared; `region` and `bucket` stay empty. Reading, writing and deleting are tried first. 400 `host_key_needed`, `storage_changed` |
+| `PUT /backups/remote` *person* | the settings with `secret` and `passphrase` (`""` = as it is); any storage that speaks S3, or a folder on another computer over SFTP: `endpoint` is then `sftp://host[:port]`, `accessKey` the user, `secret` the password, and `hostKey` the fingerprint that the person has compared; `region` and `bucket` stay empty. Reading, writing and deleting are tried first. 400 `host_key_needed`, `storage_changed` |
 | `POST /backups/remote/look` | `{endpoint}` → `{hostKey}`: how a computer at `sftp://…` proves itself. No password is sent |
 | `DELETE /backups/remote` *confirm* | forgets the storage; the copies there stay |
 | `POST /backups/remote/scan` | looks for copies of another or an earlier panel → `{found: n}` |
@@ -551,15 +552,15 @@ All *(`*`)*, because the panel's own backup goes there with every secret in it. 
 | Route | Body → answer |
 |---|---|
 | `GET /backups/move` *(`*`)* | → `{step, apps: [name], stay: [name], far: n, possible: bool, app?, part?, of?, since?, size?, problem?, arrival?}`; `step` is `""`, `"stop"`, `"data"`, `"pack"` or `"ready"`. `stay` cannot come along, `far` run on other servers and go on all the time |
-| `POST /backups/move` *(`*`)* *confirm* | `{passphrase}` (12 characters or more) stops the apps of this computer and packs everything into one encrypted file |
-| `GET /backups/move/file` *(`*`)* *confirm* | the file, once `step` is `"ready"` |
+| `POST /backups/move` *(`*`)* *person* | `{passphrase}` (12 characters or more) stops the apps of this computer and packs everything into one encrypted file |
+| `GET /backups/move/file` *(`*`)* *person* | the file, once `step` is `"ready"` |
 | `DELETE /backups/move` *(`*`)* | calls it off; the apps start again |
-| `POST /backups/move/rest` *(`*`)* *confirm* | puts this panel to rest: it looks after nothing until `gocker wake` |
+| `POST /backups/move/rest` *(`*`)* *person* | puts this panel to rest: it looks after nothing until `gocker wake` |
 | `GET /backups/standby` *(`*`)* | → `{on, possible, server?, after?, host?, port?, user?, contact?, copied?, size?, version?, problem?}`; `after` are minutes, 0 = only by hand |
 | `GET /backups/standby/look?server=` *(`*`)* | → `{command, host}`: lets the panel in on its own machine, and the address of that one as the server sees it. Without `server` only the command |
-| `POST /backups/standby` *(`*`)* *confirm* | `{server, token?, host, port?, user?, after?}` makes the Gocker on a server the standby. `token` is its setup code; without it the panel asks there itself |
-| `PUT /backups/standby` *(`*`)* *confirm* | `{after}` |
-| `DELETE /backups/standby` *(`*`)* *confirm* | lets it go; 409 `standby_silent` when it does not answer, `?force=1` does it anyway |
+| `POST /backups/standby` *(`*`)* *person* | `{server, token?, host, port?, user?, after?}` makes the Gocker on a server the standby. `token` is its setup code; without it the panel asks there itself |
+| `PUT /backups/standby` *(`*`)* *person* | `{after}` |
+| `DELETE /backups/standby` *(`*`)* *person* | lets it go; 409 `standby_silent` when it does not answer, `?force=1` does it anyway |
 | `POST /backups/move/arrival`, `DELETE /backups/move/arrival` *(`*`)* | on the new computer: try the apps again that did not start, or take the note off the page |
 | `GET /setup/move` *open* | → `{possible: bool, waiting: bytes, problem?: Text}`; only while the panel has no owner |
 | `POST /setup/move` *open* | the file as the request's body, with the setup code in `X-Setup-Token` |

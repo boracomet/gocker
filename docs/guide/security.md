@@ -45,7 +45,7 @@ A port that somebody [opened for an app](domains.md#open-a-port-for-programs-tha
 
 ### Apps on other servers
 
-Visitors who come through the panel's machine are protected like all others, wherever the app runs. A server that [receives its visitors itself](servers.md) has a small web server of its own there. This is what it can do:
+Visitors who come through the panel's machine are protected like all others, wherever the app runs, and so are those who come through a Cloudflare tunnel or a temporary address. A server that [receives its visitors itself](servers.md) has a small web server of its own there. This is what it can do:
 
 | | Panel's machine | Server with visitors of its own |
 |---|---|---|
@@ -60,7 +60,7 @@ Visitors who come through the panel's machine are protected like all others, whe
 - To notice attackers, the web server there writes the last minute of visits into memory: where the visitor comes from, the address of the page with everything behind its question mark, time and result, but no cookies and no passwords people sign in with. The panel reads at most 300 lines in a second. During a flood the rest is left out, so somebody with few requests may be missed until it is over.
 - When Docker on that server hides where visitors come from, nobody can be blocked there. This happens with Docker without root rights and often with visitors over IPv6.
 - When the protection cannot be set up, the sites go on without it, and the page says so.
-- Visitors who come through Cloudflare's proxy are not blocked there: the web server sees the addresses of Cloudflare instead of theirs.
+- Visitors who come through Cloudflare's proxy are not blocked on such a server: the web server sees the addresses of Cloudflare instead of theirs.
 - Nobody is blocked for what he does there when he comes from the same internet connection as the panel. Otherwise your own visits from home could shut out the panel, which looks from there whether your sites work.
 - While the panel is away, blocks of single addresses still end on time. A whole network that you blocked for some hours stays out until the panel is back.
 

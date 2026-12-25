@@ -90,3 +90,27 @@ func TestTunneledNames(t *testing.T) {
 		t.Error("a certificate for a name of the tunnel:", p.certHosts())
 	}
 }
+
+// The page Firewall counts for whoever comes through a tunnel too, by the address that Cloudflare tells.
+func TestTunneledMeetsTheShield(t *testing.T) {
+	g, reached := &guard{}, 0
+	blog := backend(t, func(http.ResponseWriter, *http.Request) { reached++ })
+	p := New(Options{HTTPAddr: "127.0.0.1:0", HTTPSAddr: "off", Panel: says("panel"), Shield: g})
+	p.Apply([]core.Route{route("blog", blog, plain("blog.localhost"))})
+	visit := func() int {
+		r := httptest.NewRequest("GET", "http://quiet-whale.trycloudflare.com/", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		r.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
+		w := httptest.NewRecorder()
+		p.Tunneled("app_blog").ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := visit(); code != 200 || reached != 1 || len(g.seen) != 1 || g.last.AppID != "app_blog" || g.last.Addr.String() != "203.0.113.7" || g.last.Home.String() != "203.0.113.7" {
+		t.Errorf("a visitor: %d, reached %d, the shield saw %v of %+v", code, reached, g.seen, g.last)
+	}
+	for stop, want := range map[Stop]int{Banned: 403, Abroad: 403, TooFast: 429, Prove: 503} {
+		if g.stop = stop; visit() != want || reached != 1 {
+			t.Errorf("stop %d: not %d, or the app was asked (%d)", stop, want, reached)
+		}
+	}
+}
