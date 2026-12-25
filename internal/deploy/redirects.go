@@ -151,11 +151,12 @@ func (s *Service) deleteRedirect(c *gin.Context) {
 	httpx.OK(c, nil)
 }
 
-// FreeName reads a name that shall lead to something else than an app, and refuses one that is in use.
-func (s *Service) FreeName(ctx context.Context, typed string) (string, error) {
+// FreeName reads a name that shall lead to something else than an app, and refuses one that is in use. Mine is the name
+// that thing has already, "" when it has none.
+func (s *Service) FreeName(ctx context.Context, typed, mine string) (string, error) {
 	host, err := cleanHost(typed)
-	if err != nil {
-		return "", err
+	if err != nil || host == mine {
+		return host, err
 	}
 	var used bool
 	if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM domains WHERE host=?) OR EXISTS (SELECT 1 FROM redirects WHERE host=?)`, host, host).Scan(&used); err != nil {

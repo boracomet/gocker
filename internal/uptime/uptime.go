@@ -70,7 +70,7 @@ type Options struct {
 	Refuses func(ctx context.Context, host string, status int) bool
 
 	// For the name of the status page; each may be nil.
-	Free  func(ctx context.Context, typed string) (host string, err error) // reads what a person typed, and refuses a name that is in use
+	Free  func(ctx context.Context, typed, mine string) (host string, err error) // reads what a person typed, and refuses a name that somebody else uses
 	Leads func(ctx context.Context, host string) (ok bool, message core.Text)
 	Where func(host string) (url string, problem core.Text) // "" while visitors do not reach it over https, and why
 }
@@ -100,7 +100,9 @@ type Service struct {
 	chosen atomic.Pointer[statusPage]
 	saving sync.Mutex            // one change of it at a time
 	made   atomic.Pointer[facts] // what the page said last, nil until somebody opens it
-	making sync.Mutex
+	making sync.Mutex            // guards what follows
+	broken error                 // why the page could not be made the last time
+	tried  time.Time             // when that was
 }
 
 func New(o Options) *Service {

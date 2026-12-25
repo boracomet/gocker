@@ -318,6 +318,9 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	sites = uptime.New(uptime.Options{
 		Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening,
 		Free: apps.FreeName, Leads: apps.NameLeads, Where: func(host string) (string, core.Text) {
+			if slices.Contains(tun.PanelNames(), host) {
+				return "", core.T("The panel uses this name now, so nobody sees the status page. Choose another name for it.", "Bu adı artık panel kullanıyor, bu yüzden durum sayfasını kimse göremiyor. Sayfa için başka bir ad seçin.")
+			}
 			if front.Status().HTTPS.Addr == "off" { // a web server in front of Gocker may do that part
 				return "http://" + host, core.Text{}
 			}

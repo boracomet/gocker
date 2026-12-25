@@ -208,7 +208,8 @@ func TestStatusIsHonest(t *testing.T) {
 		"down":                        {check{Enabled: true, Status: statusDown, Every: 60, LastAt: at(time.Minute), Failed: 2, Error: why}, statusDown},
 		"paused":                      {check{Status: statusUp, Every: 60, LastAt: at(time.Minute)}, statusNew},
 		"nobody looked for long":      {check{Enabled: true, Status: statusUp, Every: 60, LastAt: at(time.Hour)}, statusNew},
-		"the panel has no internet":   {check{Enabled: true, Status: statusUp, Every: 60, LastAt: at(time.Minute), Error: why}, statusNew},
+		"the panel has no internet":   {check{Enabled: true, Status: statusUp, Every: 60, LastAt: at(time.Minute), Error: noLine}, statusNew},
+		"failed, then no internet":    {check{Enabled: true, Status: statusUp, Every: 60, LastAt: at(time.Minute), Failed: 1, Error: noLine}, statusNew},
 		"changed, looks again now":    {check{Enabled: true, Status: statusUp, Every: 60}, statusUp},
 		"new, nobody looked so far":   {check{Enabled: true, Status: statusNew, Every: 60}, statusNew},
 		"looked at only once an hour": {check{Enabled: true, Status: statusUp, Every: 3600, LastAt: at(time.Hour)}, statusUp},
@@ -272,6 +273,43 @@ func TestStatusWithoutDatabase(t *testing.T) {
 	}
 }
 
+// While the database is away the visitors of a rush do not line up to ask it one after the other.
+func TestStatusAsksABrokenDatabaseRarely(t *testing.T) {
+	w, _ := published(t)
+	w.sql(`ALTER TABLE check_days RENAME TO away`)
+	if got := w.open("/", "en").Code; got != 503 {
+		t.Fatal(got)
+	}
+	w.sql(`ALTER TABLE away RENAME TO check_days`)
+	if got := w.open("/", "en").Code; got != 503 {
+		t.Error("asked again for the next visitor:", got)
+	}
+	w.s.now = func() time.Time { return noon.Add(pause) }
+	if got := w.open("/", "en").Code; got != 200 {
+		t.Error("still not shown:", got)
+	}
+}
+
+func TestStatusSaysWhenOutagesAreLeftOut(t *testing.T) {
+	w, id := published(t)
+	for i := range maxShown + 1 {
+		if i == maxShown {
+			w.s.made.Store(nil)
+			if strings.Contains(w.open("/", "en").Body.String(), "newest") {
+				t.Error("nothing is left out yet")
+			}
+		}
+		at := noon.Add(-time.Duration(i+1) * time.Hour).UnixMilli()
+		w.sql(`INSERT INTO check_incidents (id, check_id, started_at, ended_at) VALUES (?, ?, ?, ?)`, core.NewID("inc"), id, at, at+60_000)
+	}
+	w.s.made.Store(nil)
+	page := w.open("/", "en").Body.String()
+	has(t, page, "Only the 50 newest outages are shown.")
+	if n := strings.Count(page, "1 min"); n != maxShown {
+		t.Error(n)
+	}
+}
+
 func TestStatusChanges(t *testing.T) {
 	w, id := published(t)
 	w.open("/", "en")
@@ -293,14 +331,19 @@ func TestStatusChanges(t *testing.T) {
 	w.set(in, "no_items")
 
 	// The name of the page stays free for the page itself, and only for that.
-	w.s.o.Free = func(_ context.Context, typed string) (string, error) {
-		if typed != "news.example.com" {
+	w.s.o.Free = func(_ context.Context, typed, mine string) (string, error) {
+		typed = strings.TrimPrefix(typed, "https://")
+		if typed != "news.example.com" && (typed == "" || typed != mine) {
 			return "", core.Bad("host", "taken", core.T("a", "b"))
 		}
 		return typed, nil
 	}
 	in["items"] = []gin.H{{"id": id, "name": "Shop"}}
 	w.set(in, "")
+	in["host"] = "https://status.example.com"
+	if got := w.set(in, "").Item.Host; got != "status.example.com" {
+		t.Error("typed in another way:", got)
+	}
 	in["host"] = "blog.example.com"
 	w.set(in, "taken")
 	in["host"] = ""
@@ -309,6 +352,20 @@ func TestStatusChanges(t *testing.T) {
 	if w.set(in, ""); w.s.StatusHost() != "news.example.com" {
 		t.Error(w.s.StatusHost())
 	}
+
+	// While it is off an app may take the name. Turning the page on again must not take it back.
+	in["on"] = false
+	w.set(in, "")
+	free := w.s.o.Free
+	w.s.o.Free = func(context.Context, string, string) (string, error) {
+		return "", core.Bad("host", "taken", core.T("a", "b"))
+	}
+	in["on"] = true
+	if w.set(in, "taken"); w.s.StatusHost() != "" {
+		t.Error("the page took the name of an app")
+	}
+	w.s.o.Free = free
+	w.set(in, "")
 
 	// It is still there after a restart, and a deleted check disappears from it.
 	if again := New(w.s.o); again.StatusHost() != "news.example.com" {
@@ -328,7 +385,7 @@ func TestStatusChanges(t *testing.T) {
 func TestStatusKeepsTheOldChoiceWhenSavingFails(t *testing.T) {
 	storetest.FileOnly(t)
 	w, id := published(t)
-	w.s.o.Free = func(context.Context, string) (string, error) { return "", errors.New("away") }
+	w.s.o.Free = func(context.Context, string, string) (string, error) { return "", errors.New("away") }
 	if code := w.do("PUT", "/status-page", gin.H{"on": true, "host": "b.example.com", "items": []gin.H{{"id": id, "name": "B"}}}, nil); code < 500 || w.s.StatusHost() != "status.example.com" {
 		t.Error(code, w.s.StatusHost())
 	}

@@ -42,7 +42,6 @@ func (s *Service) ServeStatus(w http.ResponseWriter, r *http.Request) {
 		page, err = f.in(locale)
 	}
 	if err != nil {
-		slog.Warn("the status page cannot be shown", "err", err)
 		h.Set("Retry-After", "30")
 		say(http.StatusServiceUnavailable, core.T("The status page cannot be shown right now. Please try again in a minute.", "Durum sayfası şu anda gösterilemiyor. Lütfen bir dakika sonra tekrar deneyin."))
 		return
@@ -63,6 +62,7 @@ func (f *facts) in(locale string) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	if err := statusHTML().Execute(&out, f.words(locale)); err != nil {
+		slog.Error("the status page cannot be written", "err", err)
 		return nil, err
 	}
 	f.pages[locale] = out.Bytes()
@@ -120,10 +120,14 @@ func (f *facts) words(locale string) map[string]any {
 	if n := f.oldest(); n > 1 {
 		quiet = core.Tf("No outage was noticed in the last %d days.", "Son %d günde fark edilen bir kesinti yok.", n)
 	}
+	rest := ""
+	if f.more {
+		rest = say(core.Tf("Only the %d newest outages are shown.", "Yalnızca en yeni %d kesinti gösteriliyor.", maxShown))
+	}
 	return map[string]any{
 		"Lang": lang.Tag(locale), "Title": title, "Mood": mood, "Sum": say(sum), "Message": f.message, "Typed": typed,
 		"Checks": lines, "Width": 4*shownDays - 1, "Troubles": troubles, "Outages": say(core.T("Outages", "Kesintiler")),
-		"Quiet":  say(quiet),
+		"Quiet": say(quiet), "Rest": rest,
 		"Legend": say(core.Tf("One bar is one day, today on the right. Short green: every look worked. Tall yellow or red: some or most looks failed. Low grey: nobody looked.", "Her çubuk bir gündür, bugün en sağdadır. Kısa yeşil: her kontrol başarılı. Uzun sarı ya da kırmızı: kontrollerin bir kısmı ya da çoğu başarısız. Alçak gri: kontrol yapılmadı.")),
 		"Asof":   say(core.Tf("As of %s. All times are in UTC.", "%s itibarıyla. Bütün saatler UTC'dir.", moment(f.at))),
 	}
@@ -258,7 +262,7 @@ footer{margin-top:24px}
 <h2>{{.Outages}}</h2>
 {{if .Troubles}}<ul class="card">
 {{range .Troubles}}<li><div class="row"><strong>{{.Name}}</strong><span>{{.Lasted}}</span></div><p class="soft">{{.When}}</p></li>
-{{end}}</ul>{{else}}<p class="soft">{{.Quiet}}</p>{{end}}
+{{end}}</ul>{{with .Rest}}<p class="soft">{{.}}</p>{{end}}{{else}}<p class="soft">{{.Quiet}}</p>{{end}}
 <footer class="soft"><p>{{.Legend}}</p><p>{{.Asof}}</p></footer>{{else}}<footer class="soft"><p>{{.Asof}}</p></footer>{{end}}
 </main></body>
 </html>

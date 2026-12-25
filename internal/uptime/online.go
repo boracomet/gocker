@@ -119,9 +119,10 @@ func (s *Service) backLocked(ctx context.Context) {
 			"Yaklaşık %d dakika boyunca dışarıda hiçbir yere ulaşamadı; bu yüzden Gocker adreslerinizi kontrol edemedi. Bu makinedeki uygulamalar da büyük olasılıkla açılmadı. Bağlantı şimdi geri geldi.", int(away.Minutes()))})
 }
 
+var noLine = core.T("The panel's machine has no internet at the moment, so this cannot be checked.", "Panelin makinesinde şu anda internet yok, bu yüzden bu adres kontrol edilemiyor.")
+
 // hold writes down that a look says nothing about the address: it counts neither as an answer nor as a failure.
 func (s *Service) hold(ctx context.Context, c check) error {
-	why := core.T("The panel's machine has no internet at the moment, so this cannot be checked.", "Panelin makinesinde şu anda internet yok, bu yüzden bu adres kontrol edilemiyor.")
-	_, err := s.st.DB.ExecContext(ctx, `UPDATE checks SET last_at=?, error=? WHERE id=? AND url=? AND enabled=1`, s.now().UnixMilli(), why.JSON(), c.ID, c.URL)
+	_, err := s.st.DB.ExecContext(ctx, `UPDATE checks SET last_at=?, error=? WHERE id=? AND url=? AND enabled=1`, s.now().UnixMilli(), noLine.JSON(), c.ID, c.URL)
 	return err
 }

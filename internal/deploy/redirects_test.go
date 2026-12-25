@@ -36,11 +36,14 @@ func TestRedirects(t *testing.T) {
 		t.Errorf("an app took the name of a redirect: %q", got)
 	}
 	for typed, code := range map[string]string{"https://Status.example.com/": "", "example.com": "domain_taken", "www.example.com": "domain_taken", "panel.example.com": "domain_taken", "": "missing_host"} {
-		host, err := w.FreeName(t.Context(), typed)
+		host, err := w.FreeName(t.Context(), typed, "")
 		var e *core.Error
 		if errors.As(err, &e); code == "" && (err != nil || host != "status.example.com") || code != "" && (e == nil || e.Code != code) {
 			t.Errorf("%q for something else than an app: %q %v", typed, host, err)
 		}
+	}
+	if host, err := w.FreeName(t.Context(), "https://Panel.example.com", "panel.example.com"); err != nil || host != "panel.example.com" {
+		t.Errorf("whoever has the name may keep it: %q %v", host, err)
 	}
 	var found *core.Redirect
 	for _, r := range w.router.all() {

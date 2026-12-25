@@ -24,6 +24,7 @@ const (
 	day       = 24 * time.Hour
 	shownDays = 90
 	maxShown  = 50               // checks on the page, and outages
+	pause     = 5 * time.Second  // so long nobody tries again after the page could not be made
 	fresh     = 30 * time.Second // the page is not made anew more often than this
 	stale     = 10 * time.Minute // older than this it is not shown, even when the database does not answer
 )
@@ -103,6 +104,7 @@ func (s *Service) setStatus(c *gin.Context) {
 	s.making.Lock() // whoever makes the page right now still has the old choice
 	s.chosen.Store(&in)
 	s.made.Store(nil)
+	s.broken = nil
 	s.making.Unlock()
 	s.o.Audit.Record(ctx, httpx.User(c), "status.update", "settings", settingStatus, map[string]any{"on": in.On, "host": in.Host, "items": len(in.Items)})
 	more := gin.H{}
@@ -126,14 +128,12 @@ func (s *Service) readStatus(ctx context.Context, in, old statusPage) (statusPag
 	case in.On && len(in.Items) == 0:
 		return in, core.Bad("items", "no_items", core.T("Choose at least one check that the page shall show.", "Sayfanın göstereceği en az bir kontrol seçin."))
 	}
-	if in.Host != "" && in.Host != old.Host || in.On && in.Host == "" {
-		if s.o.Free != nil {
-			host, err := s.o.Free(ctx, in.Host)
-			if err != nil {
-				return in, err
-			}
-			in.Host = host
+	if s.o.Free != nil && (in.On || in.Host != "") {
+		host, err := s.o.Free(ctx, in.Host, s.StatusHost()) // while the page is off, an app may have taken its name
+		if err != nil {
+			return in, err
 		}
+		in.Host = host
 	}
 	in.MessageAt = 0
 	if in.Message != "" {
@@ -183,6 +183,7 @@ type facts struct {
 	typed   time.Time
 	checks  []fact
 	outages []outage
+	more    bool // there were more outages than the page shows
 
 	mu    sync.Mutex
 	pages map[string][]byte // by language
@@ -216,21 +217,23 @@ func (s *Service) current(ctx context.Context) (*facts, error) {
 		s.making.Lock()
 	}
 	defer s.making.Unlock()
-	if now := s.made.Load(); now != nil && s.now().Sub(now.at).Abs() < fresh {
-		return now, nil // somebody else was quicker
+	if last = s.made.Load(); last != nil && s.now().Sub(last.at).Abs() < fresh {
+		return last, nil // somebody else was quicker
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	f, err := s.gather(ctx, *s.chosen.Load())
-	if err != nil {
-		if last != nil && s.now().Sub(last.at).Abs() < stale {
-			slog.Warn("the status page stays as it was", "err", err)
-			return last, nil
+	if s.broken == nil || s.now().Sub(s.tried).Abs() >= pause {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		f, err := s.gather(ctx, *s.chosen.Load())
+		if s.broken, s.tried = err, s.now(); err == nil {
+			s.made.Store(f)
+			return f, nil
 		}
-		return nil, err
+		slog.Warn("the status page could not be made", "err", err)
 	}
-	s.made.Store(f)
-	return f, nil
+	if last != nil && s.now().Sub(last.at).Abs() < stale {
+		return last, nil
+	}
+	return nil, s.broken
 }
 
 func (s *Service) gather(ctx context.Context, p statusPage) (*facts, error) {
@@ -253,14 +256,13 @@ func (s *Service) gather(ctx context.Context, p statusPage) (*facts, error) {
 		}
 		f.checks = append(f.checks, one)
 	}
-	f.outages, err = s.outages(ctx, names, now)
-	return f, err
+	return f, s.fillOutages(ctx, names, f)
 }
 
 // known is the state of a check as far as it is certain right now.
 func known(c check, now time.Time) string {
 	silent := c.LastAt > 0 && now.Sub(time.UnixMilli(c.LastAt)) > 2*time.Duration(c.Every)*time.Second+2*time.Minute
-	held := c.Status == statusUp && c.Failed == 0 && !c.Error.IsZero() // this machine has no internet, see hold
+	held := c.Status == statusUp && c.Error.EN == noLine.EN
 	if !c.Enabled || silent || held {
 		return statusNew
 	}
@@ -295,26 +297,28 @@ func (s *Service) fillDays(ctx context.Context, id string, now time.Time, f *fac
 	return nil
 }
 
-func (s *Service) outages(ctx context.Context, names map[string]string, now time.Time) (out []outage, err error) {
-	since := now.Truncate(day).Add(-(shownDays - 1) * day).UnixMilli()
-	err = s.each(ctx, `SELECT check_id, started_at, ended_at FROM check_incidents WHERE ended_at=0 OR ended_at>=? ORDER BY started_at DESC`, []any{since}, func(scan func(...any) error) error {
+func (s *Service) fillOutages(ctx context.Context, names map[string]string, f *facts) error {
+	since := f.at.Truncate(day).Add(-(shownDays - 1) * day).UnixMilli()
+	return s.each(ctx, `SELECT check_id, started_at, ended_at FROM check_incidents WHERE ended_at=0 OR ended_at>=? ORDER BY started_at DESC`, []any{since}, func(scan func(...any) error) error {
 		var id string
 		var began, end int64
 		if err := scan(&id, &began, &end); err != nil {
 			return err
 		}
 		name, ok := names[id]
-		if !ok || len(out) == maxShown {
+		if !ok {
+			return nil
+		}
+		if f.more = len(f.outages) == maxShown; f.more {
 			return nil
 		}
 		o := outage{name: name, began: time.UnixMilli(began)}
 		if end > 0 {
 			o.end = time.UnixMilli(end)
 		}
-		out = append(out, o)
+		f.outages = append(f.outages, o)
 		return nil
 	})
-	return out, err
 }
 
 func (s *Service) each(ctx context.Context, q string, args []any, row func(scan func(...any) error) error) error {
