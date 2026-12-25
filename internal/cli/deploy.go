@@ -126,6 +126,9 @@ func (s *session) outcome(ctx context.Context, app appView, d core.Deployment) e
 			s.say(core.Tf("It goes live by itself on %s.", "%s tarihinde kendiliğinden yayına girer.", when(now.Item.Waiting.Until)))
 		}
 		return nil
+	case core.DeploySkipped:
+		s.say(core.Tf("Version %d of %s was not needed: nothing that this app uses has changed.", "%[2]s uygulamasının %[1]d numaralı sürümü gerekmedi: bu uygulamanın kullandığı hiçbir şey değişmedi.", d.Number, name))
+		return nil
 	case core.DeployCanceled:
 		s.warn(core.Tf("Version %d of %s was canceled.", "%[2]s uygulamasının %[1]d numaralı sürümü iptal edildi.", d.Number, name))
 	case core.DeploySuperseded:

@@ -293,6 +293,7 @@ const (
 	EventServerUp       = "server.up"
 	EventServerOrder    = "server.order"    // a server opened at a company is ready, or needs a person
 	EventAttack         = "security.attack" // an app gets far more requests than usual, or no longer
+	EventNewerImage     = "app.image"       // the registry has something newer than what an app runs
 	EventUpdate         = "panel.update"    // a new version of Gocker is out, was installed, or did not come up
 )
 

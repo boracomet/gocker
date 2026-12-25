@@ -32,6 +32,16 @@ An app of a JavaScript workspace, or one with a compose file, can use the whole 
 
 A commit with `[skip ci]` in its first line is not published by itself either. **Publish newest code** always makes a new version.
 
+## Newer images
+
+An app from an image or a ready-made app keeps exactly the content it was published with. Once a night Gocker asks the registry whether something newer stands behind the same name, for example a repaired `postgres:18`. It downloads nothing for that. When there is something, you see it on the app and get one message. Press **Publish the newer image** when it suits you.
+
+To leave that to Gocker, turn on **Publish newer images by itself** in the settings of the app. It is off at first. An app that stores data is backed up before, and without a backup nothing is changed. Then it is a version like every other: approval and quiet times count, and when it does not work, the old one stays. Gocker does not try the same image twice, and it does not undo it when you go back.
+
+A name like `latest` can also bring a new main version. A database cannot open its old data with that, so Gocker renews one by itself only when its image names the main version, like `postgres:18`. When a ready-made app comes with a later version in a new Gocker, the app offers it; you decide.
+
+Gocker does not ask about apps with a compose file, images with a checksum in their name and apps that are stopped. When a registry does not answer, it asks again the next night.
+
 ## Tell Gocker when a version works
 
 Gocker waits until the app answers on its port. An app can also have a page that says whether everything is fine, such as `/healthz`. Write it under **Settings → Health page**, and a version only goes live when that page works.

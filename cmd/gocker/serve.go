@@ -247,6 +247,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	var handler http.Handler // set below; the proxy only calls it once it runs
 	var apps *deploy.Service
 	var jobs *tasks.Service
+	var copies *backup.Service
 	hookHost := func() string {
 		if tun.Mode() == "public" {
 			return tun.PanelHost()
@@ -286,6 +287,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
+		Newest: docker.Newest, Backup: func(ctx context.Context, app string) error { return copies.BeforeUpdate(ctx, app) },
 		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
@@ -313,7 +315,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Session: auth.SessionOnly, Still: people.Still, DataDir: cfg.DataDir})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs
-	copies := backup.New(backup.Options{
+	copies = backup.New(backup.Options{
 		Store: st, Drivers: drivers, Deployer: apps, DataDir: cfg.DataDir, Notify: notes, Audit: st, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(),
 		Again: func() { replace(nil, errAgain) }, Newcomer: people.Newcomer, Arrived: apps.LeadHere,
 		Neighbors: machines, Ports: portsOf(cfg.HTTPAddr, cfg.HTTPSAddr), Version: version,

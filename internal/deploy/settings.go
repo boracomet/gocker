@@ -64,6 +64,7 @@ func (b patchBody) apply(a *core.App) {
 		}
 	} else {
 		set(&a.Image, b.Image)
+		set(&a.AutoDeploy, b.AutoDeploy) // for an app from a compose file checkApp takes it back
 	}
 	set(&a.RunCmd, b.RunCmd)
 	set(&a.BeforeCmd, b.BeforeCmd)
@@ -198,6 +199,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 	if err := checkApp(&app); err != nil {
 		return app, false, err
 	}
+	if app.AutoDeploy && !app.HasCode() && (!old.AutoDeploy || app.Image != old.Image) {
+		if err := checkSelfUpdate(app, s.isDatabase(app)); err != nil {
+			return app, false, err
+		}
+	}
 	if otherProgram(old, app) {
 		if err := onHost(p, app); err != nil {
 			return app, false, err
@@ -248,6 +254,11 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 		s.o.Audit.Record(ctx, p, "app.update", "app", app.ID, map[string]any{"name": app.Name, "fields": fields})
 		s.applyRoutes(ctx)
+		if app.AutoDeploy && !old.AutoDeploy {
+			if err := s.st.ForgetImageNews(ctx, id); err != nil {
+				return app, false, err
+			}
+		}
 		if app.Copies != old.Copies || app.AlsoOn != old.AlsoOn {
 			s.checkSoon()
 		}

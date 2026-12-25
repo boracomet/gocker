@@ -50,7 +50,7 @@ type App struct {
 	Port        int    `json:"port"`       // port the app listens on; 0 = no port
 	Web         bool   `json:"web"`        // speaks HTTP: gets an address through the proxy
 	HealthPath  string `json:"healthPath"` // "" = only check that the port opens
-	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves
+	AutoDeploy  bool   `json:"autoDeploy"` // deploy when the branch moves, or when its image has new content
 	Watch       Tags   `json:"watch"`      // folders and files outside RootDir that the app is built from too
 	MemoryMB    int    `json:"memoryMb"`   // 0 = no limit
 	CPUMilli    int    `json:"cpuMilli"`   // 1000 = one core, 0 = no limit
@@ -269,6 +269,7 @@ const (
 	TriggerMove     = "move"     // to another machine
 	TriggerArrive   = "arrive"   // together with the panel
 	TriggerTakeover = "takeover" // from another panel on this machine
+	TriggerImage    = "image"    // the registry has something newer
 )
 
 // Deployment is one attempt to put a version of an app live.

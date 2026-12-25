@@ -163,6 +163,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		}
 	case core.SourceImage:
 		a.Image = b.Image
+		a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
 	case core.SourceTemplate:
 		if err := s.fromTemplate(&d, b); err != nil {
 			return d, err
@@ -172,6 +173,11 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	}
 	if err := checkApp(a); err != nil {
 		return d, err
+	}
+	if a.AutoDeploy && !a.HasCode() {
+		if err := checkSelfUpdate(*a, s.isDatabase(*a)); err != nil {
+			return d, err
+		}
 	}
 	if err := s.checkLimits(*a); err != nil {
 		return d, err
@@ -216,6 +222,7 @@ func (s *Service) fromTemplate(d *draft, b createBody) error {
 	}
 	d.template = &t
 	a := &d.app
+	a.AutoDeploy = b.AutoDeploy != nil && *b.AutoDeploy
 	a.TemplateID, a.Image, a.RunCmd, a.Port, a.Web, a.HealthPath = t.ID, t.Image, t.Command, t.Port, t.Web, t.HealthPath
 	if a.MemoryMB == 0 {
 		a.MemoryMB = t.MemoryMB
