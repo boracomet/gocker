@@ -28,6 +28,8 @@ type hetznerNamesCopy struct {
 	busy      int                            // so many changes are refused, because another one is under way
 	slow      int                            // so many questions until a change is done
 	fails     bool                           // changes begin and then go wrong
+	lost      bool                           // the next change is made, but its answer never arrives
+	old       []*hetznerNamesLine            // what still shows while a change is under way
 	meanwhile func()                         // somebody else, right before the next change
 }
 
@@ -70,6 +72,15 @@ func (c *hetznerNamesCopy) at(zone, name, kind string) *hetznerNamesLine {
 		}
 	}
 	return nil
+}
+
+func (c *hetznerNamesCopy) running() bool {
+	for _, n := range c.polls {
+		if n > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *hetznerNamesCopy) lines(zone string) (out []string) {
@@ -118,7 +129,7 @@ func (c *hetznerNamesCopy) wrong(zone, name, kind, v string) string {
 	}
 	if kind == "TXT" {
 		for _, part := range strings.Split(v[1:len(v)-1], `" "`) {
-			if len(regexp.MustCompile(`\\(.)`).ReplaceAllString(part, "$1")) > 255 {
+			if len(part) > 255 { // Hetzner's own library counts the backslashes too
 				return "a part is longer than 255 characters"
 			}
 		}
@@ -151,6 +162,10 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 			}
 			if r.Method != "GET" && token == hetznerNamesReader {
 				hetznerNamesNo(w, 403, "forbidden", "insufficient permissions for this request")
+				return
+			}
+			if strings.Contains(r.URL.EscapedPath(), "%2A") {
+				hetznerNamesNo(w, 404, "not_found", "Hetzner's own library sends a star as it is")
 				return
 			}
 			zone := r.PathValue("zone")
@@ -210,12 +225,26 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 			answer(w, 200, r.PathValue("what"))
 			return
 		}
+		if r.PathValue("what") == "actions" && r.FormValue("status") == "running" {
+			all := []any{}
+			for id, n := range c.polls {
+				if n > 0 {
+					c.polls[id]--
+					all = append(all, map[string]any{"id": json.Number(id), "status": "running"})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"actions": all, "meta": meta(1, 25, len(all))})
+			return
+		}
 		if r.PathValue("what") != "rrsets" {
 			hetznerNamesNo(w, 404, "not_found", "no such page")
 			return
 		}
-		some := []*hetznerNamesLine{}
-		for _, l := range c.sets[zone] {
+		some, all := []*hetznerNamesLine{}, c.sets[zone]
+		if c.running() {
+			all = c.old
+		}
+		for _, l := range all {
 			if n := r.FormValue("name"); n == "" || n == l.Name {
 				some = append(some, l)
 			}
@@ -227,8 +256,8 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 			c.meanwhile = nil
 			f()
 		}
-		if c.busy > 0 {
-			c.busy--
+		if c.busy > 0 || c.running() {
+			c.busy = max(c.busy-1, 0)
 			hetznerNamesNo(w, 423, "locked", "there is already an action running")
 			return
 		}
@@ -240,7 +269,7 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 		d := json.NewDecoder(r.Body)
 		d.DisallowUnknownFields()
 		bad := func(said string) { hetznerNamesNo(w, 422, "invalid_input", said) }
-		if err := d.Decode(&in); err != nil || len(in.Records) == 0 || len(in.Records) > 50 || in.TTL != nil && *in.TTL < 60 {
+		if err := d.Decode(&in); err != nil || len(in.Records) == 0 || len(in.Records) > 50 || in.TTL != nil && (*in.TTL < 60 || what != "add_records") {
 			bad(fmt.Sprint("body: ", err))
 			return
 		}
@@ -253,6 +282,9 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 			hetznerNamesNo(w, 423, "protected", "protected")
 			return
 		}
+		was, _ := json.Marshal(c.sets[zone])
+		c.old = nil
+		_ = json.Unmarshal(was, &c.old)
 		switch {
 		case what == "add_records":
 			for _, x := range in.Records {
@@ -293,6 +325,11 @@ func newHetznerNamesCopy() *hetznerNamesCopy {
 		}
 		id := strconv.Itoa(1000 + len(c.polls))
 		c.polls[id] = c.slow
+		if c.lost {
+			c.lost = false
+			hetznerNamesNo(w, 504, "timeout", "the request could not be answered in time")
+			return
+		}
 		answer(w, 201, id)
 	})
 	return c
@@ -349,9 +386,9 @@ func TestHetznerNamesLeavesOthersAlone(t *testing.T) {
 	state := func() string { s, _ := json.Marshal(c.sets[zone]); return string(s) }
 	was := state()
 	ours := []record{
-		{Type: "TXT", Name: "example.com", Value: `say "hi" \o/ ` + strings.Repeat("x", 600), TTL: 60},
+		{Type: "TXT", Name: "example.com", Value: `say "hi" \o/ ` + strings.Repeat(`ş\"`, 200), TTL: 60},
 		{Type: "A", Name: "a.b.example.com", Value: "198.51.100.7", TTL: 5},
-		{Type: "A", Name: "B.example.com", Value: "198.51.100.7", TTL: 300},
+		{Type: "A", Name: "B.Example.com", Value: "198.51.100.7", TTL: 300},
 		{Type: "A", Name: "new.b.example.com", Value: "198.51.100.7", TTL: 5},
 	}
 	for range 2 { // the second time everything stands there already
@@ -405,6 +442,46 @@ func TestHetznerNamesWaits(t *testing.T) {
 	}
 }
 
+// A record that is taken away and put back, because the change after it failed, is remembered as long as before.
+func TestHetznerNamesPutsBack(t *testing.T) {
+	b, c := hetznerNamesOpen(t)
+	ctx, zone := t.Context(), "example.com"
+	got, err := b.records(ctx, zone, "www.example.com")
+	if err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	if err := errors.Join(b.drop(ctx, zone, got[0]), b.add(ctx, zone, got[0])); err != nil {
+		t.Fatal(err)
+	}
+	if l := c.at(zone, "www", "A"); l == nil || l.TTL != nil {
+		t.Errorf("it used the TTL of the domain, now %+v", l)
+	}
+}
+
+// The answer to a change gets lost and the change is still under way, so what we read is old.
+func TestHetznerNamesLostAnswer(t *testing.T) {
+	b, c := hetznerNamesOpen(t)
+	ctx, zone := t.Context(), "example.com"
+	r := record{Type: "A", Name: "shop.example.com", Value: "198.51.100.7", TTL: 300}
+	c.slow, c.lost = 3, true
+	if err := b.add(ctx, zone, r); hetznerNamesCode(err) != "company_away" {
+		t.Fatal(err)
+	}
+	if err := b.drop(ctx, zone, r); err != nil || c.at(zone, "shop", "A") != nil {
+		t.Errorf("the record stays for ever: %v", err)
+	}
+	if err := b.add(ctx, zone, r); err != nil {
+		t.Fatal(err)
+	}
+	c.lost = true
+	if err := b.drop(ctx, zone, r); hetznerNamesCode(err) != "company_away" {
+		t.Fatal(err)
+	}
+	if err := b.add(ctx, zone, r); err != nil || c.at(zone, "shop", "A") == nil {
+		t.Errorf("the name leads nowhere: %v", err)
+	}
+}
+
 // Somebody else writes or deletes between our look and our change.
 func TestHetznerNamesTwoAtOnce(t *testing.T) {
 	b, c := hetznerNamesOpen(t)
@@ -427,7 +504,7 @@ func TestHetznerNamesRefusals(t *testing.T) {
 	b, c := hetznerNamesOpen(t)
 	c.zones = append(c.zones, hetznerNamesZone{3, "copied.example", "secondary"})
 	c.at("example.com", "www", "A").Protection.Change = true
-	for name, want := range map[string]string{"copied.example": "domain_elsewhere", "missing.example": "domain_missing", "example.com": "company_protected"} {
+	for name, want := range map[string]string{"copied.example": "domain_elsewhere", "missing.example": "zone_gone", "example.com": "company_protected"} {
 		r := record{Type: "A", Name: "www." + name, Value: "198.51.100.7", TTL: 60}
 		if got := hetznerNamesCode(b.add(t.Context(), name, r)); got != want {
 			t.Errorf("%s: %s", name, got)

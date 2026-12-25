@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -51,7 +50,7 @@ func hetznerNamesMeans(_ int, code, _ string) *core.Error {
 	case "maintenance", "locked", "conflict":
 		return errAway("Hetzner")
 	case "not_found":
-		return core.Conflict("domain_missing", core.T("This domain is not in the project of the token at Hetzner. Move it there, or connect the project that holds it.",
+		return core.Conflict("zone_gone", core.T("This domain is not in the project of the token at Hetzner. Move it there, or connect the project that holds it.",
 			"Bu alan adı Hetzner'de token'ın ait olduğu projede değil. Onu oraya taşıyın ya da bulunduğu projeyi bağlayın."))
 	case "incorrect_zone_mode":
 		return core.Conflict("domain_elsewhere", core.T("Hetzner only copies the records of this domain from another name server. Change them there.",
@@ -110,12 +109,17 @@ type hetznerNamesValue struct {
 	Value string `json:"value"`
 }
 
-func hetznerNamesPath(zone string) string { return "/zones/" + url.PathEscape(zone) + "/rrsets" }
+func hetznerNamesPath(zone string) string { return "/zones/" + url.PathEscape(strings.ToLower(zone)) }
+
+// hetznerNamesIn is a full name as Hetzner writes it: in small letters and without the domain.
+func hetznerNamesIn(zone, name string) string {
+	return under(strings.ToLower(zone), strings.ToLower(name), "@")
+}
 
 // sets returns what stands under a name. There are fewer kinds of records than fit on one page.
 func (h hetznerNamesBook) sets(ctx context.Context, zone, name string) ([]hetznerNamesSet, error) {
 	var a struct{ RRSets []hetznerNamesSet }
-	err := h.do(ctx, "GET", hetznerNamesPath(zone), url.Values{"name": {strings.ToLower(under(zone, name, "@"))}, "per_page": {"50"}}, nil, &a)
+	err := h.do(ctx, "GET", hetznerNamesPath(zone)+"/rrsets", url.Values{"name": {hetznerNamesIn(zone, name)}, "per_page": {"50"}}, nil, &a)
 	return a.RRSets, err
 }
 
@@ -143,9 +147,9 @@ func (h hetznerNamesBook) add(ctx context.Context, zone string, r record) error 
 		}
 		in := map[string]any{"records": []hetznerNamesValue{{hetznerNamesWrite(r)}}}
 		switch { // where others stand already, their TTL has to be ours
-		case s == nil:
+		case s == nil && r.TTL > 0: // 0 is how records tells that a name used the TTL of the domain
 			in["ttl"] = max(r.TTL, hetznerNamesTTL)
-		case s.TTL != nil:
+		case s != nil && s.TTL != nil:
 			in["ttl"] = *s.TTL
 		}
 		return in
@@ -167,22 +171,28 @@ func (h hetznerNamesBook) drop(ctx context.Context, zone string, r record) error
 func (h hetznerNamesBook) change(ctx context.Context, zone string, r record, what string, body func(s *hetznerNamesSet, there string) map[string]any) error {
 	ctx, cancel := context.WithTimeout(ctx, hetznerNamesWait)
 	defer cancel()
-	path := hetznerNamesPath(zone) + "/" + url.PathEscape(strings.ToLower(under(zone, r.Name, "@"))) + "/" + r.Type + "/actions/" + what
-	second := false
-	err := until(ctx, func() (bool, error) {
+	// Hetzner's own library sends a star as it is.
+	path := hetznerNamesPath(zone) + "/rrsets/" + strings.ReplaceAll(url.PathEscape(hetznerNamesIn(zone, r.Name)), "%2A", "*") + "/" + r.Type + "/actions/" + what
+	look := func() (map[string]any, error) {
 		sets, err := h.sets(ctx, zone, r.Name)
 		if err != nil {
-			return true, err
+			return nil, err
 		}
-		var set *hetznerNamesSet
-		var there string
 		if i := slices.IndexFunc(sets, func(s hetznerNamesSet) bool { return s.Type == r.Type }); i >= 0 {
-			set = &sets[i]
-			there = set.find(zone, r)
+			return body(&sets[i], sets[i].find(zone, r)), nil
 		}
-		in := body(set, there)
-		if in == nil {
-			return true, nil
+		return body(nil, ""), nil
+	}
+	second := false
+	err := until(ctx, func() (bool, error) {
+		in, err := look()
+		if err == nil && in == nil { // perhaps only because a change of ours, whose answer got lost, is still under way
+			if err = h.calm(ctx, zone); err == nil {
+				in, err = look()
+			}
+		}
+		if err != nil || in == nil {
+			return true, err
 		}
 		var a struct{ Action hetznerNamesAction }
 		err = h.do(ctx, "POST", path, nil, in, &a)
@@ -204,6 +214,15 @@ func (h hetznerNamesBook) change(ctx context.Context, zone string, r record, wha
 		return errAway(h.name).With(err)
 	}
 	return err
+}
+
+// calm waits until nothing is under way in a domain. Before that, what we read may be old.
+func (h hetznerNamesBook) calm(ctx context.Context, zone string) error {
+	return until(ctx, func() (bool, error) {
+		var a struct{ Actions []hetznerNamesAction }
+		err := h.do(ctx, "GET", hetznerNamesPath(zone)+"/actions", url.Values{"status": {"running"}}, nil, &a)
+		return len(a.Actions) == 0, err
+	})
 }
 
 // find returns a record as it stands in the set, "" when it is not there.
@@ -241,24 +260,25 @@ func (h hetznerNamesBook) wait(ctx context.Context, a hetznerNamesAction) error 
 	})
 }
 
-// hetznerNamesWrite writes a value as a zone file does: a text in quotation marks, in pieces of at most 255 characters,
-// and a name with a point at the end, because without one Hetzner puts the domain behind it.
+// hetznerNamesWrite writes a value as a zone file does: a text in quotation marks, in pieces of at most 255 bytes
+// with their backslashes, and a name with a point at the end, because without one Hetzner puts the domain behind it.
 func hetznerNamesWrite(r record) string {
 	switch r.Type {
 	case "CNAME":
 		return strings.TrimSuffix(r.Value, ".") + "."
 	case "TXT":
-		var parts []string
-		escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-		rest := r.Value
-		for len(rest) > 255 {
-			n := 255
-			for !utf8.RuneStart(rest[n]) {
-				n--
+		var done, piece string
+		for _, c := range r.Value {
+			next := string(c)
+			if c == '"' || c == '\\' {
+				next = `\` + next
 			}
-			parts, rest = append(parts, `"`+escape.Replace(rest[:n])+`"`), rest[n:]
+			if len(piece)+len(next) > 255 {
+				done, piece = done+`"`+piece+`" `, ""
+			}
+			piece += next
 		}
-		return strings.Join(append(parts, `"`+escape.Replace(rest)+`"`), " ")
+		return done + `"` + piece + `"`
 	}
 	return r.Value
 }
