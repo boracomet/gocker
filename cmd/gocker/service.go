@@ -198,7 +198,13 @@ func controlService(cfg config.Config, action string) error {
 			return errors.New(say("GOCKER_SECRET is set, but the service would not see it and would use a key file instead. Unset it and install again; only Gocker can read the key file. The passphrase is for people who start Gocker themselves",
 				"GOCKER_SECRET ayarlı ama servis onu görmez, yerine bir anahtar dosyası kullanır. Değişkeni kaldırıp yeniden kurun; anahtar dosyasını yalnızca Gocker okuyabilir. Parola, Gocker'ı kendisi başlatanlar içindir"))
 		}
-		if exe, err := os.Executable(); err == nil && !serviceThere() {
+		if serviceThere() {
+			return changeService(cfg)
+		}
+		if err := otherKind(); err != nil {
+			return err
+		}
+		if exe, err := os.Executable(); err == nil {
 			if to := lasting(exe); to != "" {
 				if _, err := placeProgram(exe, to); err != nil {
 					return err

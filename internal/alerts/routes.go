@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
-	"runtime"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -15,6 +15,8 @@ import (
 const (
 	maxRules   = 200
 	maxHistory = 50
+
+	unknownCores = 1024 // more than any machine has, for a server that was not asked yet
 )
 
 // Routes implements httpx.Module.
@@ -30,12 +32,22 @@ type ruleView struct {
 	rule
 	Firing bool     `json:"firing"`
 	Value  *float64 `json:"value"` // null while it was not measured
+
+	Servers []serverView `json:"servers"` // the other machines, for a rule about whole machines
+}
+
+type serverView struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Firing bool     `json:"firing"`
+	Value  *float64 `json:"value"`
 }
 
 type eventView struct {
 	RuleID     string  `json:"ruleId"`
 	Metric     string  `json:"metric"`
 	AppID      string  `json:"appId"`
+	Server     string  `json:"server"` // the name of the machine, "" = this one
 	Value      float64 `json:"value"`
 	StartedAt  int64   `json:"startedAt"`
 	ResolvedAt int64   `json:"resolvedAt"`
@@ -72,7 +84,8 @@ func (s *Service) list(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	history, err := s.history(ctx, see)
+	servers := s.servers()
+	history, err := s.history(ctx, see, servers)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -82,17 +95,27 @@ func (s *Service) list(c *gin.Context) {
 		if !see(r.AppID) {
 			continue
 		}
-		v := ruleView{rule: r}
-		if st := s.state[r.ID]; st != nil && r.Enabled {
+		v := ruleView{rule: r, Servers: []serverView{}}
+		if st := s.state[spot{rule: r.ID}]; st != nil && r.Enabled {
 			v.Firing, v.Value = st.firing, st.value
+		}
+		for _, m := range servers {
+			if r.AppID != "" {
+				break
+			}
+			one := serverView{ID: m.ID, Name: m.Name}
+			if st := s.state[spot{r.ID, m.ID}]; st != nil && r.Enabled {
+				one.Firing, one.Value = st.firing, st.value
+			}
+			v.Servers = append(v.Servers, one)
 		}
 		views = append(views, v)
 	}
 	httpx.OK(c, gin.H{"rules": views, "history": history})
 }
 
-func (s *Service) history(ctx context.Context, see func(string) bool) ([]eventView, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT e.rule_id, r.metric, r.app_id, e.value, e.started_at, e.resolved_at
+func (s *Service) history(ctx context.Context, see func(string) bool, servers []core.MachineState) ([]eventView, error) {
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT e.rule_id, r.metric, r.app_id, e.server_id, e.value, e.started_at, e.resolved_at
 		FROM alert_events e JOIN alert_rules r ON r.id = e.rule_id ORDER BY e.started_at DESC, e.id DESC LIMIT 500`)
 	if err != nil {
 		return nil, err
@@ -101,12 +124,20 @@ func (s *Service) history(ctx context.Context, see func(string) bool) ([]eventVi
 	out := []eventView{}
 	for rows.Next() && len(out) < maxHistory {
 		var e eventView
-		if err := rows.Scan(&e.RuleID, &e.Metric, &e.AppID, &e.Value, &e.StartedAt, &e.ResolvedAt); err != nil {
+		if err := rows.Scan(&e.RuleID, &e.Metric, &e.AppID, &e.Server, &e.Value, &e.StartedAt, &e.ResolvedAt); err != nil {
 			return nil, err
 		}
-		if see(e.AppID) {
-			out = append(out, e)
+		if !see(e.AppID) {
+			continue
 		}
+		if e.Server != "" {
+			i := slices.IndexFunc(servers, func(m core.MachineState) bool { return m.ID == e.Server })
+			if i < 0 {
+				continue // it is not part of this panel any more
+			}
+			e.Server = servers[i].Name
+		}
+		out = append(out, e)
 	}
 	return out, rows.Err()
 }
@@ -134,6 +165,7 @@ func (s *Service) read(c *gin.Context) (rule, bool) {
 }
 
 func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error {
+	cores := 0 // of the machines of the app
 	switch r.Metric {
 	case metricCPU, metricMemory, metricDisk, metricLoad:
 	case metricErrors, metricSlow:
@@ -154,11 +186,23 @@ func (s *Service) validate(ctx context.Context, p *core.Principal, r rule) error
 		if r.Metric == metricDisk || r.Metric == metricLoad {
 			return core.Bad("metric", "bad_metric", core.T("This is only measured for the whole machine.", "Bu yalnızca makinenin tamamı için ölçülür."))
 		}
+		if aboutVisitors(r.Metric) && r.Enabled && s.unseen(ctx, a) {
+			return core.Bad("metric", "visitors_elsewhere", core.T("Visitors go straight to the server of this app, so Gocker does not see them and could never warn you.", "Ziyaretçiler doğrudan bu uygulamanın sunucusuna gider; Gocker onları görmediği için sizi hiçbir zaman uyaramaz."))
+		}
+		if r.Metric == metricCPU {
+			for _, m := range machinesOf(a, append([]core.MachineState{s.here(s.now())}, s.servers()...)) {
+				if m.Cores == 0 {
+					cores = unknownCores
+					break
+				}
+				cores += m.Cores
+			}
+		}
 	}
 	top := 100.0
 	switch {
 	case r.Metric == metricCPU && r.AppID != "":
-		top = 100 * float64(runtime.NumCPU()) // 100 is one core for apps
+		top = 100 * float64(cores) // 100 is one core for apps
 	case r.Metric == metricLoad:
 		top = 100
 	case r.Metric == metricSlow:
@@ -215,7 +259,7 @@ func (s *Service) create(c *gin.Context) {
 		return
 	}
 	s.record(c, "alert.create", r)
-	httpx.OK(c, gin.H{"item": ruleView{rule: r}})
+	httpx.OK(c, gin.H{"item": ruleView{rule: r, Servers: []serverView{}}})
 }
 
 func (s *Service) update(c *gin.Context) {
@@ -251,13 +295,13 @@ func (s *Service) update(c *gin.Context) {
 	}
 	// A firing alert keeps going when only its limit changes; otherwise it no longer means anything.
 	if !r.Enabled || other {
-		if err := s.close(ctx, r.ID); err != nil {
+		if err := s.closeAll(ctx, r.ID); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
 	}
 	s.record(c, "alert.update", r)
-	httpx.OK(c, gin.H{"item": ruleView{rule: r}})
+	httpx.OK(c, gin.H{"item": ruleView{rule: r, Servers: []serverView{}}})
 }
 
 func (s *Service) remove(c *gin.Context) {
@@ -271,7 +315,7 @@ func (s *Service) remove(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	delete(s.state, r.ID)
+	s.forget(r.ID)
 	s.record(c, "alert.delete", r)
 	httpx.OK(c, nil)
 }

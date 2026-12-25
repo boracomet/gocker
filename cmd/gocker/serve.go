@@ -195,7 +195,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if cfg.HTTPSPort != "" && cfg.HTTPSPort != "443" {
 		httpsPort = ":" + cfg.HTTPSPort
 	}
-	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), SecureURL: func(host string) string {
+	tun, err := tunnel.New(tunnel.Options{Store: st, Audit: st, PanelAddr: cfg.PanelAddr, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), SecureURL: func(host string) string {
 		if front == nil || !front.Secure(host) {
 			return ""
 		}
@@ -264,8 +264,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		PanelName: private, PanelAddress: func() string { _, at := tun.PrivateName(); return at }, PanelSecure: func() bool { return front.Secure(private()) },
 		OnPanel: func() { front.Retry(private()) },
 	})
-	// noMachines{} is the place of machines, as soon as internal/servers implements rent.Machines.
-	rented := rent.New(rent.Options{Store: st, Audit: st, Notify: notes, Machines: noMachines{}, Person: auth.RequirePerson(), Base: rentBase(os.Getenv("GOCKER_RENT_API"))})
+	rented := rent.New(rent.Options{Store: st, Audit: st, Notify: notes, Machines: machines, Person: auth.RequirePerson(), Base: rentBase(os.Getenv("GOCKER_RENT_API"))})
 	keepers := domains{names, rented.Domains()}
 	shields, err := shield.New(shield.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Dir: cfg.Path("countries"), Machine: machine(cfg, tun.Port)})
 	if err != nil {
@@ -283,19 +282,29 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git,
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
 		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
-	machines.Changed, machines.Where = apps.Reroute, apps.Where
+	machines.Changed, machines.Where, visits.Aside = apps.Reroute, apps.Where, apps.Aside
+	machines.Shelter, shields.Spread, shields.Elsewhere = shields, machines.Spread, machines.Sheltered
+	tun.Machines, tun.Where, tun.HereSSH = machines, apps.Where, func(ctx context.Context) int {
+		if ports, _ := security.SSHPorts(ctx); len(ports) > 0 {
+			return ports[0]
+		}
+		return 0
+	}
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
-	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st})
-	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
+	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st, Servers: machines.Machines, Unseen: func(ctx context.Context, a core.App) bool {
+		_, all := apps.Aside(ctx, a)
+		return all
+	}})
+	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
-	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass})
+	sites := uptime.New(uptime.Options{Store: st, Notify: notes, Audit: st, Pass: front.OwnPass, Refuses: apps.Refuses, Well: front.Listening})
 	usage.Export(apps.Export, visits.Export, sites.Export)
 	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally})
 	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
@@ -316,6 +325,8 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		switch {
 		case apps.Busy():
 			return core.T("A new version of an app is on its way.", "Bir uygulamanın yeni sürümü yayına alınıyor.")
+		case apps.Commands() > 0:
+			return core.T("Somebody runs a command in an app.", "Biri bir uygulamada komut çalıştırıyor.")
 		case copies.Busy():
 			return core.T("A backup is running.", "Bir yedekleme sürüyor.")
 		case jobs.Busy():
@@ -392,7 +403,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, rented.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, rented.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, tun.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

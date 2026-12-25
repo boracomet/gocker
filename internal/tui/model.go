@@ -105,6 +105,7 @@ type model struct {
 	system  *system
 	history []sample
 	usage   []usage
+	servers []server
 	report  *report
 	check   int
 	copied  int
@@ -202,6 +203,9 @@ func (m *model) animated() bool {
 func finished(status string) bool {
 	return !slices.Contains([]string{core.DeployQueued, core.DeployBuilding, core.DeployStarting}, status)
 }
+
+// pending tells that a version can still be canceled: it is on its way, or ready and waits.
+func pending(status string) bool { return !finished(status) || status == core.DeployWaiting }
 
 // fetch asks the panel and hands the answer to then. With bound, an answer that arrives after the person went
 // somewhere else is dropped.

@@ -40,6 +40,10 @@ func (s *Service) status(t tunnelSettings, outdated bool) tunnelStatus {
 		st.Message = core.T("The tunnel is not set up yet.", "Tünel henüz kurulmadı.")
 	case stranger != "":
 		st.Message = strangerText(stranger)
+	case st.Running && s.lacksDoors():
+		st.Message = core.T(
+			"The running tunnel does not know the addresses of your servers yet. Press \"Show the setup steps\".",
+			"Çalışan tünel sunucularınızın adreslerini henüz bilmiyor. \"Kurulum adımlarını göster\" düğmesine basın.")
 	case st.Running && outdated:
 		st.Message = core.T(
 			"The running tunnel does not know the newest changes yet: a new device cannot connect, and a removed one still can. Press \"Show the setup steps\".",

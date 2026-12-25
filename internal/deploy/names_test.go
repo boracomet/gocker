@@ -303,7 +303,7 @@ func TestOwnRecordNeedsNobody(t *testing.T) {
 		return b.checkDNSOf(bg, core.App{}, core.Domain{Host: "a.example.com", Via: via}).Message.EN
 	}
 	for _, found = range [][]string{nil, {"198.51.100.1"}, {"203.0.113.7", "198.51.100.1"}} {
-		if own, other := look(core.ViaRecord), look(""); !strings.Contains(own, "has created the record") || !strings.Contains(other, "domain provider") {
+		if own, other := look(core.ViaRecord), look(""); !strings.Contains(own, "has created the DNS record") || !strings.Contains(other, "domain provider") {
 			t.Errorf("%v: %q, by hand %q", found, own, other)
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/metrics"
+	"github.com/boracomet/gocker/internal/socket"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -29,7 +30,6 @@ const (
 	atAll      = 32
 	ticketLife = 30 * time.Second
 	idle       = 30 * time.Minute
-	pulse      = 25 * time.Second
 )
 
 // Options is what New needs.
@@ -276,13 +276,13 @@ type bye struct {
 
 func (s *Service) serve(c *gin.Context) {
 	p := httpx.User(c)
-	conn, err := websocket.Accept(c.Writer, c.Request, nil) // refuses pages of other sites
+	conn, err := socket.Accept(c.Writer, c.Request) // refuses pages of other sites
 	if err != nil {
 		return // it has answered
 	}
 	defer conn.CloseNow()
-	// Two contexts, because a read or write whose context ends takes the connection with it, and the page should still
-	// hear why its shell was ended.
+	// Two contexts, because a read whose context ends takes the connection with it, and the page should still hear why
+	// its shell was ended.
 	line := c.Request.Context()
 	ctx, cancel := context.WithCancelCause(line)
 	defer cancel(nil)
@@ -348,7 +348,7 @@ func (s *Service) serve(c *gin.Context) {
 		}
 	}()
 	go func() {
-		tick := time.NewTicker(pulse)
+		tick := time.NewTicker(socket.Pulse)
 		defer tick.Stop()
 		for {
 			select {
@@ -361,7 +361,7 @@ func (s *Service) serve(c *gin.Context) {
 				cancel(errRights)
 			case time.Since(time.Unix(0, last.Load())) > s.idle:
 				cancel(errIdle)
-			case say(struct{}{}) != nil: // also keeps routers in between from forgetting the connection
+			case conn.Nudge(websocket.MessageText, []byte("{}")) != nil: // also keeps routers in between from forgetting the connection
 				cancel(errGone)
 			}
 		}
@@ -388,7 +388,7 @@ func (s *Service) serve(c *gin.Context) {
 	}
 	log("terminal.open", nil)
 	spec := core.ExecSpec{Stdin: in, TTY: true, Size: limit(hi.TermSize), Resize: sizes}
-	spec.Stdout = s.greet(ctx, t, p.Locale, spec.Size, out{line, conn, touch})
+	spec.Stdout = s.greet(ctx, t, p.Locale, spec.Size, out{ctx, conn, touch})
 	code, err := s.shell(ctx, t, spec)
 	why := context.Cause(ctx)
 	if errors.Is(why, errGone) {
@@ -447,10 +447,11 @@ func limit(s core.TermSize) core.TermSize {
 	return core.TermSize{Rows: min(s.Rows, 500), Cols: min(s.Cols, 1000)}
 }
 
-// out sends what the program prints to the page.
+// out sends what the program prints to the page. The program waits for as long as the page takes nothing, for example
+// while the computer sleeps.
 type out struct {
 	ctx   context.Context
-	conn  *websocket.Conn
+	conn  *socket.Conn
 	touch func()
 }
 
@@ -458,10 +459,7 @@ func (o out) Write(p []byte) (int, error) {
 	o.touch()
 	n := len(p)
 	for part := range slices.Chunk(p, 32<<10) {
-		ctx, done := context.WithTimeout(o.ctx, time.Minute)
-		err := o.conn.Write(ctx, websocket.MessageBinary, part)
-		done()
-		if err != nil {
+		if err := o.conn.Write(o.ctx, websocket.MessageBinary, part); err != nil {
 			return 0, err
 		}
 	}

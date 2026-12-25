@@ -8,7 +8,7 @@ import { certTerms } from '../parts.js';
 const every = () => [[30, t('30 seconds', '30 saniye')], [60, t('1 minute', '1 dakika')], [300, t('5 minutes', '5 dakika')], [900, t('15 minutes', '15 dakika')], [3600, t('1 hour', '1 saat')]];
 const ms = (v) => t('{0} ms', '{0} ms', num(v));
 const share = (up) => up < 0 ? '–' : percent(Math.floor(up * 10) / 10); // 99.96 is not 100
-const mood = (c) => !c.enabled ? status('', t('Paused', 'Duraklatıldı')) : c.status === 'down' ? status('bad', t('Not reachable', 'Açılmıyor')) : c.status === 'new' ? status('', t('Being checked', 'Kontrol ediliyor')) : c.failed ? status('warn', t('Uncertain', 'Belirsiz')) : status('ok', t('Works', 'Çalışıyor'));
+const mood = (c) => !c.enabled ? status('', t('Paused', 'Duraklatıldı')) : c.status === 'down' ? status('bad', t('Not reachable', 'Açılmıyor')) : c.status === 'new' ? status('', t('Being checked', 'Kontrol ediliyor')) : c.failed || c.error ? status('warn', t('Uncertain', 'Belirsiz')) : status('ok', t('Works', 'Çalışıyor'));
 const certSoon = (c) => c.certUntil > 0 && c.certUntil - Date.now() < 14 * 864e5;
 
 export default async function sites({ params, signal, refresh }) {
@@ -35,14 +35,25 @@ export default async function sites({ params, signal, refresh }) {
   }
 
   async function list() {
-    const { items } = await get('/checks', { signal });
+    const [{ items }, life] = await Promise.all([get('/checks', { signal }), get('/heartbeat', { signal })]);
     const timer = setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) refresh(); }, 30000);
     signal.addEventListener('abort', () => clearInterval(timer));
     const add = btn(t('New check', 'Yeni kontrol'), () => edit(null, refresh), { kind: 'primary', icon: 'plus' });
-    if (!items.length) return [...top(), h('div', { class: 'card' }, empty(t('Nothing is checked yet', 'Henüz kontrol edilen bir şey yok'), t('Gocker opens an address every minute and tells you when it no longer answers, is wrong or its certificate ends soon.', 'Gocker bir adresi her dakika açar; yanıt vermediğinde, yanlış yanıt verdiğinde ya da sertifikası bitmek üzereyken size haber verir.'), add, true))];
+    if (!items.length) return [...top(), h('div', { class: 'card' }, empty(t('Nothing is checked yet', 'Henüz kontrol edilen bir şey yok'), t('Gocker opens an address every minute and tells you when it no longer answers, is wrong or its certificate ends soon.', 'Gocker bir adresi her dakika açar; yanıt vermediğinde, yanlış yanıt verdiğinde ya da sertifikası bitmek üzereyken size haber verir.'), add, true)), lifeCard(life)];
     return [...top(add), h('div', { class: 'card flush' }, h('div', { class: 'list' }, items.map((c) => h('a', { href: '#/sites/checks/' + c.id },
       h('div', { class: 'grow' }, h('strong', { class: 'break' }, c.name), h('div', { class: 'small muted break' }, c.error && c.enabled ? c.error : c.url), certSoon(c) && h('div', { class: 'small', style: 'color:var(--warn)' }, t('The certificate ends {0}', 'Sertifikanın bitişi: {0}', dateTime(c.certUntil)))),
-      h('span', { class: 'small muted num', title: t('Last 24 hours', 'Son 24 saat') }, share(c.up)), c.lastAt > 0 && !c.error && h('span', { class: 'small faint num' }, ms(c.lastMs)), mood(c))))), h('p', { class: 'small muted' }, can('mail.manage') || checks ? h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')) : null)];
+      h('span', { class: 'small muted num', title: t('Last 24 hours', 'Son 24 saat') }, share(c.up)), c.lastAt > 0 && !c.error && h('span', { class: 'small faint num' }, ms(c.lastMs)), mood(c))))), h('p', { class: 'small muted' }, can('mail.manage') || checks ? h('a', { href: '#/notifications/channels' }, t('Choose where warnings are sent', 'Uyarıların nereye gideceğini seçin')) : null), lifeCard(life)];
+  }
+
+  // The panel cannot say that it is gone itself. Somebody else has to miss its sign.
+  function lifeCard(l) {
+    const edit = () => dialog(t('Sign of life', 'Yaşam işareti'), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => { const r = await put('/heartbeat', { url: v.url }); close(); refresh(); if (r.problem) toast(r.problem, 'bad'); } },
+      field('url', t('Address', 'Adres'), { required: true, inputmode: 'url', placeholder: 'https://', help: t('A monitoring service gives you such an address. Set it there to miss the sign after about 15 minutes.', 'Bu adresi bir izleme servisi verir. Orada, işaret yaklaşık 15 dakika gelmezse haber verecek şekilde ayarlayın.') })));
+    return card(t('When the panel itself goes down', 'Panelin kendisi kapanırsa'), h('div', { class: 'stack' },
+      h('p', { class: 'muted' }, t('A panel that is gone cannot warn you. For as long as it works, Gocker can open an address of a monitoring service every 5 minutes. When nothing comes any more, that service tells you.', 'Kapanan bir panel size haber veremez. Gocker, çalıştığı sürece bir izleme servisinin adresini 5 dakikada bir açabilir. İşaret kesilince o servis size haber verir.')),
+      l.problem && note('warn', l.problem),
+      h('div', { class: 'row' }, l.host && h('span', { class: 'small muted grow break' }, l.host, ' · ', l.lastAt > 0 ? t('last sign {0}', 'son işaret {0}', ago(l.lastAt)) : t('no sign has arrived yet', 'henüz işaret ulaşmadı')),
+        btn(l.host ? t('Change', 'Değiştir') : t('Set up', 'Ayarla'), edit, { kind: 's' }), l.host && btn(t('Turn off', 'Kapat'), async () => { await put('/heartbeat', { url: '' }); refresh(); }, { kind: 's quiet' }))));
   }
 
   async function one() {

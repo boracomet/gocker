@@ -3,17 +3,14 @@ package cli
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/coder/websocket"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/socket"
 )
 
 // connectTo opens a port on this computer that leads to an app of the panel, until the person stops it. Only programs
@@ -138,9 +135,9 @@ func listenHere(wish, usual int) (net.Listener, error) {
 // join carries one connection to the app and back until either side ends it.
 func (p *panel) join(ctx context.Context, path string, c net.Conn) *core.Error {
 	first, done := context.WithTimeout(ctx, callTime)
-	conn, res, err := websocket.Dial(first, p.base+"/api/v1"+path, &websocket.DialOptions{HTTPClient: p.http, HTTPHeader: http.Header{
+	conn, res, err := socket.Dial(first, p.http, p.base+"/api/v1"+path, http.Header{
 		"Authorization": {"Bearer " + p.token}, "User-Agent": {p.agent},
-	}})
+	})
 	done()
 	if err != nil {
 		switch {
@@ -155,17 +152,6 @@ func (p *panel) join(ctx context.Context, path string, c net.Conn) *core.Error {
 		return p.refused(http.MethodGet, res)
 	}
 	defer conn.CloseNow()
-	far := websocket.NetConn(ctx, conn, websocket.MessageBinary)
-	ended := make(chan struct{}, 2)
-	carry := func(dst io.Writer, src io.Reader) {
-		_, _ = io.Copy(dst, src)
-		ended <- struct{}{}
-	}
-	go carry(far, c)
-	go carry(c, far)
-	<-ended
-	_ = conn.Close(websocket.StatusNormalClosure, "")
-	_ = c.SetDeadline(time.Now()) // lets the other direction go
-	<-ended
+	_ = conn.Join(ctx, c, socket.Pulse, nil)
 	return nil
 }

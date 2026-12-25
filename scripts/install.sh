@@ -67,6 +67,22 @@ update() {
   fail "the new version did not start here. The version from before is back in $dir, but it does not answer either; see: $dir/gocker service status" "yeni sürüm burada açılmadı. Önceki sürüm yeniden $dir klasöründe ama o da yanıt vermiyor; bakınız: $dir/gocker service status"
 }
 
+# other_kind refuses to put a second, empty Gocker beside the first: one for the whole computer next to one for a
+# single person. Both would want the same port.
+other_kind() {
+  if [ "$(id -u)" != 0 ]; then
+    for f in /etc/systemd/system/gocker.service /etc/init.d/gocker /usr/local/etc/rc.d/gocker /Library/LaunchDaemons/gocker.plist; do
+      [ ! -e "$f" ] || fail "Gocker is installed here for the whole computer. To update it, run the same command with sudo. Nothing was changed" "Gocker burada bilgisayarın tamamı için kurulu. Güncellemek için aynı komutu sudo ile çalıştırın. Hiçbir şey değiştirilmedi"
+    done
+    return 0
+  fi
+  case "${SUDO_USER:-root}" in root | *[!A-Za-z0-9._-]* | -*) return 0 ;; esac
+  home=$(eval "printf '%s' ~$SUDO_USER") # the folder of whoever typed sudo; only letters, digits and . _ - get here
+  for f in "$home/.config/systemd/user/gocker.service" "$home/Library/LaunchAgents/gocker.plist"; do
+    [ ! -e "$f" ] || fail "Gocker is installed here only for you. To update it, run the same command without sudo. Nothing was changed" "Gocker burada yalnızca sizin için kurulu. Güncellemek için aynı komutu sudo olmadan çalıştırın. Hiçbir şey değiştirilmedi"
+  done
+}
+
 # Everything is in one function, so a download that stops halfway runs nothing.
 main() {
   windows=
@@ -155,6 +171,7 @@ main() {
     set -- "$HOME/.config/systemd/user/gocker.service" "$HOME/Library/LaunchAgents/gocker.plist"
   fi
   service=; for f in "$@"; do [ ! -e "$f" ] || service=1; done
+  [ -n "$service" ] || [ -n "${NO_SERVICE:-}" ] || other_kind
 
   mkdir -p "$dir"
   new="$dir/.gocker.new"

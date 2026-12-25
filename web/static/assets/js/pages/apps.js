@@ -22,7 +22,8 @@ export default async function apps({ signal, refresh }) {
     const places = projects.flatMap((p) => p.environments.map((e) => [`${p.name} / ${e.name}`, found.filter((a) => a.environmentId === e.id)])).filter(([, part]) => part.length);
     const rest = found.filter((a) => !projects.some((p) => p.environments.some((e) => e.id === a.environmentId)));
     const section = ([name, part]) => part.length > 0 && h('section', { class: 'stack-s' }, h('h2', { class: 'break' }, name), grid(part));
-    fill(list, places.length ? [...places, [t('In no project', 'Hiçbir projede'), rest]].map(section) : grid(found), section([t('Previews of pull requests', 'Pull request önizlemeleri'), previews]));
+    if (!found.length && !previews.length && items.length) fill(list, h('p', { class: 'muted' }, t('No app fits. Try another word or tag.', 'Uyan uygulama yok. Başka bir sözcük ya da etiket deneyin.')));
+    else fill(list, places.length ? [...places, [t('In no project', 'Hiçbir projede'), rest]].map(section) : grid(found), section([t('Previews of pull requests', 'Pull request önizlemeleri'), previews]));
     refocus();
   };
   // Only the list is drawn again, so typing in the search is not interrupted.

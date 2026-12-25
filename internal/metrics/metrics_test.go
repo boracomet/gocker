@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,7 +294,7 @@ func TestReclaimable(t *testing.T) {
 }
 
 func TestPanicCostsOneFigure(t *testing.T) {
-	h := &hostSource{dir: t.TempDir()}
+	h := &hostSource{dirs: []string{t.TempDir()}}
 	for range 2 {
 		h.part("load", func() { panic("index out of range") })
 	}
@@ -410,5 +411,58 @@ func TestPageForOtherPrograms(t *testing.T) {
 	}
 	if strings.Contains(got, "slug-b") || strings.Contains(got, "disk_total") || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain; version=0.0.4") {
 		t.Errorf("another app, or a number nobody measured: %v\n%s", w.Header(), got)
+	}
+}
+
+func TestFullerDiskCounts(t *testing.T) {
+	var r raw
+	r.disk(100, 1000, true)
+	r.disk(90, 100, false)
+	r.disk(500, 1000, false)
+	got := compute(raw{}, r)
+	if got.FullUsed != 90 || got.FullTotal != 100 {
+		t.Errorf("%+v", got)
+	}
+	if !got.DiskOK || got.DiskUsed != 100 || got.DiskTotal != 1000 {
+		t.Errorf("the history has to stay with one disk: %+v", got)
+	}
+}
+
+// lateDriver lists many apps, and none of them says how it is within the time it gets.
+type lateDriver struct {
+	fakeDriver
+	asked *atomic.Int32
+}
+
+func (l lateDriver) Stats(ctx context.Context, _ string) (core.InstanceStats, error) {
+	l.asked.Add(1)
+	<-ctx.Done()
+	return core.InstanceStats{}, ctx.Err()
+}
+
+type bareDriver struct{ fakeDriver }
+
+func (bareDriver) Stats(context.Context, string) (core.InstanceStats, error) {
+	return core.InstanceStats{MemoryBytes: 1, NoTraffic: true}, nil
+}
+
+func TestHalfDeadServerHoldsNobodyUp(t *testing.T) {
+	asked := &atomic.Int32{}
+	var many []core.Instance
+	for range 40 {
+		many = append(many, core.Instance{ID: core.NewID("i"), AppID: "far", Running: true})
+	}
+	one := func(app string) fakeDriver {
+		return fakeDriver{list: []core.Instance{{ID: app, AppID: app, Running: true}}}
+	}
+	s := New(Options{Store: testStore(t), Drivers: core.NewDrivers(map[string]core.Driver{
+		"docker": &lateDriver{fakeDriver{list: many}, asked}, "process": &bareDriver{one("bare")}, "compose": &fakeDriver{list: one("near").list}})})
+	s.wait = 50 * time.Millisecond
+	found := s.collect(context.Background())
+	if n := asked.Load(); n > lateMax+statsParallel {
+		t.Errorf("asked %d times although nothing came", n)
+	}
+	if _, ok := found["near"]; !ok || !found["bare"].NoTraffic || found["near"].NoTraffic {
+		t.Errorf("%+v", found)
 	}
 }

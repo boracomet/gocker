@@ -21,7 +21,7 @@ Accounts that you made yourself inside MySQL, MariaDB or MongoDB are not in the 
 
 The daily backup takes up to 200 MB of code you sent, the smallest first, and names the apps whose code did not fit. Keep those folders yourself, or use `gocker backup panel-backup.tar.gz`, which takes all of it. Code from a repository is not in the backup, because it comes from there again.
 
-Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under **Settings → Storage folders**.
+Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under **Settings → Storage that stays**.
 
 ## Every day
 

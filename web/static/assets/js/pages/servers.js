@@ -70,10 +70,10 @@ const builds = (on, items) => card(t('Where new versions are made', 'Yeni sürü
   field('on', t('Machine', 'Makine'), { value: on, options: [['', t('Each app on its own machine', 'Her uygulama kendi makinesinde')], ['panel', t('This machine', 'Bu makine')], ...items.map((s) => [s.id, s.name])],
     help: t('Making a version out of code needs much more memory than running it. Let a strong machine do it, and a small server only gets the finished version. Apps of several containers are always made where they run.', 'Koddan sürüm hazırlamak, onu çalıştırmaktan çok daha fazla bellek ister. Bunu güçlü bir makineye bırakırsanız küçük sunucuya yalnızca hazır sürüm gider. Birden çok konteynerli uygulamalar her zaman çalıştıkları yerde hazırlanır.') })));
 
-// again asks for fresh figures while somebody looks.
-function again(signal, fn) {
+// again asks for fresh figures while somebody looks, and says in late when they do not come.
+function again(signal, fn, late) {
   let timer;
-  const look = async () => { clearTimeout(timer); if (!document.hidden) await fn().catch(() => {}); if (!signal.aborted) timer = setTimeout(look, 5000); };
+  const look = async () => { clearTimeout(timer); if (!document.hidden) await fn().then(() => { late.hidden = true; }, (e) => { if (signal.aborted) return; late.hidden = false; fill(late, note('warn', t('What you see here is from before. The newest figures did not arrive: {0}', 'Burada gördükleriniz eski. En yeni değerler gelmedi: {0}', e.message))); }); if (!signal.aborted) timer = setTimeout(look, 5000); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); }, { signal });
   signal.addEventListener('abort', () => clearTimeout(timer));
   timer = setTimeout(look, 3000);
@@ -88,14 +88,14 @@ async function renting(signal) {
 export default async function servers({ params, signal, refresh }) {
   if (params.id) return one(params, signal, refresh);
   const [first, here, made, rent] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null, get('/builds', { signal }), renting(signal)]);
-  const grid = h('div', { class: 'grid' }), orders = h('div', { class: 'stack', hidden: true }), accounts = h('div', { hidden: true });
+  const grid = h('div', { class: 'grid' }), late = h('div', { hidden: true }), orders = h('div', { class: 'stack', hidden: true }), accounts = h('div', { hidden: true });
   let r = first, rented = rent?.ui ? rent.r : { orders: [] };
   const order = (s) => rented.orders.find((o) => o.server === s.id);
   const put = (box, what) => { const refocus = keepFocus(box); fill(box, what); box.hidden = !box.firstChild; refocus(); };
   // As long as its order is under way a server only stands above: in the list it would look as if something were missing.
   const draw = () => put(grid, [here && hereCard(here, r.here), r.items.filter((s) => !order(s) || !rent.ui.moving(order(s))).map((s) => serverCard(s, order(s) && rent.ui.bill(rented, order(s))))]);
   draw();
-  again(signal, async () => { r = await get('/servers', { signal, quiet: true }); draw(); });
+  again(signal, async () => { r = await get('/servers', { signal, quiet: true }); draw(); }, late);
   rent?.ui && rent.ui.watch(signal, rented, (x, changed) => { rented = x; put(orders, rent.ui.above(x, changed)); put(accounts, rent.ui.accounts(x, changed)); draw(); });
   const mine = () => add(r.command, (s) => go('/servers/' + s.id));
   const plus = btn(t('Add a server', 'Sunucu ekle'), async () => {
@@ -104,7 +104,7 @@ export default async function servers({ params, signal, refresh }) {
       { value: 'new', icon: 'cloud', title: t('Open a new one', 'Yeni bir tane aç'), text: t('At a company that rents them out, through your account there. Gocker sets it up.', 'Sunucu kiraya veren bir şirkette, oradaki hesabınızla. Kurulumu Gocker yapar.') }], null, close));
     if (way === 'new') go('/servers/rent'); else if (way) mine();
   }, { kind: 'primary', icon: 'plus' });
-  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length || rented.orders.length ? plus : null), rent?.r.problem && note('warn', rent.r.problem), orders, grid, r.items.length > 0 && builds(made.on, r.items), accounts,
+  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length || rented.orders.length ? plus : null), rent?.r.problem && note('warn', rent.r.problem), orders, late, grid, r.items.length > 0 && builds(made.on, r.items), accounts,
     !r.items.length && !rented.orders.length && h('div', { class: 'card' }, empty(t('Only this machine so far', 'Şimdilik yalnızca bu makine'), t('Add a rented server and your apps can run there, also while this computer is off.', 'Kiraladığınız bir sunucuyu ekleyin; uygulamalarınız bu bilgisayar kapalıyken de orada çalışsın.'),
       h('div', { class: 'row', style: 'justify-content:center' }, btn(t('I have a server', 'Bir sunucum var'), mine, { kind: 'primary', icon: 'plus' }), btn(t('Open a new one', 'Yeni bir tane aç'), null, { href: '#/servers/rent', icon: 'cloud' }))))];
 }
@@ -117,6 +117,8 @@ async function one({ id, tab }, signal, refresh) {
     can('*') && tabs([['overview', t('Overview', 'Genel'), base], ['terminal', t('Terminal', 'Terminal'), base + '/terminal']], tab || 'overview', t('Parts of this server', 'Bu sunucunun bölümleri'))];
   if (tab === 'terminal' && can('*')) return [...top, h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('Commands run on the server, as {0}.', 'Komutlar sunucuda, {0} hesabıyla çalışır.', s.user)), screen('', signal, id))];
 
+  const inside = can('*') && (await get('/tunnel/servers', { signal }).catch(() => null)); // the page works without it
+  const place = inside?.on && inside.items.find((x) => x.id === id)?.address;
   const rent = await renting(signal), order = rent?.ui && rent.r.orders.find((o) => o.server === id), bill = order && rent.ui.bill(rent.r, order);
   const body = h('div', { class: 'stack-l' }), charts = h('div', { class: 'grid two' }), output = h('pre', { class: 'log', style: 'max-height:22rem;overflow:auto;white-space:pre-wrap' });
   const recheck = async () => { const r = await post(`/servers/${id}/check`); s = { ...s, ...r.item, apps: s.apps }; draw(); };
@@ -145,8 +147,10 @@ async function one({ id, tab }, signal, refresh) {
       card(null, h('div', { class: 'between', style: 'margin-bottom:1.1rem' }, look(s), h('div', { class: 'row' }, btn(t('Check now', 'Şimdi kontrol et'), recheck, { kind: 's', icon: 'restart' }), btn(t('Change', 'Değiştir'), () => change(s, refresh), { kind: 's' }))),
         h('div', { class: 'grid two' }, h('dl', { class: 'kv' },
           h('dt', null, t('Address', 'Adres')), h('dd', { class: 'break' }, `${s.user}@${s.host}` + (s.port === 22 ? '' : ':' + s.port)),
+          place && [h('dt', null, t('In the tunnel', 'Tünelde')), h('dd', null, h('a', { href: '#/access/servers' }, place))],
           s.os && [h('dt', null, t('System', 'Sistem')), h('dd', null, [s.os, s.arch, s.cores && t('{0} cores', '{0} çekirdek', s.cores)].filter(Boolean).join(' · '))],
           s.version && [h('dt', null, t('Containers', 'Konteynerler')), h('dd', null, `${s.engine} ${s.version}`)],
+          s.front.on && s.front.version && [h('dt', null, t('Web server', 'Web sunucusu')), h('dd', null, 'Caddy ' + s.front.version.replace(/^v/, ''), tx(s.front.stale) && h('div', { class: 'small muted' }, tx(s.front.stale)))],
           s.uptime > 0 && [h('dt', null, t('On for', 'Açık kalma süresi')), h('dd', null, duration(s.uptime * 1000))],
           h('dt', null, t('Apps', 'Uygulamalar')), h('dd', null, s.apps ? h('a', { href: '#/apps' }, num(s.apps)) : '0'),
           h('dt', null, t('Visitors', 'Ziyaretçiler')), h('dd', null, s.direct ? t('come directly to this server', 'doğrudan bu sunucuya gelir') : t('come through the panel\'s machine', 'panelin makinesinden geçer'), s.direct && s.addrs.length > 0 && h('div', { class: 'small muted break' }, s.addrs.join(', '))),
@@ -160,6 +164,7 @@ async function one({ id, tab }, signal, refresh) {
     if (bottom) output.scrollTop = output.scrollHeight;
   }
   draw();
-  again(signal, async () => { const x = await find({ quiet: true }); if (x) { s = x; draw(); } });
-  return [...top, rent?.r.problem && note('warn', rent.r.problem), body];
+  const late = h('div', { hidden: true });
+  again(signal, async () => { const x = await find({ quiet: true }); if (x) { s = x; draw(); } }, late);
+  return [...top, rent?.r.problem && note('warn', rent.r.problem), late, body];
 }

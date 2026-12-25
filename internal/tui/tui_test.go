@@ -91,6 +91,7 @@ func newFake() *fake {
 		"POST /apps/a1/rollback":            `{"deployment":{"id":"d4","appId":"a1","number":4,"status":"queued"}}`,
 		"POST /apps/a1/stop":                `{}`,
 		"GET /system":                       `{"hostname":"kaptan","platform":"debian 13","arch":"amd64","cores":4,"memoryTotal":8589934592,"diskTotal":107374182400,"uptimeSeconds":300000,"now":{"cpu":34,"memUsed":5368709120,"diskUsed":96636764160,"netRx":1500000,"netTx":2048}}`,
+		"GET /servers":                      `{"items":[{"name":"Berlin","state":"ready","cpu":12,"memKnown":true,"memUsed":1073741824,"memTotal":4294967296},{"name":"Eski","state":"away","cpu":-1}]}`,
 		"GET /metrics?range=1h":             `{"points":[` + strings.Join(points, ",") + `]}`,
 		"GET /metrics/apps":                 `{"items":[{"appId":"a1","name":"Blog","cpuPercent":3.2,"memoryBytes":94371840,"memoryLimit":536870912},{"appId":"a2","name":"Veritabanı","cpuPercent":0.4,"memoryBytes":194371840}]}`,
 		"GET /security":                     fmt.Sprintf(checks, now),
@@ -350,11 +351,28 @@ func TestVariables(t *testing.T) {
 	f.wantAsked(t, `PUT /apps/a1/env {"items":[{"key":"TOKEN","value":null,"secret":true},{"key":"RAW","value":"a\u001b[31mb","secret":false}]}`)
 }
 
+func TestApprove(t *testing.T) {
+	f := newFake()
+	f.answers["GET /apps/a1/deployments?limit=50"] = `{"items":[{"id":"d4","appId":"a1","number":4,"status":"waiting","commitMessage":"Yeni"}]}`
+	f.answers["POST /deployments/d4/approve"] = `{"deployment":{"id":"d4","appId":"a1","number":4,"status":"starting"}}`
+	s := start(t, f, 110, 34)
+	s.see("Mağaza")
+	s.keys("home", "enter", "right")
+	s.see("Yeni", "sürümü iptal et")
+	s.keys("x") // a waiting version can still be taken back
+	s.see("4 numaralı sürüm")
+	s.keys("esc", "y")
+	s.see("4 numaralı sürüm yayına alınsın mı?")
+	s.keys("enter")
+	s.see("Hazır", "Yayında")
+	f.wantAsked(t, `POST /deployments/d4/approve {"now":false}`)
+}
+
 func TestMachineAndSecurity(t *testing.T) {
 	s := start(t, newFake(), 110, 34)
 	s.see("Blog", "Makine") // the pages somebody may open are known a moment later
 	s.keys("2")
-	s.see("kaptan", "34%", "5.0 GB / 8.0 GB", "son bir saat", "90 MB / 512 MB")
+	s.see("kaptan", "34%", "5.0 GB / 8.0 GB", "son bir saat", "90 MB / 512 MB", "Berlin", "12%", "1.0 GB / 4.0 GB", "Eski", "yanıt vermiyor")
 	s.keys("tab")
 	s.see("72 / 100", "Herkes SSH ile parola deneyebilir", "ssh-copy-id")
 	s.keys("c", "c")
@@ -450,4 +468,10 @@ func TestShow(t *testing.T) {
 		s.keys("1", "?")
 		print()
 	}
+}
+
+func TestAppOnASilentMachine(t *testing.T) {
+	f := newFake()
+	f.answers["GET /apps"] = `{"items":[{"id":"a1","slug":"blog","name":"Blog","level":"manage","web":true,"state":"running","unchecked":true,"health":{"en":"Docker is asleep.","tr":"Docker uyuyor."}}]}`
+	start(t, f, 120, 30).see("Kontrol edilemiyor", "Docker uyuyor.")
 }

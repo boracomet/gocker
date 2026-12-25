@@ -32,7 +32,10 @@ func (keys) Authenticate(r *http.Request, _ string) (*core.Principal, error) {
 }
 
 // panel answers like the modules the tools ask.
-type panel struct{ did []string }
+type panel struct {
+	did   []string
+	asked string // for which log
+}
 
 func (p *panel) Routes(_, api *gin.RouterGroup) {
 	say := func(body string) gin.HandlerFunc {
@@ -43,8 +46,9 @@ func (p *panel) Routes(_, api *gin.RouterGroup) {
 		}
 	}
 	api.GET("/me", func(c *gin.Context) { httpx.OK(c, nil) })
-	api.GET("/apps", say(`{"items":[{"id":"app_1","slug":"blog","name":"My Blog","state":"running","url":"https://b","secretStuff":1},{"id":"app_2","slug":"b2","name":"Same"},{"id":"app_3","slug":"b3","name":"same"}]}`))
+	api.GET("/apps", say(`{"items":[{"id":"app_1","slug":"blog","name":"My Blog","state":"running","url":"https://b","secretStuff":1,"driver":"docker","copies":3},{"id":"app_2","slug":"b2","name":"Same","driver":"compose"},{"id":"app_3","slug":"b3","name":"same"}]}`))
 	api.GET("/apps/:id", say(`{"item":{"id":"app_1"},"connection":[{"value":"db","secret":false},{"value":"hunter2","secret":true}]}`))
+	api.POST("/apps/:id/run", p.run)
 	api.POST("/apps/:id/deploy", say(`{"deployment":{"id":"dep_1"}}`))
 	api.PATCH("/apps/:id/trial", say(`{"trial":{"percent":5}}`))
 	api.POST("/apps/:id/trial/open", say(`{"deployment":{"id":"dep_1"}}`))
@@ -54,14 +58,31 @@ func (p *panel) Routes(_, api *gin.RouterGroup) {
 	api.POST("/apps", say(`{"item":{"id":"app_9"}}`))
 	api.GET("/repos", say(`{"items":[{"id":"r1","defaultBranch":"trunk"}]}`))
 	api.GET("/deployments/:id", say(`{"item":{"id":"dep_1","status":"failed"},"log":"one\ntwo"}`))
+	api.GET("/places", say(`{"items":[{"id":"srv_1","name":"Berlin"},{"id":"srv_2","name":"Twin"},{"id":"srv_3","name":"twin"}]}`))
+	api.GET("/servers", say(`{"items":[{"name":"Berlin","state":"away"}]}`))
 	api.GET("/system", func(c *gin.Context) { httpx.Fail(c, core.ErrForbidden) })
 	api.GET("/apps/:id/logs", func(c *gin.Context) {
+		p.asked = c.Request.URL.RawQuery
 		out := make(chan events.Message, 3)
 		out <- events.Message{Event: "log", Data: map[string]string{"line": "first " + c.Query("tail")}}
 		out <- events.Message{Event: "other", Data: 1}
 		out <- events.Message{Event: "log", Data: map[string]string{"line": "second"}}
 		httpx.Stream(c, out) // and stays open
 	})
+}
+
+func (p *panel) run(c *gin.Context) {
+	out := make(chan events.Message)
+	go func() {
+		defer close(out)
+		out <- events.Message{Event: "log", Data: map[string]string{"line": "begin"}}
+		select {
+		case <-c.Request.Context().Done():
+		case <-time.After(300 * time.Millisecond): // much longer than quiet
+			out <- events.Message{Event: "exit", Data: map[string]int{"code": 3}}
+		}
+	}()
+	httpx.Stream(c, out)
 }
 
 func setup(t *testing.T) (*httptest.Server, *panel) {
@@ -169,12 +190,58 @@ func TestTools(t *testing.T) {
 	if text, bad := use(t, srv, "full", "machine", `{}`); !bad || !strings.Contains(text, core.ErrForbidden.Message.EN) {
 		t.Errorf("%v %s", bad, text)
 	}
+	if text, bad := use(t, srv, "full", "machine", `{"servers":true}`); bad || !strings.Contains(text, "Berlin") {
+		t.Errorf("%v %s", bad, text)
+	}
 	begin := time.Now()
 	if text, bad := use(t, srv, "look", "app_logs", `{"app":"blog","lines":5000}`); bad || text != "first 1000\nsecond\n" || time.Since(begin) > 3*time.Second {
 		t.Errorf("%v %q after %s", bad, text, time.Since(begin))
 	}
 	if text, _ := use(t, srv, "look", "get_deployment", `{"deployment":"dep_1"}`); !strings.HasSuffix(text, "Log:\none\ntwo") {
 		t.Errorf("%s", text)
+	}
+}
+
+func TestLogsOfAPart(t *testing.T) {
+	srv, p := setup(t)
+	for _, x := range [][2]string{
+		{`{"app":"blog","copy":3}`, "copy=3&tail=200"},
+		{`{"app":"blog","copy":2,"trial":true}`, ""},
+		{`{"app":"blog","trial":true}`, "tail=200&version=trial"},
+		{`{"app":"b2","service":"worker"}`, "service=worker&tail=200"},
+		{`{"app":"blog","copy":4}`, ""}, // the panel would show the first one
+		{`{"app":"blog","service":"worker"}`, ""},
+	} {
+		p.asked = ""
+		if text, bad := use(t, srv, "look", "app_logs", x[0]); bad != (x[1] == "") || p.asked != x[1] {
+			t.Errorf("%s: asked %q, %s", x[0], p.asked, text)
+		}
+	}
+}
+
+// An assistant that reads only until it is quiet would end a command in the middle of its work.
+func TestCommandIsNotCutOff(t *testing.T) {
+	srv, _ := setup(t)
+	if text, bad := use(t, srv, "full", "panel_request", `{"method":"POST","path":"/apps/app_1/run","body":{"command":"x"}}`); bad || !strings.Contains(text, `"code":3`) || strings.Contains(text, "stopped") {
+		t.Errorf("%v %s", bad, text)
+	}
+}
+
+func TestCreateElsewhere(t *testing.T) {
+	srv, p := setup(t)
+	use(t, srv, "full", "create_app", `{"name":"x","image":"a","server":"berlin","memory":512,"storage":["/data","/b/data"]}`)
+	for _, part := range []string{"POST /apps ", `"serverId":"srv_1"`, `"memoryMb":512`, `"volumes":[{"name":"data","path":"/data"},{"name":"data-2","path":"/b/data"}]`} {
+		if last := p.did[len(p.did)-1]; !strings.Contains(last, part) {
+			t.Errorf("%s is missing in %s", part, last)
+		}
+	}
+	if text, bad := use(t, srv, "full", "create_app", `{"name":"x","template":"postgres","storage":["/data"]}`); !bad || !strings.Contains(text, "ready-made") {
+		t.Errorf("the folders of the template would be lost: %s", text)
+	}
+	for _, name := range []string{"Paris", "Twin"} {
+		if text, bad := use(t, srv, "full", "create_app", `{"name":"x","image":"a","server":"`+name+`"}`); !bad || !strings.Contains(text, "Berlin (srv_1)") || strings.HasPrefix(p.did[len(p.did)-1], "POST") {
+			t.Errorf("%s: %s", name, text)
+		}
 	}
 }
 

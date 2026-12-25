@@ -277,7 +277,7 @@ func TestRollbackAndKeptVersions(t *testing.T) {
 		t.Fatal("a rollback must not build")
 	}
 	b.drv.with(func() {
-		if env := b.drv.specs[back.InstanceID].Env; len(env) != 1 || env[0].Value != "today" {
+		if env := b.drv.specs[back.InstanceID].Env; value(env, "MODE") != "today" {
 			t.Errorf("variables of the rollback: %v", env)
 		}
 	})

@@ -17,6 +17,8 @@ Ports 80 and 443 of the machine have to be open to the internet. The web server 
 
 Say once under which name your apps open, for example `apps.example.com`. You find this in the panel under **Settings**. An app called "blog" then opens at `blog.apps.example.com`.
 
+If you made this record by hand, it leads to the panel's machine. Apps on a server that visitors reach directly then get no address by themselves, and neither do their previews. With Cloudflare connected they do.
+
 An app can also answer under `*.example.com`, so every customer can have a name of their own.
 
 ## A temporary address, without a domain
@@ -68,7 +70,7 @@ gocker access blog --from 198.51.100.7
 gocker access blog --limit 300
 ```
 
-The last line allows one visitor 300 requests per minute. Pages that other services have to call, such as `/hooks/pay`, can stay open to everybody.
+The last line allows one visitor 300 requests per minute. This limit does not work on a server that visitors reach directly. Pages that other services have to call, such as `/hooks/pay`, can stay open to everybody.
 
 ## A maintenance page
 

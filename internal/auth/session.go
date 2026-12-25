@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -169,7 +171,7 @@ func loadGrants(ctx context.Context, q querier, p *core.Principal) (err error) {
 }
 
 func (s *Service) bySession(r *http.Request) (access, error) {
-	cookie, err := r.Cookie(cookieName(r, sessionCookie))
+	cookie, err := readCookie(r, sessionCookie)
 	if err != nil || len(cookie.Value) != secretLen {
 		return access{}, core.ErrUnauthorized
 	}
@@ -223,7 +225,7 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		return
 	}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
-		if old, err := c.Request.Cookie(cookieName(c.Request, sessionCookie)); err == nil {
+		if old, err := readCookie(c.Request, sessionCookie); err == nil {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id_hash = ?`, hashToken(old.Value)); err != nil {
 				return err
 			}
@@ -279,11 +281,28 @@ func (s *Service) notifySignIn(ctx context.Context, userID, device, ip string) {
 // cookieName is what a cookie is called on this connection. Browsers accept a name with __Host- only over TLS and
 // only from this very host. Without it an app on shop.example.com could set a cookie for panel.example.com too, and
 // sign its owner out or into an account of somebody else.
+// They also send a cookie to every port of a name. Without the port in it, signing in to a server through SSH on
+// another port would sign people out of the panel at home.
 func cookieName(r *http.Request, name string) string {
 	if r.TLS != nil {
 		return "__Host-" + name
 	}
+	if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "7878" {
+		if n, err := strconv.ParseUint(port, 10, 16); err == nil {
+			return name + "_" + strconv.FormatUint(n, 10)
+		}
+	}
 	return name
+}
+
+// readCookie finds a cookie. Before 0.4 its name had no port, so whoever signed in then stays signed in. A cookie of
+// another panel can be found that way too, but nobody knows it here.
+func readCookie(r *http.Request, name string) (*http.Cookie, error) {
+	cookie, err := r.Cookie(cookieName(r, name))
+	if err != nil && r.TLS == nil {
+		return r.Cookie(name)
+	}
+	return cookie, err
 }
 
 // putCookie sets a cookie that scripts and other sites cannot use. A negative life removes it.

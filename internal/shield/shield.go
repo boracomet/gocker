@@ -171,6 +171,12 @@ type Service struct {
 	wall   wall
 
 	open, everywhere trouble // of the port rules and the country rules; only Run uses them
+	far              far
+
+	// Spread is called when other servers have to keep somebody else away: after new bans, and with rules also after
+	// other changes. Elsewhere tells how well they do it. Set both before Run.
+	Spread    func(rules bool)
+	Elsewhere func() []core.Sheltered
 }
 
 // New reads what was chosen before.
@@ -192,10 +198,22 @@ func New(o Options) (*Service, error) {
 			s.set = saved
 		}
 	}
+	if s.set.needsGeo() { // before the first visitor, and before other servers get their rules again
+		s.recallGeo()
+	}
 	if err := s.loadBans(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// recallGeo takes the list of countries of an earlier download. Only New and the beginning of Run call it.
+func (s *Service) recallGeo() {
+	if g, err := s.loadGeo(); err == nil {
+		s.useGeo(g)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("the list of countries cannot be read; it is fetched again", "err", err)
+	}
 }
 
 func newID() string { return core.NewID("atk") }
@@ -326,10 +344,8 @@ func (s *Service) Run(ctx context.Context) {
 		slog.Error("earlier attacks were not closed", "err", err)
 	}
 	s.readOwners(ctx)
-	if g, err := s.loadGeo(); err == nil {
-		s.useGeo(g)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		slog.Warn("the list of countries cannot be read; it is fetched again", "err", err)
+	if s.geo == nil {
+		s.recallGeo()
 	}
 	s.startWall(ctx)
 	second, piece, minute := time.NewTicker(time.Second), time.NewTicker(window), time.NewTicker(time.Minute)
@@ -404,8 +420,12 @@ func (s *Service) UpdateGeo(ctx context.Context) error {
 
 func (s *Service) useGeo(g *geo) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.geo, s.geoFail = g, false
+	needed := s.set.needsGeo()
+	s.mu.Unlock()
+	if needed {
+		s.spread(true)
+	}
 }
 
 // readOwners remembers from where people are signed in to the panel.
@@ -426,8 +446,12 @@ func (s *Service) readOwners(ctx context.Context) {
 	}
 	if rows.Err() == nil {
 		s.mu.Lock()
+		changed := s.set.needsGeo() && !maps.Equal(s.owners, all)
 		s.owners = all
 		s.mu.Unlock()
+		if changed {
+			s.spread(false)
+		}
 	}
 }
 
@@ -445,6 +469,7 @@ func (s *Service) saveBans(ctx context.Context) {
 		return
 	}
 	s.shut(ctx, rows)
+	s.spread(false)
 	for _, b := range rows {
 		slog.Info("an address is shut out", "address", b.Address, "reason", b.Reason, "until", time.UnixMilli(b.Until).Format(time.RFC3339))
 		if err := s.saveBan(ctx, b); err != nil {
@@ -472,8 +497,13 @@ func (s *Service) save(ctx context.Context) {
 			delete(s.bans, p)
 		}
 	}
+	before := len(s.wide)
 	s.wide = slices.DeleteFunc(s.wide, func(b *ban) bool { return b.over(now) })
+	ended := len(s.wide) < before
 	s.mu.Unlock()
+	if ended {
+		s.spread(true)
+	}
 	hour := now.Truncate(time.Hour).UnixMilli()
 	for _, what := range slices.Sorted(maps.Keys(counts)) {
 		if _, err := s.o.Store.DB.ExecContext(ctx, `INSERT INTO shield_counts (at, what, n) VALUES (?,?,?) ON CONFLICT (at, what) DO UPDATE SET n = shield_counts.n + excluded.n`, hour, what, counts[what]); err != nil {

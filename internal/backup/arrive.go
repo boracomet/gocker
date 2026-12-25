@@ -464,10 +464,17 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 			}); err != nil {
 				return err
 			}
-			for _, table := range []string{"apps", "deployments", "left_behind"} {
+			for _, table := range []string{"apps", "deployments", "left_behind", "tunnel_doors"} {
 				if err := do(`UPDATE `+table+` SET server_id='' WHERE server_id=?`, id); err != nil {
 					return err
 				}
+			}
+			// Its doors keep their address, also when this machine has another one already.
+			if err := do(`UPDATE tunnel_places SET server_id='' WHERE server_id=? AND NOT EXISTS (SELECT 1 FROM tunnel_places p WHERE p.server_id='')`, id); err != nil {
+				return err
+			}
+			if err := do(`DELETE FROM tunnel_places WHERE server_id=?`, id); err != nil {
+				return err
 			}
 			if err := each(`SELECT key, value FROM settings WHERE key='`+core.SettingBuilds+`'`, func(key, v string) error {
 				var b core.BuildsOn

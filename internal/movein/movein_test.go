@@ -187,8 +187,8 @@ task report [npm run report] at [0 9 * * MON-FRI] in [] for 86400 false`, "npm c
 	check(t, all["api"], "app Shop/staging git git@git.example.com:acme/api.git dev dockerfile docker/Dockerfile\nport 0 web false  memory 0 cpu 0", "./seed", "Who can open it", "stay closed")
 	check(t, all["image"], "app Shop/production image ghcr.io/acme/x@sha256:"+strings.Repeat("a", 64)+"\nport 0 web false  memory 0 cpu 0")
 	check(t, all["typed"], "app Shop/production git\nport 0 web false  memory 0 cpu 0\nblocked: "+blockedTyped.EN)
-	check(t, all["stack"], "compose Shop/production git https://gitlab.com/acme/stack main docker-compose.yaml\nport 8080 web true  memory 0 cpu 0 [web]\nstack.example.com true web:8080")
-	check(t, all["flows"], "compose Shop/production compose\nport 5678 web true  memory 0 cpu 0 [n8n]\nSERVICE_PASSWORD_N8N=s3 secret\nn8n.example.com true n8n:5678\ntask export [n8n export:workflow --all] at [* * * * *] in [n8n] for 60 true", "made some of its files")
+	check(t, all["stack"], "compose Shop/production git https://gitlab.com/acme/stack main docker-compose.yaml\nport 8080 web true  memory 0 cpu 0 [web]\nstack.example.com true web:8080", "no commands for it")
+	check(t, all["flows"], "compose Shop/production compose\nport 5678 web true  memory 0 cpu 0 [n8n]\nSERVICE_PASSWORD_N8N=s3 secret\nn8n.example.com true n8n:5678\ntask export [n8n export:workflow --all] at [* * * * *] in [n8n] for 60 true", "made some of its files", "no commands for it")
 	if got := all["flows"].Compose.Text; strings.Contains(got, "coolify") || strings.Contains(got, "exclude") || strings.Contains(got, "hello") || !strings.Contains(got, "source: ./a") {
 		t.Errorf("compose file:\n%s", got)
 	}
@@ -268,11 +268,11 @@ task clean [npm run clean] at [0 3 * * *] in [] for 86400 true`, "Fill them in: 
 	check(t, all["ready"], "app Blog/production image registry.example.com/a:1\nport 0 web false  memory 0 cpu 0", "needs a sign-in", "stay closed")
 	check(t, all["gone"], "app Blog/production \nport 0 web false  memory 0 cpu 0\nblocked: "+blockedNoSource.EN)
 	check(t, all["lab"], "app Blog/production git https://git.example.com/acme/team/lab dev web\nport 0 web false  memory 0 cpu 0", "plain pages")
-	check(t, all["typed"], "compose Blog/production compose\nport 80 web true  memory 0 cpu 0 [web]\nA=1\nt.example.com true web:80\ntask look [ls] at [*/5 * * * *] in [web] for 86400 false", "made some of its files")
+	check(t, all["typed"], "compose Blog/production compose\nport 80 web true  memory 0 cpu 0 [web]\nA=1\nt.example.com true web:80\ntask look [ls] at [*/5 * * * *] in [web] for 86400 false", "made some of its files", "no commands for it")
 	if got := all["typed"].Compose.Text; strings.Contains(got, "dokploy") || !strings.Contains(got, "- default") {
 		t.Errorf("compose file:\n%s", got)
 	}
-	check(t, all["repo"], "compose Blog/production git https://git.example.com/a/b.git main docker-compose.yml\nport 0 web false  memory 0 cpu 0", "stack for several", "asks for a network")
+	check(t, all["repo"], "compose Blog/production git https://git.example.com/a/b.git main docker-compose.yml\nport 0 web false  memory 0 cpu 0", "stack for several", "asks for a network", "no commands for it")
 	check(t, all["pg"], "database Blog/production template postgresql\nport 0 web false  memory 0 cpu 0\nPOSTGRES_DB=db\nPOSTGRES_USER=u\nPOSTGRES_PASSWORD=pw secret", "Its data stays")
 	check(t, all["docs"], "database Blog/production template mongodb\nport 0 web false  memory 0 cpu 0\nMONGO_INITDB_ROOT_USERNAME=m\nMONGO_INITDB_ROOT_PASSWORD=pw secret", "Its data stays")
 	check(t, all["lite"], "database Blog/production \nport 0 web false  memory 0 cpu 0\nblocked: "+blockedEngine("libSQL").EN)

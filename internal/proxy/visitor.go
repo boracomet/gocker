@@ -92,7 +92,8 @@ func dropPanelCookies(h http.Header) {
 		all := strings.Split(line, ";")
 		rest := slices.DeleteFunc(slices.Clone(all), func(c string) bool {
 			name, _, _ := strings.Cut(c, "=")
-			return slices.Contains(panelCookies, strings.TrimSpace(name))
+			name = strings.TrimSpace(name)
+			return slices.Contains(panelCookies, name) || strings.HasPrefix(name, "gocker_session_") || strings.HasPrefix(name, "gocker_known_") // with a port
 		})
 		if len(rest) < len(all) {
 			if line = strings.TrimLeft(strings.Join(rest, ";"), " \t"); line == "" {

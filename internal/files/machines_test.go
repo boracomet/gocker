@@ -329,6 +329,49 @@ func TestChanges(t *testing.T) {
 		t.Errorf("%v", list)
 	}
 	d.want(409, "in_trash", "POST", "/trash", gin.H{"paths": []string{list["path"].(string)}})
+
+	d.put("stays/kept.txt", "kept")
+	if runtime.GOOS != "windows" {
+		outside, _ := native(d.home + "/stays")
+		if err := os.Symlink(outside, filepath.Join(n, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(n, "x", "closed", "in"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(n, "x", "closed"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		d.want(200, "", "DELETE", "/trash", nil)
+		if left := d.want(200, "", "GET", "?path=~trash", nil); len(left["items"].([]any)) != 0 {
+			t.Errorf("still in the trash: %v", left)
+		}
+	}
+	if got := d.read("stays/kept.txt"); got != "kept" {
+		t.Errorf("a link in the trash took away what it led to: %q", got)
+	}
+}
+
+// busyDisk shows one file more than there is, as when somebody takes it away right after the look.
+type busyDisk struct{ core.Disk }
+
+func (d busyDisk) List(ctx context.Context, dir string, limit int) ([]core.File, bool, error) {
+	list, more, err := d.Disk.List(ctx, dir, limit)
+	return append([]core.File{{Name: "gone", Kind: core.FileFolder}, {Name: "gone.txt", Kind: core.FileFile}}, list...), more, err
+}
+
+func TestTrashIsEmptiedWhileOthersUseIt(t *testing.T) {
+	d := newDesk(t)
+	d.put("bin/a/b.txt", "b")
+	d.put("bin/c.txt", "c")
+	if err := removeInside(t.Context(), busyDisk{local{t.TempDir()}}, d.home+"/bin"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _, err := (local{t.TempDir()}).List(t.Context(), d.home+"/bin", 10); err != nil || len(left) != 0 {
+		t.Errorf("still there: %v %v", left, err)
+	}
 }
 
 func TestDownload(t *testing.T) {

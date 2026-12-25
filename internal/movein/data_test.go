@@ -3,6 +3,7 @@ package movein
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,22 @@ func TestSteps(t *testing.T) {
 		if s := i.Steps("a", "label=a=b"); len(s) != 0 {
 			t.Errorf("%+v: %v", i, s)
 		}
+	}
+}
+
+func TestLoad(t *testing.T) {
+	for engine, want := range map[string]string{"postgresql": "exec psql -q ", "mysql": "exec mysql ", "mariadb": "exec mariadb ", "mongodb": "exec mongorestore "} {
+		s := Load(engine, "label=a=b", []core.Volume{{Name: "data", Path: "/x"}})
+		if len(s) == 0 || !strings.HasPrefix(s[0].Command, "docker exec -i $(docker ps -q --filter label=a=b | head -n 1) sh -c '"+want) || !strings.Contains(s[0].Command, "' < dump.") {
+			t.Errorf("%s: %v", engine, s)
+		}
+	}
+	s := Load("wordpress", "label=a=b", []core.Volume{{Name: "up", Path: "/my app/up"}, {Name: "odd", Path: "/a'b"}})
+	if len(s) != 1 || !strings.Contains(s[0].Command, `docker cp ./up/. "$app":'/my app/up' &&`) || !strings.HasSuffix(s[0].Command, `chown -R "$owner" '/my app/up'`) {
+		t.Errorf("%v", s)
+	}
+	if s := Load("", "label=a=b", nil); len(s) != 0 {
+		t.Errorf("nothing to fill, but %v", s)
 	}
 }
 
@@ -84,6 +101,13 @@ func TestRealSteps(t *testing.T) {
 		if out, err := ask("gm-pg-new", "v", "select n from t"); err != nil || out != "çay" {
 			t.Errorf("%s %v", out, err)
 		}
+		if err := os.WriteFile(filepath.Join(dir, "dump.sql"), []byte("create table s (n text); insert into s values ('süt');"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		must(Load("postgresql", "label=gocker.movein.test=gm-pg-new", nil)[0].Command)
+		if out, err := ask("gm-pg-new", "v", "select n from s"); err != nil || out != "süt" {
+			t.Errorf("a file with SQL: %s %v", out, err)
+		}
 	})
 	t.Run("folder", func(t *testing.T) {
 		start("gm-web-20260101", "alpine:3.22 sh -c 'mkdir -p /srv/up/in && echo hello > /srv/up/in/a && chown 1000:1001 /srv/up/in/a && touch /ready && sleep 600'")
@@ -94,6 +118,11 @@ func TestRealSteps(t *testing.T) {
 		}
 		if out := must("docker exec gm-web-new sh -c 'cat /srv/up/in/a; stat -c %u:%g /srv/up/in/a'"); out != "hello\n1000:1001" {
 			t.Errorf("%s", out)
+		}
+		must("docker exec gm-web-new chown 1000:1001 /srv/up && mkdir up && echo mine > up/b")
+		must(Load("", "label=gocker.movein.test=gm-web-new", []core.Volume{{Name: "up", Path: "/srv/up"}})[0].Command)
+		if out := must("docker exec gm-web-new sh -c 'cat /srv/up/b; stat -c %u:%g /srv/up /srv/up/b'"); out != "mine\n1000:1001\n1000:1001" {
+			t.Errorf("a folder from this machine: %s", out)
 		}
 	})
 }

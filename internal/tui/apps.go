@@ -123,6 +123,8 @@ func (m *model) stateName(state string) string {
 	switch state {
 	case "running":
 		return m.t("Running", "Çalışıyor")
+	case "unchecked":
+		return m.t("Cannot be checked", "Kontrol edilemiyor")
 	case "stopped":
 		return m.t("Stopped", "Durduruldu")
 	case "deploying":
@@ -234,7 +236,7 @@ func (m *model) drawApps(p *pane) {
 				}
 				m.chosen = a.ID
 				return nil
-			}, columns(cell{text: a.Name, bold: true}, cell{text: m.dot(a.State) + " " + m.stateName(a.State), c: m.th.state(a.State)},
+			}, columns(cell{text: a.Name, bold: true}, cell{text: m.dot(a.shown()) + " " + m.stateName(a.shown()), c: m.th.state(a.shown())},
 				cell{text: versionName(a.Current), c: m.th.soft}, cell{text: a.URL, c: m.th.info})...)
 		}
 	}
@@ -251,7 +253,7 @@ func (m *model) drawApps(p *pane) {
 // drawCard shows the app under the cursor.
 func (m *model) drawCard(p *pane, a app) {
 	p.add(strong(m.th.ink, one(a.Name)))
-	p.add(strong(m.th.state(a.State), m.dot(a.State)+" "+m.stateName(a.State)))
+	p.add(strong(m.th.state(a.shown()), m.dot(a.shown())+" "+m.stateName(a.shown())))
 	if h := a.Health.In(m.Locale); h != "" {
 		p.text(m.th.soft, h)
 	}
@@ -305,9 +307,9 @@ func (m *model) limit(mb int) string {
 }
 
 func (m *model) drawApp(p *pane, a *app) {
-	state := strong(m.th.state(a.State), m.dot(a.State)+" "+m.stateName(a.State))
+	state := strong(m.th.state(a.shown()), m.dot(a.shown())+" "+m.stateName(a.shown()))
 	p.add(paint(m.th.faint, "‹ ")+strong(m.th.ink, one(a.Name))+"   "+state+"   "+paint(m.th.info, one(a.URL)), m.back)
-	if h := a.Health.In(m.Locale); h != "" && a.State != "running" {
+	if h := a.Health.In(m.Locale); h != "" && a.shown() != "running" {
 		p.text(m.th.soft, h)
 	}
 	if text := m.shareText(*a); text != "" {
@@ -469,6 +471,15 @@ func (m *model) stopVersion(d core.Deployment) tea.Cmd {
 	m.ask(m.tf("Cancel version %d?", "%d numaralı sürüm iptal edilsin mi?", d.Number), "", m.t("Cancel the version", "Sürümü iptal et"), true, func() tea.Cmd {
 		return fetch(m, false, http.MethodPost, "/deployments/"+url.PathEscape(d.ID)+"/cancel", struct{}{}, func(struct{}) tea.Cmd { return nil })
 	})
+	return nil
+}
+
+func (m *model) approve(d core.Deployment) tea.Cmd {
+	m.ask(m.tf("Let version %d go live?", "%d numaralı sürüm yayına alınsın mı?", d.Number),
+		m.t("It takes the place of the version that is online now. At a time when no version may go live, it waits until that is over.", "Şu an yayında olan sürümün yerine geçer. Şu anda hiçbir sürüm yayına girmiyorsa o sürenin bitmesini bekler."),
+		m.t("Let it go live", "Yayına al"), false, func() tea.Cmd {
+			return fetch(m, false, http.MethodPost, "/deployments/"+url.PathEscape(d.ID)+"/approve", map[string]bool{"now": false}, func(s started) tea.Cmd { return m.openVersion(s.Deployment) })
+		})
 	return nil
 }
 

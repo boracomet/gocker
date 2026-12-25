@@ -13,11 +13,26 @@ Open **Servers → Add a server** and type its address, the account and the pass
 - The password is used once, to leave a key there. It is not stored.
 - When Docker is missing, Gocker offers to install it. It puts no program of its own on the server.
 
+Gocker looks at the disk, the memory and the processor of every server, and warns you before one is full, as it does for its own machine. You also hear when a server cannot be reached, or when Docker on it stopped. The limits are under **Resources**, at “Warn me when”.
+
 ## Move an app
 
 Open the app and choose **Move to another machine**. It goes there with its data and stands still while the data is copied. The old data is kept until you delete it.
 
 Visitors can go straight to that server, or keep coming through the panel's machine.
+
+### When visitors go straight to a server
+
+Gocker puts a small web server there, [Caddy](https://caddyserver.com). It goes on working while the panel is away.
+
+- Once a month Gocker looks for a newer version, at night by the clock of the panel's machine. If it is more than a week late, for example because the panel sleeps at night or this server is new to it, it does so at any hour. The sites are away for some seconds while it changes. The certificates stay, and when the new one does not start, the old one goes on. The page of the server shows which version runs.
+- If somebody removes it, the panel puts it back within a minute or so.
+- It gets and renews the certificates by itself. Once a day the panel looks at them and tells you before one runs out.
+- It keeps blocked addresses and closed countries out too. [Security](security.md) says what works there and what does not.
+
+## Reach your servers from your phone and laptop
+
+SSH, a database or an admin page on a server can be opened from your own devices without a port to the internet. Your devices go through the tunnel of the panel, and one tunnel is enough for all servers. How it works stands under [Private access](private-access.md).
 
 ## Several copies of an app
 

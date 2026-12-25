@@ -3,10 +3,21 @@ package rent
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/store/storetest"
 )
+
+// aside ends Gocker and puts a service in its place that does not look for orders by itself.
+func (d *desk) aside() {
+	d.end()
+	s := New(d.s.o)
+	s.kinds, s.tm, s.now, s.wait = d.kinds, d.tm, d.clock.now, d.clock.wait
+	d.s, d.end = s, s.Close
+	d.route()
+}
 
 // deskAdded writes an order down that nobody began, as when Gocker had no time for it.
 func (d *desk) deskAdded(account, name string) order {
@@ -133,6 +144,7 @@ func TestOrderThatStandsStill(t *testing.T) {
 	for _, state := range []string{stateOrdering, stateLeaving} {
 		t.Run(state, func(t *testing.T) {
 			d := newDesk(t)
+			d.aside()
 			o := d.deskAdded(d.connect("token-of-anna-1"), "shop")
 			o.State = state
 			if err := d.s.write(context.Background(), &o); err != nil {
@@ -157,6 +169,7 @@ func TestOrderThatStandsStill(t *testing.T) {
 func TestOrderThatCannotBeRead(t *testing.T) {
 	storetest.FileOnly(t)
 	d := newDesk(t)
+	d.aside()
 	o := d.deskAdded(d.connect("token-of-anna-1"), "shop")
 	if _, err := d.st.DB.Exec(`UPDATE rent_orders SET problem='{'`); err != nil {
 		t.Fatal(err)
@@ -168,6 +181,73 @@ func TestOrderThatCannotBeRead(t *testing.T) {
 	}
 	if o := d.rest(); o.State != stateReady || d.acme.called("create") != 1 {
 		t.Errorf("%+v", o)
+	}
+}
+
+// What the panel remembers from a few minutes ago is good enough for looking, but not for buying.
+func TestPriceIsAskedForAnew(t *testing.T) {
+	d := newDesk(t)
+	a := d.connect("token-of-anna-1")
+	d.want("GET", "/rent/accounts/"+a+"/offers", nil, nil, 200, "")
+	d.acme.mu.Lock()
+	d.acme.price = Price{"4.99", "0.008"}
+	d.acme.mu.Unlock()
+	d.want("POST", "/rent/orders", wants(a, "shop", "once-for-shop"), nil, 409, "price_changed")
+	if d.acme.called("create") != 0 {
+		t.Error("it was ordered at a price nobody agreed to")
+	}
+}
+
+func TestTwoOrdersWithOneName(t *testing.T) {
+	d := newDesk(t)
+	a := d.connect("token-of-anna-1")
+	var mu sync.Mutex
+	var both, all sync.WaitGroup
+	both.Add(2)
+	n := 0
+	d.rack.on("free", func(context.Context) error { // each of them finds the name free
+		mu.Lock()
+		n++
+		early := n <= 2
+		mu.Unlock()
+		if early {
+			both.Done()
+			both.Wait()
+		}
+		return nil
+	})
+	codes := make([]int, 2)
+	for i, once := range []string{"one-word", "another-word"} {
+		all.Go(func() { codes[i], _ = d.call("POST", "/rent/orders", wants(a, "shop", once), nil) })
+	}
+	all.Wait()
+	if o := d.rest(); codes[0]+codes[1] != 200+409 || o.State != stateReady || d.acme.exist() != 1 {
+		t.Errorf("%v, %d servers: %+v", codes, d.acme.exist(), o)
+	}
+}
+
+// The question to make a server cannot always be called back. Nothing is decided before its end is known.
+func TestDeleteWaitsForTheEnd(t *testing.T) {
+	d := newDesk(t)
+	there := make(chan struct{}, 1)
+	d.on("created", func(ctx context.Context) error {
+		there <- struct{}{}
+		<-ctx.Done()
+		for range 100 { // whoever does not wait has a moment to show it
+			if o := d.list()[0]; o.State != stateOrdering {
+				t.Errorf("decided while the server was being made: %+v", o)
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return nil // the answer comes all the same
+	})
+	d.buy(d.connect("token-of-anna-1"), "shop")
+	d.arrives(there)
+	looked := d.acme.called("find")
+	d.want("DELETE", "/rent/orders/"+d.list()[0].ID, form{"name": "shop"}, nil, 200, "")
+	if o := d.rest(); o.ID != "" || d.acme.exist() != 0 || d.acme.clash || d.acme.called("find") != looked {
+		t.Errorf("%d servers, %d questions where it is: %+v", d.acme.exist(), d.acme.called("find")-looked, o)
 	}
 }
 

@@ -137,6 +137,9 @@ type Service struct {
 	st  *store.Store
 	now func() time.Time
 
+	// Aside names the server to which visitors of an app go without passing this machine, "" when there is none.
+	Aside func(ctx context.Context, app core.App) (server string, all bool)
+
 	mu   sync.Mutex
 	apps map[string]*live
 }
@@ -484,7 +487,11 @@ func (s *Service) get(c *gin.Context) {
 			points = append(points, point{At: at})
 		}
 	}
-	httpx.OK(c, gin.H{"stepSeconds": step / 1000, "points": points, "total": all.point(first), "versions": versions, "paths": s.slowest(id)})
+	aside := ""
+	if s.Aside != nil {
+		aside, _ = s.Aside(ctx, a)
+	}
+	httpx.OK(c, gin.H{"aside": aside, "stepSeconds": step / 1000, "points": points, "total": all.point(first), "versions": versions, "paths": s.slowest(id)})
 }
 
 // versions adds up the visits of every version that shared them with another one, the newest first.

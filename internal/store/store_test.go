@@ -144,3 +144,52 @@ func grantsSurvive(t *testing.T, old int) {
 		t.Errorf("%d grants of a role that is gone, %v", n, err)
 	}
 }
+
+// A device from before may not use the doors to other machines, and a door ends together with its app.
+func TestDoors(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "d.db")
+	db, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range append(slices.Clone(migrations[:len(migrations)-1]), fmt.Sprintf(`PRAGMA user_version = %d`, len(migrations)-1),
+		`INSERT INTO tunnel_peers (id, name, public_key, preshared_enc, address, created_by, created_at) VALUES ('peer_1','phone','k','','10.0.0.2','u',1)`) {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	old, err := Open(file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	var may int
+	var knows string
+	if err := old.DB.QueryRow(`SELECT servers, knows FROM tunnel_peers`).Scan(&may, &knows); err != nil || may != 0 || knows != "" {
+		t.Errorf("a device from before: %d %q %v", may, knows, err)
+	}
+
+	s, ctx := open(t), t.Context()
+	if err := s.CreateApp(ctx, core.App{ID: "app_1", Slug: "db", Name: "DB", Source: core.SourceImage, Driver: core.DriverDocker, Copies: 1, Desired: core.StateRunning, CreatedBy: "u", CreatedAt: 1, UpdatedAt: 1}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, kind string, port int, app any) error {
+		_, err := s.DB.ExecContext(ctx, `INSERT INTO tunnel_doors (id, place, port, server_id, kind, app_id, name, created_by, created_at) VALUES (?,1,?,'',?,?,'x','u',1)`, id, port, kind, app)
+		return err
+	}
+	if err := errors.Join(add("door_1", "app", 25432, "app_1"), add("door_2", "ssh", 20022, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("door_3", "port", 20022, nil); !IsUnique(err) {
+		t.Errorf("two doors with one number: %v", err)
+	}
+	if err := s.DeleteApp(ctx, "app_1"); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := s.DB.QueryRow(`SELECT id FROM tunnel_doors`).Scan(&left); err != nil || left != "door_2" {
+		t.Errorf("left: %q %v", left, err)
+	}
+}

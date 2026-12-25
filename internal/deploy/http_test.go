@@ -419,6 +419,24 @@ func TestEventsOnlyForVisibleApps(t *testing.T) {
 	}
 }
 
+// The output of another copy must not pass for that of the one somebody asked for.
+func TestAppLogsOfACopy(t *testing.T) {
+	w := newWeb(t)
+	w.everyOneElsewhere()
+	app := w.addApp(func(a *core.App) { a.Copies = 2 }, nil, nil)
+	w.live(app.ID)
+	w.answers(app.ID, "i1", "i2")
+	w.drv.with(func() { w.drv.logs = "one\n" })
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	defer cancel()
+	if got := <-w.sse(ctx, "viewer", "/apps/"+app.ID+"/logs?copy=2"); got != `log {"line":"one"}` {
+		t.Error(got)
+	}
+	for _, q := range []string{"copy=3", "server=srv_far", "copy=2&server=srv_far"} {
+		w.refuse("viewer", "GET", "/apps/"+app.ID+"/logs?"+q, "", "copy_not_running")
+	}
+}
+
 func TestAppLogsHideSecrets(t *testing.T) {
 	w := newWeb(t)
 	app := w.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2hunter2", Secret: true}}, nil)

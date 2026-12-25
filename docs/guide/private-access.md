@@ -13,9 +13,30 @@ Open **Private access** and choose **My devices, through a tunnel**. The guide p
 2. Press **Add a device** and give it a name.
 3. Scan the code with your phone, or download the file for your computer.
 
-It is a split tunnel: only the way to the panel goes through it. The rest of your traffic goes its usual way.
+It is a split tunnel: only the way to the panel goes through it, and to your servers if you switch that on. The rest of your traffic goes its usual way.
 
 ![Private access: what a split tunnel is, and the devices that may use it](private-access.webp)
+
+### Your servers through the same tunnel
+
+Your devices can reach all your servers through this one tunnel. Nothing is installed on the servers and no port is opened to the internet. Open **Private access → My servers** and press **Switch on**, then choose which devices may do it.
+
+Every server gets an address inside the tunnel and a door for SSH. The page shows the whole line to copy, for example `ssh -p 20022 root@10.77.5.226`. For a database or an admin page press **Open a door**. Inside the tunnel a port has 20000 added: 5432 becomes 25432.
+
+A server you add later is there by itself. You change nothing on your devices.
+
+Good to know:
+
+- **A program without a password stays without one.** The program on the server sees your device as its own machine. If it asks nobody on its own machine for a password, everybody whose device may pass gets in. A web page that is open in your browser can also send something to such a program. Give it a password first.
+- **It hangs on this machine.** The doors work as long as this machine and Gocker are running. Keep another way to SSH of your servers, for example the console of your provider.
+- **Always type the port.** At these addresses it is this machine that answers. Without the port you would reach this machine and not the server.
+- **A lost phone:** remove it under **My devices**. Its way to the servers ends at once. Then follow the shown steps, so that the tunnel forgets it too.
+- **Somebody leaves:** remove their devices under **My devices** too. A device belongs to no account, so it can still use the doors after the account is gone.
+- Large copies share the one SSH connection that Gocker has to a server, also with the visitors of the apps there. They can become slower meanwhile.
+- It is for connections of the kind TCP: SSH, databases, web pages. There is room for 29 servers and 100 doors, and one device can have 48 connections open at once.
+- The network of the tunnel has to be /25 or larger. The one Gocker suggests is.
+
+Did you add your devices before this existed? The page then names them and shows the one line to change in the WireGuard app. The tunnel itself needs one restart, and the page shows the commands for it.
 
 ### Other ways in
 

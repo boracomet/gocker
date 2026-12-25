@@ -26,6 +26,7 @@ type Options struct {
 	PanelAddr string          // where the panel listens, host:port
 	DataDir   string          // not used: everything lives in the database, nothing secret is written to a file
 	Confirm   gin.HandlerFunc // the *confirm* rule; without it nothing that needs it can be done
+	Person    gin.HandlerFunc // the same without keys, for the doors to other machines
 
 	SecureURL func(host string) string // the https address of a private name once it works, else ""; may be nil
 }
@@ -44,7 +45,18 @@ type Service struct {
 	listenMu  sync.Mutex
 	listenErr map[string]error // addresses of ExtraListen that could not be opened
 
+	inside    atomic.Pointer[inside] // who may use the doors, replaced together with policy
+	doorsWake chan struct{}
+	lobby     lobby
+
+	// Machines are the servers of the panel. Where tells at which address of this machine an app answers, "" when it
+	// does not, and HereSSH the port of the SSH server of this machine, 0 when there is none. Set them before Run.
+	Machines Machines
+	Where    func(appID string) string
+	HereSSH  func(ctx context.Context) int
+
 	// Tests replace these.
+	listen     func(addr string) (net.Listener, error)
 	interfaces func() ([]iface, error)
 	udpTaken   func(port int) bool
 	live       func(ctx context.Context, publicKey string) (handshakes map[string]int64, ok bool)
@@ -64,14 +76,23 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("panel address %q: %w", o.PanelAddr, err)
 	}
+	refuse := func(c *gin.Context) { httpx.Fail(c, errConfirmMissing) }
 	if o.Confirm == nil {
-		o.Confirm = func(c *gin.Context) { httpx.Fail(c, errConfirmMissing) }
+		o.Confirm = refuse
+	}
+	if o.Person == nil {
+		o.Person = refuse
 	}
 	s := &Service{
 		o: o, base: listenBase(host), listenPort: port, host: hostSystem(), changed: make(chan struct{}, 1), listenErr: map[string]error{},
+		doorsWake: make(chan struct{}, 1), listen: func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) },
 		interfaces: systemInterfaces, udpTaken: func(port int) bool { return udpTaken(":" + strconv.Itoa(port)) }, live: liveHandshakes,
 	}
-	if err := s.load(context.Background()); err != nil {
+	err = s.load(context.Background())
+	if err == nil {
+		err = s.markLast(context.Background())
+	}
+	if err != nil {
 		return nil, fmt.Errorf("private access settings: %w", err)
 	}
 	return s, nil
@@ -100,6 +121,13 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g.POST("/tunnel/peers", s.o.Confirm, s.addPeer)
 	g.DELETE("/tunnel/peers/:id", s.removePeer)
 	g.GET("/tunnel/guide", s.getGuide)
+
+	all := api.Group("", httpx.Need(core.CapAll))
+	all.GET("/tunnel/servers", s.getServers)
+	all.PUT("/tunnel/servers", s.o.Person, s.putServers)
+	all.POST("/tunnel/doors", s.o.Person, s.openDoor)
+	all.DELETE("/tunnel/doors/:id", s.closeDoor)
+	all.PATCH("/tunnel/peers/:id", s.o.Person, s.changePeer)
 }
 
 // Changed tells the program to look at ExtraListen again.
@@ -116,7 +144,11 @@ func (s *Service) load(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for key, damage := range map[string]error{accessKey: accessDamage, tunnelKey: tunnelDamage} {
+	in, doorsDamage, err := s.savedDoors(ctx, t, enabled)
+	if err != nil {
+		return err
+	}
+	for key, damage := range map[string]error{accessKey: accessDamage, tunnelKey: tunnelDamage, doorsKey: doorsDamage} {
 		if damage != nil {
 			slog.Error("saved settings are damaged; what they allowed is closed until they are saved again", "key", key, "err", damage)
 		}
@@ -133,17 +165,21 @@ func (s *Service) load(ctx context.Context) error {
 	}
 	p.accessDamaged, p.tunnelDamaged = accessDamage != nil, tunnelDamage != nil
 	s.policy.Store(p)
+	s.inside.Store(in)
+	s.cutStrangers()
 	return nil
 }
 
-// reload is load after a change: it also wakes whoever waits on Changed.
+// reload is load after a change: it also wakes whoever waits on Changed, and the doors.
 func (s *Service) reload(ctx context.Context) error {
 	if err := s.load(ctx); err != nil {
 		return err
 	}
-	select {
-	case s.changed <- struct{}{}:
-	default: // a signal is already waiting
+	for _, wake := range []chan struct{}{s.changed, s.doorsWake} {
+		select {
+		case wake <- struct{}{}:
+		default: // a signal is already waiting
+		}
 	}
 	return nil
 }

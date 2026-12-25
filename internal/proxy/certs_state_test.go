@@ -115,6 +115,9 @@ func TestFailingHostsWaitLongerAndLonger(t *testing.T) {
 		if b.after(t, time.Second) != 1 {
 			t.Fatalf("failure %d: no new try after %v", i+1, wait)
 		}
+		if next := time.UnixMilli(b.list()[0].NextTry); !next.After(b.clock) {
+			t.Errorf("failure %d: the next try is said to be at %v, now it is %v", i+1, next, b.clock)
+		}
 	}
 	if got := b.news.String(); got != "a.example.com name_not_verified" {
 		t.Errorf("the same problem must be told once: %s", got)
@@ -127,7 +130,7 @@ func TestFailingHostsWaitLongerAndLonger(t *testing.T) {
 	if got := b.news.String(); got != "a.example.com name_not_verified, a.example.com ok" {
 		t.Errorf("after the repair: %s", got)
 	}
-	if l := b.list(); !l[0].Error.IsZero() || l[0].ExpiresAt != b.clock.Add(life).UnixMilli() {
+	if l := b.list(); !l[0].Error.IsZero() || l[0].NextTry != 0 || l[0].ExpiresAt != b.clock.Add(life).UnixMilli() {
 		t.Errorf("list: %+v", l)
 	}
 }

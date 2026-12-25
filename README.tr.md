@@ -151,7 +151,7 @@ Makinenin kendisinde (Gocker makine geneline kurulduysa `sudo` ile, Windows'ta y
 - Uygulamaları konteynersiz, doğrudan makinede çalıştırabilen kişi orada Gocker kadar yetkilidir. Bir role özellikle izin vermezseniz bunu yalnızca sahipler ve yöneticiler yapabilir.
 - Uygulama yedekleri, uygulamanın depolama klasörlerini içerir. Bir imajın kendi belirlediği başka bir yerde tuttuğu veriler, ancak oraya depolama eklerseniz yedeğe girer.
 - İstenen ana dönüş, katalogdaki PostgreSQL 13 ve üstüyle çalışır. Bu geçmiş panelin makinesinde durur, S3 depolamasına gitmez; en son bir dakika kadarı eksik kalabilir.
-- Klasör ya da zip olarak gönderdiğiniz kod makinede saklanır ama panelin kendi yedeğine girmez. Klasörü saklayın: paneli başka bir makineye geri yüklerseniz yeniden gönderin.
+- Panelin günlük yedeği, klasör ya da zip olarak gönderdiğiniz kodun 200 MB'a kadarını alır ve kodu sığmayan uygulamaların adını yazar. O klasörleri saklayın ya da hepsini alan `gocker backup` komutunu kullanın.
 - İç yapısı: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Koddaki ayarlar: [docs/APP-FILE.md](docs/APP-FILE.md) (İngilizce).
 
 ## Gocker'ı kaldırmak

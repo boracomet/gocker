@@ -47,6 +47,18 @@ func (s *session) create(ctx context.Context, in input) error {
 		}
 		port = n
 	}
+	bare, body := in.has("no-container"), map[string]any{"name": name}
+	if err := room(in, body); err != nil {
+		return err
+	}
+	switch {
+	case in.has("template") && (len(in.words) == 2 || bare || port >= 0):
+		return misused("A ready-made app takes no folder, no --port and no --no-container.", "Hazır bir uygulama klasör, --port ya da --no-container almaz.")
+	case in.has("template") && in.has("storage"): // ours would take the place of those it needs
+		return misused("A ready-made app knows itself which folders it keeps. Leave out --storage.", "Hazır bir uygulama hangi klasörleri saklayacağını kendisi bilir. --storage yazmayın.")
+	case bare && in.has("on"):
+		return misused("On another server apps only run in a container. Leave out --no-container or --on.", "Başka bir sunucuda uygulamalar yalnızca konteynerde çalışır. --no-container ya da --on yazmayın.")
+	}
 	if err := s.signedIn(); err != nil {
 		return err
 	}
@@ -59,19 +71,36 @@ func (s *session) create(ctx context.Context, in input) error {
 			return problem("app_exists", "There is an app called %s already. To give it new code: gocker deploy %s %s", "%s adında bir uygulama zaten var. Ona yeni kod vermek için: gocker deploy %s %s", word(a.Name), word(a.Slug), word(from))
 		}
 	}
-	bare := in.has("no-container")
-	if err := s.canRun(ctx, bare); err != nil { // before everything is sent for nothing
+	if in.has("on") { // before everything is sent for nothing
+		id, err := s.serverID(ctx, in.options["on"])
+		if err != nil {
+			return err
+		}
+		body["serverId"] = id
+	} else if err := s.canRun(ctx, bare); err != nil {
 		return err
+	}
+	if in.has("template") {
+		body["source"], body["templateId"] = core.SourceTemplate, in.options["template"]
+		app, d, err := s.make(ctx, body)
+		if err != nil {
+			return err
+		}
+		s.good(core.Tf("Created %s. Its page in the panel shows its password and how other apps reach it.", "%s oluşturuldu. Paneldeki sayfası şifresini ve diğer uygulamaların ona nasıl ulaştığını gösterir.", word(app.Name)))
+		return s.follow(ctx, app, d, in.has("no-wait"))
 	}
 	got, err := s.sendCode(ctx, from, "")
 	if err != nil {
 		return err
 	}
-	body := map[string]any{"name": name, "source": core.SourceUpload, "uploadId": got.Item.ID}
+	body["source"], body["uploadId"] = core.SourceUpload, got.Item.ID
 	switch f := got.Found; {
 	case bare && f != nil && f.RunCmd == "":
 		return problem("needs_container", "We do not know how to start this code without a container. Leave out --no-container, or create the app in the panel, where you can type the command.", "Bu kodun konteyner olmadan nasıl başlatılacağını bilmiyoruz. --no-container yazmayın ya da uygulamayı komutu yazabileceğiniz panelde oluşturun.")
 	case !bare && f != nil && f.Compose != nil && (len(f.Compose.Services) > 1 || (f.Language == "" && !f.Dockerfile)):
+		if in.has("memory") || in.has("cpu") || in.has("storage") {
+			return problem("in_compose", "This project has a compose file (%s), and limits and kept folders are written in there. Leave out --memory, --cpu and --storage.", "Bu projenin bir compose dosyası var (%s); sınırlar ve saklanan klasörler onun içinde yazılır. --memory, --cpu ve --storage yazmayın.", word(f.Compose.File))
+		}
 		service := f.Compose.Service
 		if port < 0 {
 			port = f.Compose.Port
@@ -106,21 +135,28 @@ func (s *session) create(ctx context.Context, in input) error {
 	default:
 		return problem("not_recognised", "We could not recognise this code, so no app was made. Add a Dockerfile, or create it in the panel, where you can type the commands.", "Bu kodu tanıyamadık, bu yüzden uygulama oluşturulmadı. Bir Dockerfile ekleyin ya da komutları yazabileceğiniz panelde oluşturun.")
 	}
+	app, d, err := s.make(ctx, body)
+	if err != nil {
+		return err
+	}
+	s.good(core.Tf("Created %s. To send newer code later: gocker deploy %s %s", "%s oluşturuldu. Sonra yeni kod göndermek için: gocker deploy %s %s", word(app.Name), word(app.Slug), word(from)))
+	if st, err := os.Stat(filepath.Join(from, ".env")); err == nil && st.Mode().IsRegular() {
+		s.note(core.Tf("Your .env file was not sent. If the app needs its values: gocker env %s set NAME --secret", ".env dosyanız gönderilmedi. Uygulama içindeki değerlere ihtiyaç duyuyorsa: gocker env %s set AD --secret", word(app.Slug)))
+	}
+	return s.follow(ctx, app, d, in.has("no-wait"))
+}
+
+// make asks the panel for a new app, which it publishes at once.
+func (s *session) make(ctx context.Context, body map[string]any) (appView, core.Deployment, error) {
 	var made struct {
 		Item       appView         `json:"item"`
 		Deployment core.Deployment `json:"deployment"`
 	}
-	if _, err := s.panel.call(ctx, http.MethodPost, "/apps", body, &made); err != nil {
-		return err
+	_, err := s.panel.call(ctx, http.MethodPost, "/apps", body, &made)
+	if err == nil && (made.Item.ID == "" || made.Deployment.ID == "") {
+		err = errNotGocker
 	}
-	if made.Item.ID == "" || made.Deployment.ID == "" {
-		return errNotGocker
-	}
-	s.good(core.Tf("Created %s. To send newer code later: gocker deploy %s %s", "%s oluşturuldu. Sonra yeni kod göndermek için: gocker deploy %s %s", word(made.Item.Name), word(made.Item.Slug), word(from)))
-	if st, err := os.Stat(filepath.Join(from, ".env")); err == nil && st.Mode().IsRegular() {
-		s.note(core.Tf("Your .env file was not sent. If the app needs its values: gocker env %s set NAME --secret", ".env dosyanız gönderilmedi. Uygulama içindeki değerlere ihtiyaç duyuyorsa: gocker env %s set AD --secret", word(made.Item.Slug)))
-	}
-	return s.follow(ctx, made.Item, made.Deployment, in.has("no-wait"))
+	return made.Item, made.Deployment, err
 }
 
 // canRun asks the panel whether its machine has what the app needs.
@@ -143,7 +179,7 @@ func (s *session) canRun(ctx context.Context, bare bool) error {
 }
 
 // deployCode sends newer code for an app and puts it online.
-func (s *session) deployCode(ctx context.Context, app appView, from string, noWait, anyway bool) error {
+func (s *session) deployCode(ctx context.Context, app appView, from string, noWait bool, extra func(map[string]any) map[string]any) error {
 	if app.Source != core.SourceUpload {
 		return core.ErrNotSent
 	}
@@ -151,7 +187,7 @@ func (s *session) deployCode(ctx context.Context, app appView, from string, noWa
 	if err != nil {
 		return err
 	}
-	return s.publish(ctx, app, "/deploy", hurried(map[string]any{"uploadId": got.Item.ID}, anyway), noWait)
+	return s.publish(ctx, app, "/deploy", extra(map[string]any{"uploadId": got.Item.ID}), noWait)
 }
 
 // isHome also knows the home folder by another spelling: Windows does not care for capitals, and a link may lead there.

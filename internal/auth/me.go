@@ -19,7 +19,7 @@ func (s *Service) getMe(c *gin.Context) {
 		return
 	}
 	// The panel asks this when it opens, which is the moment to renew the cookies.
-	if cookie, err := c.Request.Cookie(cookieName(c.Request, sessionCookie)); err == nil && u.SessionID != "" {
+	if cookie, err := readCookie(c.Request, sessionCookie); err == nil && u.SessionID != "" {
 		setCookie(c, cookie.Value)
 		s.rememberBrowser(c, p.email)
 	}

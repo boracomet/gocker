@@ -215,3 +215,12 @@ func (r result) want(t *testing.T, code int, parts ...string) {
 		}
 	}
 }
+
+func TestWhatWasNotCheckedIsNotRunning(t *testing.T) {
+	if s := (appView{State: "running", Unchecked: true}).shown(); s != "unchecked" {
+		t.Error(s)
+	}
+	if s := (appView{State: "stopped", Unchecked: true}).shown(); s != "stopped" {
+		t.Error(s)
+	}
+}

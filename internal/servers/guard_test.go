@@ -31,7 +31,7 @@ func TestFrontGuards(t *testing.T) {
 		"both":             {core.Guard{From: office, Lock: lock, Both: true}, []string{`{` + away + `,"match":[{"not":[`, `{"handle":[` + asks + alone + `]`}},
 		"blocked and open": {core.Guard{Blocked: office, Lock: lock, Open: []string{"/hooks/*"}}, []string{`{` + away + `,` + inside, `{"handle":[` + app + `],"match":[{"not":[{"path_regexp":{"pattern":"[;\\\\]"}}],"path":["/hooks/*"]}]`, `{"handle":[` + asks + alone + `]`}},
 	} {
-		s := string(frontConfig([]core.Route{{AppID: "a", Inside: "in:80", Hosts: hosts, Guard: &c.g}}, ""))
+		s := string(frontConfig([]core.Route{{AppID: "a", Inside: "in:80", Hosts: hosts, Guard: &c.g}}, "", nil))
 		if c.want == nil {
 			if strings.Contains(s, "subroute") {
 				t.Errorf("%s: %s", name, s)
@@ -55,7 +55,7 @@ func TestFrontGuards(t *testing.T) {
 
 func TestFrontMaintenance(t *testing.T) {
 	config := func(inside string, n *core.Notice, g *core.Guard) string {
-		return string(frontConfig([]core.Route{{AppID: "a", AppName: "Shop", Inside: inside, Hosts: []core.RouteHost{{Host: "a.example.com"}}, Notice: n, Guard: g}}, ""))
+		return string(frontConfig([]core.Route{{AppID: "a", AppName: "Shop", Inside: inside, Hosts: []core.RouteHost{{Host: "a.example.com"}}, Notice: n, Guard: g}}, "", nil))
 	}
 	own := core.Notice{On: true, Title: "Back <soon>", Text: "At {6} pm"}
 	const page, app = `"status_code":503`, `"handler":"reverse_proxy"`

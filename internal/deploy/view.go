@@ -260,7 +260,7 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 	case app.CurrentID == "" && latest != nil && latest.Status == core.DeployFailed:
 		return stateFailed, latest.Error
 	case app.CurrentID == "":
-		return stateNew, core.T("Not deployed yet.", "Henüz yayına alınmadı.")
+		return stateNew, core.T("Not published yet.", "Henüz yayına alınmadı.")
 	case app.Desired == core.StateStopped:
 		return stateStopped, core.T("Stopped. Its data is kept.", "Durduruldu. Verileri saklanıyor.")
 	case l.w.crashed:

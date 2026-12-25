@@ -25,19 +25,20 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
-| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, and makes the names of apps work across machines |
+| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, tells it who is shut out (one empty file for each address in the memory of its container, so a ban changes no configuration), reads its log for `internal/shield`, renews it, and makes the names of apps work across machines |
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, also on several machines, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
-| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`); nothing else is ever written there |
+| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there. `afar.go` says what of an app on another machine can be copied, and how |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
 | `internal/reach` | carries the connection of a program on somebody's own computer to the port of an app, for `gocker connect`; no port is opened for it |
+| `internal/socket` | the WebSockets of the terminal and of `gocker connect`: either side may take nothing for as long as it has to, and the connection ends only when the other side is gone. Use it instead of the library itself, which gives up after five seconds |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
 | `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who |
 | `internal/uptime` | asks addresses regularly whether they still answer |
@@ -46,7 +47,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/sftp` | the files of a server through its SSH connection. What the server answers is not trusted: a name with `/` in it is refused |
 | `internal/security` | checks the machine and explains what to fix |
 | `internal/mail`, `internal/notify` | outgoing mail with retries, DNS check for mail, notification channels |
-| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard |
+| `internal/tunnel` | who may open the panel; WireGuard split tunnel wizard; doors through which devices in the tunnel reach the servers |
 | `internal/backup`, `internal/s3` | backups of the panel, of app storage and of databases without stopping them; encrypted copies in S3 storage or in a folder over SFTP (`box.go`); opening them now and then to see whether they work; taking a PostgreSQL back to any moment; moving the whole panel to another computer |
 | `internal/scan` | looks through code for secrets, vulnerable packages and risky Dockerfiles, and into images for packages with known holes |
 | `internal/service` | installs Gocker as a system service on every platform |
@@ -136,6 +137,18 @@ Every panel writes a number (its turn) to its servers. When a panel moves to ano
 
 A version is made where its app runs, unless a machine was chosen for that under Servers (`internal/deploy/builder.go`). Then that machine builds the image, the panel passes it on to the machine of the app, and the first one forgets it. When the two have different processors the app's own machine builds after all; when the chosen one does not answer, the deployment fails and says so, because building on a small server without being asked could take down what runs there.
 
+## Doors to other machines
+
+Devices in the tunnel can reach the servers too, without a tunnel on the servers and without an open port. The last /27 of the tunnel's network belongs to the machines: every server gets the next free address of it (`tunnel_places`), and this machine normally the first. A door (`tunnel_doors`) is a port at such an address, usually the real port plus 20000, so that browsers never refuse it and nothing else on the machine has it by accident.
+
+- **Gocker itself listens** at these addresses, and only while a person has switched it on and the tunnel is up. Nothing is forwarded by the system, so there is no `ip_forward` and no rule for NAT. A connection to a server goes through its SSH connection, one to an app to where the app runs now.
+- **All 30 addresses stand in the settings of WireGuard from the start**, also in those of the devices. A server or a door that comes later therefore changes neither the tunnel nor a device. A tunnel from before needs one restart, and a device from before one changed line; the panel says so.
+- **Who gets in:** WireGuard proves the address of a device, and Gocker looks up whether this device has the right. Everybody else is cut off before anything is dialled. Taking the right away, removing the device or closing the door ends open connections.
+- **The panel does not answer there.** Browsers send a cookie to every port of an address, so the panel refuses these addresses as its name and never listens at them, also not with a wide list of networks.
+- Address and port are fixed. They stay when a standby takes over and when the panel moves to another computer. After a move the doors of the panel's own machine lead to the new computer, all others to the same machines as before.
+
+The /27 before the last one is kept free for tunnels that servers may get of their own.
+
 ## Moving the panel
 
 `POST /backups/move` stops the apps of this computer, copies their data and packs it with the panel's own backup into one file, encrypted with a passphrase. The new computer opens the file during its setup and starts the apps one after the other. The old panel rests (`<data>/moved.json`) and looks after nothing; `gocker wake` ends that. The rules for the ports of the old machine come along switched off, because nobody has tried them on the new one.
@@ -150,6 +163,8 @@ A version is made where its app runs, unless a machine was chosen for that under
 4. **Back.** Our apps stop, the proxy leaves the ports, and the old web server, databases, apps and panel start with the restart policy they had. When data could not be copied this happens by itself.
 
 The state is one setting, `panel.takeover`, written before each step. Every step can be done again, so a conversion goes on after a restart in the middle of it. `cmd/gocker/takeover_real_test.go` does all of this with a real Coolify and a real Dokploy on GitHub (Actions → Real apps, `takeover`), there and back, also with the power cut twice.
+
+The key that Gocker makes itself for reading is a second setting, `panel.takeover.keys`: its fingerprint and whether the API of Coolify was off, written before anything is changed over there. It is emptied when the key is gone and the switch is back. When Gocker or the machine stops in between, the next start tries that until it worked once or the old panel is gone, and so does the next reading before it makes a new key (`takeover_key.go`). Key and switch change in one transaction, so a switch without our key was somebody else's. It also stays on when a person made a key there since, or changed the settings and uses an older key. While nothing is written down, nothing runs.
 
 ## A standby panel
 

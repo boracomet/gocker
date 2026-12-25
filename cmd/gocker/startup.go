@@ -47,6 +47,26 @@ func serviceThere() bool {
 	return err == nil
 }
 
+// otherKind refuses a second Gocker beside the first: one for the whole computer next to one for a single person.
+// Both would want the same port, and whichever starts first would show its own, perhaps empty, panel.
+func otherKind() error {
+	if ownService() {
+		if serviceForAll() {
+			return errors.New(say("Gocker is installed here for the whole computer. Run this again with sudo", "Gocker burada bilgisayarın tamamı için kurulu. Bunu sudo ile yeniden çalıştırın"))
+		}
+		return nil
+	}
+	if u, err := user.Lookup(os.Getenv("SUDO_USER")); err == nil && u.Uid != "0" && serviceOf(u.HomeDir) {
+		return errors.New(say("Gocker is installed here only for you. Run this again without sudo", "Gocker burada yalnızca sizin için kurulu. Bunu sudo olmadan yeniden çalıştırın"))
+	}
+	return nil
+}
+
+// serviceOf reports whether the person with this home folder has a Gocker of their own in the background.
+func serviceOf(home string) bool {
+	return exists(filepath.Join(home, "Library/LaunchAgents/gocker.plist")) || exists(filepath.Join(home, ".config/systemd/user/gocker.service"))
+}
+
 // serviceForAll is a service that somebody without administrator rights can see but not change.
 func serviceForAll() bool {
 	return slices.ContainsFunc([]string{"/Library/LaunchDaemons/gocker.plist", "/etc/systemd/system/gocker.service", "/etc/init.d/gocker", "/usr/local/etc/rc.d/gocker"}, exists)
@@ -430,10 +450,77 @@ func installService(cfg config.Config, s service.Service, always bool) error {
 	return nil
 }
 
-func removeService(s service.Service) error {
+// endsWithService tells from /proc/self/cgroup whether systemd ends this command together with the service. That is so in
+// the terminal of the panel: Gocker would be stopped, and nobody would be left to start it again.
+func endsWithService(groups string) bool {
+	return slices.ContainsFunc(strings.FieldsFunc(groups, func(r rune) bool { return r == '/' || r == '\n' }), func(part string) bool { return part == "gocker.service" })
+}
+
+// changeService gives the installed service the settings of this moment and starts it again. Those that were not named
+// stay: config.Load has read them from the file of the service. Whether it starts with the machine stays too.
+func changeService(cfg config.Config) error {
+	if groups, _ := os.ReadFile("/proc/self/cgroup"); endsWithService(string(groups)) { // only Linux has it
+		return errors.New(say("This terminal belongs to Gocker and closes together with it, so the change would stop halfway. Run the command on the machine itself or through SSH. Nothing was changed", "Bu terminal Gocker'a ait ve onunla birlikte kapanır; değişiklik yarıda kalırdı. Komutu makinenin kendisinde ya da SSH ile çalıştırın. Hiçbir şey değiştirilmedi"))
+	}
+	if where, err := config.ServiceDataDir(); err != nil {
+		return err
+	} else if !sameFolder(where, cfg.DataDir) {
+		return fmt.Errorf(say("Gocker is already installed here with its data in %s, and it would not find it in another folder. To install it anew: gocker service uninstall", "Gocker burada zaten kurulu, verileri %s klasöründe; başka bir klasörde onları bulamaz. Yeniden kurmak için: gocker service uninstall"), where)
+	}
+	on, err := bootOf().On()
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if to := lasting(exe); to != "" && exists(to) {
+		exe = to // not the copy somebody has just downloaded
+	}
+	s, err := newService(cfg, exe)
+	if err != nil {
+		return err
+	}
+	if err := swapService(cfg, func() error {
+		if err := dropService(s); err != nil {
+			return err
+		}
+		if release, err := lockWithin(cfg.DataDir, stopLimit); err == nil { // its files are in use until it is gone
+			release()
+		}
+		return nil
+	}, func() error { return installService(cfg, s, on) }); err != nil {
+		return err
+	}
+	fmt.Println(say("The settings are saved, and Gocker starts again with them. Those you did not name stay as they were.", "Ayarlar kaydedildi, Gocker onlarla yeniden başlıyor. Yazmadığınız ayarlar olduğu gibi kaldı."))
+	if backup.StandsBy(cfg.DataDir) { // it has no panel that could answer
+		return nil
+	}
+	return waitAndPrintSetup(cfg)
+}
+
+// swapService writes the settings down before the old service goes. When something goes wrong in between, the same
+// command finds all of them again; without GOCKER_DB, for example, the next start would show an empty panel.
+func swapService(cfg config.Config, drop, install func() error) error {
+	if err := cfg.SaveServiceFile(); err != nil {
+		return err
+	}
+	if err := drop(); err != nil {
+		return err
+	}
+	return install()
+}
+
+// dropService removes the service but keeps its settings.
+func dropService(s service.Service) error {
 	_ = controlInstalled(s, "stop") // it may not be running
 	bootOf().Forget()
-	if err := s.Uninstall(); err != nil {
+	return s.Uninstall()
+}
+
+func removeService(s service.Service) error {
+	if err := dropService(s); err != nil {
 		return err
 	}
 	return config.RemoveServiceFile()

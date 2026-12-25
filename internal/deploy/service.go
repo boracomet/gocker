@@ -24,6 +24,7 @@ type Options struct {
 	Drivers   *core.Drivers
 	Fronts    core.Fronts // of the servers, nil when there are none
 	Bridges   core.Bridges
+	Online    func(server string) bool // whether a server answers at all; may be nil
 	Source    core.SourceFetcher
 	Code      core.CodeKeeper // code that people sent themselves
 	Changes   core.ChangeLister
@@ -70,6 +71,7 @@ type timing struct {
 
 	logLook time.Duration // how often an open log whose instance ended looks for a new one
 	sortOut time.Duration // the parts of a compose app may take to find each other
+	tidy    time.Duration // before the second try to take back a key in the old panel; each later wait is twice as long
 }
 
 const (
@@ -86,6 +88,7 @@ type Service struct {
 	tm       timing
 	memTotal uint64 // bytes, 0 = unknown
 	now      func() time.Time
+	readLock func(ctx context.Context, host string) (lock, error)
 
 	base  context.Context // ends when Run does; everything in the background hangs on it
 	stop  context.CancelFunc
@@ -105,6 +108,7 @@ type Service struct {
 	draining map[string]bool            // instances that finish their last requests
 	silent   string                     // the drivers in down when the routes were made
 	roamed   time.Time                  // the last look at every machine
+	quiets   map[string]*quiet          // machines whose apps cannot be looked after, only for reconcile
 	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
 
@@ -114,7 +118,8 @@ type Service struct {
 
 	soon chan struct{} // the periodic check should look now
 
-	taken takeover // the conversion of another panel on this machine
+	taken takeover  // the conversion of another panel on this machine
+	data  movedData // of apps that came from another machine
 
 	routeMu    sync.Mutex // one route table at a time, so an older one never replaces a newer one
 	routeStale bool
@@ -128,19 +133,20 @@ var (
 // New builds the service. Nothing runs before Run is called.
 func New(o Options) *Service {
 	s := &Service{
-		o: o, st: o.Store, now: time.Now,
+		o: o, st: o.Store, now: time.Now, readLock: readLock,
 		tm: timing{
 			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
 			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
-			logLook: 10 * time.Second, sortOut: 45 * time.Second,
+			logLook: 10 * time.Second, sortOut: 45 * time.Second, tidy: 15 * time.Second,
 		},
 		ready:    make(chan struct{}),
 		hands:    make(chan struct{}, maxRepairs),
 		hauls:    make(chan struct{}, 2),
 		lanes:    map[string]*lane{},
 		down:     map[string]core.Text{},
+		quiets:   map[string]*quiet{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
 		soon:     make(chan struct{}, 1),
@@ -180,13 +186,14 @@ func (s *Service) Run(ctx context.Context) {
 
 	s.recover(ctx)
 	s.resumeTakeover(ctx)
+	s.resumeMoved(ctx)
 	close(s.ready)
 	s.reconcile(ctx)
 	s.spawn(s.watchChanges)
 	s.spawn(s.watchVault)
 	tick := time.NewTicker(s.tm.watch)
 	defer tick.Stop()
-	var thawed time.Time
+	thawed, locks := time.Time{}, s.now().Add(locksFirst-locksEvery)
 	for {
 		select {
 		case <-ctx.Done():
@@ -196,6 +203,10 @@ func (s *Service) Run(ctx context.Context) {
 			if now := s.now(); now.Sub(thawed).Abs() >= time.Minute {
 				thawed = now
 				s.thaw(ctx)
+				if now.Sub(locks).Abs() >= locksEvery {
+					locks = now
+					s.spawn(s.checkLocks)
+				}
 			}
 		case <-s.soon:
 			s.reconcile(ctx)
@@ -261,6 +272,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.deleteVault)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)
+	api.POST("/apps/:id/run", s.o.Confirm, s.runOnce)
 	api.PATCH("/apps/:id/trial", s.patchTrial)
 	api.POST("/apps/:id/trial/open", s.openTrial)
 	api.DELETE("/apps/:id/trial", s.decideTrial("app.trial.end", s.TakeBack))
@@ -271,6 +283,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/command/read", httpx.Need(core.CapAppsCreate), s.readCommand)
 	api.POST("/movein/look", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.lookMove)
 	api.POST("/movein/bring", httpx.Need(core.CapSettings), httpx.Need(core.CapAppsCreate), s.bringMove)
+	s.movedRoutes(api)
 	s.takeoverRoutes(api)
 	api.GET("/compose/found", httpx.Need(core.CapHostRun), s.foundProjects)
 	api.GET("/apps/:id/compose", s.getCompose)

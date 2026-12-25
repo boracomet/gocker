@@ -64,7 +64,7 @@ func newPanel(t *testing.T, addr string) *panel {
 		t.Fatal(err)
 	}
 	p := &panel{t: t, dir: dir, ip: "127.0.0.1", host: "localhost:7878", taken: map[int]bool{}, user: &core.Principal{UserID: "user_1", RoleID: core.RoleOwner, Caps: []core.Cap{core.CapAll}}}
-	p.open(Options{Store: st, Audit: st, PanelAddr: addr, Confirm: func(*gin.Context) {}})
+	p.open(Options{Store: st, Audit: st, PanelAddr: addr, Confirm: func(*gin.Context) {}, Person: func(*gin.Context) {}})
 	return p
 }
 

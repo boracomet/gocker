@@ -12,10 +12,11 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-// factsScript describes a machine as key=value lines, with nothing but a plain shell.
+// factsScript describes a machine as key=value lines, with nothing but a plain shell. Docker may keep its data on a
+// disk of its own, so the fuller one counts. Used is everything that is no longer free to write.
 const factsScript = `export LC_ALL=C
 say() { printf '%s=%s\n' "$1" "$2"; }
-say kernel "$(uname -s)"; say arch "$(uname -m)"; say user "$(id -un)"; say uid "$(id -u)"
+say kernel "$(uname -s)"; say arch "$(uname -m)"; say user "$(id -un)"; say uid "$(id -u)"; say caller "${SSH_CONNECTION%% *}"
 [ -r /etc/os-release ] && say os "$(. /etc/os-release; printf '%s' "$PRETTY_NAME")"
 [ "$(uname -s)" = Darwin ] && say os "macOS $(sw_vers -productVersion 2>/dev/null)"
 say cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)"
@@ -26,7 +27,7 @@ else
   say mem_total "$(sysctl -n hw.memsize 2>/dev/null || sysctl -n hw.physmem 2>/dev/null)"
   say load "$(uptime | sed 's/.*averages*: *//; s/[, ].*//')"
 fi
-say disk "$(df -Pk / | awk 'NR==2{print $2, $3}')"
+say disk "$(df -Pk / /var/lib/docker /var/lib/containers 2>/dev/null | awk 'NR>1 && $2>0 {p=($2-$4)/$2; if (p>=m) {m=p; t=$2; u=$2-$4}} END{printf "%s %.0f", t, u}')"
 command -v docker >/dev/null 2>&1 && say docker 1
 for s in /var/run/docker.sock "/run/user/$(id -u)/docker.sock" "$HOME/.docker/run/docker.sock" "$HOME/.orbstack/run/docker.sock" "$HOME/.colima/default/docker.sock" /run/podman/podman.sock "/run/user/$(id -u)/podman/podman.sock"; do
   [ -S "$s" ] || continue
@@ -51,7 +52,8 @@ type facts struct {
 	docker, root           bool
 	socket, locked         string
 	addrs                  []string
-	turn                   int // see core.SettingTurn
+	turn                   int    // see core.SettingTurn
+	caller                 string // the address from which the panel comes, as the server sees it
 }
 
 func (l *link) probe(ctx context.Context) (facts, error) {
@@ -141,7 +143,8 @@ func parseFacts(s string) facts {
 			}
 		case "disk":
 			if p := strings.Fields(v); len(p) == 2 {
-				f.diskTotal, f.diskUsed = num(p[0])<<10, num(p[1])<<10
+				f.diskTotal = num(p[0]) << 10
+				f.diskUsed = min(num(p[1])<<10, f.diskTotal)
 			}
 		case "docker":
 			f.docker = true
@@ -155,6 +158,8 @@ func parseFacts(s string) facts {
 			}
 		case "root":
 			f.root = true
+		case "caller":
+			f.caller = v
 		case "turn":
 			f.turn = int(num(v) & 0xffffff)
 		case "addr":

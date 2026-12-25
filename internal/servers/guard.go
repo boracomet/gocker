@@ -8,8 +8,9 @@ import (
 )
 
 // guarded lets only those reach the handlers who may open the app. Caddy asks for the password in a window of the
-// browser, with core.GuardUser as the name, and cannot count requests: Guard.PerMinute does not work here.
-func guarded(g *core.Guard, handle []object) []object {
+// browser, with core.GuardUser as the name, and cannot count requests: Guard.PerMinute does not work here. With watch the
+// log tells who was stopped at the door and who gave a password there.
+func guarded(g *core.Guard, handle []object, watch bool) []object {
 	if g == nil || g.Lock == nil && len(g.From) == 0 && len(g.Blocked) == 0 {
 		return handle
 	}
@@ -23,6 +24,9 @@ func guarded(g *core.Guard, handle []object) []object {
 	}
 	keptOut := []object{{"handler": "static_response", "status_code": http.StatusForbidden, "body": "This site is not open to your address.\n",
 		"headers": object{"Cache-Control": []string{"no-store"}}}}
+	if watch {
+		keptOut = append([]object{noted(noteDoor)}, keptOut...)
+	}
 	if len(g.Blocked) > 0 {
 		add(from(g.Blocked), keptOut)
 	}
@@ -43,6 +47,17 @@ func guarded(g *core.Guard, handle []object) []object {
 			"accounts": []object{{"username": core.GuardUser, "password": g.Lock.Bcrypt}}, "realm": "Gocker", "hash_cache": object{}}}}
 		forget := object{"handler": "headers", "request": object{"delete": []string{"Authorization"}}} // it was not meant for the app
 		inside = append([]object{ask, forget}, inside...)
+		if watch {
+			mode := func(is ...string) object {
+				return object{"header": object{"Sec-Fetch-Mode": append([]string{}, is...)}}
+			}
+			page := mode()
+			page["not"] = []object{mode("navigate")}
+			inside = append([]object{noted(noteDoor), {"handler": "subroute", "routes": []object{
+				{"match": []object{{"header_regexp": object{"Authorization": object{"pattern": "(?i)^basic "}}}}, "handle": []object{noted(noteTried)}},
+				{"match": []object{page}, "handle": []object{noted(notePage)}},
+			}}}, inside...)
+		}
 	}
 	add(nil, inside)
 	return []object{{"handler": "subroute", "routes": routes}}

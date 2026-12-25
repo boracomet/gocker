@@ -34,6 +34,8 @@ type systemInfo struct {
 	MemoryTotal   uint64  `json:"memoryTotal"`
 	DiskTotal     uint64  `json:"diskTotal"`
 	DiskPath      string  `json:"diskPath"`
+	FullUsed      uint64  `json:"fullUsed"` // of the fullest disk, which is another one when Docker has its own
+	FullTotal     uint64  `json:"fullTotal"`
 	UptimeSeconds uint64  `json:"uptimeSeconds"`
 	GockerMemory  uint64  `json:"gockerMemory"`
 	GockerCPU     float64 `json:"gockerCpu"`
@@ -56,6 +58,7 @@ func (s *Service) info(ctx context.Context) systemInfo {
 	out.UptimeSeconds, _ = host.UptimeWithContext(ctx)
 	s.mu.Lock()
 	out.MemoryTotal, out.DiskTotal = s.latest.MemTotal, s.latest.DiskTotal
+	out.FullUsed, out.FullTotal = s.latest.FullUsed, s.latest.FullTotal
 	out.GockerMemory, out.GockerCPU = s.selfMem, s.selfCPU
 	out.Now = s.latest.Sample
 	s.mu.Unlock()
@@ -137,6 +140,7 @@ type appItem struct {
 	NetTx       uint64  `json:"netTx"`
 	DiskRead    uint64  `json:"diskRead"`
 	DiskWrite   uint64  `json:"diskWrite"`
+	NoTraffic   bool    `json:"noTraffic"` // the four above were not measured
 }
 
 func (s *Service) appList(c *gin.Context) {
@@ -163,7 +167,7 @@ func (s *Service) appList(c *gin.Context) {
 	items := []appItem{}
 	for _, a := range apps {
 		if u, ok := usage[a.ID]; ok && p.LevelOn(a) >= core.LevelView {
-			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit, u.NetRx, u.NetTx, u.DiskRead, u.DiskWrite})
+			items = append(items, appItem{a.ID, a.Name, u.CPUPercent, u.MemoryBytes, u.MemoryLimit, u.NetRx, u.NetTx, u.DiskRead, u.DiskWrite, u.NoTraffic})
 		}
 	}
 	httpx.OK(c, gin.H{"items": items})

@@ -39,6 +39,7 @@ type link struct {
 	making   chan struct{} // holds one token
 	socket   string        // of the engine there, once known
 	doors    string        // the folder with the sockets of bridges there, once known
+	entry    string        // where its SSH server answers, seen from there, once known
 	ports    map[int]*forward
 	closed   bool
 	turn     int   // of this panel, see core.SettingTurn
@@ -225,7 +226,7 @@ func (l *link) reset(t target) {
 	l.mu.Lock()
 	c := l.client
 	l.at, l.client, l.failure, l.socket = t, nil, nil, ""
-	l.doors = ""
+	l.doors, l.entry = "", ""
 	l.mu.Unlock()
 	if c != nil {
 		_ = c.Close()

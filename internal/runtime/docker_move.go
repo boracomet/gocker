@@ -139,8 +139,10 @@ func (d *Docker) LoadImage(ctx context.Context, artifact string, r io.Reader) er
 const (
 	frontImage  = "docker.io/library/caddy:2-alpine"
 	frontConfig = "/config/gocker.json"
+	// FrontLog is where the front writes who came, when it is told to. It lies in memory and is emptied every minute.
+	FrontLog = "/dev/shm/gocker-seen"
 	// The configuration it was last given is kept; the first time there is none.
-	frontStart = `exec caddy run --resume`
+	frontStart = `while sleep 60; do if [ -s ` + FrontLog + ` ]; then : > ` + FrontLog + `; fi; done & exec caddy run --resume`
 	// The length comes along because the end of the input does not reach the command everywhere.
 	frontTake = `umask 077 && head -c "$1" > ` + frontConfig + ` || exit 1
 n=0; until wget -q -O /dev/null http://127.0.0.1:2019/config/ || [ $n = 40 ]; do n=$((n+1)); sleep 0.25; done # it may have started just now
@@ -164,7 +166,15 @@ func (d *Docker) Front(ctx context.Context, config []byte) error {
 	if err != nil {
 		return err
 	}
+	release, err := d.holdFront(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	name := frontName(panel)
+	if err := settleFront(ctx, e, panel); err != nil {
+		return d.engineError(err)
+	}
 	c, err := e.inspect(ctx, name)
 	switch {
 	case hasStatus(err, http.StatusNotFound):
@@ -254,6 +264,14 @@ func (d *Docker) RemoveFront(ctx context.Context) error {
 	e, panel, err := d.connect(ctx)
 	if err != nil {
 		return err
+	}
+	release, err := d.holdFront(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := settleFront(ctx, e, panel); err != nil {
+		return d.engineError(err)
 	}
 	c, err := e.inspect(ctx, frontName(panel))
 	if hasStatus(err, http.StatusNotFound) {
