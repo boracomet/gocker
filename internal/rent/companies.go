@@ -4,5 +4,5 @@ package rent
 // account.
 var companies = []*kind{
 	hetzner, digitalOcean, vultr, linode, ovh, scalewayKind, upcloudKind, ionos, exoscale, gcoreKind,
-	ec2, googleCloud, azureKind, oracle,
+	lightsailKind, ec2, googleCloud, azureKind, oracle,
 }
