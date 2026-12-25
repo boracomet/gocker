@@ -41,13 +41,17 @@ func (d *Docker) Exec(ctx context.Context, id string, s core.ExecSpec) (int, err
 	if !c.State.Running || c.State.Restarting {
 		return 0, errNotRunning
 	}
+	return d.exec(ctx, e, c.ID, s)
+}
+
+func (d *Docker) exec(ctx context.Context, e *engine, container string, s core.ExecSpec) (int, error) {
 	mark := core.NewID("exec")
 	r := execRequest{AttachStdin: s.Stdin != nil, AttachStdout: true, AttachStderr: true, Tty: s.TTY, Cmd: s.Cmd, Env: append([]string{execMark + "=" + mark}, s.Env...), User: s.User}
 	if s.TTY && s.Size.Rows > 0 && !olderAPI(e.api, "1.42") {
 		r.ConsoleSize = []uint{s.Size.Rows, s.Size.Cols}
 	}
 	var made struct{ ID string }
-	if err := e.call(ctx, http.MethodPost, "/containers/"+c.ID+"/exec", nil, r, &made); err != nil {
+	if err := e.call(ctx, http.MethodPost, "/containers/"+container+"/exec", nil, r, &made); err != nil {
 		if hasStatus(err, http.StatusConflict) {
 			err = errNotRunning.With(err)
 		}
@@ -56,13 +60,13 @@ func (d *Docker) Exec(ctx context.Context, id string, s core.ExecSpec) (int, err
 	if !containerID.MatchString(made.ID) {
 		return 0, fmt.Errorf("the engine calls the command %q", made.ID)
 	}
-	err = d.attach(ctx, e, made.ID, s)
+	err := d.attach(ctx, e, made.ID, s)
 	if ctx.Err() != nil {
-		d.endExec(context.WithoutCancel(ctx), e, c.ID, mark)
+		d.endExec(context.WithoutCancel(ctx), e, container, mark)
 		return 0, context.Cause(ctx)
 	}
 	if err != nil {
-		d.endExec(ctx, e, c.ID, mark)
+		d.endExec(ctx, e, container, mark)
 		return 0, d.engineError(err)
 	}
 	return execCode(ctx, e, made.ID)
