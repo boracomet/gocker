@@ -39,6 +39,7 @@ type ec2Replica struct {
 	keepDisks bool            // somebody switched "delete on termination" off
 	closed    map[string]bool // regions the organisation shut
 	slow      int             // requests the price list still turns away
+	late      int             // times a new server is still missing in the lists
 	sharedBy  string          // somebody else's server uses the group
 }
 
@@ -418,6 +419,10 @@ func (x *ec2Replica) act(w http.ResponseWriter, action, region string, q url.Val
 		x.launch(w, region, q)
 	case "DescribeInstances":
 		for _, i := range x.instances {
+			if i.region == region && x.late > 0 && !q.Has("InstanceId.1") {
+				x.late--
+				continue
+			}
 			if i.region != region || q.Has("InstanceId.1") && q.Get("InstanceId.1") != i.id {
 				continue
 			}
@@ -937,6 +942,18 @@ func TestEC2OnlyOnce(t *testing.T) {
 	b, err := c.create(t.Context(), w)
 	if err != nil || a.ID != b.ID || len(r.instances) != 1 || len(r.groups) != 1 {
 		t.Errorf("%+v %+v %v, %d servers, %d groups", a, b, err, len(r.instances), len(r.groups))
+	}
+}
+
+func TestEC2FindLate(t *testing.T) {
+	c, r := ec2Open(t)
+	w := ec2Wish("t3.micro", "eu-central-1", "ubuntu-26.04")
+	if _, err := c.create(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	r.late = 2
+	if all, err := c.find(t.Context(), w.Mark); err != nil || len(all) != 1 {
+		t.Errorf("%+v %v", all, err)
 	}
 }
 

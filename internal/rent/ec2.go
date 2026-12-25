@@ -714,15 +714,21 @@ func ec2FirstStart(w wish) []byte {
 func (c *ec2API) find(ctx context.Context, mark string) ([]machine, error) {
 	var out []machine
 	var lock sync.Mutex
-	err := c.regions(ctx, func(region, _ string) error {
-		list, err := c.all(ctx, region, "DescribeInstances", append(ec2Filter(1, "tag:"+ec2Mark, mark),
-			ec2Filter(2, "instance-state-name", "pending", "running", "shutting-down", "stopping", "stopped")...)...)
-		lock.Lock()
-		defer lock.Unlock()
-		for _, i := range list.Found {
-			out = append(out, i.machine(region, mark))
-		}
-		return err
+	tries := 0
+	// EC2 may need a few seconds until a new server is in its lists, so nothing is only believed after the third time.
+	err := until(ctx, func() (bool, error) {
+		tries++
+		err := c.regions(ctx, func(region, _ string) error {
+			list, err := c.all(ctx, region, "DescribeInstances", append(ec2Filter(1, "tag:"+ec2Mark, mark),
+				ec2Filter(2, "instance-state-name", "pending", "running", "shutting-down", "stopping", "stopped")...)...)
+			lock.Lock()
+			defer lock.Unlock()
+			for _, i := range list.Found {
+				out = append(out, i.machine(region, mark))
+			}
+			return err
+		})
+		return len(out) > 0 || tries == 3, err
 	})
 	return out, err
 }
