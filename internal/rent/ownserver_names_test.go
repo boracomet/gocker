@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net"
 	"net/http"
@@ -32,6 +34,7 @@ type dnsReplica struct {
 	address string
 	mu      sync.Mutex
 	zones   map[string][]dnsLine
+	algo    string        // of its key
 	locked  string        // a domain the key may not change
 	plain   bool          // answers without a signature
 	late    time.Duration // how far its clock is off
@@ -67,7 +70,7 @@ func newDNSReplica(t *testing.T) *dnsReplica {
 	soa := func(zone string) dnsLine {
 		return dnsLine{zone, 6, 3600, dnsWire("ns1."+zone) + "\x05a.dmi\x07example\x00" + strings.Repeat("\x00\x00\x00\x09", 5)}
 	}
-	r := &dnsReplica{t: t, zones: map[string][]dnsLine{
+	r := &dnsReplica{t: t, algo: "hmac-sha256", zones: map[string][]dnsLine{
 		"example.com": {soa("example.com"), {"example.com", 15, 3600, "\x00\x0a" + dnsWire("mail.example.com")},
 			{"example.com", 16, 3600, dnsText("v=spf1 mx", " -all")}, {"www.example.com", 1, 3600, "\xcb\x00\x71\x09"}},
 		"example.org": {soa("example.org")},
@@ -214,7 +217,7 @@ func (r *dnsReplica) answer(msg []byte) []byte {
 	binary.BigEndian.PutUint16(bare[10:], uint16(counts[3]-1))
 	secret, _ := base64.StdEncoding.DecodeString(ownserverSecret)
 	sum := func(before, body []byte, when, problem int, other string) []byte {
-		h := hmac.New(sha256.New, secret)
+		h := hmac.New(map[string]func() hash.Hash{"hmac-sha256": sha256.New, "hmac-sha384": sha512.New384, "hmac-sha512": sha512.New}[r.algo], secret)
 		h.Write(before)
 		h.Write(body)
 		io.WriteString(h, dnsWire(sig.name)+"\x00\xff\x00\x00\x00\x00"+dnsWire(algo))
@@ -242,7 +245,7 @@ func (r *dnsReplica) answer(msg []byte) []byte {
 	}
 	now := int(time.Now().Add(r.late).Unix())
 	switch {
-	case sig.name != "gocker" || algo != "hmac-sha256":
+	case sig.name != "gocker" || algo != r.algo:
 		return seal(reply(9, nil, nil, false), now, 17, "", false)
 	case !hmac.Equal(mac, sum(nil, bare, when, 0, "")):
 		return seal(reply(9, nil, nil, false), now, 16, "", false)
@@ -450,6 +453,10 @@ func TestOwnserverNames(t *testing.T) {
 }
 
 func TestOwnserverKey(t *testing.T) {
+	// Knot DNS refuses even a question when it is signed with a key that may not ask.
+	if knot := ownserverKind.Steps[2]; !strings.Contains(fmt.Sprint(knot), "action: [query, update]") {
+		t.Error(knot)
+	}
 	r := newDNSReplica(t)
 	if err := ownserverBook(t, r).try(t.Context()); err != nil || r.updates != 0 {
 		t.Errorf("%v, %d changes", err, r.updates)
@@ -468,7 +475,16 @@ func TestOwnserverKey(t *testing.T) {
 	if all, err := ownserverBook(t, r, "zones", "Example.com. example.net,example.org;www.example.com").zones(t.Context()); err != nil || !slices.Equal(all, []string{"example.com", "example.org"}) {
 		t.Error(all, err)
 	}
-	r.locked = "example.org"
+	for _, algo := range []string{"hmac-sha384", "hmac-sha512"} {
+		if got := told(ownserverBook(t, r, "algorithm", algo).try(t.Context())); got != "bad_key" {
+			t.Errorf("%s: %s", algo, got)
+		}
+		r.algo = algo
+		if err := ownserverBook(t, r, "algorithm", algo).try(t.Context()); err != nil {
+			t.Errorf("%s: %v", algo, err)
+		}
+	}
+	r.algo, r.locked = "hmac-sha256", "example.org"
 	if got := told(ownserverBook(t, r).try(t.Context())); got != "key_rights" {
 		t.Error(got)
 	}
@@ -591,6 +607,23 @@ func TestOwnserverDomainInADomain(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	if got := r.lines("shop.example.com"); !slices.Contains(got, "a.shop.example.com A 198.51.100.7") || len(got) != 2 {
+		t.Errorf("%q", got)
+	}
+
+	// An alias answers for its name, so the inner domain only shows one step higher.
+	alias := record{Type: "CNAME", Name: "b.shop.example.com", Value: "www.example.com", TTL: 60}
+	if err := b.add(ctx, "shop.example.com", alias); err != nil {
+		t.Error(err)
+	}
+	if got := told(b.add(ctx, "example.com", record{Type: "TXT", Name: alias.Name, Value: "x"})); got != "name_elsewhere" {
+		t.Error(got)
+	}
+	// Ours was there before the inner domain was split off. Nobody can ask for it any more, and it goes all the same.
+	r.zones["example.com"] = append(r.zones["example.com"], dnsLine{"old.shop.example.com", 1, 60, "\xc6\x33\x64\x07"})
+	if err := b.drop(ctx, "example.com", record{Type: "A", Name: "old.shop.example.com", Value: "198.51.100.7"}); err != nil {
+		t.Error(err)
+	}
+	if got := r.lines("example.com"); len(got) != len(before) {
 		t.Errorf("%q", got)
 	}
 }

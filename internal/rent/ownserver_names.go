@@ -1,6 +1,7 @@
 package rent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -54,17 +55,17 @@ var ownserverKind = &kind{
 	Steps: []core.Text{
 		core.T("On the DNS server, make a key with the name gocker. BIND: tsig-keygen gocker. Knot DNS: keymgr -t gocker. PowerDNS: pdnsutil tsigkey generate gocker hmac-sha256 (before version 5: pdnsutil generate-tsig-key gocker hmac-sha256). The page behind the button explains such keys for BIND.",
 			"DNS sunucusunda gocker adında bir anahtar oluşturun. BIND: tsig-keygen gocker. Knot DNS: keymgr -t gocker. PowerDNS: pdnsutil tsigkey generate gocker hmac-sha256 (5. sürümden önce: pdnsutil generate-tsig-key gocker hmac-sha256). Düğmenin açtığı sayfa bu anahtarları BIND için anlatır."),
-		core.T("BIND: put what was printed into named.conf. Then write into the zone block of each domain: update-policy { grant gocker zonesub A AAAA CNAME TXT; }; The key can then change these four kinds of records in these domains and nothing else. If allow-update stands there, it has to go.",
-			"BIND: ekrana yazılanı named.conf dosyasına koyun. Sonra her alan adının zone bölümüne şunu yazın: update-policy { grant gocker zonesub A AAAA CNAME TXT; }; Anahtar böylece yalnızca bu alan adlarında ve yalnızca bu dört türde kaydı değiştirebilir. Orada allow-update varsa kaldırılmalıdır."),
-		core.T("Knot DNS: put what was printed into knot.conf. Add a rule under acl with key: gocker, action: update and update-type: [A, AAAA, CNAME, TXT], and name this rule under acl in the zone of each domain.",
-			"Knot DNS: ekrana yazılanı knot.conf dosyasına koyun. acl altına key: gocker, action: update ve update-type: [A, AAAA, CNAME, TXT] içeren bir kural ekleyin ve her alan adının zone bölümünde acl satırına bu kuralın adını yazın."),
-		core.T("PowerDNS: write dnsupdate=yes into pdns.conf. Then for each domain: pdnsutil metadata add example.com TSIG-ALLOW-DNSUPDATE gocker, and pdnsutil metadata set example.com ALLOW-DNSUPDATE-FROM with the address of this machine (before version 5: add-meta and set-meta). The key can then change every record of these domains.",
-			"PowerDNS: pdns.conf dosyasına dnsupdate=yes yazın. Sonra her alan adı için: pdnsutil metadata add example.com TSIG-ALLOW-DNSUPDATE gocker ve bu makinenin adresiyle pdnsutil metadata set example.com ALLOW-DNSUPDATE-FROM (5. sürümden önce: add-meta ve set-meta). Anahtar böylece bu alan adlarının her kaydını değiştirebilir."),
+		core.T("BIND: put what was printed into named.conf. Then write into the zone block of each domain: update-policy { grant gocker zonesub A AAAA CNAME TXT; }; The key can then change these four kinds of records in these domains and nothing else. If allow-update stands there already, leave it and add key gocker; to its list instead: the key can then change everything in this domain. BIND must be allowed to write into the folder with the files of the domains.",
+			"BIND: ekrana yazılanı named.conf dosyasına koyun. Sonra her alan adının zone bölümüne şunu yazın: update-policy { grant gocker zonesub A AAAA CNAME TXT; }; Anahtar böylece yalnızca bu alan adlarında ve yalnızca bu dört türde kaydı değiştirebilir. Orada zaten allow-update varsa ona dokunmayın, bunun yerine listesine key gocker; ekleyin: anahtar o zaman bu alan adındaki her şeyi değiştirebilir. BIND, alan adı dosyalarının bulunduğu klasöre yazabilmelidir."),
+		core.T("Knot DNS: put what was printed into knot.conf. Add a rule under acl with key: gocker, action: [query, update] and update-type: [A, AAAA, CNAME, TXT], and name this rule under acl in the zone of each domain.",
+			"Knot DNS: ekrana yazılanı knot.conf dosyasına koyun. acl altına key: gocker, action: [query, update] ve update-type: [A, AAAA, CNAME, TXT] içeren bir kural ekleyin ve her alan adının zone bölümünde acl satırına bu kuralın adını yazın."),
+		core.T("PowerDNS: write dnsupdate=yes into pdns.conf. Then for each domain: pdnsutil metadata add example.com TSIG-ALLOW-DNSUPDATE gocker, and pdnsutil metadata add example.com ALLOW-DNSUPDATE-FROM with the address of this machine (before version 5: add-meta). The key can then change every record of these domains.",
+			"PowerDNS: pdns.conf dosyasına dnsupdate=yes yazın. Sonra her alan adı için: pdnsutil metadata add example.com TSIG-ALLOW-DNSUPDATE gocker ve bu makinenin adresiyle pdnsutil metadata add example.com ALLOW-DNSUPDATE-FROM (5. sürümden önce: add-meta). Anahtar böylece bu alan adlarının her kaydını değiştirebilir."),
 		core.T("Load the settings of the DNS server again, and let this machine reach its port 53 over TCP.",
 			"DNS sunucusunun ayarlarını yeniden yükleyin ve bu makinenin onun 53 numaralı portuna TCP ile ulaşmasına izin verin."),
 	},
-	Note: core.T("This works with BIND, Knot DNS, PowerDNS and others that accept dynamic updates with a TSIG key. The DNS server of Windows does not know such keys. The clocks of both machines must be right.",
-		"Bu, TSIG anahtarıyla dinamik güncelleme kabul eden BIND, Knot DNS, PowerDNS ve benzerleriyle çalışır. Windows'un DNS sunucusu bu tür anahtarları tanımaz. İki makinenin de saati doğru olmalıdır."),
+	Note: core.T("This works with BIND, Knot DNS, PowerDNS and others that accept dynamic updates with a TSIG key. The DNS server of Windows does not know such keys. The clocks of both machines must be right. BIND and Knot DNS then write the files of these domains themselves: before you change such a file by hand, stop them with rndc freeze or knotc zone-freeze as their manuals say, or changes get lost.",
+		"Bu, TSIG anahtarıyla dinamik güncelleme kabul eden BIND, Knot DNS, PowerDNS ve benzerleriyle çalışır. Windows'un DNS sunucusu bu tür anahtarları tanımaz. İki makinenin de saati doğru olmalıdır. BIND ve Knot DNS bundan sonra bu alan adlarının dosyalarını kendileri yazar: böyle bir dosyayı elle değiştirmeden önce, kılavuzlarında anlatıldığı gibi rndc freeze ya da knotc zone-freeze ile onları durdurun, yoksa değişiklikler kaybolur."),
 	names: ownserverNames,
 }
 
@@ -234,9 +235,29 @@ func (s *ownserver) read(ctx context.Context, zone, name, kind string) ([]stored
 	return found, nil
 }
 
+// belongs refuses a name in a part of the domain that is kept separately, here or elsewhere: the server would take the
+// record and never show it to anybody. Each step up is asked, because an alias hides the domain it stands in.
+func (s *ownserver) belongs(ctx context.Context, zone, name string) error {
+	for n := strings.ToLower(name); strings.HasSuffix(n, "."+zone); _, n, _ = strings.Cut(n, ".") {
+		a, err := s.ask(ctx, n, dnsmessage.TypeSOA)
+		switch {
+		case err != nil:
+			return err
+		case a.code != dnsmessage.RCodeSuccess && a.code != dnsmessage.RCodeNameError:
+			return s.no(a.code, zone)
+		case !a.sure || a.zone == n:
+			return core.Conflict("name_elsewhere", core.Tf("%s does not belong to %s itself: a part of this domain is kept separately. Add that part to the domains of this account.", "%s doğrudan %s alan adına ait değil: bu alan adının bir bölümü ayrı tutuluyor. O bölümü bu hesabın alan adlarına ekleyin.", name, zone))
+		}
+	}
+	return nil
+}
+
 func (s *ownserver) add(ctx context.Context, zone string, r record) error {
 	data, err := wireData(r)
 	if err != nil {
+		return err
+	}
+	if err := s.belongs(ctx, zone, r.Name); err != nil {
 		return err
 	}
 	have, err := s.read(ctx, zone, r.Name, r.Type)
@@ -252,19 +273,12 @@ func (s *ownserver) add(ctx context.Context, zone string, r record) error {
 	} else if r.TTL > 0 {
 		ttl = uint32(r.TTL)
 	}
-	a, err := s.ask(ctx, r.Name, dnsmessage.TypeSOA)
-	if err != nil {
-		return err
-	}
-	if len(a.found) == 0 && (a.code == dnsmessage.RCodeSuccess || a.code == dnsmessage.RCodeNameError) && (!a.sure || a.zone != "" && a.zone != zone) {
-		return core.Conflict("name_elsewhere", core.Tf("%s does not belong to %s itself: a part of this domain is kept separately. Add that part to the domains of this account.", "%s doğrudan %s alan adına ait değil: bu alan adının bir bölümü ayrı tutuluyor. O bölümü bu hesabın alan adlarına ekleyin.", r.Name, zone))
-	}
 	// Beside an alias nothing else can stand. A server would replace an older alias without a word, and ignore the rest.
 	alone := line(record{Type: "CNAME", Name: r.Name}, classNone, 0, nil)
 	if r.Type == "CNAME" {
 		alone = resource(r.Name, dnsmessage.TypeALL, classNone, 0, nil)
 	}
-	a, err = s.update(ctx, zone, []dnsmessage.Resource{alone}, line(r, dnsmessage.ClassINET, ttl, data))
+	a, err := s.update(ctx, zone, []dnsmessage.Resource{alone}, line(r, dnsmessage.ClassINET, ttl, data))
 	switch {
 	case err != nil:
 		return err
@@ -276,16 +290,27 @@ func (s *ownserver) add(ctx context.Context, zone string, r record) error {
 	return nil
 }
 
+// drop does not rely on what the server shows: a record can be hidden behind a domain that was split off later. It only
+// looks because the same text may be stored there in other pieces.
 func (s *ownserver) drop(ctx context.Context, zone string, r record) error {
-	have, err := s.read(ctx, zone, r.Name, r.Type)
+	data, err := wireData(r)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(have, func(f stored) bool { return f.same(r) })
-	if i < 0 {
-		return nil
+	a, err := s.ask(ctx, r.Name, ownserverTypes[r.Type])
+	if err != nil {
+		return err
 	}
-	a, err := s.update(ctx, zone, nil, line(have[i].record, classNone, 0, have[i].data))
+	if a.code != dnsmessage.RCodeSuccess && a.code != dnsmessage.RCodeNameError {
+		return s.no(a.code, zone)
+	}
+	gone := []dnsmessage.Resource{line(r, classNone, 0, data)}
+	for _, f := range a.found {
+		if f.same(r) && !bytes.Equal(f.data, data) {
+			gone = append(gone, line(r, classNone, 0, f.data))
+		}
+	}
+	a, err = s.update(ctx, zone, nil, gone...)
 	if err == nil && a.code != dnsmessage.RCodeSuccess {
 		err = s.no(a.code, zone)
 	}
@@ -296,7 +321,7 @@ func (s *ownserver) drop(ctx context.Context, zone string, r record) error {
 func (s *ownserver) no(code dnsmessage.RCode, zone string) error {
 	switch code {
 	case dnsmessage.RCodeServerFailure:
-		return errAway(s.name)
+		return core.Unavailable("company_away", core.Tf("%s reports a fault of its own. Its log says why. BIND often may not write into the folder with the files of the domains.", "%s kendi içinde bir hata bildiriyor. Nedeni onun günlüğünde yazar. BIND çoğu zaman alan adı dosyalarının bulunduğu klasöre yazamıyordur.", s.name))
 	case dnsmessage.RCodeRefused:
 		return core.Conflict("key_rights", core.Tf("%s does not let this key change %s. Check the name of the key and its secret, and whether the settings of the server allow this key and the address of this machine.", "%s bu anahtarın %s alan adını değiştirmesine izin vermiyor. Anahtarın adını ve gizli değerini, ayrıca sunucu ayarlarının bu anahtara ve bu makinenin adresine izin verip vermediğini kontrol edin.", s.name, zone))
 	case notItsZone:
@@ -306,7 +331,7 @@ func (s *ownserver) no(code dnsmessage.RCode, zone string) error {
 }
 
 func (s *ownserver) errNotKept(zone string) error {
-	return core.Conflict("no_such_zone", core.Tf("%s is not the main server for %s. Check how the domain is written, and the address of the server.", "%s, %s için ana sunucu değil. Alan adının yazımını ve sunucunun adresini kontrol edin.", s.name, zone))
+	return core.Conflict("no_such_zone", core.Tf("%s is not the main server for %s. Check how the domain is written, the address of the server, and the name and secret of the key.", "%s, %s için ana sunucu değil. Alan adının yazımını, sunucunun adresini, anahtarın adını ve gizli değerini kontrol edin.", s.name, zone))
 }
 
 // reply is what a server said.
