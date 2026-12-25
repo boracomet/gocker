@@ -29,6 +29,10 @@ var errGitMissing = core.Unavailable("git_not_installed", core.T(
 	"Gocker needs the program “git” to download this repository. Install git on this machine (https://git-scm.com/downloads) and try again.",
 	"Gocker'ın bu depoyu indirmek için “git” programına ihtiyacı var. Bu makineye git kurun (https://git-scm.com/downloads) ve tekrar deneyin."))
 
+var errGitFailed = core.Unavailable("git_failed", core.T(
+	"Downloading the code with git did not work. Please try again; the details are in Gocker's log.",
+	"Kod git ile indirilemedi. Lütfen tekrar deneyin; ayrıntılar Gocker günlüğünde."))
+
 func findGit() (string, error) {
 	p, err := exec.LookPath("git")
 	for _, dir := range []string{"/usr/local/bin", "/opt/homebrew/bin"} { // a service starts with a short PATH
@@ -262,9 +266,7 @@ func failed(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err()
 	}
-	return core.Unavailable("git_failed", core.T(
-		"Downloading the code with git did not work. Please try again; the details are in Gocker's log.",
-		"Kod git ile indirilemedi. Lütfen tekrar deneyin; ayrıntılar Gocker günlüğünde.")).With(err)
+	return errGitFailed.With(err)
 }
 
 // gitConfig switches off everything that a repository, a server or this machine's own Git
