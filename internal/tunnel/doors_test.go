@@ -793,7 +793,6 @@ func TestNoRoomForDoors(t *testing.T) {
 	if field(t, d.Config, "AllowedIPs") != "10.77.0.1/32" || !strings.Contains(c.Config, "Address = 10.77.0.1/26\n") {
 		t.Errorf("%s\n%s", d.Config, c.Config)
 	}
-
 }
 
 // A damaged row leaves the doors shut, and the panel goes on.

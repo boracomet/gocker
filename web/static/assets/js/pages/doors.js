@@ -36,10 +36,7 @@ export async function doors(signal, refresh) {
 }
 
 function place(m, s, refresh) {
-  const shut = async (d) => {
-    if (!await confirm(t('Close {0}?', '{0} kapatılsın mı?', d.name), t('Open connections through this door end at once. The program itself goes on.', 'Bu kapıdan geçen açık bağlantılar hemen kesilir. Programın kendisi çalışmaya devam eder.'), t('Close', 'Kapat'), { danger: true })) return;
-    await del('/tunnel/doors/' + d.id); refresh();
-  };
+  const shut = async (d) => { await del('/tunnel/doors/' + d.id); refresh(); };
   const row = (d) => h('div', null, icon(d.kind === 'ssh' ? 'code' : d.web ? 'globe' : 'tunnel'), h('div', { class: 'grow' },
     h('strong', null, d.name), h('div', null, h('code', { class: 'break' }, line(d, m))),
     d.kind === 'ssh' && !m.user && h('p', { class: 'small muted' }, t('Put the name of your account and an @ in front of the address.', 'Adresin önüne hesabınızın adını ve @ işaretini yazın.')),
