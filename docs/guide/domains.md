@@ -17,7 +17,7 @@ Ports 80 and 443 of the machine have to be open to the internet. The web server 
 
 Say once under which name your apps open, for example `apps.example.com`. You find this in the panel under **Settings**. An app called "blog" then opens at `blog.apps.example.com`.
 
-If you made this record by hand, it leads to the panel's machine. Apps on a server that visitors reach directly then get no address by themselves, and neither do their previews. With Cloudflare connected they do.
+If you made this record by hand, it leads to the panel's machine. Apps on a server that visitors reach directly then get no address by themselves, and neither do their previews. They do when Gocker makes the DNS records itself, see below.
 
 An app can also answer under `*.example.com`, so every customer can have a name of their own.
 
@@ -45,7 +45,7 @@ Connect the account of the company that looks after the DNS of your domain, unde
 - change the record when the app moves to a machine with another address,
 - get certificates for names with a star, such as `*.example.com`.
 
-Gocker only changes and deletes records it made itself. If a name already leads somewhere else, it asks you first.
+Gocker only changes and deletes records it made itself. If a name already leads somewhere else, it asks you first. Only people who may change the settings can replace such a record.
 
 You can connect several accounts. A name goes to the account with the longest domain that fits. If two have the same domain, the one you connected first is used, and Cloudflare before all others.
 
