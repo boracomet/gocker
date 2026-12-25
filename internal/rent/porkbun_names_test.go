@@ -25,6 +25,8 @@ type porkbunCopy struct {
 	wrote   []map[string]any // bodies of dns/create
 	asked   []string
 	race    func() // happens just before a line is deleted
+	silent  string // for this domain getNs never gets an answer
+	least   string // TTL of a line that was sent without one
 }
 
 type porkbunCopyLine struct {
@@ -39,7 +41,7 @@ type porkbunCopyLine struct {
 }
 
 func newPorkbunCopy(t *testing.T) *porkbunCopy {
-	c := &porkbunCopy{t: t, scopes: []string{"read", "dns"}, ns: map[string][]string{}}
+	c := &porkbunCopy{t: t, scopes: []string{"read", "dns"}, ns: map[string][]string{}, least: "600"}
 	for _, d := range []string{"example.com", "example.org"} {
 		c.own(d, 1, "maceio.ns.porkbun.com", "salvador.ns.porkbun.com")
 	}
@@ -59,7 +61,7 @@ func (c *porkbunCopy) own(domain string, access int, ns ...string) map[string]an
 
 func (c *porkbunCopy) put(zone, name, kind, text string) *porkbunCopyLine {
 	c.last++
-	c.list = append(c.list, porkbunCopyLine{zone: zone, ID: strconv.Itoa(1000 + c.last), Name: name, Type: kind, Text: text, TTL: "600"})
+	c.list = append(c.list, porkbunCopyLine{zone: zone, ID: strconv.Itoa(1000 + c.last), Name: name, Type: kind, Text: text, TTL: c.least})
 	return &c.list[len(c.list)-1]
 }
 
@@ -99,7 +101,7 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, secret := r.Header.Get("X-API-Key"), r.Header.Get("X-Secret-API-Key")
 	switch {
-	case r.URL.Path == "/ping" && id == "" && secret == "":
+	case r.URL.Path == "/ping" && id == "":
 		yes(map[string]any{"yourIp": "192.0.2.1"})
 		return
 	case id == "":
@@ -107,6 +109,9 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case secret == "":
 		no(400, "MISSING_SECRETAPIKEY", "The secretapikey is missing.")
+		return
+	case r.URL.Path == "/ping" && (id != "pk1_good" || secret != "sk1_good"):
+		no(400, "INVALID_API_KEYS", "Invalid API key.") // in no document, but the real one says it (2026-12-25)
 		return
 	case id != "pk1_good" || secret != "sk1_good":
 		no(400, "INVALID_API_KEYS_001", "Invalid API key. (001)")
@@ -147,16 +152,19 @@ func (c *porkbunCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		no(400, "INVALID_DOMAIN", "Invalid domain.", "account", "somebody")
 		return
 	}
+	if c.domains[i]["apiAccess"] != 1 {
+		no(400, "API_ACCESS_DISABLED", "Domain is not opted in to API access.", "account", "somebody")
+		return
+	}
 	if what == "domain/getNs" {
+		if zone == c.silent {
+			panic(http.ErrAbortHandler)
+		}
 		if len(c.ns[zone]) == 0 {
 			no(400, "DOMAIN_NOT_ACTIVE", "The registry does not answer for this domain.")
 			return
 		}
 		yes(map[string]any{"ns": c.ns[zone]})
-		return
-	}
-	if c.domains[i]["apiAccess"] != 1 {
-		no(400, "API_ACCESS_DISABLED", "Domain is not opted in to API access.", "account", "somebody")
 		return
 	}
 	switch what {
@@ -214,7 +222,7 @@ func (c *porkbunCopy) create(zone string, body map[string]any, no func(int, stri
 		}
 	}
 	l := c.put(zone, whole, kind, text)
-	if n, ok := body["ttl"].(float64); ok && n > 600 {
+	if n, ok := body["ttl"].(float64); ok && n > 0 {
 		l.TTL = strconv.Itoa(int(n))
 	}
 	n, _ := strconv.Atoi(l.ID)
@@ -299,6 +307,12 @@ func TestPorkbunZones(t *testing.T) {
 		t.Errorf("a domain that is not open to keys: %s", got)
 	}
 
+	// A registry that is silent for one domain does not hide the others, and nobody waits for it again and again.
+	c.silent, c.asked = "example.org", nil
+	if got, err = b.zones(t.Context()); err != nil || !slices.Contains(got, "example.com") || !slices.Contains(got, "example.org") || slices.Contains(c.asked, "GET /domain/getNs/shop.example.com") {
+		t.Errorf("%v %v after %q", got, err, c.asked)
+	}
+
 	for i := range 2100 {
 		c.own(fmt.Sprintf("d%04d.example", i), 1, "maceio.ns.porkbun.com")
 	}
@@ -317,6 +331,7 @@ func TestPorkbunParking(t *testing.T) {
 	c.put("example.com", "*.example.com", "CNAME", "pixie.porkbun.com")
 	c.put("example.com", "cdn.example.com", "ALIAS", "cdn.example.net")
 	c.put("example.com", "cdn.example.com", "TXT", "hello")
+	c.least = "300"
 	start := c.lines("example.com")
 	slices.Sort(start)
 	for _, name := range []string{"example.com", "*.example.com", "cdn.example.com"} {
@@ -335,10 +350,29 @@ func TestPorkbunParking(t *testing.T) {
 			}
 		}
 	}
+	if i := slices.IndexFunc(c.list, func(l porkbunCopyLine) bool { return l.Type == "ALIAS" && l.TTL != "600" }); i >= 0 {
+		t.Errorf("came back with another TTL: %+v", c.list[i])
+	}
 	end := c.lines("example.com")
 	slices.Sort(end)
 	if !slices.Equal(start, end) {
 		t.Errorf("there stands %q, was %q", end, start)
+	}
+}
+
+// In older versions a refusal came with status 200.
+func TestPorkbunFriendlyNo(t *testing.T) {
+	b, _ := namesTrial{kind: porkbunKind, serve: func(t *testing.T) namesReplica { return newPorkbunCopy(t) }}.open(t, porkbunGood, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `{"status":"ERROR","code":"API_ACCESS_DISABLED","message":"No."}`)
+		})
+	})
+	r := record{Type: "A", Name: "www.example.com", Value: "203.0.113.9"}
+	_, err := b.records(t.Context(), "example.com", r.Name)
+	for _, err := range []error{err, b.add(t.Context(), "example.com", r), b.drop(t.Context(), "example.com", r)} {
+		if got := porkbunCode(err); got != "api_access_off" {
+			t.Error(got)
+		}
 	}
 }
 

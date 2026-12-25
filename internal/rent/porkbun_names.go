@@ -67,8 +67,11 @@ func porkbunNames(k key, base string, c *http.Client) (book, error) {
 
 // porkbunMeans is needed because a wrong key is a 400 there, and a 403 has many reasons.
 func porkbunMeans(status int, code, said string) *core.Error {
+	if strings.HasPrefix(code, "INVALID_API_KEYS") { // some have a number behind it, the one from /ping has none
+		return errKey("Porkbun")
+	}
 	switch code {
-	case "API_KEY_REQUIRED", "MISSING_SECRETAPIKEY", "INVALID_USER", "INVALID_API_KEYS_001", "INVALID_API_KEYS_002":
+	case "API_KEY_REQUIRED", "MISSING_SECRETAPIKEY", "INVALID_USER":
 		return errKey("Porkbun")
 	case "INSUFFICIENT_SCOPE":
 		return errRights("Porkbun")
@@ -162,14 +165,13 @@ func (b porkbunBook) zones(ctx context.Context) ([]string, error) {
 		here := d.NotLocal == 0
 		if ask {
 			ns, known, err := b.here(ctx, d.Domain)
-			no := refused(err).Status
-			if err != nil && no == 0 {
+			if err != nil && ctx.Err() != nil {
 				return nil, err
 			}
 			if known { // one unclear answer does not take a domain away
 				here = ns
 			}
-			ask = no != http.StatusTooManyRequests
+			ask = err == nil || refused(err).Status == http.StatusBadRequest // too many questions, or a registry is silent
 		}
 		if here {
 			out = append(out, strings.ToLower(strings.TrimSuffix(d.Domain, ".")))
@@ -237,7 +239,7 @@ func (b porkbunBook) add(ctx context.Context, zone string, r record) error {
 		Content string `json:"content"`
 		TTL     int    `json:"ttl,omitempty"` // none = the least this account may have
 	}{under(zone, r.Name, ""), r.Type, porkbunPlain(r), r.TTL}
-	if in.TTL <= porkbunTTL {
+	if in.TTL < porkbunTTL {
 		in.TTL = 0
 	}
 	if r.Type == "CNAME" && (in.Name == "" || strings.HasPrefix(r.id, porkbunMask)) {
