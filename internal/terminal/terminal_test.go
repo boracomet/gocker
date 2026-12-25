@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -20,6 +21,8 @@ import (
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/socket"
+	"github.com/boracomet/gocker/internal/socket/sockettest"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/store/storetest"
 )
@@ -258,6 +261,78 @@ func TestLimitAndIdle(t *testing.T) {
 		_ = c.CloseNow() // as when a tab is closed
 	}
 	w.settled()
+}
+
+// chatty is a machine whose shell prints a lot and then ends.
+type chatty struct{ text string }
+
+func (chatty) Name(string) string                       { return "far" }
+func (chatty) Machine(string) (core.MachineState, bool) { return core.MachineState{}, false }
+func (m chatty) Shell(ctx context.Context, _ string, s core.ExecSpec) (int, error) {
+	if _, err := io.WriteString(s.Stdout, m.text); err != nil {
+		return -1, err
+	}
+	return 3, ctx.Err()
+}
+
+type nobody struct{}
+
+func (nobody) Record(context.Context, *core.Principal, string, string, string, map[string]any) {}
+
+// asleep opens a terminal whose page takes nothing for a while, as when a phone puts it to sleep, and tells what it
+// hears after that.
+func asleep(t *testing.T, text string, pause time.Duration, meanwhile func(*websocket.Conn)) (heard string, end *bye) {
+	who := &core.Principal{UserID: "u", SessionID: "s", Caps: []core.Cap{core.CapAll}, Locale: "en"}
+	s := New(Options{Servers: chatty{text}, Audit: nobody{}})
+	s.tickets["t"] = ticket{user: "u", session: "s", server: "far", until: time.Now().Add(ticketLife)}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/", func(c *gin.Context) { httpx.SetUser(c, who) }, s.serve)
+	dial := sockettest.Serve(t, r, 24*time.Hour)
+	c, _, err := websocket.Dial(t.Context(), "http://panel/", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(-1)
+	if err := c.Write(t.Context(), websocket.MessageText, []byte(`{"ticket":"t","rows":24,"cols":80}`)); err != nil {
+		t.Fatal(err)
+	}
+	go meanwhile(c)
+	time.Sleep(pause)
+	for {
+		kind, raw, err := c.Read(t.Context())
+		if err != nil {
+			return heard, end
+		}
+		if kind == websocket.MessageBinary {
+			heard += string(raw)
+		} else if strings.Contains(string(raw), `"code"`) {
+			end = new(bye)
+			_ = json.Unmarshal(raw, end)
+		}
+	}
+}
+
+func TestPageAsleep(t *testing.T) {
+	text := strings.Repeat("0123456789abcdef", 1<<14) // 256 KB
+	synctest.Test(t, func(t *testing.T) {
+		heard, end := asleep(t, text, 10*time.Minute, func(c *websocket.Conn) {
+			for range 20 { // some programs ask whether we are there
+				ctx, done := context.WithTimeout(t.Context(), 20*time.Second)
+				_ = c.Ping(ctx)
+				done()
+			}
+		})
+		if !strings.HasSuffix(heard, text) || end == nil || end.Code != 3 || end.End != "" {
+			t.Errorf("after ten minutes the page heard %d of %d bytes, and then %+v", len(heard), len(text), end)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		if _, end := asleep(t, text, idle+socket.Pulse+time.Second, func(*websocket.Conn) {}); end == nil || !strings.Contains(end.End, "half an hour") {
+			t.Errorf("after more than half an hour the page heard %+v", end)
+		}
+	})
 }
 
 func TestMachine(t *testing.T) {

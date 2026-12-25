@@ -4,27 +4,23 @@ package reach
 
 import (
 	"context"
-	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/socket"
 	"github.com/boracomet/gocker/internal/store"
 )
 
 const (
 	perPerson = 48 // a database program opens several
 	atAll     = 200
-	pulse     = 25 * time.Second
 	noteEvery = 10 * time.Minute // one line in the activity list for all connections of a program
 )
 
@@ -47,7 +43,7 @@ type Service struct {
 }
 
 func New(o Options) *Service {
-	return &Service{o: o, pulse: pulse, open: map[string]int{}, noted: map[string]time.Time{}}
+	return &Service{o: o, pulse: socket.Pulse, open: map[string]int{}, noted: map[string]time.Time{}}
 }
 
 func (s *Service) Routes(_, api *gin.RouterGroup) {
@@ -131,7 +127,7 @@ func (s *Service) connect(c *gin.Context) {
 		return
 	}
 	defer to.Close()
-	conn, err := websocket.Accept(c.Writer, c.Request, nil) // refuses pages of other sites
+	conn, err := socket.Accept(c.Writer, c.Request) // refuses pages of other sites
 	if err != nil {
 		return // it has answered
 	}
@@ -142,57 +138,12 @@ func (s *Service) connect(c *gin.Context) {
 	s.join(c, conn, to)
 }
 
-func (s *Service) join(c *gin.Context, conn *websocket.Conn, to net.Conn) {
-	ctx, cancel := context.WithCancel(c.Request.Context())
-	defer cancel()
-	from := websocket.NetConn(ctx, conn, websocket.MessageBinary)
-	var moved atomic.Int64
-	ended := make(chan struct{}, 2)
-	carry := func(dst io.Writer, src io.Reader) {
-		_, err := io.Copy(counted{dst, &moved}, src)
-		if err != nil && !errors.Is(err, net.ErrClosed) && ctx.Err() == nil {
-			slog.Debug("connection to an app ended", "err", err)
-		}
-		ended <- struct{}{}
+func (s *Service) join(c *gin.Context, conn *socket.Conn, to net.Conn) {
+	ctx := c.Request.Context()
+	err := conn.Join(ctx, to, s.pulse, func() bool { return httpx.Still(c) })
+	if err != nil && ctx.Err() == nil {
+		slog.Debug("connection to an app ended", "err", err)
 	}
-	go carry(to, from)
-	go carry(from, to)
-	tick := time.NewTicker(s.pulse)
-	defer tick.Stop()
-	for last := int64(-1); ; {
-		select {
-		case <-ended:
-			_ = conn.Close(websocket.StatusNormalClosure, "")
-			return
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		if !httpx.Still(c) {
-			_ = conn.Close(websocket.StatusPolicyViolation, "rights changed")
-			return
-		}
-		if now := moved.Load(); now != last {
-			last = now
-			continue
-		}
-		// Nothing moved: keep routers in between from forgetting the connection. Nobody has to answer in time, because
-		// a program that is busy reads nothing for a while.
-		short, done := context.WithTimeout(ctx, 5*time.Second)
-		_ = conn.Ping(short)
-		done()
-	}
-}
-
-type counted struct {
-	w io.Writer
-	n *atomic.Int64
-}
-
-func (c counted) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n.Add(int64(n))
-	return n, err
 }
 
 func (s *Service) enter(user string) bool {

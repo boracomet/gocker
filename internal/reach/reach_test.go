@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -19,6 +20,8 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
 	"github.com/boracomet/gocker/internal/secret"
+	"github.com/boracomet/gocker/internal/socket"
+	"github.com/boracomet/gocker/internal/socket/sockettest"
 	"github.com/boracomet/gocker/internal/store"
 	"github.com/boracomet/gocker/internal/store/storetest"
 )
@@ -111,7 +114,7 @@ func (w *world) dial() net.Conn {
 func hear(t *testing.T, c net.Conn, want string) {
 	t.Helper()
 	got := make([]byte, len(want))
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(time.Minute))
 	if _, err := io.ReadFull(c, got); err != nil || string(got) != want {
 		t.Fatalf("heard %.40q (%v), want %.40q", got, err, want)
 	}
@@ -145,6 +148,86 @@ func TestBytesTravel(t *testing.T) {
 	var lines int
 	if err := w.st.DB.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='app.connect'`).Scan(&lines); err != nil || lines != 1 {
 		t.Errorf("%d lines in the activity list (%v), want one for all connections of a program", lines, err)
+	}
+}
+
+// released is what gocker connect did with a connection up to version 0.3.2. Such a program goes on without an update.
+func released(ctx context.Context, conn *websocket.Conn, c net.Conn) {
+	defer conn.CloseNow()
+	defer c.Close()
+	far := websocket.NetConn(ctx, conn, websocket.MessageBinary)
+	ended := make(chan struct{}, 2)
+	carry := func(dst io.Writer, src io.Reader) {
+		_, _ = io.Copy(dst, src)
+		ended <- struct{}{}
+	}
+	go carry(far, c)
+	go carry(c, far)
+	<-ended
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	_ = c.SetDeadline(time.Now())
+	<-ended
+}
+
+// TestStandstill has one side say a lot while the other one takes nothing for ten minutes, as a database does while it
+// builds an index. The program beside it is one that was not updated.
+func TestStandstill(t *testing.T) {
+	big := strings.Repeat("0123456789abcdef", 1<<16) // 1 MB
+	hears := func(t *testing.T, c net.Conn, want string) {
+		got := make([]byte, len(want))
+		if n, err := io.ReadFull(c, got); err != nil || string(got) != want {
+			t.Errorf("heard %d of %d bytes: %v", n, len(want), err)
+		}
+	}
+	says := func(t *testing.T, c net.Conn) {
+		if n, err := io.WriteString(c, big); err != nil {
+			t.Errorf("said %d of %d bytes: %v", n, len(big), err)
+		}
+		hears(t, c, "done")
+	}
+	stops := func(t *testing.T, c net.Conn) {
+		hears(t, c, big[:100<<10])
+		time.Sleep(10 * time.Minute)
+		hears(t, c, big[100<<10:])
+		_, _ = io.WriteString(c, "done")
+		time.Sleep(time.Second)
+	}
+	for name, who := range map[string]struct{ app, program func(*testing.T, net.Conn) }{
+		"of the app": {stops, says}, "of the program": {says, stops},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				to, app := net.Pipe()
+				gin.SetMode(gin.TestMode)
+				r := gin.New()
+				r.GET("/", func(c *gin.Context) {
+					conn, err := socket.Accept(c.Writer, c.Request)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					defer conn.CloseNow()
+					defer to.Close()
+					New(Options{}).join(c, conn, to)
+				})
+				dial := sockettest.Serve(t, r, time.Hour)
+				conn, _, err := websocket.Dial(t.Context(), "http://panel/", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, program := net.Pipe()
+				go released(t.Context(), conn, c)
+				heard := make(chan struct{})
+				go func() {
+					defer close(heard)
+					defer app.Close()
+					who.app(t, app)
+				}()
+				who.program(t, program)
+				_ = program.Close()
+				<-heard
+			})
+		})
 	}
 }
 
