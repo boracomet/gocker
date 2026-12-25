@@ -19,6 +19,14 @@ Open the app and choose **Move to another machine**. It goes there with its data
 
 Visitors can go straight to that server, or keep coming through the panel's machine.
 
+## A server that is gone
+
+A server was cancelled or its disk broke? Delete its apps as usual. Gocker sees that the server does not answer and asks whether to forget the app. Then you can remove the server. Bring the data back from [a backup](backups.md) into a new app.
+
+## Data of deleted apps
+
+When you delete an app without its data, the data stays on the disk. The owner finds it under **Resources**, to delete it or to copy it into another app.
+
 ## Several copies of an app
 
 Under **How many copies run** an app gets more copies, and with **Run on several machines** they spread over your servers. The copies share the visitors, and when one stops, the others answer.

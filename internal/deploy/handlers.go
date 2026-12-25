@@ -111,7 +111,7 @@ func (s *Service) deleteApp(c *gin.Context) {
 			return
 		}
 	}
-	gone := c.Query("gone") == "1"
+	gone := c.Query("force") == "1"
 	later, err := s.deleteFrom(ctx, app, data, gone)
 	if err != nil {
 		httpx.Fail(c, err)

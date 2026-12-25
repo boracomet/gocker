@@ -411,7 +411,7 @@ export default async function app({ params, signal, refresh }) {
       if (e.code !== 'driver_unavailable' || !a.serverId) throw e;
       const sure = await confirm(t('The server does not answer', 'Sunucu yanıt vermiyor'), [e.message, h('br'), h('br'), t('Is this server gone for good? Then Gocker can forget {0}. What is stored on that server cannot be reached any more.', 'Bu sunucu artık hiç yok mu? O zaman Gocker {0} uygulamasını unutabilir. O sunucuda saklananlara artık ulaşılamaz.', a.name), ' ', !kin && t('Should the server come back after all, what is left of the app is removed there.', 'Sunucu yine de geri gelirse uygulamadan kalanlar oradan kaldırılır.')], t('The server is gone, forget the app', 'Sunucu artık yok, uygulamayı unut'), { danger: true });
       if (!sure) return;
-      ({ later } = await del(url + '&gone=1'));
+      ({ later } = await del(url + '&force=1'));
     }
     toast(later.length ? t('Deleted. What is left on {0} goes as soon as that machine answers again.', 'Silindi. {0} üzerinde kalanlar, o makine yeniden yanıt verince silinecek.', later.map(tx).join(', ')) : t('Deleted', 'Silindi'));
     go('/apps');
