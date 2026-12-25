@@ -55,12 +55,15 @@ var exoscale = &kind{
 			prices = base
 		}
 		api := wire{name: exoscaleName, base: base + "/v2", http: c, sign: exoscaleSign(strings.TrimSpace(k["key"]), strings.TrimSpace(k["secret"])), words: exoscaleWords, means: exoscaleMeans}
-		return &exoscaleAPI{api, wire{name: exoscaleName, base: prices, http: c}}, nil
+		return &exoscaleAPI{wire: api, prices: wire{name: exoscaleName, base: prices, http: c}}, nil
 	},
 }
 
 // exoscaleAPI asks the first zone about what is the same everywhere. Every zone has an address of its own for the rest.
-type exoscaleAPI struct{ wire, prices wire }
+type exoscaleAPI struct {
+	wire
+	prices wire
+}
 
 // exoscaleSign signs as https://openapi-v2.exoscale.com/topic/topic-api-request-signature says.
 func exoscaleSign(key, secret string) func(*http.Request, []byte) error {
