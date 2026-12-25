@@ -1,15 +1,15 @@
 package rent
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/mail"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +26,10 @@ type vultrReplica struct {
 	page      int // most items in one answer
 	acls      string
 	noAccount bool              // the key may not read the account
+	noKeys    bool              // the key may not delete SSH keys
+	stays     int               // the status with which every wish to delete a server is refused
+	asked     func()            // called for each of those
+	mute      bool              // POST /instances makes the server and answers with nothing
 	refuse    string            // what POST /instances says instead of making a server
 	soldOut   map[string]string // a plan that is gone at a place
 	n         int
@@ -175,6 +179,10 @@ func (v *vultrReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.keys = append(v.keys, in)
 		vultrSay(w, 201, map[string]any{"ssh_key": in})
 	case "DELETE ssh-keys/":
+		if v.noKeys {
+			vultrSay(w, 403, "Forbidden")
+			return
+		}
 		had := len(v.keys)
 		v.keys = slices.DeleteFunc(v.keys, func(k map[string]any) bool { return k["id"] == part[1] })
 		if len(v.keys) == had {
@@ -195,6 +203,10 @@ func (v *vultrReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		b := &vultrBox{order: in, id: v.id()}
 		v.servers = append(v.servers, b)
+		if v.mute {
+			w.WriteHeader(202)
+			return
+		}
 		shown := b.shown()
 		shown["default_password"] = "v5{Fkvb#2ycPGwHs"
 		vultrSay(w, 202, map[string]any{"instance": shown})
@@ -206,6 +218,19 @@ func (v *vultrReplica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		b := v.servers[at]
 		if r.Method == "DELETE" {
+			// The documentation does not name this; people report it for servers that are still being installed.
+			switch s := b.shown(); {
+			case v.stays != 0:
+				v.asked()
+				vultrSay(w, v.stays, "Unable to destroy server.")
+				return
+			case s["status"] != "active":
+				vultrSay(w, 500, "This subscription is not currently active, you cannot destroy it.")
+				return
+			case s["server_status"] != "ok":
+				vultrSay(w, 500, "Server is currently locked")
+				return
+			}
 			b.going = 2
 			w.WriteHeader(204)
 			return
@@ -287,6 +312,9 @@ func (b *vultrBox) shown() map[string]any {
 	if b.asked > 2 {
 		out["status"], out["server_status"] = "active", "installingbooting"
 	}
+	if b.asked > 3 {
+		out["server_status"] = "ok"
+	}
 	return out
 }
 
@@ -319,47 +347,18 @@ func (v *vultrReplica) got(t *testing.T, w wish) {
 	if o["firewall_group_id"] != nil || o["backups"] != "disabled" {
 		t.Errorf("order %v", o)
 	}
-	scripts := vultrScripts(t, o["user_data"].(string))
-	if len(scripts) != 2 || scripts[1] != w.Script {
-		t.Fatalf("scripts %q", scripts)
-	}
-	if !strings.HasPrefix(scripts[0], "#!/bin/sh\n") || !strings.Contains(scripts[0], "for port in 22 80 443; do ufw allow \"$port/tcp\"") {
-		t.Errorf("ports %q", scripts[0])
+	if got := vultrScript(t, o["user_data"]); got != strings.Replace(w.Script, "\n", "\n"+vultrPorts, 1) {
+		t.Errorf("script %q", got)
 	}
 }
 
-// vultrScripts reads user data as cloud-init documents a MIME multi-part archive.
-func vultrScripts(t *testing.T, data string) (out []string) {
+func vultrScript(t *testing.T, data any) string {
 	t.Helper()
-	raw, err := base64.StdEncoding.DecodeString(data)
+	raw, err := base64.StdEncoding.DecodeString(data.(string))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := mail.ReadMessage(strings.NewReader(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	kind, args, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
-	if err != nil || kind != "multipart/mixed" || m.Header.Get("MIME-Version") != "1.0" {
-		t.Fatalf("%v %v", m.Header, err)
-	}
-	for parts := multipart.NewReader(m.Body, args["boundary"]); ; {
-		p, err := parts.NextPart()
-		if err == io.EOF {
-			return out
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if kind, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type")); kind != "text/x-shellscript" || p.Header.Get("Content-Transfer-Encoding") != "base64" {
-			t.Errorf("part %v", p.Header)
-		}
-		body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, p))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, string(body))
-	}
+	return string(raw)
 }
 
 var vultrTrial = trial{kind: vultr, good: key{"token": "GOODKEY"}, wrong: key{"token": "WRONGKEY"}, serve: vultrServe}
@@ -421,6 +420,7 @@ func TestVultrRights(t *testing.T) {
 		want   string
 	}{
 		{func(v *vultrReplica) { v.acls = `["subscriptions_view","support"]` }, "key_rights"},
+		{func(v *vultrReplica) { v.acls = `["manage_users","subscriptions"]` }, "key_rights"},
 		{func(v *vultrReplica) { v.acls = `["provisioning"]` }, "<nil>"},
 		{func(v *vultrReplica) { v.acls = `[]` }, "<nil>"},
 		{func(v *vultrReplica) { v.noAccount = true }, "<nil>"},
@@ -498,13 +498,86 @@ func TestVultrGoneBefore(t *testing.T) {
 	}
 }
 
-func TestVultrScripts(t *testing.T) {
-	long := "#!/bin/sh\r\necho 'ğüş \\ $x `y` %s --boundary'\n" + strings.Repeat("x", 500) + "\x01"
-	data, err := vultrFirst(vultrPorts, long)
+// Vultr says yes to an order and no more: the server exists, so nobody may believe that this went well.
+func TestVultrMute(t *testing.T) {
+	c, v := vultrWith(t, func(v *vultrReplica) { v.mute = true })
+	w := vultrTrial.wish(t, c)
+	if m, err := c.create(t.Context(), w); vultrCode(err) != "company_away" || m.ID != "" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	all, err := c.find(t.Context(), w.Mark)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if err := c.remove(t.Context(), all[0].ID); err != nil || len(v.servers) != 0 || len(v.keys) != 0 {
+		t.Errorf("%v, left: %v %v", err, v.servers, v.keys)
+	}
+}
+
+// A server that Vultr does not delete is never called gone, and people read what Vultr said.
+func TestVultrStays(t *testing.T) {
+	for status, want := range map[int]string{403: "key_rights", 400: "company_refused", 500: "company_away"} {
+		c, v := vultrWith(t, func(v *vultrReplica) { v.stays = status })
+		m, err := c.create(t.Context(), vultrTrial.wish(t, c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		n := 0
+		v.asked = func() {
+			if n++; n == 3 { // status 500 may pass, so only the end of the time ends this
+				cancel()
+			}
+		}
+		if err := c.remove(ctx, m.ID); vultrCode(err) != want || refused(err).Status != status {
+			t.Errorf("%d: %v, want %s", status, err, want)
+		}
+		if len(v.servers) != 1 || len(v.keys) != 1 {
+			t.Errorf("%d: %d servers, %d keys", status, len(v.servers), len(v.keys))
+		}
+	}
+}
+
+// The server is gone. That the key may not touch SSH keys changes nothing about it.
+func TestVultrKeyStays(t *testing.T) {
+	c, v := vultrWith(t, func(v *vultrReplica) { v.noKeys = true })
+	m, err := c.create(t.Context(), vultrTrial.wish(t, c))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := vultrScripts(t, data); len(got) != 2 || got[0] != vultrPorts || got[1] != long {
-		t.Errorf("%q", got)
+	if err := c.remove(t.Context(), m.ID); err != nil || len(v.servers) != 0 {
+		t.Errorf("%v, servers %v", err, v.servers)
+	}
+}
+
+// The ports are opened where ufw is, and the script goes on in any case.
+func TestVultrPorts(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no shell here")
+	}
+	const script = "#!/bin/sh -e\nset -e\necho 'ğüş $x `y` \\ %s'\n"
+	first := vultrScript(t, vultrFirst(script+"# "+strings.Repeat("x", 20000)+"\n"))
+	if !strings.HasPrefix(first, "#!/bin/sh -e\n") {
+		t.Errorf("starts with %q", first[:20])
+	}
+	said := "ğüş $x `y` \\ %s\n"
+	for ufw, want := range map[string]string{
+		"":                       said,
+		"echo ufw \"$@\"":        "ufw allow 22/tcp\nufw allow 80/tcp\nufw allow 443/tcp\n" + said,
+		"echo \"no $@\"; exit 1": "no allow 22/tcp\nno allow 80/tcp\nno allow 443/tcp\n" + said,
+	} {
+		dir := t.TempDir()
+		if ufw != "" {
+			if err := os.WriteFile(filepath.Join(dir, "ufw"), []byte("#!"+sh+"\n"+ufw+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := exec.CommandContext(t.Context(), sh, "-e")
+		run.Stdin, run.Env = strings.NewReader(first), []string{"PATH=" + dir}
+		if out, err := run.CombinedOutput(); err != nil || string(out) != want {
+			t.Errorf("with %q: %q %v", ufw, out, err)
+		}
 	}
 }

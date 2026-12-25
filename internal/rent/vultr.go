@@ -1,15 +1,12 @@
 package rent
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"slices"
 	"strings"
@@ -28,14 +25,14 @@ var vultr = &kind{
 	Steps: []core.Text{
 		core.T("Sign in to the Vultr Console. Click your user name at the top, then “Manage User”, then “API Access” in the menu on the left.",
 			"Vultr Console'da oturum açın. Üstte kullanıcı adınıza, sonra “Manage User”, ardından soldaki menüde “API Access” seçeneğine tıklayın."),
-		core.T("Open the organization marked “Current”. If there is a button “Enable API Access”, click it: it makes your first key. Otherwise click “Create API Key”, type a name such as Gocker, and click “Generate API Key”.",
-			"“Current” olarak işaretli organizasyonu açın. “Enable API Access” düğmesi varsa ona tıklayın: ilk anahtarınızı oluşturur. Yoksa “Create API Key” düğmesine tıklayın, Gocker gibi bir ad yazın ve “Generate API Key” düğmesine tıklayın."),
+		core.T("Open the organization marked “Current”. If there is a button “Enable API Access”, click it: it makes your first key. Otherwise click “Create API Key”, type a name such as Gocker, leave “Should the API key expire?” empty, and click “Generate API Key”.",
+			"“Current” olarak işaretli organizasyonu açın. “Enable API Access” düğmesi varsa ona tıklayın: ilk anahtarınızı oluşturur. Yoksa “Create API Key” düğmesine tıklayın, Gocker gibi bir ad yazın, “Should the API key expire?” kutusunu boş bırakın ve “Generate API Key” düğmesine tıklayın."),
 		core.T("Copy the key right away and paste it here. Then tick “I have successfully copied the key.” there and click “Finalize Key Generation”.",
 			"Anahtarı hemen kopyalayıp buraya yapıştırın. Sonra orada “I have successfully copied the key.” kutusunu işaretleyin ve “Finalize Key Generation” düğmesine tıklayın."),
-		core.T("Look at “Access Control List” on the same page: Vultr answers a key only from the addresses that are allowed there. This is the most common reason why a new key does not work. Click “Add IP to Allowlist” and enter the public address of the machine Gocker runs on. If that address changes from time to time, leave “Any IPv4” and “Any IPv6” switched on.",
-			"Aynı sayfada “Access Control List” bölümüne bakın: Vultr bir anahtara yalnızca orada izin verilen adreslerden yanıt verir. Yeni bir anahtarın çalışmamasının en sık nedeni budur. “Add IP to Allowlist” düğmesine tıklayın ve Gocker'ın çalıştığı makinenin genel adresini girin. Bu adres zaman zaman değişiyorsa “Any IPv4” ve “Any IPv6” seçeneklerini açık bırakın."),
-		core.T("The key may do everything its user may. If you want it to do less, click the name of the organization, “Manage Organization”, “Users”, “Add User”, choose “Service User”, give it only the right to deploy and manage servers, and make the key there.",
-			"Anahtar, kullanıcısının yapabildiği her şeyi yapabilir. Daha azını yapmasını istiyorsanız organizasyonun adına, “Manage Organization”, “Users”, “Add User” seçeneklerine tıklayın, “Service User” seçin, ona yalnızca sunucu açma ve yönetme izni verin ve anahtarı orada oluşturun."),
+		core.T("Look at “Access Control List” on the same page. Vultr answers a key only from the addresses that are allowed there. This is the most common reason why a new key does not work. While “Any IPv4” and “Any IPv6” are switched on, every address is allowed. Leave them on if the address of the machine Gocker runs on changes from time to time. Otherwise click “Add IP to Allowlist” and enter its public address, with 32 after the slash for IPv4 and 128 for IPv6. If it has both, add both. Then switch off the two “Any” entries.",
+			"Aynı sayfada “Access Control List” bölümüne bakın. Vultr bir anahtara yalnızca orada izin verilen adreslerden yanıt verir. Yeni bir anahtarın çalışmamasının en sık nedeni budur. “Any IPv4” ve “Any IPv6” açıkken her adrese izin verilir. Gocker'ın çalıştığı makinenin adresi zaman zaman değişiyorsa ikisini açık bırakın. Değişmiyorsa “Add IP to Allowlist” düğmesine tıklayın ve makinenin genel adresini girin; eğik çizgiden sonra IPv4 için 32, IPv6 için 128 yazın. İkisi de varsa ikisini de ekleyin. Sonra iki “Any” satırını kapatın."),
+		core.T("The key may do everything its user may. If you want it to do less, click the name of the organization at the top, “Manage Organization”, “Users”, “Add User”, and choose “Service User”. Give it a policy that allows only instances and SSH keys. Then click this user and make the key there with “Create API Key”. This user has an “Access Control List” of its own.",
+			"Anahtar, kullanıcısının yapabildiği her şeyi yapabilir. Daha azını yapmasını istiyorsanız üstte organizasyonun adına, sonra “Manage Organization”, “Users”, “Add User” seçeneklerine tıklayın ve “Service User” seçin. Ona yalnızca sunuculara (Instances) ve SSH anahtarlarına (SSH Keys) izin veren bir politika (policy) verin. Sonra bu kullanıcıya tıklayın ve anahtarı orada “Create API Key” ile oluşturun. Bu kullanıcının kendi “Access Control List” bölümü vardır."),
 	},
 	Note: core.T("Vultr bills every started hour, but never more than the price of a month. A server that is switched off costs the same. Traffic beyond the included amount costs extra. Snapshots, volumes and reserved addresses that you add at Vultr yourself stay there when the server is deleted, and go on costing money.",
 		"Vultr başlayan her saati ücretlendirir, ama hiçbir zaman bir aylık fiyattan fazlasını almaz. Kapalı bir sunucu da aynı ücrete tabidir. Dahil olan miktarı aşan trafik ayrıca ücretlidir. Vultr'da kendi eklediğiniz anlık görüntüler (snapshot), diskler (volume) ve ayrılmış adresler sunucu silindiğinde orada kalır ve ücretlendirilmeye devam eder."),
@@ -112,7 +109,7 @@ func (v vultrAPI) check(ctx context.Context) error {
 		return err
 	}
 	// A user whose rights come from policies alone may have an empty list.
-	if acls := a.Account.Acls; len(acls) > 0 && !slices.Contains(acls, "provisioning") && !slices.Contains(acls, "manage_users") {
+	if acls := a.Account.Acls; len(acls) > 0 && !slices.Contains(acls, "provisioning") {
 		return errRights(v.name)
 	}
 	return nil
@@ -215,35 +212,15 @@ func (v vultrAPI) offers(ctx context.Context) (Offers, error) {
 	return o, nil
 }
 
-// vultrPorts opens the firewall inside the system: Vultr's Ubuntu and Debian come with ufw switched on. Outside the
-// server nothing is closed, because it belongs to no firewall group.
-const vultrPorts = `#!/bin/sh
-command -v ufw >/dev/null || exit 0
-for port in 22 80 443; do ufw allow "$port/tcp"; done
+// vultrPorts opens the firewall inside the system: with Vultr's images ufw may be switched on. Outside the server nothing
+// is closed, because it belongs to no firewall group.
+const vultrPorts = `command -v ufw >/dev/null && for port in 22 80 443; do ufw allow "$port/tcp"; done || true
 `
 
-// vultrFirst packs both scripts for cloud-init, which runs them one after the other as root.
-func vultrFirst(scripts ...string) (string, error) {
-	var b bytes.Buffer
-	w := multipart.NewWriter(&b)
-	fmt.Fprintf(&b, "Content-Type: multipart/mixed; boundary=%q\r\nMIME-Version: 1.0\r\n\r\n", w.Boundary())
-	for i, s := range scripts {
-		part, err := w.CreatePart(textproto.MIMEHeader{
-			"Content-Type":              {`text/x-shellscript; charset="utf-8"`},
-			"Content-Transfer-Encoding": {"base64"},
-			"Content-Disposition":       {fmt.Sprintf(`attachment; filename="part-%03d"`, i+1)},
-		})
-		if err != nil {
-			return "", err
-		}
-		for line := range slices.Chunk([]byte(base64.StdEncoding.EncodeToString([]byte(s))), 76) {
-			fmt.Fprintf(part, "%s\r\n", line)
-		}
-	}
-	if err := w.Close(); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
+// vultrFirst puts that into the script. cloud-init runs one script as root, once, at the first start.
+func vultrFirst(script string) string {
+	shell, rest, _ := strings.Cut(script, "\n")
+	return base64.StdEncoding.EncodeToString([]byte(shell + "\n" + vultrPorts + rest))
 }
 
 func (v vultrAPI) create(ctx context.Context, w wish) (machine, error) {
@@ -255,10 +232,6 @@ func (v vultrAPI) create(ctx context.Context, w wish) (machine, error) {
 	if at < 0 {
 		return machine{}, core.Conflict("system_gone", core.Tf("Vultr no longer offers %s. Choose another system.", "Vultr artık %s sunmuyor. Başka bir sistem seçin.", systemName(w.System)))
 	}
-	first, err := vultrFirst(vultrPorts, w.Script)
-	if err != nil {
-		return machine{}, err
-	}
 	var k struct {
 		Key struct{ ID string } `json:"ssh_key"`
 	}
@@ -268,7 +241,7 @@ func (v vultrAPI) create(ctx context.Context, w wish) (machine, error) {
 	var a struct{ Instance vultrServer }
 	err = v.do(ctx, "POST", "/instances", nil, map[string]any{
 		"region": w.Place, "plan": w.Size, "os_id": systems[at].ID, "label": w.Name, "hostname": w.Name, "tags": []string{w.Mark},
-		"sshkey_id": []string{k.Key.ID}, "user_data": first, "backups": "disabled", "activation_email": false,
+		"sshkey_id": []string{k.Key.ID}, "user_data": vultrFirst(w.Script), "backups": "disabled", "activation_email": false,
 	}, &a)
 	if err != nil {
 		// After a clear no there is no server that needs the key. Otherwise it goes with the server.
@@ -276,6 +249,9 @@ func (v vultrAPI) create(ctx context.Context, w wish) (machine, error) {
 			_ = v.dropKeys(context.WithoutCancel(ctx), w.Mark) // costs nothing if it stays
 		}
 		return machine{}, err
+	}
+	if a.Instance.ID == "" { // it exists all the same: find sees it
+		return machine{}, errAway(v.name)
 	}
 	return a.Instance.machine(w.Mark), nil
 }
@@ -321,33 +297,50 @@ func (v vultrAPI) look(ctx context.Context, id string) (machine, error) {
 }
 
 // remove needs to delete only the server: its disk and its address are part of it, and automatic backups, which create
-// leaves off, cost a share of its price. The SSH key costs nothing, but nobody needs it any more.
+// leaves off, cost a share of its price. People report that Vultr refuses this with status 500 while it still installs
+// the server, so it is asked again. The SSH key costs nothing, but nobody needs it any more.
 func (v vultrAPI) remove(ctx context.Context, id string) error {
 	server, mark, _ := strings.Cut(id, "/")
-	no := v.do(ctx, "DELETE", "/instances/"+url.PathEscape(server), nil, nil, nil)
+	going, no := false, error(nil)
 	err := until(ctx, func() (bool, error) {
+		if !going {
+			err := v.do(ctx, "DELETE", "/instances/"+url.PathEscape(server), nil, nil, nil)
+			if going = err == nil; going || ctx.Err() == nil { // the last word of Vultr counts, not the end of our time
+				no = err
+			}
+		}
 		_, err := v.look(ctx, id)
 		if errors.Is(err, errGone) {
 			return true, nil
 		}
-		return false, errors.Join(no, err)
+		if s := refused(no).Status; err == nil && s >= 400 && s < 500 && s != http.StatusTooManyRequests {
+			err = no
+		}
+		return false, err
 	})
 	if err != nil {
+		return cmp.Or(no, err)
+	}
+	// A key that may not touch SSH keys must not make a deleted server look as if it still cost money.
+	if err := v.dropKeys(ctx, mark); refused(err).Status != http.StatusForbidden {
 		return err
 	}
-	return v.dropKeys(ctx, mark)
+	return nil
 }
 
 // dropKeys deletes the SSH keys of an order. There are several when create had to be repeated.
 func (v vultrAPI) dropKeys(ctx context.Context, mark string) error {
 	all, err := vultrList[struct{ ID, Name string }](ctx, v, "ssh-keys")
+	if err != nil {
+		return err
+	}
 	for _, k := range all {
 		if k.Name != mark || mark == "" {
 			continue
 		}
-		if e := v.do(ctx, "DELETE", "/ssh-keys/"+url.PathEscape(k.ID), nil, nil, nil); e != nil && refused(e).Status != http.StatusNotFound {
-			err = errors.Join(err, e)
+		if err := v.do(ctx, "DELETE", "/ssh-keys/"+url.PathEscape(k.ID), nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
+			return err
 		}
 	}
-	return err
+	return nil
 }
