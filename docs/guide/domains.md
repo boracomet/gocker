@@ -27,7 +27,7 @@ A path of a name can lead to another app, such as `shop.example.com/api`. Open t
 
 - **Leave the path out for the app** decides what the app sees: with it, `/api/users` arrives as `/users`. Leave it off when the app knows its path itself.
 - The certificate and the DNS record of the name count for the path too.
-- **Who can open it** does not: a password on the app that has the name does not protect the path. Set one on the app the path leads to as well.
+- **Who can open it** does not: a password on the app that has the name does not protect the path. Set one on the app the path leads to as well. If that app opens with a company account, allow its own return address at the provider; the panel shows it under **Who can open it**.
 - When visitors reach a server directly, both apps have to run on that server.
 
 Programs that speak gRPC work under a domain with https. On a server that visitors reach directly, this has not been tried.
@@ -37,7 +37,7 @@ Programs that speak gRPC work under a domain with https. On a server that visito
 Game servers, databases and Git over SSH do not work through a domain alone. Under **Addresses → Ports for other programs** you open a port of the panel's machine that leads to the app. You need the right **Manage access and ports**, and Gocker asks for your password.
 
 - **Who can use it.** Everybody who can reach the machine, unless you name addresses. Gocker asks nobody for a password there, only the app itself can. For a database, name the addresses, or better use [`gocker connect`](command-line.md), which needs no open port.
-- **Firewall.** Whoever is blocked under **Firewall** or comes from a country you closed for the app stays out here too. If Gocker closes the ports of your machine, it lets this one through. A rule of your own for the port counts first.
+- **Firewall.** Whoever is blocked under **Firewall** or for this app, or comes from a country you closed for it, stays out here too. Somebody who is connected at that moment is cut off within a minute. The password of the app and its list of allowed addresses do not count here. If Gocker closes the ports of your machine, it lets this one through. A rule of your own for the port counts first.
 - **Outside the machine.** A home router or the firewall of your cloud company has to let the port through as well. Gocker cannot see that.
 - **New versions.** New connections go to the new version. Connections to the old one end with it.
 - **What the app sees.** Every connection comes from Gocker, not from the address of the visitor.
