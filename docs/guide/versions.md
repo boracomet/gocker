@@ -26,7 +26,7 @@ New code goes live by itself. To decide yourself, open **Settings** of the app a
 
 ## Several apps in one repository
 
-Give each app its folder under **Settings → Folder**, for example `apps/web`. New code is then published by itself only for the apps it changes. The others say **Not needed** in their list of versions, and nothing is built or restarted for them.
+Give each app its folder under **Settings → Folder**, for example `apps/web`. New code is then published by itself only for the apps it changes. The others say **Not needed** in their list of versions, and nothing is built or restarted for them. Only the newest of these entries stays, so that the list keeps the versions you can go back to.
 
 An app of a JavaScript workspace, or one with a compose file, can use the whole repository. So Gocker publishes it for every change until you name the folders it needs, for example `packages/shared`, under **Settings → Folders this app is built from**. Files at the top, such as the lock file, always count.
 
@@ -36,7 +36,7 @@ A commit with `[skip ci]` in its first line is not published by itself either. *
 
 An app from an image or a ready-made app keeps exactly the content it was published with. Once a night Gocker asks the registry whether something newer stands behind the same name, for example a repaired `postgres:18`. It downloads nothing for that. When there is something, you see it on the app and get one message. Press **Publish the newer image** when it suits you.
 
-To leave that to Gocker, turn on **Publish newer images by itself** in the settings of the app. It is off at first. An app that stores data is backed up before, and without a backup nothing is changed. Then it is a version like every other: approval and quiet times count, and when it does not work, the old one stays. Gocker does not try the same image twice, and it does not undo it when you go back.
+To leave that to Gocker, turn on **Publish newer images by itself** in the settings of the app. It is off at first. An app that stores data is backed up before, and without a backup nothing is changed. Then it is a version like every other: approval and quiet times count, and when it does not work, the old one stays. Gocker does not try the same image twice, also when it could not be downloaded; you get a message then and can press the button later. When you go back to the version before, Gocker leaves it at that until the next image.
 
 A name like `latest` can also bring a new main version. A database cannot open its old data with that, so Gocker renews one by itself only when its image names the main version, like `postgres:18`. When a ready-made app comes with a later version in a new Gocker, the app offers it; you decide.
 

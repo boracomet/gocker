@@ -134,8 +134,9 @@ export default async function app({ params, signal, refresh }) {
       Object.assign(a, (await patch('/apps/' + id, { image: offer })).item);
       await publish();
     };
-    return note('info', offer ? t('This ready-made app has a newer version: {0}.', 'Bu hazır uygulamanın daha yeni bir sürümü var: {0}.', offer) : t('The registry has a newer image for {0}.', 'Depoda {0} için daha yeni bir imaj var.', a.image),
-      offer ? manage && h('div', { class: 'row', style: 'margin-top:.6rem' }, btn(t('Change to it', 'Bu sürüme geç'), change, { kind: 's' })) : use && h('div', { class: 'row', style: 'margin-top:.6rem' }, btn(t('Publish the newer image', 'Yeni imajı yayınla'), publish, { kind: 's' })));
+    const tell = (text, may, label, act) => note('info', text, may && h('div', { class: 'row', style: 'margin-top:.6rem' }, btn(label, act, { kind: 's' })));
+    return [newer && tell(t('The registry has a newer image for {0}.', 'Depoda {0} için daha yeni bir imaj var.', a.image), use, t('Publish the newer image', 'Yeni imajı yayınla'), publish),
+      offer && tell(t('This ready-made app has a newer version: {0}.', 'Bu hazır uygulamanın daha yeni bir sürümü var: {0}.', offer), manage, t('Change to it', 'Bu sürüme geç'), change)];
   }
 
   async function serviceCard() {
@@ -208,7 +209,7 @@ export default async function app({ params, signal, refresh }) {
       d.status === 'trial' && note('ok', h('strong', null, t('It runs beside the live version.', 'Yayındaki sürümün yanında çalışıyor.')), ' ', h('a', { href: base }, t('Look at it and decide who gets it', 'Bakın ve kimlerin göreceğine karar verin'))),
       d.status === 'waiting' && a.waiting?.deployment.id === d.id && waitingNote(a, refresh),
       d.status === 'canceled' && publishError(d) && note('info', publishError(d)),
-      d.status === 'skipped' && note('info', t('This new code changes nothing for the app, so no new version was made. What is live stays. The log below says why.', 'Bu yeni kod uygulama için hiçbir şeyi değiştirmiyor, bu yüzden yeni bir sürüm hazırlanmadı. Yayındaki sürüm kalıyor. Nedeni aşağıdaki günlükte yazıyor.')),
+      d.status === 'skipped' && note('info', t('No new version was needed. What is live stays. The log below says why.', 'Yeni bir sürüm gerekmedi. Yayındaki sürüm kalıyor. Nedeni aşağıdaki günlükte yazıyor.')),
       d.status === 'failed' && note('bad', h('strong', null, publishError(d) || t('This version could not go live.', 'Bu sürüm yayına alınamadı.')), a.state === 'running' && d.id === a.latest?.id && a.current?.number < d.number && h('p', null, t('The version before it keeps running.', 'Bir önceki sürüm çalışmaya devam ediyor.'))));
     draw();
     // Reconnects start over with the lines so far, so the view is emptied each time the stream opens.

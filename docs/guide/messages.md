@@ -3,7 +3,7 @@ title: Messages when something breaks
 short: Messages
 description: Hear by mail, chat, phone or on-call service when an app stops, a backup fails or a site is down, and read the last messages in the panel.
 ---
-Gocker tells you when an app stops, a backup fails, a site is down, a certificate cannot be renewed and more. First choose where it shall tell you.
+Gocker tells you when an app stops, a backup fails, a site is down, a certificate cannot be renewed, a newer image is there for an app and more. First choose where it shall tell you.
 
 ## Where messages go
 

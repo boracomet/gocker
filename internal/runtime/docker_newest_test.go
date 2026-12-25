@@ -112,6 +112,11 @@ func TestPasswordsGoToNoOpenAddress(t *testing.T) {
 	if got, err := a.ask(bg); err == nil || len(f.asked) != 1 {
 		t.Errorf("%q %q", got, f.asked)
 	}
+	// A registry on this machine may name an address without encryption, but only on this machine too.
+	f.asked, f.realm, a.plain = nil, "http://registry.example/token", true
+	if got, err := a.ask(bg); err == nil || !strings.Contains(err.Error(), "no safe address") {
+		t.Errorf("%q %v", got, err)
+	}
 }
 
 func TestOnlyHere(t *testing.T) {

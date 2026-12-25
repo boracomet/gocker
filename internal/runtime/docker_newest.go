@@ -145,7 +145,7 @@ func (a *asker) identify(ctx context.Context, wants string) error {
 		part[m[1]] = m[2]
 	}
 	at, err := url.Parse(part["realm"])
-	if err != nil || at.Host == "" || at.Scheme != "https" && !(a.plain && at.Scheme == "http") { // the password goes there
+	if err != nil || at.Host == "" || at.Scheme != "https" && !(a.plain && at.Scheme == "http" && OnlyHere(at.Host+"/")) { // the password goes there
 		return errors.New("the registry names no safe address for its sign-in")
 	}
 	q := at.Query()

@@ -26,6 +26,7 @@ func (s *Service) prune(drv core.Driver, appID, server string) {
 	for _, id := range old {
 		s.removeLog(id)
 	}
+	s.dropSkipped(ctx, appID)
 	drop, err := s.unneeded(ctx, appID, server)
 	if err != nil {
 		slog.Warn("old versions not looked up", "app", appID, "err", err)
@@ -38,6 +39,21 @@ func (s *Service) prune(drv core.Driver, appID, server string) {
 		s.dropArtifact(ctx, drv, appID, server, a)
 	}
 	s.pruneAway(appID, server)
+}
+
+// dropSkipped forgets the versions that were not needed, except the newest one: it tells which code was looked at last.
+// In a busy repository they would soon hide the versions of a quiet app that people can go back to.
+func (s *Service) dropSkipped(ctx context.Context, appID string) {
+	old, err := s.ids(ctx, `SELECT id FROM deployments WHERE app_id=? AND status=? ORDER BY number DESC LIMIT 100 OFFSET 1`, appID, core.DeploySkipped)
+	for _, id := range old {
+		s.removeLog(id)
+		if err == nil {
+			_, err = s.st.DB.ExecContext(ctx, `DELETE FROM deployments WHERE id=?`, id)
+		}
+	}
+	if err != nil {
+		slog.Warn("versions that were not needed not removed", "app", appID, "err", err)
+	}
 }
 
 // unneeded lists the artifacts of an app on one machine that are neither live, nor on trial, nor waiting, nor among the newest ones that worked.

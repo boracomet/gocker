@@ -304,3 +304,90 @@ func TestImageNewsOfAnotherImageDoNotCount(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// Weeks without new versions must not mean weeks of questions every ten minutes.
+func TestLongQuietTimeAsksOnceANight(t *testing.T) {
+	f := newShelf(t)
+	app := f.addApp(func(a *core.App) { a.AutoDeploy = true }, nil, nil)
+	f.live(app.ID)
+	f.must(f.st.SetRelease(context.Background(), app.ID, core.Release{First: "2026-03-01", Last: "2026-03-20"}))
+	f.push("second")
+	for range 4 {
+		f.round(imageRound)
+	}
+	if len(f.asked) != 1 {
+		t.Fatalf("the registry was asked %d times within the hour", len(f.asked))
+	}
+	f.round(20 * day)
+	if d := f.newest(app); d.Trigger != core.TriggerImage || d.Status != core.DeployLive {
+		t.Errorf("%s %s", d.Trigger, d.Status)
+	}
+}
+
+// An engine that may download nothing more today goes on with the copy it has. That is no newer version.
+func TestNothingRestartsForTheSameContent(t *testing.T) {
+	f := newShelf(t)
+	app := f.addApp(func(a *core.App) { a.AutoDeploy = true }, nil, nil)
+	live := f.live(app.ID)
+	f.digest = "second" // the download still brings the first
+	f.round(0)
+	d := f.newest(app)
+	if d.Status != core.DeployFailed || f.app(app).CurrentID != live.ID || !f.news(app).Newer || !strings.Contains(strings.Join(f.notes.kinds(), " "), core.EventDeployFailed) {
+		t.Fatalf("%s, live: %v, %+v, told %v", d.Status, f.app(app).CurrentID == live.ID, f.news(app), f.notes.kinds())
+	}
+
+	f.digest = "third" // another name for the same content
+	f.drv.with(func() { f.drv.renamed = "third" })
+	f.round(day)
+	if d := f.newest(app); d.Status != core.DeploySkipped || f.app(app).CurrentID != live.ID {
+		t.Fatalf("%s", d.Status)
+	}
+	f.round(day)
+	if f.news(app).Newer {
+		t.Error("the same content counts as newer")
+	}
+}
+
+// While one app is copied, people go on working with the others.
+func TestARoundSeesWhatChangedMeanwhile(t *testing.T) {
+	f := newShelf(t)
+	first := f.addApp(func(a *core.App) { a.AutoDeploy, a.CreatedAt = true, 1 }, nil, []core.Volume{{Name: "data", Path: "/data"}})
+	second := f.addApp(func(a *core.App) { a.AutoDeploy, a.CreatedAt = true, 2 }, nil, nil)
+	f.live(first.ID)
+	live := f.live(second.ID)
+	f.o.Backup = func(ctx context.Context, _ string) error {
+		a := f.app(second)
+		a.AutoDeploy = false
+		return f.st.UpdateApp(ctx, a)
+	}
+	f.push("second")
+	f.round(0)
+	if d := f.newest(first); d.Trigger != core.TriggerImage {
+		t.Fatalf("the first one: %s", d.Trigger)
+	}
+	if d := f.newest(second); d.ID != live.ID || f.told() != 1 {
+		t.Errorf("switched off, and still version %d came by itself; %d messages", d.Number, f.told())
+	}
+}
+
+// Every copy pushes an older one out, so a version that cannot begin must not cost one every hour.
+func TestOneCopyANight(t *testing.T) {
+	f := newShelf(t)
+	app := f.addApp(func(a *core.App) { a.AutoDeploy = true }, nil, []core.Volume{{Name: "data", Path: "/data"}})
+	f.live(app.ID)
+	defer f.Hold(app.ID)()
+	f.push("second")
+	for range 5 {
+		f.round(time.Hour)
+	}
+	if len(f.saved) != 1 {
+		t.Errorf("%d copies in five hours", len(f.saved))
+	}
+}
+
+func TestPinnedImageHasNoNews(t *testing.T) {
+	f := newShelf(t)
+	if v := f.newsView(core.App{Source: core.SourceImage, Driver: core.DriverDocker, Image: "nginx@sha256:" + strings.Repeat("0", 64)}, store.ImageNews{}); v != nil {
+		t.Errorf("it can never be newer: %+v", v)
+	}
+}

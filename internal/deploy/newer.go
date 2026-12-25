@@ -73,6 +73,10 @@ func (s *Service) lookAtImages() {
 
 // lookAtImage asks about one app and tells whether people should hear of the answer.
 func (s *Service) lookAtImage(ctx context.Context, app core.App, answers map[string]string) (tell bool, err error) {
+	// The backup of the app before it may have taken hours, and people went on working.
+	if app, err = s.st.App(ctx, app.ID); err != nil || app.Desired != core.StateRunning {
+		return false, err
+	}
 	all, err := s.st.ImageNews(ctx, app.ID)
 	if err != nil {
 		return false, err
@@ -152,7 +156,7 @@ func (s *Service) updateItself(ctx context.Context, app core.App, n *store.Image
 		return err
 	}
 	if until := releases[app.ID].FrozenUntil(s.now()); !until.IsZero() {
-		n.NextAt = until.UnixMilli() // only then, so that the backup is fresh
+		n.NextAt = min(n.NextAt, until.UnixMilli()) // only then, so that the backup is fresh
 		return nil
 	}
 	cur, err := s.st.Deployment(ctx, app.CurrentID)
@@ -174,12 +178,35 @@ func (s *Service) updateItself(ctx context.Context, app core.App, n *store.Image
 		}
 	}
 	if _, err := s.Deploy(ctx, core.DeployRequest{AppID: app.ID, Trigger: core.TriggerImage}); err != nil {
-		n.NextAt = s.now().Add(imageSoon).UnixMilli()
-		return err
+		return err // the next night: every try makes a backup, and that pushes an older one out
 	}
 	n.Done = digest
 	return nil
 }
+
+// renewed ends a version that would only start the content again that is live. An engine goes on with the copy it has
+// when a download fails, for example because the registry allows no more of them today.
+func (r *rollout) renewed(ctx context.Context) error {
+	cur, err := r.s.st.Deployment(ctx, r.app.CurrentID)
+	if err != nil || cur.Artifact != r.d.Artifact {
+		return err
+	}
+	r.d.Artifact = ""
+	if d, ok := r.drv.(digester); ok && r.s.o.Newest != nil {
+		digest, err := r.s.o.Newest(ctx, r.app.Image)
+		have, err2 := d.Digests(ctx, cur.Artifact)
+		if err == nil && err2 == nil && slices.Contains(have, digest) {
+			r.say(core.T("The newer image has the same content as the one that is live, so nothing has to be changed.",
+				"Yeni imajın içeriği yayındakiyle aynı, bu yüzden hiçbir şeyin değişmesi gerekmiyor."))
+			return errNotNeeded
+		}
+	}
+	return errNotHandedOut
+}
+
+var errNotHandedOut = core.Unavailable("newer_image_missing", core.T(
+	"The registry has a newer image, but it could not be downloaded now, so nothing was changed. Press “Publish the newer image” later to try again.",
+	"Depoda daha yeni bir imaj var ama şu anda indirilemedi, bu yüzden hiçbir şey değiştirilmedi. Yeniden denemek için daha sonra “Yeni imajı yayınla” düğmesine basın."))
 
 func (s *Service) notifyNewer(apps []core.App) {
 	switch len(apps) {
@@ -203,8 +230,8 @@ func (s *Service) notifyNewer(apps []core.App) {
 }
 
 // databases are programs that cannot open the files of another main version, by the last part of their image's name.
-var databases = []string{"postgres", "postgresql", "postgis", "pgvector", "timescaledb", "mysql", "mysql-server", "percona", "mariadb", "mongo", "mongodb",
-	"redis", "valkey", "keydb", "clickhouse", "clickhouse-server", "elasticsearch", "opensearch", "influxdb", "cassandra", "couchdb", "neo4j", "cockroach", "rabbitmq", "meilisearch"}
+var databases = []string{"postgres", "postgresql", "postgis", "pgvector", "timescaledb", "timescaledb-ha", "mysql", "mysql-server", "percona", "mariadb", "mongo", "mongodb",
+	"redis", "valkey", "keydb", "clickhouse", "clickhouse-server", "elasticsearch", "opensearch", "influxdb", "cassandra", "couchdb", "neo4j", "cockroach", "rabbitmq", "meilisearch", "typesense", "surrealdb", "arangodb", "scylla", "questdb"}
 
 func (s *Service) isDatabase(app core.App) bool {
 	if s.o.Template != nil && app.TemplateID != "" {
@@ -252,7 +279,7 @@ type newsView struct {
 }
 
 func (s *Service) newsView(app core.App, n store.ImageNews) *newsView {
-	if app.Driver != core.DriverDocker || app.HasCode() {
+	if app.Driver != core.DriverDocker || app.HasCode() || strings.Contains(app.Image, "@") { // a checksum always means the same content
 		return nil
 	}
 	v := newsView{}

@@ -127,7 +127,7 @@ func (s *session) outcome(ctx context.Context, app appView, d core.Deployment) e
 		}
 		return nil
 	case core.DeploySkipped:
-		s.say(core.Tf("Version %d of %s was not needed: nothing that this app uses has changed.", "%[2]s uygulamasının %[1]d numaralı sürümü gerekmedi: bu uygulamanın kullandığı hiçbir şey değişmedi.", d.Number, name))
+		s.say(core.Tf("Version %d of %s was not needed. What is live stays.", "%[2]s uygulamasının %[1]d numaralı sürümü gerekmedi. Yayındaki sürüm kalıyor.", d.Number, name))
 		return nil
 	case core.DeployCanceled:
 		s.warn(core.Tf("Version %d of %s was canceled.", "%[2]s uygulamasının %[1]d numaralı sürümü iptal edildi.", d.Number, name))

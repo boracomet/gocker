@@ -39,6 +39,8 @@ type fakeDriver struct {
 	build     func(ctx context.Context, r core.BuildRequest, log io.Writer) (string, error)
 	artifacts map[string]bool
 	content   string // the digest that a download brings, "" for the usual one
+	renamed   string // one more digest that the next download brings for the same content
+	digests   []string
 	logs      string
 	read      string                                         // the instance whose output was asked for last
 	asked     core.LogOptions                                // for the last log
@@ -108,15 +110,20 @@ func (f *fakeDriver) Pull(_ context.Context, image string, _ io.Writer) (string,
 	defer f.mu.Unlock()
 	f.note("pull")
 	image += "@" + cmp.Or(f.content, "pinned")
+	if f.renamed != "" {
+		f.digests = append(f.digests, f.renamed)
+	}
 	f.artifacts[image] = true
 	return image, nil
 }
 func (f *fakeDriver) Digests(_ context.Context, artifact string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	_, digest, ok := strings.Cut(artifact, "@")
 	if !ok {
 		return nil, nil
 	}
-	return []string{digest, "another"}, nil // Podman knows two for one image
+	return append([]string{digest, "another"}, f.digests...), nil // Podman knows two for one image
 }
 func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instance, error) {
 	f.mu.Lock()

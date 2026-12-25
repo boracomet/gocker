@@ -314,6 +314,9 @@ func (r *rollout) artifact(ctx context.Context) error {
 		err = plain(err, "pull_failed", core.Tf(
 			"We could not download %s. Check its name and version, and that this machine can reach the internet.",
 			"%s indirilemedi. Adını ve sürümünü, bir de bu makinenin internete çıkabildiğini kontrol edin.", r.app.Image))
+		if err == nil && r.d.Trigger == core.TriggerImage {
+			err = r.renewed(ctx)
+		}
 	}
 	if err != nil && errors.Is(context.Cause(ctx), errTooLong) {
 		return &core.Error{Status: 500, Code: "too_long", Err: err, Message: core.Tf(

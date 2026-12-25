@@ -155,3 +155,24 @@ func TestCommitThatAsksForNoVersion(t *testing.T) {
 		t.Errorf("a person asked: %s", d.Status)
 	}
 }
+
+// In a busy repository a quiet app would soon have a list of nothing but these, and nowhere to go back to.
+func TestVersionsThatWereNotNeededDoNotPileUp(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	b.git.put("apps/web/index.html", "one", core.Commit{})
+	app := b.addGitApp("shop")
+	app.RootDir = "apps/web"
+	b.must(b.st.UpdateApp(ctx, app))
+	live := b.live(app.ID)
+	var last core.Deployment
+	for _, sha := range []string{"c2", "c3", "c4"} {
+		b.git.put("README.md", sha, core.Commit{})
+		last = b.arrives(app, sha)
+	}
+	b.until("the others to go", func() bool {
+		all, err := b.newest(ctx, app.ID, 10)
+		b.must(err)
+		return len(all) == 2 && all[0].ID == last.ID && all[1].ID == live.ID
+	})
+}
