@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,6 +226,34 @@ func (s *Service) Free(name string) error {
 
 // Has implements rent.Machines.
 func (s *Service) Has(id string) bool { return s.get(id) != nil }
+
+// Known implements rent.Machines. The address only counts when the server is known here by another kind of key.
+func (s *Service) Known(hostKey, address string) (id string, yes bool) {
+	if slices.ContainsFunc(s.ownHostKeys(), func(k string) bool { return sameKey(k, hostKey) }) {
+		return "", true
+	}
+	kind, _, _ := strings.Cut(hostKey, " ")
+	s.mu.Lock()
+	all := slices.Collect(maps.Values(s.all))
+	s.mu.Unlock()
+	for _, v := range all {
+		v.mu.Lock()
+		r := v.row
+		v.mu.Unlock()
+		if sameKey(r.HostKey, hostKey) {
+			return r.ID, true
+		}
+		if r.Host == address && !strings.HasPrefix(r.HostKey, kind+" ") {
+			id = r.ID
+		}
+	}
+	return id, id != ""
+}
+
+func sameKey(a, b string) bool {
+	x, y := strings.Fields(a), strings.Fields(b)
+	return len(x) > 1 && len(y) > 1 && x[0] == y[0] && x[1] == y[1]
+}
 
 // Join implements rent.Machines.
 func (s *Service) Join(ctx context.Context, j rent.Joining) error {

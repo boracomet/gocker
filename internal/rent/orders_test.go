@@ -758,3 +758,48 @@ func TestHostNames(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+// Somebody took the server out of the list and added it again by hand. It has another ID there now, and apps.
+func TestDeleteAServerThatCameBackByHand(t *testing.T) {
+	d := newDesk(t)
+	d.buy(d.connect("token-of-anna-1"), "shop")
+	o := d.rest()
+	d.rack.mu.Lock()
+	j := d.rack.list[o.Server]
+	delete(d.rack.list, o.Server)
+	j.ID, j.Name = "srv_hand", "by hand"
+	d.rack.list[j.ID], d.rack.apps[j.ID] = j, true
+	d.rack.mu.Unlock()
+	if o := d.rest(); !o.Listed || o.Server != "srv_hand" {
+		t.Errorf("%+v", o)
+	}
+	d.want("DELETE", "/rent/orders/"+o.ID, form{"name": "shop"}, nil, 409, "server_in_use")
+	if o := d.rest(); o.State != stateReady || d.acme.exist() != 1 {
+		t.Fatalf("%d servers: %+v", d.acme.exist(), o)
+	}
+	d.rack.mu.Lock()
+	delete(d.rack.apps, "srv_hand")
+	d.rack.mu.Unlock()
+	d.want("DELETE", "/rent/orders/"+o.ID, form{"name": "shop"}, nil, 200, "")
+	if o := d.rest(); o.ID != "" || d.acme.exist() != 0 || len(d.rack.list) != 0 {
+		t.Errorf("%d servers, %v: %+v", d.acme.exist(), d.rack.list, o)
+	}
+}
+
+// The panel moved to a server it had opened, or the standby there took over.
+func TestDeleteTheServerOfThePanel(t *testing.T) {
+	d := newDesk(t)
+	d.buy(d.connect("token-of-anna-1"), "shop")
+	o := d.rest()
+	d.rack.mu.Lock()
+	d.rack.here = d.rack.list[o.Server].HostKey
+	clear(d.rack.list)
+	d.rack.mu.Unlock()
+	if o := d.rest(); !o.Listed || o.Server != "" {
+		t.Errorf("shown as if nobody used it: %+v", o)
+	}
+	d.want("DELETE", "/rent/orders/"+o.ID, form{"name": "shop"}, nil, 409, "panel_there")
+	if o := d.rest(); o.State != stateReady || d.acme.exist() != 1 {
+		t.Errorf("%d servers: %+v", d.acme.exist(), o)
+	}
+}

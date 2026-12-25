@@ -155,8 +155,20 @@ func (s *Service) view(o order) orderView {
 	if s.kind(o.Company) == nil { // after a step back to an older version. It is not written down: a newer one goes on by itself
 		o.Problem = errUnknown(o.Company).Message
 	}
+	id, listed := s.listed(o)
 	return orderView{o.ID, o.Account, o.Company, o.Name, o.Offer.Place, o.Offer.Size, o.Offer.System, o.Offer.Price, o.Offer.Currency,
-		o.Direct, o.State, o.Problem, o.Address, o.Server, s.o.Machines.Has(o.Server), o.Created, o.Changed}
+		o.Direct, o.State, o.Problem, o.Address, id, listed, o.Created, o.Changed}
+}
+
+// listed finds the server of an order in our list, "" is the machine of the panel. Since the order the panel may have moved
+// there, or somebody may have taken the server out and added it again by hand.
+func (s *Service) listed(o order) (id string, yes bool) {
+	if o.HostKey != "" {
+		if id, yes := s.o.Machines.Known(o.HostKey, o.Address); yes {
+			return id, true
+		}
+	}
+	return o.Server, s.o.Machines.Has(o.Server)
 }
 
 // record writes into the audit list what happened with an order, and what there is at the company.
@@ -790,8 +802,12 @@ func (s *Service) remove(c *gin.Context) {
 			if s.kind(o.Company) == nil {
 				return errUnknown(o.Company)
 			}
-			if s.o.Machines.Has(o.Server) {
-				if err := s.o.Machines.Leave(ctx, o.Server); err != nil {
+			id, listed := s.listed(*o)
+			if listed && id == "" {
+				return errPanelThere
+			}
+			if listed {
+				if err := s.o.Machines.Leave(ctx, id); err != nil {
 					return err
 				}
 			}
@@ -807,6 +823,9 @@ func (s *Service) remove(c *gin.Context) {
 	}
 	httpx.OK(c, gin.H{"item": s.view(o)})
 }
+
+var errPanelThere = core.Conflict("panel_there", core.T("The panel itself runs on this server now. Deleting it would delete the panel and every app beside it, so nothing was deleted. Move the panel to another machine first.",
+	"Panelin kendisi artık bu sunucuda çalışıyor. Silmek paneli ve yanındaki bütün uygulamaları da silerdi, bu yüzden hiçbir şey silinmedi. Önce paneli başka bir makineye taşıyın."))
 
 // retry goes on with an order at the step where it stopped.
 func (s *Service) retry(c *gin.Context) {
