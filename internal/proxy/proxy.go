@@ -5,6 +5,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"log"
 	"log/slog"
@@ -54,6 +55,9 @@ type Options struct {
 	PrivateHost func() string
 	DNS         Prover // makes such records; may be nil
 
+	Kept      func(host string) *tls.Certificate // the certificate people brought along for a name, nil without; may be nil
+	Authority func() core.Authority              // who gives out all others; may be nil
+
 	ACME *acme.Client // directory address and HTTP client to use; nil = Let's Encrypt
 }
 
@@ -102,7 +106,7 @@ func New(o Options) *Proxy {
 		log: slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
 	}
 	p.conns = connections{crowd: newCrowd(2 * requestLimit()), home: p.home, open: map[net.Conn]netip.Addr{}}
-	p.certs = newCerts(o, certNeeds{name: p.certFor, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, byDNS: p.byDNS, known: p.known})
+	p.certs = newCerts(o, certNeeds{name: p.certFor, hosts: p.certHosts, open: p.https.up.Load, kinds: p.checkKinds, byDNS: p.byDNS, kept: o.Kept, known: p.known})
 	return p
 }
 
@@ -117,6 +121,25 @@ func (p *Proxy) Apply(routes []core.Route) {
 // wait is cut short, as far as the limits of the authority allow. Apply does not do that, because it is also
 // called whenever an app crashes.
 func (p *Proxy) Retry(host string) { p.certs.retry(cleanHost(host)) }
+
+// CertsChanged is called when people added or removed a certificate of their own.
+func (p *Proxy) CertsChanged() { p.certs.wakeUp() }
+
+// TryAuthority signs up at an authority, so that a mistake is found before all names depend on it.
+func (p *Proxy) TryAuthority(ctx context.Context, a core.Authority) error {
+	if _, err := p.certs.issuer.register(ctx, a); err != nil {
+		e, _ := explainCert(err)
+		if e.Code == errNoCert.Code { // no name is meant yet
+			e = errNotJoined.With(err)
+		}
+		slog.Warn("no account at the certificate authority", "url", a.URL, "err", err)
+		return theirs(e)
+	}
+	return nil
+}
+
+// AuthorityChanged is called when another one is chosen. Certificates that work stay until they have to be renewed.
+func (p *Proxy) AuthorityChanged() { p.certs.startOver() }
 
 // Secure tells whether visitors reach a host over https right now.
 func (p *Proxy) Secure(host string) bool {
@@ -157,6 +180,7 @@ type Certificate struct {
 	Host      string    `json:"host"`
 	ExpiresAt int64     `json:"expiresAt"` // unix milliseconds, 0 while there is none
 	Error     core.Text `json:"error"`     // why there is none, or why it is about to end
+	Own       bool      `json:"own"`       // people brought it along
 	NextTry   int64     `json:"nextTry"`   // when Gocker asks for it again by itself, 0 while nothing is wrong or a try is due
 }
 

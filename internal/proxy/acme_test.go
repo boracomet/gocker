@@ -3,7 +3,9 @@ package proxy
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -43,6 +45,8 @@ type authority struct {
 	deny     string // problem type of every check; it does not visit then
 	only     string // the kind of check that is meant, "" = all
 	checks   []string
+	accounts int           // made here
+	eab      string        // the only account it ties ours to, and only once; its secret is "secret"
 	noMail   bool          // refuses accounts with a contact
 	shift    time.Duration // how far its clock is ahead of ours
 }
@@ -107,6 +111,24 @@ func (a *authority) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/dir":
 		answer(200, map[string]string{"newNonce": url + "/nonce", "newAccount": url + "/account", "newOrder": url + "/order"})
 	case "/account":
+		if payload["onlyReturnExisting"] == true && a.accounts == 0 {
+			answer(400, map[string]string{"type": "urn:ietf:params:acme:error:accountDoesNotExist"})
+			return
+		}
+		if a.eab != "" && payload["onlyReturnExisting"] != true {
+			bound, _ := payload["externalAccountBinding"].(map[string]any)
+			if bound == nil {
+				answer(403, map[string]string{"type": "urn:ietf:params:acme:error:externalAccountRequired"})
+				return
+			}
+			head, _ := base64.RawURLEncoding.DecodeString(bound["protected"].(string))
+			mac := hmac.New(sha256.New, []byte("secret"))
+			_, _ = io.WriteString(mac, bound["protected"].(string)+"."+bound["payload"].(string))
+			if !strings.Contains(string(head), `"`+a.eab+`"`) || base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) != bound["signature"] || a.accounts > 0 {
+				answer(403, map[string]string{"type": "urn:ietf:params:acme:error:unauthorized", "detail": "no such key"})
+				return
+			}
+		}
 		if c, ok := payload["contact"].([]any); ok {
 			a.contacts = append(a.contacts, fmt.Sprint(c...))
 			if a.noMail {
@@ -115,6 +137,11 @@ func (a *authority) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("Location", url+"/account/1")
+		if payload["onlyReturnExisting"] == true {
+			answer(200, map[string]string{"status": "valid"})
+			return
+		}
+		a.accounts++
 		answer(201, map[string]string{"status": "valid"})
 	case "/order":
 		if a.refuse != "" {

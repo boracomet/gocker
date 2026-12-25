@@ -221,7 +221,7 @@ func TestPanelStarts(t *testing.T) {
 		t.Fatalf("GET /me: %+v", me)
 	}
 	// Every page a new owner can open must have its data.
-	for _, p := range []string{"/apps", "/deployments", "/repos", "/git/accounts", "/drivers", "/catalog", "/proxy", "/system", "/metrics?range=1h", "/metrics/apps", "/alerts", "/security",
+	for _, p := range []string{"/apps", "/deployments", "/repos", "/git/accounts", "/drivers", "/catalog", "/proxy", "/certificates", "/system", "/metrics?range=1h", "/metrics/apps", "/alerts", "/security",
 		"/users", "/invites", "/roles", "/roles/options", "/audit", "/settings/security", "/me/sessions", "/me/tokens", "/mail/settings", "/mail/presets", "/mail/outbox", "/channels",
 		"/access", "/tunnel", "/tunnel/guide?method=ssh&os=macos", "/backups", "/scans", "/scan/settings"} {
 		b.call("GET", p, nil, nil, 200)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"html"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -47,7 +48,8 @@ func (s *Service) design(v *server) bool {
 	if !routed {
 		return false
 	}
-	bare := frontConfig(routes, email, nil)
+	own := s.brought(routes)
+	bare := frontConfig(routes, email, nil, own)
 	config, watch := bare, false
 	var open []string
 	if s.Shelter != nil && len(bare) > 0 {
@@ -59,7 +61,7 @@ func (s *Service) design(v *server) bool {
 		}
 		shut := s.Shelter.Shelter(apps)
 		shut.Lands, open = fitting(shut.Lands)
-		config, watch = frontConfig(routes, email, &shut), shut.Watch
+		config, watch = frontConfig(routes, email, &shut, own), shut.Watch
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -117,7 +119,7 @@ func (s *Service) publish(ctx context.Context, v *server) {
 
 // frontConfig writes the table as a configuration for Caddy, empty when there is no name in it. shut is who does not get
 // through, nil without any protection.
-func frontConfig(routes []core.Route, email string, shut *core.Shut) []byte {
+func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...trust) []byte {
 	var plain, secure []object
 	watch := shut != nil && shut.Watch
 	for _, r := range routes {
@@ -153,8 +155,16 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut) []byte {
 		servers["secure"] = object{"listen": []string{":443"}, "routes": secure}
 	}
 	apps := object{"http": object{"servers": servers}}
-	if email != "" {
-		apps["tls"] = object{"automation": object{"policies": []object{{"issuers": []object{{"module": "acme", "email": email}}}}}}
+	var own trust
+	if len(with) > 0 {
+		own = with[0]
+	}
+	if part := own.config(email); len(part) > 0 {
+		apps["tls"] = part
+	}
+	if len(own.pairs) > 0 && len(secure) > 0 {
+		// Caddy gets none for the names of a certificate it was given. When those are all, only this switches https on.
+		servers["secure"].(object)["tls_connection_policies"] = []object{{}}
 	}
 	config := object{"apps": apps}
 	if watch {
@@ -165,6 +175,64 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut) []byte {
 	}
 	raw, _ := json.Marshal(config) // strings and maps always work
 	return raw
+}
+
+// trust is what a server needs to know about certificates that it does not get from Let's Encrypt.
+type trust struct {
+	pairs     []core.KeptCert // certificates people brought along
+	authority core.Authority
+}
+
+// brought collects that for the names of a server.
+func (s *Service) brought(routes []core.Route) trust {
+	var t trust
+	if s.o.Authority != nil {
+		// The web server there only believes what every computer believes, so an authority with a root of its own is not for it.
+		if a := s.o.Authority(); a.Root == "" {
+			t.authority = a
+		}
+	}
+	for _, r := range routes {
+		for _, h := range r.Hosts {
+			if !h.HTTPS || s.o.Pair == nil {
+				continue
+			}
+			if p := s.o.Pair(h.Host); p != nil && !slices.Contains(t.pairs, *p) {
+				t.pairs = append(t.pairs, *p)
+			}
+		}
+	}
+	return t
+}
+
+func (t trust) config(email string) object {
+	out := object{}
+	if len(t.pairs) > 0 {
+		var load []object
+		for _, p := range t.pairs {
+			load = append(load, object{"certificate": p.Chain, "key": p.Key})
+		}
+		out["certificates"] = object{"load_pem": load}
+	}
+	usual := object{"module": "acme"}
+	if email != "" {
+		usual["email"] = email
+	}
+	issuers := []object{usual}
+	if t.authority.URL != "" {
+		// Let's Encrypt stays behind it: the sites keep what they have from there, and an authority that takes an account
+		// key only once has given it to the panel already.
+		first := maps.Clone(usual)
+		first["ca"] = t.authority.URL
+		if t.authority.KeyID != "" {
+			first["external_account"] = object{"key_id": t.authority.KeyID, "mac_key": t.authority.Key}
+		}
+		issuers = []object{first, usual}
+	}
+	if len(issuers) > 1 || email != "" {
+		out["automation"] = object{"policies": []object{{"issuers": issuers}}}
+	}
+	return out
 }
 
 func handler(r core.Route) []object {

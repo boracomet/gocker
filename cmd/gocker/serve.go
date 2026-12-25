@@ -22,6 +22,7 @@ import (
 	"github.com/boracomet/gocker/internal/backup"
 	"github.com/boracomet/gocker/internal/build"
 	"github.com/boracomet/gocker/internal/catalog"
+	"github.com/boracomet/gocker/internal/certs"
 	"github.com/boracomet/gocker/internal/cloudflare"
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/config"
@@ -227,10 +228,15 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		core.DriverCompose: gruntime.NewCompose(gruntime.ComposeOptions{Docker: docker, Dir: cfg.Path("compose"), Store: st}),
 	})
 
+	keep, err := certs.New(certs.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm()})
+	if err != nil {
+		return nil, err
+	}
 	machines, err := servers.New(servers.Options{
 		Store: st, Audit: st, Notify: notes, Drivers: drivers, Local: docker, DataDir: cfg.DataDir, Confirm: auth.RequireConfirm(),
 		Logins: func(ctx context.Context) []gruntime.Login { return signIns.Logins(ctx) },
 		Email:  func() string { return setting(st, deploy.SettingProxyEmail) },
+		Pair:   keep.Pair, Authority: keep.Authority,
 	})
 	if err != nil {
 		return nil, err
@@ -279,11 +285,12 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		Panel:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }),
 		Hooks:  git.HookHandler(),
 		OnCert: func(host string, err error) { apps.OnCert(host, err) },
+		Kept:   keep.Kept, Authority: keep.Authority,
 	})
 	shares = share.New(share.Options{Dir: cfg.Path("share"), Handler: front.Tunneled, Names: front.TunneledNames(), Changed: func(appID string) { apps.ShareChanged(appID) }})
 	apps = deploy.New(deploy.Options{
 		Store: st, Drivers: drivers, Source: git, Code: git, Changes: git, Marks: git, Router: front, Proxy: proxyInfo{front}, Bus: bus, Notify: notes, Audit: st,
-		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
+		DataDir: cfg.DataDir, PublicIPs: tun.PublicIPs, RecordIPs: tun.RecordIPs, Share: shares, Names: keepers, Kept: keep.Kept, Template: catalog.Get, PanelNames: tun.PanelNames, Fronts: machines, Bridges: machines, Repos: git, Online: func(server string) bool { _, ok := machines.Machine(server); return ok },
 		Tasks: func(ctx context.Context, p *core.Principal, a core.App, t core.Task) error {
 			return jobs.Adopt(ctx, p, a, t)
 		},
@@ -291,6 +298,9 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
 	})
 	git.SetDeployer(apps)
+	keep.TryAuthority = front.TryAuthority
+	keep.Changed = func(ctx context.Context) { front.CertsChanged(); apps.Reroute(ctx) }
+	keep.Moved = func(ctx context.Context) { front.AuthorityChanged(); apps.Reroute(ctx) }
 	machines.Changed, machines.Where, visits.Aside = apps.Reroute, apps.Where, apps.Aside
 	machines.Shelter, shields.Spread, shields.Elsewhere = shields, machines.Spread, machines.Sheltered
 	tun.Machines, tun.Where, tun.HereSSH = machines, apps.Where, func(ctx context.Context) int {
@@ -369,7 +379,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	assistants := mcp.New(version, func() http.Handler { return handler })
 	engine := httpx.New(httpx.Options{
 		Auth: people, Net: tun, Static: web.Handler(cfg.Dev), Hooks: git.HookHandler(), Dev: cfg.Dev,
-		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, roads, machines, rented, names, forward, jobs, inside, disks, assistants, fresh, shields, desk, start},
+		Modules: []httpx.Module{people, gruntime.NewAPI(drivers), git, apps, catalog.New(), usage, warn, checks, code, mailer, notes, tun, copies, signIns, visits, sites, shells, roads, machines, rented, names, keep, forward, jobs, inside, disks, assistants, fresh, shields, desk, start},
 	})
 	var me running // set below, before the first request
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -410,7 +420,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		takeover <- n
 	}
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, rented.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, tun.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
+	for _, f := range []func(context.Context){mailer.Run, notes.Run, people.Run, git.Run, apps.Run, shares.Run, names.Run, keep.Run, forward.Run, usage.Run, warn.Run, code.Run, copies.Run, visits.Run, sites.Run, machines.Run, rented.Run, disks.Run, jobs.Run, fresh.Run, shields.Run, desk.Run, tun.Run, func(ctx context.Context) { extraListeners(ctx, srv, visitors, tun) }, func(ctx context.Context) {
 		if err := front.Run(ctx); err != nil {
 			slog.Error("proxy stopped", "err", err)
 		}

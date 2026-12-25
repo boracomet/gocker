@@ -56,7 +56,7 @@ func TestABadMailAddressDoesNotStopCertificates(t *testing.T) {
 	ca := newAuthority(t, checkHTTP)
 	ca.noMail = true
 	i := newTestIssuer(t, ca, "admin@localhost")
-	if err := i.register(t.Context()); err != nil {
+	if _, err := i.join(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(ca.contacts, []string{"mailto:admin@localhost"}) || i.client.KID == acme.KeyID("") {

@@ -49,6 +49,12 @@ func (s *Service) checkLocks() {
 		if err != nil || !s.straight(app, d) {
 			continue
 		}
+		if own := s.kept(d.Host); own != nil && s.now().Before(own.Leaf.NotAfter) {
+			if d.LastError != "" && s.withOwn(s.base, d.Host) { // from the time before it
+				s.setDomain(s.base, d.Host, domainActive, core.Text{})
+			}
+			continue // internal/certs warns before that one ends
+		}
 		s.checkLock(d)
 	}
 }

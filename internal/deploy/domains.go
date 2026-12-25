@@ -3,6 +3,7 @@ package deploy
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -174,12 +175,20 @@ func (s *Service) give(ctx context.Context, p *core.Principal, app core.App, wan
 }
 
 var errStarSecure = &core.Error{Status: http.StatusConflict, Code: "star_needs_dns", Field: "host", Message: core.T(
-	"For a name with a star, the certificate needs a DNS record that Gocker makes itself. First connect the account that looks after this domain (Settings → Domains). Without it, switch the secure connection off here, or add every name on its own.",
-	"Yıldızlı bir adın sertifikası, Gocker’ın kendisinin oluşturacağı bir DNS kaydı ister. Önce bu alan adına bakan hesabı bağlayın (Ayarlar → Alan adları). O olmadan burada güvenli bağlantıyı kapatın ya da her adı tek tek ekleyin.")}
+	"For a name with a star, the certificate needs a DNS record that Gocker makes itself. First connect the account that looks after this domain (Settings → Domains), or add a certificate of your own for it (Settings). Without either, switch the secure connection off here, or add every name on its own.",
+	"Yıldızlı bir adın sertifikası, Gocker’ın kendisinin oluşturacağı bir DNS kaydı ister. Önce bu alan adına bakan hesabı bağlayın (Ayarlar → Alan adları) ya da bu ad için kendi sertifikanızı ekleyin (Ayarlar). İkisi de olmadan burada güvenli bağlantıyı kapatın ya da her adı tek tek ekleyin.")}
 
 // provable tells whether Gocker can make the records of a name.
 func (s *Service) provable(host string) bool {
 	return s.o.Names != nil && core.DomainOf(host, s.o.Names.Zones()) != ""
+}
+
+// kept is the certificate people brought along for a name, nil without.
+func (s *Service) kept(host string) *tls.Certificate {
+	if s.o.Kept == nil {
+		return nil
+	}
+	return s.o.Kept(host)
 }
 
 func errTaken() *core.Error {
@@ -206,7 +215,7 @@ func (s *Service) newDomain(ctx context.Context, app core.App, want core.Domain)
 	if err != nil {
 		return d, err
 	}
-	if core.IsStar(host) && want.HTTPS && want.Via != core.ViaTunnel && !s.provable(host) {
+	if core.IsStar(host) && want.HTTPS && want.Via != core.ViaTunnel && !s.provable(host) && s.kept(host) == nil {
 		return d, errStarSecure
 	}
 	taken := errTaken()
@@ -349,7 +358,7 @@ func (s *Service) awaitLock(app core.App, d core.Domain) {
 		case <-s.base.Done():
 			return
 		}
-		if answersSafely(s.base, d.Host) {
+		if answersSafely(s.base, d.Host) || s.withOwn(s.base, d.Host) {
 			s.setDomain(s.base, d.Host, domainActive, core.Text{})
 			return
 		}
@@ -499,6 +508,10 @@ func (s *Service) OnCert(host string, err error) {
 	switch {
 	case e != nil && e.Code == "certificate_not_saved":
 		set(domainActive, why, false) // visitors do not notice anything yet
+	case e != nil && e.Code == "own_certificate_ends":
+		set(domainActive, why, false) // internal/certs tells people, once for all names of the certificate
+	case e != nil && e.Code == "own_certificate_ended":
+		set(domainError, why, false)
 	case e != nil && e.Code == "certificate_not_renewed":
 		set(domainActive, why, false)
 		s.notifyCertificate(ctx, host, core.SeverityWarning, why)

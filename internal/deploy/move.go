@@ -643,3 +643,20 @@ func answersSafely(ctx context.Context, host string) bool {
 	_ = conn.Close()
 	return true
 }
+
+// answersWithOwn tells whether a name answers with the certificate people brought along for it. The authority of a company
+// is nothing this machine has to know.
+func (s *Service) answersWithOwn(ctx context.Context, host string) bool {
+	own := s.kept(host)
+	if own == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	conn, err := (&tls.Dialer{Config: &tls.Config{ServerName: host, InsecureSkipVerify: true}}).DialContext(ctx, "tcp", net.JoinHostPort(host, "443")) // only compared
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	return conn.(*tls.Conn).ConnectionState().PeerCertificates[0].Equal(own.Leaf)
+}

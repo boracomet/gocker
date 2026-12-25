@@ -4,6 +4,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -42,10 +43,11 @@ type Options struct {
 	Notify    core.Notifier
 	Audit     core.Auditor
 	DataDir   string
-	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
-	Share     Sharer                         // temporary addresses; nil when there are none
-	Names     Namer                          // makes names lead here; nil when there is none
-	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
+	PublicIPs func(context.Context) []string     // addresses of this machine that are reachable from outside
+	Share     Sharer                             // temporary addresses; nil when there are none
+	Kept      func(host string) *tls.Certificate // the certificate people brought along for a name, nil without; may be nil
+	Names     Namer                              // makes names lead here; nil when there is none
+	RecordIPs func(context.Context) []string     // what a DNS record for this machine should say
 
 	Template   func(id string) (catalog.Template, bool)                           // catalog.Get
 	PanelNames func() []string                                                    // every name the panel is opened under; no app may take one
@@ -101,6 +103,7 @@ type Service struct {
 	memTotal uint64 // bytes, 0 = unknown
 	now      func() time.Time
 	readLock func(ctx context.Context, host string) (lock, error)
+	withOwn  func(ctx context.Context, host string) bool // answersWithOwn
 
 	base  context.Context // ends when Run does; everything in the background hangs on it
 	stop  context.CancelFunc
@@ -173,6 +176,7 @@ func New(o Options) *Service {
 
 		routeStale: true, // the proxy knows nothing yet
 	}
+	s.withOwn = s.answersWithOwn
 	if o.HealthTimeout > 0 {
 		s.tm.health = o.HealthTimeout
 	}

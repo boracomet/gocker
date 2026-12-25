@@ -52,9 +52,9 @@ func (d certFiles) cert(host string, now time.Time) *tls.Certificate {
 	return cert
 }
 
-// account returns the key of our account at the authority and makes one at the first time.
-func (d certFiles) account() (*ecdsa.PrivateKey, error) {
-	data, err := os.ReadFile(d.path(accountFile))
+// account returns the key of our account at an authority, by the name of its file, and makes one at the first time.
+func (d certFiles) account(name string) (*ecdsa.PrivateKey, error) {
+	data, err := os.ReadFile(d.path(name))
 	if err == nil {
 		block, _ := pem.Decode(data)
 		if block != nil {
@@ -63,7 +63,7 @@ func (d certFiles) account() (*ecdsa.PrivateKey, error) {
 				return key, nil
 			}
 		}
-		d.setAside(accountFile, err) // an account costs nothing, a missing certificate does
+		d.setAside(name, err) // an account costs nothing, a missing certificate does
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (d certFiles) account() (*ecdsa.PrivateKey, error) {
 	if data, err = keyPEM(key); err != nil {
 		return nil, err
 	}
-	return key, d.write(accountFile, data)
+	return key, d.write(name, data)
 }
 
 // pauses reads how long the authority wants to be left alone, by host.
