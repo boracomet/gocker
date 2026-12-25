@@ -224,9 +224,25 @@ func desecCopyCheck(s *desecCopySet) string {
 			if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' {
 				return "Data for TXT records must be given using quotation marks."
 			}
-			if in := v[1 : len(v)-1]; len(in) > 255 && !strings.Contains(in, `" "`) {
-				s.Records[i] = `"` + in[:255] + `" "` + in[255:] + `"`
+			var plain strings.Builder
+			for i, n := 0, 0; i < len(v); i, n = i+1, n+1 {
+				if n > 255 && n%255 == 1 && v[i] != '"' && !strings.Contains(v, `" "`) {
+					plain.WriteString(`" "`)
+				}
+				switch c := v[i]; {
+				case c < ' ' || c > '~':
+					fmt.Fprintf(&plain, `\%03d`, c)
+				case c == '\\' && v[i+1] >= '0' && v[i+1] <= '9':
+					plain.WriteString(v[i : i+4])
+					i += 3
+				case c == '\\':
+					plain.WriteString(v[i : i+2])
+					i++
+				default:
+					plain.WriteByte(c)
+				}
 			}
+			s.Records[i] = plain.String()
 		}
 	}
 	return ""
@@ -345,6 +361,85 @@ func TestDesecPause(t *testing.T) {
 	var told *core.Error
 	if err := b.drop(t.Context(), "example.com", r); !errors.As(err, &told) || told.Code != "company_away" || !strings.Contains(told.Message.EN, "later") || d.slow != 4 {
 		t.Error(d.slow, err)
+	}
+}
+
+// While we wait for our turn to write, somebody else changes the same set: what we read before the pause is old.
+func TestDesecPauseBeforeWriting(t *testing.T) {
+	defer func(old time.Duration) { desecSecond = old }(desecSecond)
+	desecSecond = time.Microsecond
+	d := newDesecCopy()
+	theirs, turn := "", false
+	b := desecOpen(t, d, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "PATCH" && turn {
+				turn = false
+				d.Lock()
+				d.slow, d.after = 1, "50"
+				d.sets["example.com"][1].Records = append(d.sets["example.com"][1].Records, `"`+theirs+`"`)
+				d.Unlock()
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	ours := record{Type: "TXT", Name: "example.com", Value: "ours"}
+	theirs, turn = "one", true
+	if err := b.add(t.Context(), "example.com", ours); err != nil {
+		t.Fatal(err)
+	}
+	theirs, turn = "two", true
+	if err := b.drop(t.Context(), "example.com", ours); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.sets["example.com"][1]; !slices.Equal(s.Records, []string{`"v=spf1 mx -all"`, `"one"`, `"two"`}) {
+		t.Errorf("%+v", s)
+	}
+}
+
+// Somebody deletes the last other value between our reading and our writing, and with it the whole set.
+func TestDesecSetIsGone(t *testing.T) {
+	d := newDesecCopy()
+	b := desecOpen(t, d, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "PATCH" {
+				d.Lock()
+				d.sets["example.com"] = d.sets["example.com"][:2]
+				d.Unlock()
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	if err := b.add(t.Context(), "example.com", record{Type: "A", Name: "www.example.com", Value: "198.51.100.7"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.sets["example.com"]; len(s) != 3 || !slices.Equal(s[2].Records, []string{"198.51.100.7"}) {
+		t.Errorf("%+v", s)
+	}
+}
+
+// deSEC gives texts back in a spelling of its own, and two different lines can read alike.
+func TestDesecTexts(t *testing.T) {
+	d := newDesecCopy()
+	b, ctx := desecOpen(t, d, nil), t.Context()
+	for _, v := range []string{"grün", `a\b`, `a\\b`, "onetwo", strings.Repeat("ü", 200)} {
+		r := record{Type: "TXT", Name: "Text.Example.com", Value: v}
+		theirs := []string{`"one" "two"`, `"a\\b\""`}
+		if v == `a\b` {
+			theirs = append(theirs, `"a\\\\b"`)
+		} else if v == `a\\b` {
+			theirs = append(theirs, `"a\\b"`)
+		}
+		d.sets["example.com"] = append(d.sets["example.com"][:3], desecCopySet{"example.com", "text", "text.example.com.", "TXT", 3600, append(slices.Clone(theirs), desecValue(r))})
+		desecCopyCheck(&d.sets["example.com"][3])
+		if err := b.add(ctx, "example.com", r); err != nil || len(d.sets["example.com"][3].Records) != len(theirs)+1 {
+			t.Errorf("%s: there twice: %v %q", v, err, d.sets["example.com"][3].Records)
+		}
+		if all, err := b.records(ctx, "example.com", "text.example.com"); err != nil || !all[len(all)-1].same(r) {
+			t.Errorf("%s: %v %+v", v, err, all)
+		}
+		if err := b.drop(ctx, "example.com", r); err != nil || !slices.Equal(d.sets["example.com"][3].Records, theirs) {
+			t.Errorf("%s: %v %q", v, err, d.sets["example.com"][3].Records)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -45,8 +47,9 @@ const (
 
 var (
 	desecSecond = time.Second // tests are faster
-	// deSEC replaces all values of a name at once and knows no version of them, so our own changes go one by one.
-	desecTurn = make(chan struct{}, 1)
+	// deSEC replaces all values of a name at once and knows no version of them, so our own changes to a domain go one
+	// by one. It holds a chan struct{} for each domain.
+	desecTurns sync.Map
 )
 
 type desecBook struct{ wire wire }
@@ -92,7 +95,10 @@ func desecWords(_ int, body []byte) (code, said string) {
 	}
 	var out []string
 	for _, field := range slices.Sorted(maps.Keys(m)) {
-		list, _ := m[field].([]any)
+		list, ok := m[field].([]any)
+		if !ok {
+			list = []any{m[field]}
+		}
 		for _, x := range list {
 			if field == "non_field_errors" {
 				out = append(out, fmt.Sprint(x))
@@ -118,40 +124,63 @@ func (t *desecTap) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-// ask sends one request, and once more after a pause when deSEC wants one that is short. A request it turned away for
-// that reason has changed nothing.
+// desecLater is a refusal after which it is worth beginning again. The request has changed nothing.
+type desecLater struct {
+	error
+	wait time.Duration
+}
+
+func (l desecLater) Unwrap() error { return l.error }
+
 func (b *desecBook) ask(ctx context.Context, method, path string, q url.Values, in, out any) (http.Header, error) {
-	for tries := 1; ; tries++ {
-		tap, c, w := &desecTap{next: cmp.Or(b.wire.http.Transport, http.DefaultTransport)}, *b.wire.http, b.wire
-		c.Transport, w.http = tap, &c
-		err := w.do(ctx, method, path, q, in, out)
-		if refused(err).Status != http.StatusTooManyRequests || tries == 3 {
-			return tap.head, err
+	tap, c, w := &desecTap{next: cmp.Or(b.wire.http.Transport, http.DefaultTransport)}, *b.wire.http, b.wire
+	c.Transport, w.http = tap, &c
+	err := w.do(ctx, method, path, q, in, out)
+	if refused(err).Status == http.StatusTooManyRequests {
+		if n, bad := strconv.Atoi(tap.head.Get("Retry-After")); bad == nil && n >= 0 && n <= desecWait {
+			err = desecLater{err, time.Duration(n) * desecSecond}
 		}
-		wait, bad := strconv.Atoi(tap.head.Get("Retry-After"))
-		if bad != nil || wait < 0 || wait > desecWait {
-			return tap.head, err
+	}
+	return tap.head, err
+}
+
+// desecPatient does something again from its beginning after a short pause. A change has to read again too: what it read
+// before the pause may be old, and writing that back would undo what somebody else did meanwhile.
+func desecPatient(ctx context.Context, do func() error) error {
+	for tries := 1; ; tries++ {
+		err := do()
+		var l desecLater
+		if !errors.As(err, &l) {
+			return err
+		}
+		if tries == 3 {
+			return l.error
 		}
 		select {
 		case <-ctx.Done():
-			return tap.head, err
-		case <-time.After(time.Duration(wait) * desecSecond):
+			return l.error
+		case <-time.After(l.wait):
 		}
 	}
 }
 
 // try cannot find out whether the token may write: only one that manages tokens could read that.
 func (b *desecBook) try(ctx context.Context) error {
-	_, err := b.ask(ctx, "GET", "/domains/", url.Values{"cursor": {""}}, nil, nil)
-	return err
+	return desecPatient(ctx, func() error {
+		_, err := b.ask(ctx, "GET", "/domains/", url.Values{"cursor": {""}}, nil, nil)
+		return err
+	})
 }
 
 func (b *desecBook) zones(ctx context.Context) ([]string, error) {
 	var all []string
 	for cursor := ""; ; {
 		var page []struct{ Name string }
-		head, err := b.ask(ctx, "GET", "/domains/", url.Values{"cursor": {cursor}}, nil, &page)
-		if err != nil {
+		var head http.Header
+		if err := desecPatient(ctx, func() (err error) {
+			head, err = b.ask(ctx, "GET", "/domains/", url.Values{"cursor": {cursor}}, nil, &page)
+			return err
+		}); err != nil {
 			return nil, err
 		}
 		for _, d := range page {
@@ -179,9 +208,12 @@ func desecNext(h http.Header) string {
 	return ""
 }
 
+// desecSub is a name inside of its domain, in the small letters deSEC wants.
+func desecSub(zone, name, apex string) string { return under(zone, strings.ToLower(name), apex) }
+
 // sets returns everything that stands under one name. The domain itself has an empty one.
 func (b *desecBook) sets(ctx context.Context, zone, name string) ([]desecSet, error) {
-	sub := strings.ToLower(under(zone, name, ""))
+	sub := desecSub(zone, name, "")
 	var all []desecSet
 	if _, err := b.ask(ctx, "GET", "/domains/"+url.PathEscape(zone)+"/rrsets/", url.Values{"subname": {sub}}, nil, &all); err != nil {
 		return nil, desecNoZone(err)
@@ -206,7 +238,11 @@ func desecNoZone(err error) error {
 }
 
 func (b *desecBook) records(ctx context.Context, zone, name string) ([]record, error) {
-	all, err := b.sets(ctx, zone, name)
+	var all []desecSet
+	err := desecPatient(ctx, func() (err error) {
+		all, err = b.sets(ctx, zone, name)
+		return err
+	})
 	var out []record
 	for _, s := range all {
 		if !slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, s.Type) {
@@ -222,18 +258,55 @@ func (b *desecBook) records(ctx context.Context, zone, name string) ([]record, e
 func desecRecord(s desecSet, name, v string) record {
 	switch s.Type {
 	case "TXT":
-		v = unquoted(v)
+		v = desecText(v)
 	case "CNAME":
 		v = strings.TrimSuffix(v, ".")
 	}
 	return record{Type: s.Type, Name: name, Value: v, TTL: s.TTL}
 }
 
+// desecText reads a text as it stands in a zone file: in one or more pieces, with \" and with \195 for a byte.
+func desecText(v string) string {
+	var out []byte
+	inside := false
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c == '"' {
+			inside = !inside
+			continue
+		}
+		if c == '\\' && i+1 < len(v) {
+			i++
+			c = v[i]
+			if i+2 < len(v) {
+				if n, err := strconv.ParseUint(v[i:i+3], 10, 8); err == nil {
+					c, i = byte(n), i+2
+				}
+			}
+		} else if !inside {
+			continue
+		}
+		out = append(out, c)
+	}
+	return string(out)
+}
+
 // desecValue writes a value the way deSEC keeps it.
 func desecValue(r record) string {
 	switch r.Type {
 	case "TXT":
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(r.Value) + `"`
+		out := []byte{'"'}
+		for _, c := range []byte(r.Value) {
+			switch {
+			case c == '"' || c == '\\':
+				out = append(out, '\\', c)
+			case c < ' ' || c > '~':
+				out = fmt.Appendf(out, `\%03d`, c)
+			default:
+				out = append(out, c)
+			}
+		}
+		return string(append(out, '"'))
 	case "CNAME":
 		return strings.TrimSuffix(r.Value, ".") + "."
 	}
@@ -243,13 +316,17 @@ func desecValue(r record) string {
 	return r.Value
 }
 
-// is tells whether one of the values in a set is this record.
-func (s desecSet) is(r record) func(string) bool {
-	return func(v string) bool { return v == desecValue(r) || desecRecord(s, r.Name, v).same(r) }
+// find returns the place of a record in its set, -1 when it is not there. Different lines can read alike ("ab" and
+// "a" "b"), so the one that is written as ours counts first.
+func (s desecSet) find(r record) int {
+	if i := slices.Index(s.Records, desecValue(r)); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(s.Records, func(v string) bool { return desecRecord(s, r.Name, v).same(r) })
 }
 
 func (b *desecBook) add(ctx context.Context, zone string, r record) error {
-	return desecAlone(ctx, func() error {
+	return desecAlone(ctx, zone, func() error {
 		s, err := b.set(ctx, zone, r)
 		if err == nil && s == nil {
 			said := b.create(ctx, zone, r)
@@ -261,7 +338,7 @@ func (b *desecBook) add(ctx context.Context, zone string, r record) error {
 				return said
 			}
 		}
-		if err != nil || slices.ContainsFunc(s.Records, s.is(r)) {
+		if err != nil || s.find(r) >= 0 {
 			return err
 		}
 		return b.write(ctx, zone, r, append(s.Records, desecValue(r)))
@@ -277,41 +354,46 @@ func (b *desecBook) create(ctx context.Context, zone string, r record) error {
 	if _, err := b.ask(ctx, "GET", path, nil, nil, &d); err != nil {
 		return desecNoZone(err)
 	}
-	s := desecSet{strings.ToLower(under(zone, r.Name, "")), r.Type, min(max(r.TTL, d.Least, 1), desecMost), []string{desecValue(r)}}
+	s := desecSet{desecSub(zone, r.Name, ""), r.Type, min(max(r.TTL, d.Least, 1), desecMost), []string{desecValue(r)}}
 	_, err := b.ask(ctx, "POST", path+"rrsets/", nil, s, nil)
 	return err
 }
 
 // write replaces the values of a set and leaves its TTL alone. Without any value the set is gone.
 func (b *desecBook) write(ctx context.Context, zone string, r record, values []string) error {
-	path := fmt.Sprintf("/domains/%s/rrsets/%s/%s/", url.PathEscape(zone), url.PathEscape(strings.ToLower(under(zone, r.Name, "@"))), r.Type)
+	path := fmt.Sprintf("/domains/%s/rrsets/%s/%s/", url.PathEscape(zone), url.PathEscape(desecSub(zone, r.Name, "@")), r.Type)
 	_, err := b.ask(ctx, "PATCH", path, nil, map[string][]string{"records": values}, nil)
+	if refused(err).Status == http.StatusNotFound { // somebody deleted the set since we read it
+		return desecLater{error: err}
+	}
 	return err
 }
 
 func (b *desecBook) drop(ctx context.Context, zone string, r record) error {
-	err := desecAlone(ctx, func() error {
+	err := desecAlone(ctx, zone, func() error {
 		s, err := b.set(ctx, zone, r)
 		if err != nil || s == nil {
 			return err
 		}
-		rest := slices.DeleteFunc(slices.Clone(s.Records), s.is(r))
-		if len(rest) == len(s.Records) {
+		i := s.find(r)
+		if i < 0 {
 			return nil
 		}
-		return b.write(ctx, zone, r, rest)
+		return b.write(ctx, zone, r, slices.Delete(s.Records, i, i+1))
 	})
-	if refused(err).Status == http.StatusNotFound { // the set or the whole domain is gone
+	if refused(err).Status == http.StatusNotFound { // the whole domain is gone
 		return nil
 	}
 	return err
 }
 
-func desecAlone(ctx context.Context, do func() error) error {
+func desecAlone(ctx context.Context, zone string, do func() error) error {
+	x, _ := desecTurns.LoadOrStore(zone, make(chan struct{}, 1))
+	turn := x.(chan struct{})
 	select {
-	case desecTurn <- struct{}{}:
-		defer func() { <-desecTurn }()
-		return do()
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+		return desecPatient(ctx, do)
 	case <-ctx.Done():
 		return errAway(desecName).With(ctx.Err())
 	}
