@@ -111,11 +111,18 @@ func (s *Service) postPassword(c *gin.Context) {
 	if !httpx.Bind(c, &in) {
 		return
 	}
-	p, ok := s.checkOwnPassword(c, in.Current, "current")
-	if !ok {
+	p, err := personByID(c.Request.Context(), s.store.DB, httpx.User(c).UserID)
+	if err != nil {
+		httpx.Fail(c, err)
 		return
 	}
-	if in.Password == in.Current {
+	if p.passwordHash == "" { // their first one
+		if RequireConfirm()(c); c.IsAborted() {
+			return
+		}
+	} else if _, ok := s.checkOwnPassword(c, in.Current, "current"); !ok {
+		return
+	} else if in.Password == in.Current {
 		httpx.Fail(c, errSamePassword)
 		return
 	}

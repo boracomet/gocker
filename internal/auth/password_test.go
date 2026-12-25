@@ -97,7 +97,10 @@ func TestHashRoundTripAndRenewal(t *testing.T) {
 	if ok, _, _ := h.verify(ctx, long+"b", weakHash(long)); ok {
 		t.Error("a password that is too long was cut and accepted")
 	}
-	for _, bad := range []string{"", "x", "$argon2id$v=19$m=4194304,t=2,p=1$c2FsdHNhbHQ$" + strings.Repeat("A", 43), "$argon2i$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$" + strings.Repeat("A", 43)} {
+	if ok, _, err := h.verify(ctx, "", ""); ok || err != nil {
+		t.Errorf("somebody without a password: %v %v", ok, err)
+	}
+	for _, bad := range []string{"x", "$argon2id$v=19$m=4194304,t=2,p=1$c2FsdHNhbHQ$" + strings.Repeat("A", 43), "$argon2i$v=19$m=8,t=1,p=1$c2FsdHNhbHQ$" + strings.Repeat("A", 43)} {
 		if _, _, err := h.verify(ctx, "x", bad); err == nil {
 			t.Errorf("%q was read as a hash", bad)
 		}

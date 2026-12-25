@@ -45,18 +45,22 @@ func (p *Proxy) refuses(w *answer, r *http.Request, to *app) bool {
 		return true
 	}
 	entering := r.Method == http.MethodPost && strings.Contains(r.URL.RawQuery, passParam+"=")
-	if isOpen(g.Open, r.URL) && !entering {
+	coming := g.People != nil && r.URL.Path == backPath
+	if isOpen(g.Open, r.URL) && !entering && !coming {
 		return false
 	}
 	inside := core.Within(g.From, v.addr)
-	if len(g.From) > 0 && !inside && (g.Lock == nil || g.Both) {
+	if len(g.From) > 0 && !inside && (!g.Asks() || g.Both) {
 		showPage(w, r, pageKeptOut(v.addr))
 		return true
 	}
 	if g.Lock != nil && (entering || g.Both || !inside) && !p.knows(w, r, to, v, home, entering) {
 		return true
 	}
-	w.private = g.Lock != nil || len(g.From) > 0
+	if g.People != nil && (coming || g.Both || !inside) && !p.signedIn(w, r, to, v, home, coming) {
+		return true
+	}
+	w.private = g.Asks() || len(g.From) > 0
 	return false
 }
 
@@ -120,11 +124,7 @@ func (p *Proxy) readPassword(w *answer, r *http.Request) string {
 
 // backTo is the page the visitor wanted to see. The host is in it because a path may begin with two slashes.
 func backTo(r *http.Request, v visitor) string {
-	u := "http://"
-	if v.secure {
-		u = "https://"
-	}
-	u += r.Host + r.URL.EscapedPath()
+	u := hostURL(r, v) + r.URL.EscapedPath()
 	if rest := withoutPassParam(r.URL.RawQuery); rest != "" {
 		u += "?" + rest
 	}
@@ -156,12 +156,14 @@ func passes(r *http.Request, l core.Lock, kind, appID string) bool {
 		if n, err := strconv.ParseInt(until, 10, 64); err != nil || time.Now().Unix() >= n {
 			continue
 		}
-		if hmac.Equal([]byte(sign), []byte(l.Sign(kind, appID+"\n"+until))) {
+		if same(sign, l.Sign(kind, appID+"\n"+until)) {
 			return true
 		}
 	}
 	return false
 }
+
+func same(a, b string) bool { return hmac.Equal([]byte(a), []byte(b)) }
 
 // OwnPass lets Gocker look for itself whether a site works that is not open to everybody or closed for work. It is nil for all other names.
 func (p *Proxy) OwnPass(host string) *http.Cookie {

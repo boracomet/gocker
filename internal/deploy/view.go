@@ -110,7 +110,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 	for _, a := range apps {
 		v := AppView{App: a, Level: p.LevelOn(a), In: in[a.EnvironmentID], RepoName: repos[a.RepoID], Code: sent[a.ID], Domains: byApp[a.ID], Share: s.shared(a.ID), ServerName: s.serverName(a.ServerID), Unchecked: s.isDown(a.Place()), News: s.newsView(a, images[a.ID])}
 		g := guards[a.ID]
-		v.Guarded, v.Paused = g.Lock != nil || len(g.From) > 0, notices[a.ID].On
+		v.Guarded, v.Paused = g.Asks() || len(g.From) > 0, notices[a.ID].On
 		if v.Domains == nil {
 			v.Domains = []core.Domain{}
 		}

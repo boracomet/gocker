@@ -14,7 +14,7 @@ func guardScope(appID string) string { return "app_guards:" + appID }
 
 // Guards returns who may open the apps, or only that of one. An app that is missing is open to everybody.
 func (s *Store) Guards(ctx context.Context, appID string) (map[string]core.Guard, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT app_id, lock_enc, sources, both_needed, blocked, open_pages, per_minute FROM app_guards WHERE ?1 = '' OR app_id = ?1`, appID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT app_id, lock_enc, people_enc, sources, both_needed, blocked, open_pages, per_minute FROM app_guards WHERE ?1 = '' OR app_id = ?1`, appID)
 	if err != nil {
 		return nil, err
 	}
@@ -22,19 +22,22 @@ func (s *Store) Guards(ctx context.Context, appID string) (map[string]core.Guard
 	out := map[string]core.Guard{}
 	for rows.Next() {
 		var g core.Guard
-		var id, sealed, from, blocked, open string
-		if err := rows.Scan(&id, &sealed, &from, &g.Both, &blocked, &open, &g.PerMinute); err != nil {
+		var id, sealed, people, from, blocked, open string
+		if err := rows.Scan(&id, &sealed, &people, &from, &g.Both, &blocked, &open, &g.PerMinute); err != nil {
 			return nil, err
 		}
+		// What cannot be read keeps the site closed, and the other apps must not depend on it: an empty lock fits no password,
+		// an empty list nobody.
 		if sealed != "" {
 			g.Lock = &core.Lock{}
-			text, err := s.Box.Open(guardScope(id), sealed)
-			if err == nil {
-				err = json.Unmarshal([]byte(text), g.Lock)
-			}
-			if err != nil { // the other apps must not depend on it, and this one stays closed: an empty lock fits no password
-				slog.Error("password of a site not readable", "app", id, "err", err)
+			if !s.openGuard(id, sealed, g.Lock) {
 				g.Lock = &core.Lock{}
+			}
+		}
+		if people != "" {
+			g.People = &core.People{}
+			if !s.openGuard(id, people, g.People) {
+				g.People = &core.People{}
 			}
 		}
 		if g.From, err = readNetworks(from); err != nil {
@@ -49,24 +52,47 @@ func (s *Store) Guards(ctx context.Context, appID string) (map[string]core.Guard
 	return out, rows.Err()
 }
 
+func (s *Store) openGuard(appID, sealed string, into any) bool {
+	text, err := s.Box.Open(guardScope(appID), sealed)
+	if err == nil {
+		err = json.Unmarshal([]byte(text), into)
+	}
+	if err != nil {
+		slog.Error("who may open a site is not readable", "app", appID, "err", err)
+	}
+	return err == nil
+}
+
+func (s *Store) sealGuard(appID string, v any) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return s.Box.Seal(guardScope(appID), string(raw)), nil
+}
+
 // SetGuard decides who may open an app.
 func (s *Store) SetGuard(ctx context.Context, appID string, g core.Guard) error {
 	if g.Empty() {
 		_, err := s.DB.ExecContext(ctx, `DELETE FROM app_guards WHERE app_id=?`, appID)
 		return err
 	}
-	sealed := ""
+	var sealed, people string
+	var err error
 	if g.Lock != nil {
-		raw, err := json.Marshal(g.Lock)
-		if err != nil {
+		if sealed, err = s.sealGuard(appID, g.Lock); err != nil {
 			return err
 		}
-		sealed = s.Box.Seal(guardScope(appID), string(raw))
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO app_guards (app_id, lock_enc, sources, both_needed, blocked, open_pages, per_minute) VALUES (?,?,?,?,?,?,?)
-		ON CONFLICT (app_id) DO UPDATE SET lock_enc=excluded.lock_enc, sources=excluded.sources, both_needed=excluded.both_needed,
+	if g.People != nil {
+		if people, err = s.sealGuard(appID, g.People); err != nil {
+			return err
+		}
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO app_guards (app_id, lock_enc, people_enc, sources, both_needed, blocked, open_pages, per_minute) VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT (app_id) DO UPDATE SET lock_enc=excluded.lock_enc, people_enc=excluded.people_enc, sources=excluded.sources, both_needed=excluded.both_needed,
 		blocked=excluded.blocked, open_pages=excluded.open_pages, per_minute=excluded.per_minute`,
-		appID, sealed, writeNetworks(g.From), g.Both, writeNetworks(g.Blocked), strings.Join(g.Open, " "), g.PerMinute)
+		appID, sealed, people, writeNetworks(g.From), g.Both, writeNetworks(g.Blocked), strings.Join(g.Open, " "), g.PerMinute)
 	return err
 }
 

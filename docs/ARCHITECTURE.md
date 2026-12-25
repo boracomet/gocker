@@ -21,7 +21,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/config`, `internal/listen` | the few settings needed before the database opens; the open ports, which go over to the new program during an update, and an end for a web server that answers everybody who is already in (`Shutdown` of Go drops a request that arrives right after it) |
 | `internal/secret` | seals values (XChaCha20-Poly1305) |
 | `internal/events` | live messages for browsers |
-| `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list |
+| `internal/auth` | first-run setup, sign-in, 2FA (authenticator app, passkeys), password rules, sessions, people, roles, invitations, API tokens, audit list, the company account (OpenID Connect) and its directory (SCIM) |
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
@@ -34,7 +34,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
 | `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there. `afar.go` says what of an app on another machine can be copied, and how |
 | `internal/catalog` | ready-made apps and databases |
-| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
+| `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app or for a company account, and keeps out addresses |
 | `internal/certs` | certificates people bring along (the key is sealed), the warning before one ends, and which authority gives out all others; `internal/proxy` and `internal/servers` ask it |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |

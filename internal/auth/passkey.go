@@ -78,7 +78,7 @@ func (s *Service) waysFor(c *gin.Context, p person, purpose string) (ways, error
 	if err != nil {
 		return ways{}, err
 	}
-	w := ways{Ticket: s.tickets.issue(purpose, p.id, p.changedAt), App: p.appOn}
+	w := ways{Ticket: s.tickets.issue(purpose, p), App: p.appOn}
 	host := keyHost(c.Request.Host)
 	if ids := credentials(keys, host); len(ids) > 0 {
 		w.Passkey = &keyAsk{Challenge: challengeOf(w.Ticket), Host: host, IDs: ids}
@@ -136,7 +136,7 @@ func (s *Service) postPasskeyStart(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	ticket := s.tickets.issue(forNewKey, p.id, p.changedAt)
+	ticket := s.tickets.issue(forNewKey, p)
 	httpx.OK(c, gin.H{"ticket": ticket, "challenge": challengeOf(ticket), "host": host, "user": gin.H{"id": p.id, "name": p.email, "displayName": p.name}, "ids": credentials(keys, host)})
 }
 

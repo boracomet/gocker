@@ -47,6 +47,9 @@ func (s *Service) sendReset(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
+	if p.roleID != core.RoleOwner && s.onlyProvider(ctx) {
+		return nil // a new password would not let them in
+	}
 	token := core.NewSecret(secretBytes)
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		// Only the newest link works.

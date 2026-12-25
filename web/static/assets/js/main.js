@@ -150,13 +150,19 @@ async function start() {
     return gate.show(root, needed ? 'setup' : 'login', '', new URLSearchParams(location.hash.split('?')[1] || ''), start);
   }
   if (state.me.locale !== lang()) await setLang(state.me.locale);
-  const connect = link;
-  link = null;
+  const connect = link, proof = sure;
+  link = sure = null;
   if (/^#\/(login|setup|invite|reset|forgot)/.test(location.hash)) history.replaceState(null, '', '#/');
   frame();
   if (connect) {
     history.replaceState(null, '', '#/settings/profile');
     try { await post('/me/oidc', connect); toast(t('Connected. You can now sign in this way.', 'Bağlandı. Artık bu yolla da girebilirsiniz.')); } catch (e) { toast(e.message, 'bad'); }
+  }
+  if (proof) {
+    const before = sessionStorage.getItem('gocker.sure');
+    sessionStorage.removeItem('gocker.sure');
+    if (before?.startsWith('#/')) history.replaceState(null, '', before);
+    try { await post('/me/oidc/confirm', proof); toast(t('Thank you. Please press the button once more; we will not ask again for 10 minutes.', 'Teşekkürler. Lütfen düğmeye bir kez daha basın; 10 dakika boyunca tekrar sormayacağız.')); } catch (e) { toast(e.message, 'bad'); }
   }
   route();
 }
@@ -179,6 +185,15 @@ export async function signOut() {
   location.reload();
 }
 
+// Whoever has no password here signs in at the provider once more. That leaves this page, which opens again afterwards.
+const proveThere = () => dialog(t('Is it really you?', 'Gerçekten siz misiniz?'), (close) => [
+  h('p', { class: 'muted' }, t('This is a sensitive step. Sign in with your company account once more. You come back to this page then, but what you typed here is lost.', 'Bu hassas bir adım. Şirket hesabınızla bir kez daha giriş yapın. Ardından bu sayfaya dönersiniz, ama buraya yazdıklarınız kaybolur.')),
+  h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), btn(t('Sign in again', 'Yeniden giriş yap'), async () => {
+    const { url } = await post('/me/oidc/confirm/start');
+    sessionStorage.setItem('gocker.sure', location.hash);
+    location.assign(url);
+  }, { kind: 'primary', icon: 'key' }))]);
+
 let asking = null, looking = false, stale = null;
 // A button that breaks must not look as if nothing happened. Messages without an error (such as those of a
 // ResizeObserver) are harmless.
@@ -200,6 +215,7 @@ configure({
     if (stale) main.prepend(stale);
   },
   askPassword() {
+    if (state.me && !state.me.hasPassword) return asking ||= proveThere().then(() => { asking = null; return false; });
     asking ||= dialog(t('Is it really you?', 'Gerçekten siz misiniz?'), (close) => form({ label: t('Continue', 'Devam'), cancel: () => close(false), footClass: 'dlg-foot', onsubmit: async (v) => { await post('/auth/confirm', v); close(true); } },
       h('p', { class: 'muted' }, t('This is a sensitive step. Type your password once more; we will not ask again for 10 minutes.', 'Bu hassas bir adım. Parolanızı bir kez daha yazın, 10 dakika boyunca tekrar sormayacağız.')), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' }))).then((ok) => { asking = null; return !!ok; });
     return asking;
@@ -214,6 +230,7 @@ if (['code', 'installation_id', 'setup_action'].some((k) => query.has(k))) histo
 const back = /^#\/oidc\?/.test(location.hash) ? Object.fromEntries(new URLSearchParams(location.hash.split('?')[1])) : null;
 if (back) history.replaceState(null, '', '#/');
 let link = back?.state?.startsWith('link.') ? back : null; // somebody signed in connects their account
+let sure = back?.state?.startsWith('sure.') ? back : null; // or shows that it is really them
 // Links from mails must reach their own page; everything else first asks who is signed in.
-if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else if (back && !link) gate.show(root, 'oidc', back, new URLSearchParams(), start);
+if (/^#\/(invite|reset)(\/|$)/.test(location.hash)) route(); else if (back && !link && !sure) gate.show(root, 'oidc', back, new URLSearchParams(), start);
 else start();

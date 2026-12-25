@@ -55,6 +55,8 @@ type Options struct {
 	Seen   func(Visit) // called after every request that went to an app; must be quick
 	Shield Shield      // may be nil
 
+	Company core.Company // signs visitors in where an app asks for that; nil = no app opens that way
+
 	// PrivateHost is the panel's name in a private network, "" when it has none. It can only be proven with a DNS record.
 	PrivateHost func() string
 	DNS         Prover // makes such records; may be nil

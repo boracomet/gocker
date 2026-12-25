@@ -72,7 +72,25 @@ Did somebody lose their phone? Run this on the machine:
 sudo gocker disable-2fa name@example.com
 ```
 
-Teams can also sign in with their company account, through OpenID Connect.
+## Sign in with the company account
+
+Under **Settings → Panel** an owner connects Google, Microsoft Entra ID, Keycloak, Authentik or another provider that speaks OpenID Connect. Register Gocker there as a web application first; the page shows the address to return to.
+
+You decide who gets in:
+
+- people you invited, always. They can press the button right away and get the role of the invitation; only somebody invited as an owner opens the invitation and chooses a password first,
+- everybody with an address of your company, such as `example.com`. Their account opens at the first sign-in, with the role you choose,
+- everybody in a group. The group also decides the role, again at every sign-in.
+
+You can also switch passwords off, so that this is the only way in. Owners keep theirs, so nobody is locked out when the provider does not answer. The provider can never make, change or close an owner.
+
+**With Microsoft Entra ID**, add the optional claim `email` to the ID token, and turn on “Everybody's e-mail address there is right” if only your company gives out the accounts. Groups need the groups claim, and you write their object IDs.
+
+**When somebody leaves**, close their account at the provider. They cannot sign in again, and a session that is still open here ends after 12 hours at the latest. Their keys for programs go on until you turn the account off under **People and roles**. If your provider can set up accounts by itself (SCIM), choose **Connect the directory**: then the account here closes at once, with all its keys. The provider has to be able to reach your panel for that. To keep somebody out who still works there, turn the account off instead of deleting it: a deleted one opens again at the next sign-in if you welcome their domain or group.
+
+**Where everybody can have an account**, such as GitLab.com, people keep their account and its address after they leave you. There you cannot let in a whole domain, only invite people one by one or use a group. Google is different for the accounts your company gives out: those count, private ones with the same address do not.
+
+Your apps can ask for the same account, see [Domains](domains.md#decide-who-can-open-an-app).
 
 ## People and roles
 
@@ -82,7 +100,7 @@ An agency that looks after one website gets a role for exactly that. It does not
 
 ![The role "Web agency": it can use one repository and change one app, and cannot see the others](roles.webp)
 
-Invitations work once, for seven days. **Activity** shows who did what.
+Invitations work once, for seven days. **Activity** shows who did what, and gives it out as a file for a period you choose.
 
 ## Keys for programs
 

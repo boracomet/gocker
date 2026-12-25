@@ -286,7 +286,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		return tun.PanelNames()
 	}
 	front = proxy.New(proxy.Options{
-		Seen: visits.Seen, Shield: shields,
+		Seen: visits.Seen, Shield: shields, Company: people,
 		HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, CertDir: cfg.Path("certs"), HTTPSPort: cfg.HTTPSPort, Front: cfg.Front,
 		Email:     func() string { return setting(st, deploy.SettingProxyEmail) },
 		PanelHost: hookHost, HookHost: hookHost, PrivateHost: names.PrivateName, DNS: keepers, Own: ownNames,
@@ -304,7 +304,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 			return jobs.Adopt(ctx, p, a, t)
 		},
 		Newest: docker.Newest, Backup: func(ctx context.Context, app string) error { return copies.BeforeUpdate(ctx, app) },
-		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(),
+		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(), Company: people.Provider,
 	})
 	git.SetDeployer(apps)
 	keep.TryAuthority = front.TryAuthority
