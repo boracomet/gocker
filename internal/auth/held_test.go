@@ -177,6 +177,33 @@ func TestPeopleChangesNeedThePassword(t *testing.T) {
 	owner.want(200, "", "POST", "/invites", obj{"email": "x@example.com", "roleId": "viewer"})
 }
 
+// A key for some apps has lost the capabilities of its person when its rights are read. The question for the second step
+// needs them, and an open stream must not get another answer than a new request.
+func TestStillAsksForTwoFactorWithAKeyForSomeApps(t *testing.T) {
+	e := newEnv(t)
+	owner := e.login(e.addUser("ayse", core.RoleOwner))
+	if err := e.s.store.CreateApp(t.Context(), core.App{ID: "app_shop", Slug: "shop", Name: "shop", Source: core.SourceImage, Driver: core.DriverDocker, CreatedBy: "ayse"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	key := owner.want(200, "", "POST", "/me/tokens", obj{"name": "logs", "days": 0, "apps": []string{"app_shop"}, "level": "use"}).str("token")
+	ask := func() (*core.Principal, error) {
+		r := httptest.NewRequest("GET", "/api/v1/apps", nil)
+		r.Header.Set("Authorization", "Bearer "+key)
+		return e.s.Authenticate(r, "192.0.2.1")
+	}
+	p, err := ask()
+	if err != nil || !e.s.Still(t.Context(), p) {
+		t.Fatalf("the key does not work: %v", err)
+	}
+	owner.want(200, "", "PUT", "/settings/security", obj{"requireTwoFactor": "admins", "checkBreaches": false, "sessionDays": 14})
+	if _, err := ask(); err == nil {
+		t.Error("a new request goes through")
+	}
+	if e.s.Still(t.Context(), p) {
+		t.Error("an open stream goes on")
+	}
+}
+
 func TestStill(t *testing.T) {
 	e := newEnv(t)
 	e.helpdesk()

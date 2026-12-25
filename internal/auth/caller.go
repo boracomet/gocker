@@ -26,6 +26,9 @@ func (s *Service) Still(ctx context.Context, p *core.Principal) bool {
 	} else {
 		now, err = s.loadSession(ctx, s.store.DB, p.SessionID)
 	}
+	if err == nil && !s.twoFactorMet(ctx, now) { // before loadRights, as in Authenticate: a key for some apps has no capabilities after it
+		return false
+	}
 	if err == nil {
 		err = s.loadRights(ctx, now)
 	}
@@ -35,7 +38,7 @@ func (s *Service) Still(ctx context.Context, p *core.Principal) bool {
 		}
 		return false
 	}
-	return s.twoFactorMet(ctx, now) && now.p.RoleID == p.RoleID && slices.Equal(now.p.Caps, p.Caps) && slices.Equal(now.p.Grants, p.Grants)
+	return now.p.RoleID == p.RoleID && slices.Equal(now.p.Caps, p.Caps) && slices.Equal(now.p.Grants, p.Grants)
 }
 
 // caller reads the signed-in person again, as the first step of the write transaction that makes their change:
