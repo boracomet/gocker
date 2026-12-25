@@ -81,7 +81,9 @@ type bunnyLine struct {
 	TTL      int  `json:"Ttl,omitempty"`
 	Disabled bool `json:",omitempty"`
 
-	Weight, MonitorType, SmartRoutingType, GeolocationLatitude, GeolocationLongitude, LatencyZone, Accelerated, AutoSslIssuance, Comment any `json:",omitempty"`
+	Accelerated bool `json:",omitempty"` // visitors go through the CDN of bunny.net
+
+	Weight, MonitorType, SmartRoutingType, GeolocationLatitude, GeolocationLongitude, LatencyZone, AutoSslIssuance, Comment any `json:",omitempty"`
 }
 
 // bunnyPages reads a list to its end.
@@ -124,27 +126,31 @@ func (b *bunnyBook) zones(ctx context.Context) (out []string, err error) {
 	return out, err
 }
 
-// path is where the records of a domain are. bunny.net finds exactly this domain, never the one above it.
-func (b *bunnyBook) path(ctx context.Context, zone string) (string, error) {
+// lines returns everything that stands in a domain, and the path to it. bunny.net finds exactly this domain, never the
+// one above it.
+func (b *bunnyBook) lines(ctx context.Context, zone string) (path string, all []bunnyLine, err error) {
 	var z struct{ ID int64 }
-	err := b.do(ctx, "GET", "/dnszone/resolve", url.Values{"domain": {zone}}, nil, &z)
-	return "/dnszone/" + strconv.FormatInt(z.ID, 10) + "/records", err
+	if err := b.do(ctx, "GET", "/dnszone/resolve", url.Values{"domain": {zone}}, nil, &z); err != nil {
+		return "", nil, err
+	}
+	path = "/dnszone/" + strconv.FormatInt(z.ID, 10) + "/records"
+	all, err = bunnyPages[bunnyLine](ctx, b, path, url.Values{})
+	return path, all, err
 }
 
 func (b *bunnyBook) records(ctx context.Context, zone, name string) ([]record, error) {
-	path, err := b.path(ctx, zone)
+	_, all, err := b.lines(ctx, zone)
 	if err != nil {
 		return nil, err
 	}
-	return b.read(ctx, path, zone, name)
+	return bunnyRecords(all, zone, name)
 }
 
-// read leaves out lines that are switched off: nobody gets them as an answer. It shows the kinds that only bunny.net has
-// as a CNAME, because they lead the name somewhere just the same.
-func (b *bunnyBook) read(ctx context.Context, path, zone, name string) (out []record, err error) {
-	all, err := bunnyPages[bunnyLine](ctx, b, path, url.Values{})
+// bunnyRecords leaves out lines that are switched off: nobody gets them as an answer. It shows the kinds that only
+// bunny.net has as a CNAME, because they lead the name somewhere just the same.
+func bunnyRecords(all []bunnyLine, zone, name string) (out []record, err error) {
 	for _, l := range all {
-		if l.Disabled || !strings.EqualFold(l.Name, under(zone, name, "")) {
+		if l.Disabled || !strings.EqualFold(full(zone, l.Name), name) {
 			continue
 		}
 		r := record{Name: strings.ToLower(name), Value: l.Value, TTL: l.TTL}
@@ -169,7 +175,7 @@ func (b *bunnyBook) read(ctx context.Context, path, zone, name string) (out []re
 		r.id = string(raw)
 		out = append(out, r)
 	}
-	return out, err
+	return out, nil
 }
 
 func bunnyRead(id string) (l bunnyLine) {
@@ -177,32 +183,30 @@ func bunnyRead(id string) (l bunnyLine) {
 	return l
 }
 
-// add writes a line. One that was read before comes back with all its settings.
+// add writes a line. One that was read before comes back with all its settings, unless it never went away: whoever
+// could not finish puts everything back, also what bunny.net refused to delete.
 func (b *bunnyBook) add(ctx context.Context, zone string, r record) error {
-	l := bunnyRead(r.id)
-	if bunnyOwn[l.Type] != "" {
-		return nil // drop never takes such a line away
-	}
-	if r.id == "" {
-		l = bunnyLine{Type: bunnyTypes[r.Type], Name: under(zone, r.Name, ""), Value: r.Value, TTL: max(r.TTL, bunnyLeastTTL)}
-		if r.Type == "CNAME" {
-			l.Value = strings.TrimSuffix(l.Value, ".")
-		}
-	}
-	l.ID = 0
-	path, err := b.path(ctx, zone)
+	path, all, err := b.lines(ctx, zone)
 	if err != nil {
 		return err
+	}
+	l := bunnyLine{Type: bunnyTypes[r.Type], Name: under(zone, r.Name, ""), Value: r.Value, TTL: max(r.TTL, bunnyLeastTTL)}
+	if r.id != "" {
+		l = bunnyRead(r.id)
+		if bunnyOwn[l.Type] != "" || slices.ContainsFunc(all, func(x bunnyLine) bool { return x.ID == l.ID }) {
+			return nil
+		}
+		l.ID = 0
 	}
 	return b.change(ctx, "PUT", path, l)
 }
 
 // drop reads first even when it knows the ID: somebody may have given that line another value since.
 func (b *bunnyBook) drop(ctx context.Context, zone string, r record) error {
-	path, err := b.path(ctx, zone)
+	path, all, err := b.lines(ctx, zone)
 	var there []record
 	if err == nil {
-		there, err = b.read(ctx, path, zone, r.Name)
+		there, err = bunnyRecords(all, zone, r.Name)
 	}
 	if err == nil {
 		i := slices.IndexFunc(there, func(x record) bool {
@@ -216,6 +220,11 @@ func (b *bunnyBook) drop(ctx context.Context, zone string, r record) error {
 			return core.Conflict("record_stays", core.Tf(
 				"At bunny.net a record of the kind %s stands under %s. Gocker could not make it again, so it does not delete it. Delete it there under DNS if you no longer need it, then try again.",
 				"bunny.net'te %s türünde bir kayıt %s altında duruyor. Gocker onu yeniden oluşturamayacağı için silmez. Artık gerekmiyorsa orada DNS altında silin ve yeniden deneyin.", own, r.Name))
+		}
+		if l.Accelerated && r.id != "" { // without an ID it is a line of ours, which nobody has to put back
+			return core.Conflict("record_stays", core.Tf(
+				"At bunny.net CDN Acceleration is on for %s. Gocker may not be able to turn it on again, so it does not delete this record. Turn it off there under DNS, then try again.",
+				"bunny.net'te %s için CDN Acceleration açık. Gocker onu yeniden açamayabileceği için bu kaydı silmez. Orada DNS altında kapatın ve yeniden deneyin.", r.Name))
 		}
 		err = b.change(ctx, "DELETE", path+"/"+strconv.FormatInt(l.ID, 10), nil)
 	}

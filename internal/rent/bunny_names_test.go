@@ -46,7 +46,8 @@ func (b *bunnyReplica) zone(domain string) {
 
 func (b *bunnyReplica) line(zone string, kind int, name, value string, more map[string]any) int64 {
 	b.next++
-	l := map[string]any{"Id": b.next, "Type": kind, "Name": name, "Value": value, "Ttl": 300, "Weight": 100, "Disabled": false, "Comment": nil, "MonitorType": 0}
+	l := map[string]any{"Id": b.next, "Type": kind, "Name": name, "Value": value, "Ttl": 300, "Weight": 100, "Disabled": false, "Comment": nil, "MonitorType": 0,
+		"Priority": 0, "Port": 0, "Flags": 0, "Tag": nil, "Accelerated": false, "AcceleratedPullZoneId": 0, "LinkName": "", "MonitorStatus": 0, "AccelerationStatus": 0, "EnviromentalVariables": []any{}}
 	for k, v := range more {
 		l[k] = v
 	}
@@ -309,5 +310,61 @@ func TestBunnyWaitsForOthers(t *testing.T) {
 	}
 	if code := bunnyCode(b.add(t.Context(), "gone.example", x)); code != "zone_gone" {
 		t.Error(code)
+	}
+}
+
+// Whoever could not finish puts everything back, also the line whose deleting was refused or that has another value now.
+func TestBunnyPutsNothingBackTwice(t *testing.T) {
+	b, r := openBunny(t)
+	r.line("example.com", 2, "shop", "old.example.net", nil)
+	ctx := t.Context()
+	got, err := b.records(ctx, "example.com", "shop.example.com")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	r.busy = bunnyTries
+	if code := bunnyCode(b.drop(ctx, "example.com", got[0])); code != "zone_busy" {
+		t.Error(code)
+	}
+	for _, somebody := range []map[string]any{{}, {"Value": "new.example.net"}, {"Disabled": true}} {
+		for k, v := range somebody {
+			r.zones[0].records[3][k] = v
+		}
+		before := r.lines("example.com")
+		if err := b.add(ctx, "example.com", got[0]); err != nil {
+			t.Error(err)
+		}
+		if after := r.lines("example.com"); !slices.Equal(before, after) {
+			t.Errorf("%v: %v", somebody, after)
+		}
+	}
+}
+
+// bunny.net may refuse to turn CDN Acceleration on again for a name its pull zone still has. Our own line goes all the same.
+func TestBunnyKeepsAcceleratedLines(t *testing.T) {
+	b, r := openBunny(t)
+	r.line("example.com", 2, "shop", "old.example.net", map[string]any{"Accelerated": true, "AcceleratedPullZoneId": 7})
+	ctx := t.Context()
+	got, err := b.records(ctx, "example.com", "shop.example.com")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if code := bunnyCode(b.drop(ctx, "example.com", got[0])); code != "record_stays" || len(r.lines("example.com")) != 4 {
+		t.Error(code, r.lines("example.com"))
+	}
+	got[0].id = ""
+	if err := b.drop(ctx, "example.com", got[0]); err != nil || len(r.lines("example.com")) != 3 {
+		t.Error(err, r.lines("example.com"))
+	}
+}
+
+// The documentation writes the domain itself in two ways, and does not say which one comes back.
+func TestBunnySeesTheDomainItself(t *testing.T) {
+	b, r := openBunny(t)
+	r.line("example.com", 0, "@", "203.0.113.5", nil)
+	r.line("example.com", 0, "", "203.0.113.6", nil)
+	got, err := b.records(t.Context(), "example.com", "example.com")
+	if err != nil || len(got) != 3 {
+		t.Errorf("%+v %v", got, err)
 	}
 }
