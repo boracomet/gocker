@@ -296,6 +296,9 @@ type RouteHost struct {
 	Cert  string // the name on that certificate when it is shared, such as *.example.com; "" = Host
 
 	Tunnel bool // visitors only come through the permanent tunnel, which takes care of https
+
+	Path  string // only for what lies below it, such as /api; another route has the name itself
+	Strip bool   // the app does not get to see Path
 }
 
 // Severity of an Event.

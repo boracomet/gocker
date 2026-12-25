@@ -46,7 +46,7 @@ func TestMaintenance(t *testing.T) {
 	if w := ask(p, "GET", at, from("198.51.100.9")); w.Code != 200 {
 		t.Errorf("whoever works on it: %d", w.Code)
 	}
-	if c := p.OwnPass("blog.example.com"); c == nil || ask(p, "GET", at, func(r *http.Request) { r.AddCookie(c) }).Code != 200 {
+	if c := p.OwnPass("blog.example.com", "/"); c == nil || ask(p, "GET", at, func(r *http.Request) { r.AddCookie(c) }).Code != 200 {
 		t.Error("the panel's own check would call the site down")
 	}
 	set(target, core.Notice{On: true, Title: "Only a heading"}, nil)

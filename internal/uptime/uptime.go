@@ -63,8 +63,8 @@ type Options struct {
 	Notify core.Notifier
 	Audit  core.Auditor
 
-	Pass func(host string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
-	Well func() bool                    // the web server for the apps listens; may be nil
+	Pass func(host, path string) *http.Cookie // opens a site of this panel that is not open to everybody; may be nil
+	Well func() bool                          // the web server for the apps listens; may be nil
 
 	// Refuses tells whether a server turns visitors of this host away with this status because its owner wants that; may be nil.
 	Refuses func(ctx context.Context, host string, status int) bool
@@ -274,7 +274,7 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	}
 	req.Header.Set("User-Agent", "Gocker-Uptime")
 	if s.o.Pass != nil {
-		if pass := s.o.Pass(req.URL.Hostname()); pass != nil {
+		if pass := s.o.Pass(req.URL.Hostname(), req.URL.Path); pass != nil {
 			req.AddCookie(pass)
 		}
 	}

@@ -221,7 +221,7 @@ func (p *Proxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	to := p.place(host)
+	to := p.place(host).at(r.URL.Path)
 	if to != nil && to.local && !v.local {
 		to = nil // *.localhost is for this machine; a stranger can write any name into a request
 	}
@@ -281,11 +281,16 @@ func (p *Proxy) lead(w *answer, r *http.Request, to *app) {
 // pass gives a request to its app.
 func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	var other spare
+	path, door := r.URL.Path, to
 	if to.trial != nil {
 		if to, r = p.side(w, r, to); to == nil {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), spareKey{}, &other))
+	}
+	if door.strip {
+		r = r.WithContext(context.WithValue(r.Context(), prefix{}, door.path))
+		r.URL = door.inner(r.URL)
 	}
 	if r.ContentLength != 0 {
 		body := &upload{ReadCloser: r.Body, ctl: w.ctl, stall: p.stall, from: r}
@@ -302,7 +307,7 @@ func (p *Proxy) pass(w *answer, r *http.Request, to *app) {
 	}
 	_ = w.ctl.EnableFullDuplex() // an app may answer while the upload still runs
 	if p.o.Seen != nil {
-		path, begin := r.URL.Path, time.Now()
+		begin := time.Now()
 		defer func() {
 			took := max(time.Since(begin), 1) // the clock of Windows stands still during a quick answer
 			if w.taken {                      // an open connection says nothing about how fast the app is

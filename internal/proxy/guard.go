@@ -45,7 +45,7 @@ func (p *Proxy) refuses(w *answer, r *http.Request, to *app) bool {
 		return true
 	}
 	entering := r.Method == http.MethodPost && strings.Contains(r.URL.RawQuery, passParam+"=")
-	if isOpen(g.Open, r.URL) && !entering {
+	if isOpen(g.Open, to.inner(r.URL)) && !entering {
 		return false
 	}
 	inside := core.Within(g.From, v.addr)
@@ -96,7 +96,7 @@ func (p *Proxy) knows(w *answer, r *http.Request, to *app, v visitor, home netip
 		r.Header.Del("Authorization") // it was meant for us
 		return true
 	}
-	http.SetCookie(w, &http.Cookie{Name: passCookie, Value: newPass(*lock, "pass", to.id, passTime), Path: "/", MaxAge: int(passTime / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: passCookie, Value: newPass(*lock, "pass", to.id, passTime), Path: to.folder(), MaxAge: int(passTime / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode})
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", backTo(r, v))
 	w.WriteHeader(http.StatusSeeOther)
@@ -164,8 +164,8 @@ func passes(r *http.Request, l core.Lock, kind, appID string) bool {
 }
 
 // OwnPass lets Gocker look for itself whether a site works that is not open to everybody or closed for work. It is nil for all other names.
-func (p *Proxy) OwnPass(host string) *http.Cookie {
-	to := p.place(cleanHost(host))
+func (p *Proxy) OwnPass(host, path string) *http.Cookie {
+	to := p.place(cleanHost(host)).at(path)
 	if to == nil || to.redirect != nil {
 		return nil
 	}

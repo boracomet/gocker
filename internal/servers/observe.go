@@ -65,16 +65,42 @@ type place struct {
 	app       string
 	https     bool
 	elsewhere bool // a redirect
+	path      string
+	below     []place // paths that lead to other apps, the longest first
 }
 
 func places(routes []core.Route) map[string]place {
 	out := map[string]place{}
 	for _, r := range routes {
 		for _, h := range r.Hosts {
-			out[strings.ToLower(h.Host)] = place{r.AppID, h.HTTPS, r.Redirect != nil}
+			if h.Path == "" {
+				out[strings.ToLower(h.Host)] = place{app: r.AppID, https: h.HTTPS, elsewhere: r.Redirect != nil}
+			}
+		}
+	}
+	for _, r := range routes {
+		for _, h := range r.Hosts {
+			root, ok := out[strings.ToLower(h.Host)]
+			if h.Path == "" || !ok {
+				continue
+			}
+			root.below = append(root.below, place{app: r.AppID, https: h.HTTPS, path: h.Path})
+			slices.SortStableFunc(root.below, func(a, b place) int { return len(b.path) - len(a.path) })
+			out[strings.ToLower(h.Host)] = root
 		}
 	}
 	return out
+}
+
+// at is what a request to this name was for.
+func (p place) at(uri string) place {
+	uri, _, _ = strings.Cut(uri, "?")
+	for _, b := range p.below {
+		if rest, ok := strings.CutPrefix(uri, b.path); ok && (rest == "" || rest[0] == '/') {
+			return b
+		}
+	}
+	return p
 }
 
 func find(all map[string]place, host string) (place, bool) {
@@ -229,6 +255,7 @@ func (s *Service) visited(v *server, raw []byte) {
 	}
 	v.mu.Lock()
 	to, known := find(v.shelter.places, in.Request.Host)
+	to = to.at(in.Request.URI)
 	own := slices.Contains(v.panelHome(), homeOf(addr.Unmap()))
 	v.mu.Unlock()
 	if own || to.elsewhere || to.https && strings.HasSuffix(in.Logger, ".plain") { // only sent on

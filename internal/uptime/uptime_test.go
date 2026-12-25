@@ -296,11 +296,11 @@ func TestGuardedSite(t *testing.T) {
 	defer site.Close()
 	asked := ""
 	w.s.http = site.Client()
-	w.s.o.Pass = func(host string) *http.Cookie { asked = host; return &http.Cookie{Name: "pass", Value: "own"} }
+	w.s.o.Pass = func(host, _ string) *http.Cookie { asked = host; return &http.Cookie{Name: "pass", Value: "own"} }
 	if r := w.s.ask(t.Context(), check{URL: site.URL, Method: "GET", Timeout: 5}); !r.why.IsZero() || asked != "127.0.0.1" {
 		t.Errorf("%v, asked for %q", r.why, asked)
 	}
-	w.s.o.Pass = func(string) *http.Cookie { return nil }
+	w.s.o.Pass = func(string, string) *http.Cookie { return nil }
 	if r := w.s.ask(t.Context(), check{URL: site.URL, Method: "GET", Timeout: 5}); r.why.IsZero() {
 		t.Error("somebody else's site must count as it is")
 	}

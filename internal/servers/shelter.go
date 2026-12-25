@@ -109,12 +109,18 @@ func fitting(all []core.Lands) (lands []core.Lands, open []string) {
 // sheltered is what a request passes before it gets to a site. secure tells which of the two ports it is for: a name with
 // https is only sent on from the other one, and a list of networks is long.
 func sheltered(shut core.Shut, routes []core.Route, secure bool) object {
-	hosts := map[string][]string{}
+	hosts, below := map[string][]string{}, map[string][]object{}
+	paths := map[string][]core.RouteHost{} // by name
 	for _, r := range routes {
 		for _, h := range r.Hosts {
-			if r.Redirect == nil && h.HTTPS == secure {
-				hosts[r.AppID] = append(hosts[r.AppID], h.Host)
+			if r.Redirect != nil || h.HTTPS != secure {
+				continue
 			}
+			if h.Path != "" {
+				below[r.AppID], paths[h.Host] = append(below[r.AppID], matchOf(h)), append(paths[h.Host], h)
+				continue
+			}
+			hosts[r.AppID] = append(hosts[r.AppID], h.Host)
 		}
 	}
 	except := func(m object, nets []netip.Prefix, more ...object) object {
@@ -136,10 +142,19 @@ func sheltered(shut core.Shut, routes []core.Route, secure bool) object {
 	}
 	for _, l := range shut.Lands {
 		var names []string
+		var where, others []object
 		for _, app := range l.Apps {
-			names = append(names, hosts[app]...)
+			names, where = append(names, hosts[app]...), append(where, below[app]...)
 		}
-		if len(names) == 0 {
+		for _, name := range names {
+			for _, h := range paths[name] {
+				others = append(others, matchOf(h)) // the rule of the app there counts, not the one of the name
+			}
+		}
+		if len(names) > 0 {
+			where = append(where, object{"host": names})
+		}
+		if len(where) == 0 {
 			continue
 		}
 		inside := object{"vars": object{varLand: []string{"yes"}}}
@@ -147,7 +162,14 @@ func sheltered(shut core.Shut, routes []core.Route, secure bool) object {
 			inside = object{"not": []object{inside}}
 		}
 		rules := append(branches(l.Nets, []object{{"handler": "vars", varLand: "yes"}}), object{"match": []object{inside}, "handle": abroadOut, "terminal": true})
-		list = append(list, object{"match": []object{except(object{"host": names}, slices.Concat(shut.Always, shut.Near), listed("open"))},
+		for i, m := range where {
+			not := []object{listed("open")}
+			if m["path_regexp"] == nil {
+				not = append(not, others...)
+			}
+			where[i] = except(m, slices.Concat(shut.Always, shut.Near), not...)
+		}
+		list = append(list, object{"match": where,
 			"handle": []object{{"handler": "subroute", "routes": rules}}})
 	}
 	return object{"handle": []object{{"handler": "subroute", "routes": list}}}

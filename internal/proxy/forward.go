@@ -51,6 +51,9 @@ func (p *Proxy) forwarder(name string, targets ...string) *httputil.ReverseProxy
 			dropPanelCookies(r.Out.Header)
 			dropClaims(r.Out.Header)
 			dropClaims(r.Out.Trailer)
+			if path, ok := r.In.Context().Value(prefix{}).(string); ok {
+				r.Out.Header.Set("X-Forwarded-Prefix", path)
+			}
 			if body, ok := r.Out.Body.(*upload); ok {
 				body.to = r.Out.Trailer
 			}
@@ -70,6 +73,8 @@ func (p *Proxy) forwarder(name string, targets ...string) *httputil.ReverseProxy
 		},
 	}
 }
+
+type prefix struct{} // the path that was taken away from a request, as a string
 
 // unlisted asks search engines to leave the page out, whatever the app itself says.
 func unlisted(r *http.Response) error {
