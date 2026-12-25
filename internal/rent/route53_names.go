@@ -79,7 +79,8 @@ type route53Set struct {
 	Name    string
 	Type    string
 	TTL     int
-	Policy  string `xml:"SetIdentifier"` // several sets share the name, and Amazon chooses between them
+	Policy  string `xml:"SetIdentifier"`           // several sets share the name, and Amazon chooses between them
+	Traffic string `xml:"TrafficPolicyInstanceId"` // a traffic policy made it, and goes on costing money without it
 	Alias   string `xml:"AliasTarget>DNSName"`
 	Records []struct {
 		Raw   string `xml:",innerxml"`
@@ -97,7 +98,7 @@ func (b *route53) try(ctx context.Context) error {
 		if i == 10 { // the key may be for one of hundreds; adding a record tells the rest
 			return nil
 		}
-		if no = b.may(ctx, z); refused(no).Status != http.StatusForbidden {
+		if no = b.may(ctx, z); refused(no).Status != http.StatusForbidden && refused(no).Code != "NotAuthorized" {
 			return no
 		}
 	}
@@ -176,7 +177,8 @@ func (b *route53) zone(ctx context.Context, name string) (string, error) {
 // sets returns everything that stands under one name.
 func (b *route53) sets(ctx context.Context, zone, name string) (out []route53Set, err error) {
 	name = strings.ToLower(name)
-	q := url.Values{"name": {name + "."}}
+	// The list is sorted by names as Amazon keeps them. With a plain star it could begin too early.
+	q := url.Values{"name": {strings.ReplaceAll(name, "*", `\052`) + "."}}
 	for {
 		var page struct {
 			Sets []route53Set `xml:"ResourceRecordSets>ResourceRecordSet"`
@@ -243,8 +245,8 @@ func (b *route53) add(ctx context.Context, zone string, r record) error {
 			return route53Change("CREATE", route53New(r)), nil
 		}
 		s := all[0]
-		if s.Policy != "" || s.Alias != "" {
-			return "", core.Conflict("name_special", core.Tf("At %s, %s already leads elsewhere through an alias or a routing policy. Delete that record there first, or choose another name.", "%s üzerinde %s zaten bir takma ad (alias) ya da yönlendirme kuralı (routing policy) ile başka bir yere gidiyor. Önce o kaydı orada silin ya da başka bir ad seçin.", route53Name, r.Name))
+		if s.Policy != "" || s.Alias != "" || s.Traffic != "" {
+			return "", route53Special(r.Name)
 		}
 		if slices.ContainsFunc(s.read(), route53Same(r)) {
 			return "", nil
@@ -260,6 +262,9 @@ func (b *route53) drop(ctx context.Context, zone string, r record) error {
 			if !slices.ContainsFunc(lines, gone) {
 				continue
 			}
+			if s.Traffic != "" {
+				return "", route53Special(r.Name)
+			}
 			if !slices.ContainsFunc(lines, func(x record) bool { return !gone(x) }) {
 				changes += route53Change("DELETE", s.Raw)
 				continue
@@ -272,6 +277,10 @@ func (b *route53) drop(ctx context.Context, zone string, r record) error {
 		}
 		return changes, nil
 	})
+}
+
+func route53Special(name string) error {
+	return core.Conflict("name_special", core.Tf("At %s, %s already leads elsewhere through an alias or a routing policy. Delete that record there first, or choose another name.", "%s üzerinde %s zaten bir takma ad (alias) ya da yönlendirme kuralı (routing policy) ile başka bir yere gidiyor. Önce o kaydı orada silin ya da başka bir ad seçin.", route53Name, name))
 }
 
 // with replaces a set by one that holds the lines to keep and one more. Amazon does both at once or nothing, and refuses
@@ -402,14 +411,14 @@ func route53Value(r record) string {
 	return out.String() + `"`
 }
 
-// ask sends one request and reads the XML of the answer. Amazon refuses what comes too fast and wants to be asked again.
+// ask sends one request and reads the XML of the answer. Amazon refuses what comes too fast and wants to be asked again, each time a little later.
 func (b *route53) ask(ctx context.Context, method, path string, q url.Values, body string, out any) (err error) {
 	for i := range 4 {
 		if i > 0 {
 			select {
 			case <-ctx.Done():
 				return errAway(b.name).With(ctx.Err())
-			case <-time.After(pause):
+			case <-time.After(time.Duration(i) * pause):
 			}
 		}
 		err = b.once(ctx, method, path, q, body, out)
@@ -477,6 +486,8 @@ func route53Means(_ int, code, said string) *core.Error {
 	switch {
 	case slices.Contains(route53Busy, code):
 		return errAway(route53Name)
+	case code == "NotAuthorized": // it comes with 401, which elsewhere means a wrong key
+		return errRights(route53Name)
 	case strings.HasPrefix(said, "Signature expired"), strings.HasPrefix(said, "Signature not yet current"):
 		return core.Conflict("clock_wrong", core.Tf("%s says that the clock of this machine is wrong. Set it right and try again.", "%s bu makinenin saatinin yanlış olduğunu söylüyor. Saati düzeltip yeniden deneyin.", route53Name))
 	case slices.Contains([]string{"InvalidClientTokenId", "UnrecognizedClientException", "SignatureDoesNotMatch", "IncompleteSignature", "MissingAuthenticationToken"}, code):

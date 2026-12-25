@@ -250,7 +250,7 @@ func (c *route53Copy) records(w io.Writer, z route53CopyZone, q url.Values) {
 	of := func(s route53Node) string { return order(s.get("Name"), s.get("Type"), s.get("SetIdentifier")) }
 	all := slices.Clone(z.sets)
 	slices.SortFunc(all, func(a, b route53Node) int { return strings.Compare(of(a), of(b)) })
-	from := route53Read("<x><Name>" + q.Get("name") + "</Name></x>").get("Name")
+	from := q.Get("name") // compared as it comes: the documentation only shows the form in which names are returned
 	all = slices.DeleteFunc(all, func(s route53Node) bool { return of(s) < order(from, q.Get("type"), q.Get("identifier")) })
 	fmt.Fprintf(w, `<?xml version="1.0"?><ListResourceRecordSetsResponse xmlns="%s"><ResourceRecordSets>`, route53Space)
 	for i, s := range all {
@@ -267,7 +267,7 @@ func (c *route53Copy) records(w io.Writer, z route53CopyZone, q url.Values) {
 	io.WriteString(w, "</ResourceRecordSets><IsTruncated>false</IsTruncated><MaxItems>300</MaxItems></ListResourceRecordSetsResponse>")
 }
 
-var route53Text = regexp.MustCompile(`^"([^"\\]|\\.){0,255}"( "([^"\\]|\\.){0,255}")*$`)
+var route53Text = regexp.MustCompile(`^"([ !#-\[\]-~]|\\["\\]|\\[0-3][0-7]{2}){0,255}"( "([ !#-\[\]-~]|\\["\\]|\\[0-3][0-7]{2}){0,255}")*$`)
 
 // change does all of a batch or nothing, and says why not.
 func (c *route53Copy) change(z *route53CopyZone, body []byte) string {
@@ -478,6 +478,46 @@ func TestRoute53AliasAndPolicy(t *testing.T) {
 	}
 }
 
+// Records that stand between the star as we write it and as Amazon keeps it must not hide it.
+func TestRoute53Star(t *testing.T) {
+	b, c := openRoute53(t, func(c *route53Copy) {
+		c.zones[0].sets = append(c.zones[0].sets, route53Plainly("1.example.com", "A", "60", "192.0.2.1"), route53Plainly("*.example.com", "A", "77", "192.0.2.2"))
+	})
+	mine := record{Type: "A", Name: "*.example.com", Value: "198.51.100.7", TTL: 60}
+	if err := b.add(t.Context(), "example.com", mine); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.records(t.Context(), "example.com", "*.example.com"); err != nil || len(got) != 2 || got[0].TTL != 77 {
+		t.Errorf("%+v %v", got, err)
+	}
+	if err := b.drop(t.Context(), "example.com", mine); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.lines("example.com"); len(got) != 5 || !slices.Contains(got, "*.example.com A 192.0.2.2") {
+		t.Error(got)
+	}
+}
+
+// A record that a traffic policy made looks like any other, but only the policy may change it.
+func TestRoute53TrafficPolicy(t *testing.T) {
+	b, c := openRoute53(t, func(c *route53Copy) {
+		c.zones[0].sets = append(c.zones[0].sets, route53Read(`<ResourceRecordSet><Name>eu.example.com</Name><Type>A</Type><TTL>60</TTL><ResourceRecords><ResourceRecord><Value>192.0.2.1</Value></ResourceRecord></ResourceRecords><TrafficPolicyInstanceId>t-1</TrafficPolicyInstanceId></ResourceRecordSet>`))
+	})
+	theirs, mine := record{Type: "A", Name: "eu.example.com", Value: "192.0.2.1"}, record{Type: "A", Name: "eu.example.com", Value: "198.51.100.7", TTL: 60}
+	if err := b.add(t.Context(), "example.com", mine); route53Code(err) != "name_special" {
+		t.Error(err)
+	}
+	if err := b.drop(t.Context(), "example.com", theirs); route53Code(err) != "name_special" {
+		t.Error(err)
+	}
+	if err := b.drop(t.Context(), "example.com", mine); err != nil {
+		t.Error(err)
+	}
+	if c.posts != 0 {
+		t.Error("something was sent")
+	}
+}
+
 func TestRoute53Zones(t *testing.T) {
 	b, c := openRoute53(t, func(c *route53Copy) {
 		c.page = 2
@@ -553,6 +593,10 @@ func TestRoute53Refusals(t *testing.T) {
 	}
 	c.first = func(*http.Request) (int, string) { return 400, "Throttling" }
 	if err := b.try(t.Context()); route53Code(err) != "company_away" {
+		t.Error(err)
+	}
+	c.first = func(*http.Request) (int, string) { return 401, "NotAuthorized" }
+	if err := b.try(t.Context()); route53Code(err) != "key_rights" {
 		t.Error(err)
 	}
 	if e := route53Means(403, "SignatureDoesNotMatch", "Signature expired: 20150830T123600Z is now earlier than 20150830T125100Z"); e == nil || e.Code != "clock_wrong" {
