@@ -40,7 +40,7 @@ func (h *Holding) project(live []core.Neighbor) {
 	}
 	h.fill(live)
 	var doc yaml.MapSlice
-	if h.Compose.Text != "" && yaml.UnmarshalWithOptions([]byte(h.Compose.Text), &doc, yaml.UseOrderedMap()) != nil {
+	if h.Compose.Text != "" && (compose.Grows([]byte(h.Compose.Text)) || yaml.UnmarshalWithOptions([]byte(h.Compose.Text), &doc, yaml.UseOrderedMap()) != nil) {
 		doc = nil // the reader of compose files says what is wrong with it
 	}
 	once(doc)
