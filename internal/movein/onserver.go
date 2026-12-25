@@ -72,6 +72,25 @@ var (
 	dokployOwn = []string{"dokploy", "dokploy-monitoring", "dokploy-redis", "dokploy-postgres"}
 )
 
+// Gone tells whether nothing of a panel is left on this machine. While it replaces itself by a newer version its main
+// container is away for a moment, but its database stays.
+func Gone(ctx context.Context, e Engine, panel string) (bool, error) {
+	own := dokployOwn
+	if panel == Coolify {
+		own = coolifyOwn
+	}
+	all, err := e.Neighbors(ctx)
+	if err != nil {
+		return false, err
+	}
+	services, err := e.NeighborServices(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(all, func(n core.Neighbor) bool { return slices.Contains(own, cmp.Or(n.Service, n.Name)) }) &&
+		!slices.ContainsFunc(services, func(s core.NeighborService) bool { return slices.Contains(own, s.Name) }), nil
+}
+
 func findCoolify(all []core.Neighbor) (Found, bool) {
 	f := Found{Panel: Coolify}
 	named := func(name string) *core.Neighbor {
@@ -278,6 +297,7 @@ func hold(i Item, neighbors []core.Neighbor, services []core.NeighborService) Ho
 	h := Holding{Item: i, told: i, near: neighbors, apps: services}
 	h.Notes, h.Env, h.Volumes, h.Files = slices.Clone(i.Notes), slices.Clone(i.Env), slices.Clone(i.Volumes), slices.Clone(i.Files)
 	h.Domains = slices.Clone(i.Domains)
+	h.forget(noteProject) // on the same machine its storage comes along, and from another one it cannot come at all
 	if i.Server != "" {
 		h.Blocked = core.Tf("It runs on another machine, “%s”. Only apps on this machine can be taken over.",
 			"Başka bir makinede çalışıyor: “%s”. Yalnızca bu makinedeki uygulamalar devralınabilir.", i.Server)

@@ -470,7 +470,7 @@ func (b *bench) open(st *store.Store, dir string) *Service {
 	})
 	s.tm = timing{health: 400 * time.Millisecond, healthTick: 5 * time.Millisecond, settle: 10 * time.Millisecond,
 		drain: 5 * time.Millisecond, watch: time.Hour, steady: time.Minute, build: 5 * time.Second, before: 5 * time.Second,
-		ask: 5 * time.Second, launch: 5 * time.Second, remove: 5 * time.Second, prune: 5 * time.Second, logLook: time.Hour}
+		ask: 5 * time.Second, launch: 5 * time.Second, remove: 5 * time.Second, prune: 5 * time.Second, logLook: time.Hour, tidy: 5 * time.Millisecond}
 	b.t.Cleanup(func() { s.shutdown(); s.wg.Wait() })
 	return s
 }

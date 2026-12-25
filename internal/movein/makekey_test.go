@@ -6,12 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -184,68 +187,189 @@ func code(err error) string {
 	return ""
 }
 
-func TestMakeKeyCoolify(t *testing.T) {
-	var hash string
-	on, only := false, ""
+// coolifyBox answers our commands as a Coolify would, with what they say about the key and the switch.
+type coolifyBox struct {
+	on, broken bool
+	only       string
+	keys       []string
+	asked      []string
+	needed     bool // a person made a key there, or uses one
+}
+
+func (c *coolifyBox) answer(php string) (string, error) {
+	_, rest, _ := strings.Cut(php, `"token" => "`)
+	mark, _, _ := strings.Cut(rest, `"`)
+	switch {
+	case strings.Contains(php, "findOrFail"):
+		if c.broken {
+			return "", errors.New("no column")
+		}
+		c.keys, c.on = append(c.keys, mark), c.on || strings.Contains(php, `"is_api_enabled" => true`)
+		return "   WARN  something\nGOCKER<{\"id\":\"12\"}>\n", nil
+	case strings.Contains(php, "delete()"):
+		_, rest, _ = strings.Cut(php, `where("token", "`)
+		mark, _, _ = strings.Cut(rest, `"`)
+		was := len(c.keys)
+		c.keys = slices.DeleteFunc(c.keys, func(k string) bool { return k == mark })
+		if (was > len(c.keys) || strings.Contains(php, "|| true)")) && strings.Contains(php, `"is_api_enabled" => false`) && !c.needed {
+			c.on = false
+		}
+		return fmt.Sprintf(`GOCKER<{"gone":%d}>`, was-len(c.keys)), nil
+	}
+	return fmt.Sprintf(`GOCKER<{"user":"0","team":"0","on":%t,"only":"%s"}>`, c.on, c.only), nil
+}
+
+func (c *coolifyBox) server(t *testing.T) (*oldServer, Found) {
 	s := coolifyServer()
 	s.answer = func(id, _ string, cmd []string) (string, error) {
-		php := cmd[len(cmd)-1]
 		if id != "id-coolify" || cmd[2] != "tinker" {
 			t.Errorf("asked %s for %v", id, cmd)
 		}
-		switch {
-		case strings.Contains(php, "findOrFail"):
-			_, rest, _ := strings.Cut(php, `"token" => "`)
-			hash, _, _ = strings.Cut(rest, `"`)
-			return "   WARN  something\nGOCKER<{\"id\":\"12\"}>\n", nil
-		case strings.Contains(php, "delete()"):
-			return "", nil
-		}
-		return `GOCKER<{"user":"0","team":"0","on":` + map[bool]string{true: "true", false: "false"}[on] + `,"only":"` + only + `"}>`, nil
+		return c.answer(cmd[len(cmd)-1])
 	}
-	all, _ := Find(t.Context(), s)
-	key, undo, err := MakeKey(t.Context(), s, all[0])
+	all, err := Find(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, all[0]
+}
+
+// kept is where a test writes traces down.
+type kept struct{ all []Trace }
+
+func (k *kept) note(t Trace) error { k.all = append(k.all, t); return nil }
+
+func (k *kept) last() Trace { return k.all[len(k.all)-1] }
+
+func TestMakeKeyCoolify(t *testing.T) {
+	c, k := &coolifyBox{}, &kept{}
+	s, f := c.server(t)
+	key, err := MakeKey(t.Context(), s, f, k.note)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id, secret, _ := strings.Cut(key, "|")
 	sum := sha256.Sum256([]byte(secret))
-	if id != "12" || len(secret) != 48 || hash != hex.EncodeToString(sum[:]) {
+	mark := hex.EncodeToString(sum[:])
+	if id != "12" || len(secret) != 48 || !slices.Equal(c.keys, []string{mark}) {
 		t.Errorf("the key and what Coolify knows do not fit")
 	}
-	if err := undo(t.Context()); err != nil {
-		t.Fatal(err)
+	if len(k.all) != 2 || k.all[0].Mark != mark || !k.all[0].Closed || k.all[0].Opened || !k.last().Opened {
+		t.Errorf("written down: %+v", k.all)
 	}
-	if strings.Contains(strings.Join(s.asked, "\n"), secret) {
-		t.Error("the key was part of a command")
-	}
-	if last := s.asked[len(s.asked)-1]; !strings.Contains(last, hash) || !strings.Contains(last, `"is_api_enabled" => false`) {
-		t.Errorf("undo: %s", last)
-	}
-	if !strings.Contains(s.asked[len(s.asked)-2], `"is_api_enabled" => true`) {
+	if !c.on {
 		t.Error("the API was not switched on")
 	}
+	if done, err := TakeBack(t.Context(), s, f, k.last()); err != nil || !done || c.on || len(c.keys) > 0 {
+		t.Errorf("taken back: %v, %v, %+v", done, err, c)
+	}
+	if strings.Contains(strings.Join(s.asked, "\n")+fmt.Sprint(k.all), secret) {
+		t.Error("the key was part of a command or written down")
+	}
 
-	on, s.asked = true, nil // it stays on
-	if _, undo, err = MakeKey(t.Context(), s, all[0]); err != nil {
+	c.on, s.asked = true, nil // it stays on
+	if _, err = MakeKey(t.Context(), s, f, k.note); err != nil {
 		t.Fatal(err)
 	}
-	_ = undo(t.Context())
-	if strings.Contains(strings.Join(s.asked, "\n"), `"is_api_enabled" =>`) {
-		t.Error("it changed a switch that was fine")
+	if done, err := TakeBack(t.Context(), s, f, k.last()); err != nil || !done || !c.on || strings.Contains(strings.Join(s.asked, "\n"), `"is_api_enabled" =>`) {
+		t.Errorf("it changed a switch that was fine: %v, %v", done, err)
 	}
 
 	// Coolify only lets some addresses in.
 	status := http.StatusForbidden
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
 	defer web.Close()
-	only, all[0].Address, s.asked = "203.0.113.7", web.URL, nil
-	if _, _, err = MakeKey(t.Context(), s, all[0]); code(err) != "needs_key" || !strings.Contains(s.asked[len(s.asked)-1], "delete()") {
+	c.only, f.Address = "203.0.113.7", web.URL
+	if _, err = MakeKey(t.Context(), s, f, k.note); code(err) != "needs_key" {
 		t.Errorf("shut out: %v", err)
 	}
 	status = http.StatusOK
-	if _, _, err = MakeKey(t.Context(), s, all[0]); err != nil {
+	if _, err = MakeKey(t.Context(), s, f, k.note); err != nil {
 		t.Errorf("let in: %v", err)
+	}
+}
+
+// Nothing is changed over there before it is written down here.
+func TestMakeKeyWritesDownFirst(t *testing.T) {
+	full := errors.New("the disk is full")
+	c := &coolifyBox{}
+	s, f := c.server(t)
+	if _, err := MakeKey(t.Context(), s, f, func(Trace) error { return full }); !errors.Is(err, full) || c.on || len(c.keys) > 0 {
+		t.Errorf("Coolify: %v, %+v", err, c)
+	}
+	d := dokployServer()
+	d.answer = func(string, string, []string) (string, error) {
+		return "column|id||\ncolumn|key||\ngroup|org1|user1|3|Mine\n", nil
+	}
+	all, _ := Find(t.Context(), d)
+	if _, err := MakeKey(t.Context(), d, all[0], func(Trace) error { return full }); !errors.Is(err, full) || len(d.asked) != 1 {
+		t.Errorf("Dokploy: %v, %q", err, d.asked)
+	}
+}
+
+func TestTakeBackCoolify(t *testing.T) {
+	now := time.Now().Unix()
+	for name, x := range map[string]struct {
+		t      Trace
+		there  bool // our key
+		needed bool
+		done   bool
+		on     bool // afterwards; it is on before
+	}{
+		"killed after the command":             {Trace{Closed: true, At: now}, true, false, true, false},
+		"killed while the key was used":        {Trace{Closed: true, Opened: true, At: now}, true, false, true, false},
+		"killed before the command got there":  {Trace{Closed: true, At: now}, false, false, false, true},
+		"it never got there":                   {Trace{Closed: true, At: now - 600}, false, false, true, true},
+		"the key is cleared away":              {Trace{Closed: true, Opened: true, At: now - 9000}, false, false, true, false},
+		"the clock was wrong when it was made": {Trace{Closed: true, At: now + 86400}, false, false, true, true},
+		"nobody can tell after a day":          {Trace{Closed: true, At: now - 86400}, false, false, true, false},
+		"somebody needs it now":                {Trace{Closed: true, Opened: true, At: now - 600}, true, true, true, true},
+		"it was on before":                     {Trace{At: now}, true, false, true, true},
+	} {
+		c := &coolifyBox{on: true, needed: x.needed}
+		s, f := c.server(t)
+		if x.t.Mark = "abc"; x.there {
+			c.keys = []string{"abc"}
+		}
+		done, err := TakeBack(t.Context(), s, f, x.t)
+		if err != nil || done != x.done || c.on != x.on || len(c.keys) > 0 {
+			t.Errorf("%s: done %v, on %v, %v", name, done, c.on, err)
+		}
+	}
+	s := coolifyServer()
+	s.answer = func(string, string, []string) (string, error) { return "PHP Fatal error", nil }
+	all, _ := Find(t.Context(), s)
+	if done, err := TakeBack(t.Context(), s, all[0], Trace{Mark: "abc", Opened: true}); done || err == nil {
+		t.Errorf("without an answer nothing is taken back: %v, %v", done, err)
+	}
+}
+
+// What a person does in Coolify in the meantime decides whether its API stays on.
+func TestTakeBackCoolifyAsksForSignsOfAPerson(t *testing.T) {
+	c := &coolifyBox{}
+	s, f := c.server(t)
+	_, _ = TakeBack(t.Context(), s, f, Trace{Mark: "abc", Closed: true, Opened: true, At: 1000})
+	for _, want := range []string{`$q("created_at", 1000) ||`, `getRawOriginal("updated_at")) > 1090 && $q("last_used_at", 1090)`, "if ($s->is_api_enabled && !$kept)"} {
+		if !strings.Contains(s.asked[0], want) {
+			t.Errorf("%s is missing in %s", want, s.asked[0])
+		}
+	}
+	if strings.Contains(s.asked[0], "%!") {
+		t.Error(s.asked[0])
+	}
+}
+
+func TestGone(t *testing.T) {
+	c, d := coolifyServer(), dokployServer()
+	away := &oldServer{all: slices.DeleteFunc(slices.Clone(c.all), func(n core.Neighbor) bool { return n.Name == "coolify" })}
+	for _, x := range []struct {
+		s     *oldServer
+		panel string
+		want  bool
+	}{{c, Coolify, false}, {away, Coolify, false}, {d, Coolify, true}, {c, Dokploy, true}, {d, Dokploy, false}, {&oldServer{services: d.services}, Dokploy, false}} {
+		if got, err := Gone(t.Context(), x.s, x.panel); err != nil || got != x.want {
+			t.Errorf("%s: %v, %v", x.panel, got, err)
+		}
 	}
 }
 
@@ -253,19 +377,16 @@ func TestMakeKeyCoolifyFails(t *testing.T) {
 	s := coolifyServer()
 	all, _ := Find(t.Context(), s)
 	for name, answer := range map[string]string{"no answer": "PHP Fatal error", "nobody": `GOCKER<{"user":"","team":"0","on":true,"only":""}>`} {
+		k := &kept{}
 		s.asked, s.answer = nil, func(string, string, []string) (string, error) { return answer, nil }
-		if _, undo, err := MakeKey(t.Context(), s, all[0]); code(err) != "needs_key" || undo != nil || len(s.asked) != 1 {
+		if _, err := MakeKey(t.Context(), s, all[0], k.note); code(err) != "needs_key" || len(k.all) > 0 || len(s.asked) != 1 {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	s.asked, s.answer = nil, func(_, _ string, cmd []string) (string, error) {
-		if strings.Contains(cmd[4], "findOrFail") {
-			return "", errors.New("no column")
-		}
-		return `GOCKER<{"user":"1","team":"0","on":false,"only":""}>`, nil
-	}
-	if _, _, err := MakeKey(t.Context(), s, all[0]); code(err) != "needs_key" || !strings.Contains(s.asked[len(s.asked)-1], "delete()") {
-		t.Errorf("half done: %v, %d", err, len(s.asked))
+	c, k := &coolifyBox{broken: true}, &kept{}
+	s, f := c.server(t)
+	if _, err := MakeKey(t.Context(), s, f, k.note); code(err) != "needs_key" || len(k.all) != 1 || k.last().Opened {
+		t.Errorf("half done: %v, %+v", err, k.all)
 	}
 }
 
@@ -279,19 +400,23 @@ func TestMakeKeyDokploy(t *testing.T) {
 			if id != "id-dokploy-postgres.1.abc" || cmd[0] != "psql" || !strings.HasSuffix(strings.Join(cmd, " "), "-U dokploy -d dokploy") {
 				t.Errorf("asked %s for %v", id, cmd)
 			}
-			if !strings.HasPrefix(stdin, "select") {
-				return "", nil
+			switch {
+			case strings.HasPrefix(stdin, "insert"):
+				return regexp.MustCompile(`gocker\w+`).FindString(stdin) + "\n", nil
+			case strings.HasPrefix(stdin, "with gone"):
+				return "1\n", nil
 			}
 			return "column|" + strings.Join(columns, "||\ncolumn|") + "||\n" + groups, nil
 		}
 		all, _ := Find(t.Context(), s)
-		key, undo, err := MakeKey(t.Context(), s, all[0])
+		k := &kept{}
+		key, err := MakeKey(t.Context(), s, all[0], k.note)
 		if err != nil {
 			t.Fatal(err)
 		}
 		insert := s.asked[1]
 		sum := sha256.Sum256([]byte(key))
-		for _, want := range []string{base64.RawURLEncoding.EncodeToString(sum[:]), `{"organizationId":"org1"}`, "'user1'", "interval '1 hour'"} {
+		for _, want := range []string{base64.RawURLEncoding.EncodeToString(sum[:]), `{"organizationId":"org1"}`, "'user1'", "interval '1 hour'", k.last().Mark, "where now() <= to_timestamp("} {
 			if !strings.Contains(insert, want) {
 				t.Errorf("%s is missing in %s", want, insert)
 			}
@@ -302,22 +427,25 @@ func TestMakeKeyDokploy(t *testing.T) {
 				t.Errorf("column %s does not exist there", n)
 			}
 		}
-		if len(key) != 64 || strings.Contains(strings.Join(s.asked, "\n"), key) {
-			t.Error("the key was part of a statement")
+		if len(key) != 64 || strings.Contains(strings.Join(s.asked, "\n")+fmt.Sprint(k.all), key) {
+			t.Error("the key was part of a statement or written down")
 		}
-		if err := undo(t.Context()); err != nil || !strings.Contains(s.asked[2], "delete from apikey where id = 'gocker") {
-			t.Errorf("undo: %v", err)
+		if done, err := TakeBack(t.Context(), s, all[0], k.last()); err != nil || !done || !strings.Contains(s.asked[2], "delete from apikey where id = '"+k.last().Mark+"'") {
+			t.Errorf("taken back: %v, %v", done, err)
+		}
+		if _, err := TakeBack(t.Context(), s, all[0], Trace{Mark: "x' or 'a' = 'a"}); err == nil {
+			t.Error("this is no number of a key")
 		}
 		groups = "group|org1|user1|3|Mine\ngroup|org2|user2|2|Yours\n"
-		if _, _, err := MakeKey(t.Context(), s, all[0]); code(err) != "several_teams" {
+		if _, err := MakeKey(t.Context(), s, all[0], k.note); code(err) != "several_teams" {
 			t.Errorf("two groups: %v", err)
 		}
 		groups = ""
-		if _, _, err := MakeKey(t.Context(), s, all[0]); code(err) != "needs_key" {
+		if _, err := MakeKey(t.Context(), s, all[0], k.note); code(err) != "needs_key" {
 			t.Errorf("no group: %v", err)
 		}
 		all[0].database = ""
-		if _, _, err := MakeKey(t.Context(), s, all[0]); code(err) != "needs_key" {
+		if _, err := MakeKey(t.Context(), s, all[0], k.note); code(err) != "needs_key" {
 			t.Errorf("no database: %v", err)
 		}
 	}

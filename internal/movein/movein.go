@@ -168,7 +168,9 @@ func Read(ctx context.Context, panel, address, key string, want func(id string) 
 	}
 	for n := range out.Items {
 		out.Items[n].places(panel)
-		if i := &out.Items[n]; i.Kind == KindApp && !i.App.Web { // the port is often only the panel's default, and nothing listens there
+		if i := &out.Items[n]; i.Kind == KindCompose && i.Blocked.IsZero() {
+			i.note(noteProject)
+		} else if i.Kind == KindApp && !i.App.Web { // the port is often only the panel's default, and nothing listens there
 			i.App.Port, i.App.HealthPath = 0, ""
 		}
 	}

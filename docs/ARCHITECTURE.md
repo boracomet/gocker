@@ -32,7 +32,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/vault` | reads single values from HashiCorp Vault or OpenBao; `internal/deploy/vault.go` gives them to shared variables |
 | `internal/deploy` | apps, deployments, rollbacks, several copies, also on several machines, a version on trial, moving an app to another machine, copies of an app, projects and their environments, domains, redirects, crash watching |
 | `internal/appfile` | reads and writes `gocker.yaml`, the settings an app brings along with its code |
-| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`); nothing else is ever written there |
+| `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
@@ -146,6 +146,8 @@ A version is made where its app runs, unless a machine was chosen for that under
 4. **Back.** Our apps stop, the proxy leaves the ports, and the old web server, databases, apps and panel start with the restart policy they had. When data could not be copied this happens by itself.
 
 The state is one setting, `panel.takeover`, written before each step. Every step can be done again, so a conversion goes on after a restart in the middle of it. `cmd/gocker/takeover_real_test.go` does all of this with a real Coolify and a real Dokploy on GitHub (Actions → Real apps, `takeover`), there and back, also with the power cut twice.
+
+The key that Gocker makes itself for reading is a second setting, `panel.takeover.keys`: its fingerprint and whether the API of Coolify was off, written before anything is changed over there. It is emptied when the key is gone and the switch is back. When Gocker or the machine stops in between, the next start tries that until it worked once or the old panel is gone, and so does the next reading before it makes a new key (`takeover_key.go`). Key and switch change in one transaction, so a switch without our key was somebody else's. It also stays on when a person made a key there since, or changed the settings and uses an older key. While nothing is written down, nothing runs.
 
 ## A standby panel
 

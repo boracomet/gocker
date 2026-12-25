@@ -308,6 +308,7 @@ networks:
 `)
 		i.Env = []core.EnvVar{{Key: "SERVICE_PASSWORD_DB", Value: "", Secret: true}}
 		i.note(noteFiles)
+		i.note(noteProject)
 		return i
 	}(), s)
 	same(t, "adopt", h.Adopt["web"]+" "+h.Adopt["db"], "id-web-"+uuid+" id-db-"+uuid)
@@ -465,5 +466,12 @@ func TestAFileThatCannotBeReadIsNoFolder(t *testing.T) {
 	all = made()
 	if err := Settle(t.Context(), moody{&oldServer{}, core.ErrNotFound}, all); err != nil || len(all[0].Volumes) != 1 || len(all[0].Copies) != 1 {
 		t.Errorf("a folder: %+v %v", all[0], err)
+	}
+}
+
+func TestAProjectOnAnotherMachineIsNotToldToCopy(t *testing.T) {
+	i := Item{Kind: KindCompose, Host: "shop", Server: "second", Notes: []core.Text{noteProject}}
+	if h := hold(i, nil, nil); h.Blocked.IsZero() || len(h.Notes) > 0 || len(i.Notes) != 1 {
+		t.Errorf("blocked %v, notes %+v", h.Blocked.EN, h.Notes)
 	}
 }
