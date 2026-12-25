@@ -3,11 +3,11 @@ import { get, patch } from '../api.js';
 import { t } from '../i18n.js';
 import { h, btn, card, note, form, field, check, choices, toast } from '../ui.js';
 
-const lines = (text) => text.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+export const lines = (text) => text.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 const wrong = (name, text) => Object.assign(new Error(text), { field: name });
 
 // addresses is a field for them, with a button for the one the person looks from.
-function addresses(name, label, value, mine) {
+export function addresses(name, label, value, mine) {
   const box = field(name, label, { rows: 3, mono: true, value: value.join('\n'), placeholder: '203.0.113.10\n198.51.100.0/24' }), area = box.querySelector('textarea');
   return [box, h('p', { class: 'small muted' }, t('One per line: a single address, or a whole network such as 198.51.100.0/24.', 'Her satıra bir tane: tek bir adres ya da 198.51.100.0/24 gibi bütün bir ağ.')),
     mine && h('div', { class: 'row' }, btn(t('Add my address ({0})', 'Adresimi ekle ({0})', mine), () => { if (!lines(area.value).includes(mine)) area.value = [...lines(area.value), mine].join('\n'); }, { kind: 's' }))];
