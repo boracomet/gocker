@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"errors"
+	"net/http"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -37,6 +38,24 @@ var (
 var textInterrupted = core.T(
 	"Gocker was stopped while this was running. Nothing was changed; please deploy again.",
 	"Bu işlem sürerken Gocker durduruldu. Hiçbir şey değişmedi, lütfen yeniden yayına alın.")
+
+var textCutShort = core.T(
+	"Gocker was stopped while this version was being started, so it did not go live. A command that runs before the start may have run already. Please deploy again.",
+	"Bu sürüm başlatılırken Gocker durduruldu, bu yüzden yayına girmedi. Başlatmadan önce çalışan bir komut varsa o çalışmış olabilir. Lütfen yeniden yayına alın.")
+
+// interrupted says what the end of Gocker did to a version. While it is still being built, nothing has run yet.
+func interrupted(d core.Deployment) core.Text {
+	if d.Status == core.DeployStarting || d.Artifact != "" {
+		return textCutShort
+	}
+	return textInterrupted
+}
+
+// passing tells that the reason a version could not be built may be gone in a minute.
+func passing(err error) bool {
+	var e *core.Error
+	return errors.As(err, &e) && (e.Status == http.StatusServiceUnavailable || e.Code == "checkout_failed" || e.Code == "pull_failed")
+}
 
 // plain makes sure an error carries a sentence for people: its own when it has one, otherwise msg.
 func plain(err error, code string, msg core.Text) error {

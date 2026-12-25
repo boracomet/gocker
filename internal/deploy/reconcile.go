@@ -329,6 +329,9 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 		}
 		if app.Driver == core.DriverCompose { // the page stays open while a part behind it is repaired
 			target, ports = inst.Addr, inst.Ports
+			if s.unlaid[app.ID] {
+				r.start, r.moved = !now.Before(l.w.next), nil
+			}
 		}
 	}
 	second := ""

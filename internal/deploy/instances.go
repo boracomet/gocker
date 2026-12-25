@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -337,7 +338,10 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 
 // revive starts the stopped instance of a version, or makes a new one from its artifact when that is gone.
 func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment, vols []core.Volume) (core.Instance, error) {
-	inst, err := drv.StartExisting(ctx, cur.InstanceID)
+	inst, err := core.Instance{}, error(core.ErrNotFound)
+	if !s.isUnlaid(app.ID) {
+		inst, err = drv.StartExisting(ctx, cur.InstanceID)
+	}
 	if err != nil {
 		// Of several containers some may be missing; then the stored version brings them back.
 		there, lerr := s.find(ctx, drv, cur.InstanceID)
@@ -354,8 +358,62 @@ func (s *Service) revive(ctx context.Context, drv core.Driver, app core.App, cur
 		if inst, err = s.launch(ctx, drv, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env, Volumes: vols}); err != nil {
 			return inst, err
 		}
+		s.setUnlaid(ctx, app.ID, false)
 	}
 	return inst, nil
+}
+
+// The containers of a compose app are changed in place and do not say which version they are from. When Gocker ends in
+// the middle of that, they may be from one that never went live. Then the live version has to be laid over them.
+
+const keyUnlaid = "deploy.unlaid:" // + app ID
+
+func (s *Service) isUnlaid(appID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unlaid[appID]
+}
+
+func (s *Service) setUnlaid(ctx context.Context, appID string, on bool) {
+	s.mu.Lock()
+	was := s.unlaid[appID]
+	if on {
+		s.unlaid[appID] = true
+	} else {
+		delete(s.unlaid, appID)
+	}
+	s.mu.Unlock()
+	if was == on {
+		return
+	}
+	err := error(nil)
+	if on {
+		err = s.st.SetSetting(ctx, keyUnlaid+appID, true)
+	} else {
+		_, err = s.st.DB.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, keyUnlaid+appID)
+	}
+	if err != nil {
+		slog.Warn("note about the containers of an app not saved", "app", appID, "err", err)
+	}
+}
+
+// noteUnlaid is for a version that was being started when Gocker ended.
+func (s *Service) noteUnlaid(ctx context.Context, d core.Deployment) error {
+	app, err := s.st.App(ctx, d.AppID)
+	if err == nil && app.Driver == core.DriverCompose && app.CurrentID != "" && d.ServerID == app.ServerID {
+		s.setUnlaid(ctx, app.ID, true)
+	}
+	return err
+}
+
+func (s *Service) readUnlaid(ctx context.Context) error {
+	keys, err := s.ids(ctx, `SELECT key FROM settings WHERE key LIKE ?`, keyUnlaid+"%")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range keys {
+		s.unlaid[strings.TrimPrefix(k, keyUnlaid)] = true
+	}
+	return err
 }
 
 // remember saves where a version runs now.

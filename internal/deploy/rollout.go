@@ -61,20 +61,32 @@ func (s *Service) run(l *lane, j *job, free func()) (core.Deployment, core.Drive
 // fail records why a deployment did not go live. What was live before still is.
 func (r *rollout) fail(ctx context.Context, err error) {
 	cause := context.Cause(r.job.ctx)
+	before := r.d
 	r.d.FinishedAt = core.Now()
 	switch {
 	case errors.Is(cause, errCanceled):
 		r.d.Status, r.d.Error = core.DeployCanceled, core.Text{}
 		r.say(core.T("Canceled.", "İptal edildi."))
+	case cause != nil && r.s.unasked(ctx, r.d) && !r.s.tried(ctx, r.d.ID): // recover goes on with it
+		r.d = before
+		r.say(core.T("Gocker is stopping. This version starts over when it is back.", "Gocker kapanıyor. Geri geldiğinde bu sürüm baştan başlar."))
+		return
 	case cause != nil: // Gocker is stopping
-		r.d.Status, r.d.Error = core.DeployFailed, textInterrupted
-		r.say(textInterrupted)
+		r.d.Status, r.d.Error = core.DeployFailed, interrupted(before)
+		r.say(r.d.Error)
+	case r.d.Status == core.DeployBuilding && passing(err) && r.s.onceMore(ctx, r.d):
+		r.d.Status, r.d.FinishedAt = core.DeployQueued, 0
+		r.say(messageOf(err))
+		r.say(core.T("That may pass, so this version is tried once more in a minute.", "Bu geçici olabilir, bu yüzden sürüm bir dakika sonra bir kez daha denenecek."))
 	default:
 		r.d.Status, r.d.Error = core.DeployFailed, messageOf(err)
 		r.say(r.d.Error)
 		slog.Warn("deployment failed", "app", r.d.AppID, "deployment", r.d.ID, "err", r.hide(err.Error()))
 	}
 	r.s.finish(ctx, r.d)
+	if r.d.Status == core.DeployQueued {
+		r.s.o.Bus.Publish(events.DeployTopic(r.d.ID), events.Message{Event: "status", Data: r.d})
+	}
 }
 
 func (r *rollout) say(t core.Text) {
@@ -280,6 +292,8 @@ func (r *rollout) artifact(ctx context.Context) error {
 	case r.d.Artifact != "":
 		if r.d.Trigger == core.TriggerRollback {
 			r.say(core.T("Going back to a version that is already built.", "Daha önce hazırlanmış bir sürüme dönülüyor."))
+		} else if r.s.tried(ctx, r.d.ID) {
+			r.say(core.T("This version is built already. It goes on from here.", "Bu sürüm zaten hazırlanmış. Buradan devam ediliyor."))
 		} else {
 			r.say(core.T("The waiting is over. This version is put live now.", "Bekleme bitti. Bu sürüm şimdi yayına alınıyor."))
 		}
@@ -542,10 +556,12 @@ func (r *rollout) update(ctx context.Context) error {
 	if berr != nil {
 		slog.Error("previous version not brought back", "app", r.app.ID, "err", r.hide(berr.Error()))
 		if inst, ferr := r.s.find(ctx, r.drv, r.old.InstanceID); ferr != nil || inst == nil || !inst.Running {
+			r.s.setUnlaid(ctx, r.app.ID, true)
 			return &core.Error{Status: 500, Code: "return_failed", Err: err, Message: join(messageOf(err), textNoReturn)}
 		}
 		return err // it was never touched
 	}
+	r.s.setUnlaid(ctx, r.app.ID, false)
 	r.s.remember(ctx, r.old, back)
 	if r.app.Desired != core.StateRunning {
 		return errors.Join(err, r.s.halt(ctx, r.drv, back.ID, r.s.tm.dataGrace))
@@ -627,6 +643,7 @@ func (r *rollout) goLive(ctx context.Context, inst core.Instance) error {
 		return err
 	}
 	r.app.CurrentID, r.app.Desired = r.d.ID, core.StateRunning
+	r.s.setUnlaid(ctx, r.app.ID, false)
 	if err := r.s.setLiveSecrets(ctx, r.app.ID, r.env); err != nil {
 		slog.Warn("old secrets not forgotten yet", "app", r.app.ID, "err", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
@@ -47,7 +48,8 @@ type job struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{} // closed when it no longer runs
 
-	committed bool // guarded by Service.mu: traffic is moving, too late to cancel
+	committed bool      // guarded by Service.mu: traffic is moving, too late to cancel
+	after     time.Time // it does not begin before
 }
 
 func (s *Service) lane(appID string) *lane {
@@ -329,8 +331,16 @@ func (s *Service) work(l *lane) {
 			s.mu.Unlock()
 			return
 		}
-		builds := next.builds
+		builds, wait := next.builds, next.after.Sub(s.now())
 		s.mu.Unlock()
+		if wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-l.wake: // replaced or canceled: look again
+			case <-s.base.Done():
+			}
+			continue
+		}
 
 		free := func() {}
 		if builds {
@@ -356,10 +366,23 @@ func (s *Service) work(l *lane) {
 		d, drv := s.run(l, j, free)
 		free()
 		j.cancel(nil)
+		again := d.Status == core.DeployQueued
 		s.mu.Lock()
 		l.running = nil
+		newer := l.waiting != nil
+		if again && !newer && !s.closed && !l.deleted {
+			l.waiting = &job{id: d.ID, d: d, builds: j.builds, done: make(chan struct{}), after: s.now().Add(s.tm.again)}
+			l.waiting.ctx, l.waiting.cancel = context.WithCancelCause(s.base)
+		}
 		s.mu.Unlock()
 		close(j.done)
+		if again {
+			if newer {
+				j.d = d
+				s.settle(context.WithoutCancel(s.base), j, core.DeploySuperseded)
+			}
+			continue
+		}
 		s.announce(context.WithoutCancel(s.base), d)
 		if drv != nil { // last: whatever goes wrong here must not keep the app busy
 			s.pruneOthers(d.AppID) // first: afterwards nobody knows the oldest ones any more
@@ -409,16 +432,22 @@ func (s *Service) recover(ctx context.Context) {
 	if err != nil {
 		slog.Error("unfinished deployments not read", "err", err)
 	}
+	if err := s.readUnlaid(ctx); err != nil {
+		slog.Error("notes about half started apps not read", "err", err)
+	}
 	mine := s.queued()
 	for _, id := range rows {
 		if mine[id] {
 			continue
 		}
 		d, err := s.st.Deployment(ctx, id)
-		if err == nil && d.Status == core.DeployQueued {
+		if err == nil && d.Status == core.DeployStarting {
+			err = s.noteUnlaid(ctx, d)
+		}
+		if err == nil && (d.Status == core.DeployQueued || s.onceMore(ctx, d)) {
 			err = s.requeue(ctx, d)
 		} else if err == nil {
-			d.Status, d.Error, d.FinishedAt = core.DeployFailed, textInterrupted, core.Now()
+			d.Status, d.Error, d.FinishedAt = core.DeployFailed, interrupted(d), core.Now()
 			s.finish(ctx, d)
 			s.announce(ctx, d)
 		}
@@ -427,6 +456,31 @@ func (s *Service) recover(ctx context.Context) {
 		}
 	}
 	s.sweepWork(mine)
+}
+
+// unasked tells whether nobody will ask for a version a second time: a push is reported only once.
+func (s *Service) unasked(ctx context.Context, d core.Deployment) bool {
+	if d.Trigger == core.TriggerCreate { // the first version of a preview
+		app, err := s.st.App(ctx, d.AppID)
+		return err == nil && app.Preview.Of != ""
+	}
+	return automatic(d.Trigger)
+}
+
+// tried tells whether such a version has had its second chance. When that is not known, it has.
+func (s *Service) tried(ctx context.Context, id string) (yes bool) {
+	err := s.st.DB.QueryRowContext(ctx, `SELECT again FROM deployments WHERE id=?`, id).Scan(&yes)
+	return yes || err != nil
+}
+
+// onceMore gives a version that was cut short its second chance. There is no third one: perhaps it is the version
+// that brings the machine down.
+func (s *Service) onceMore(ctx context.Context, d core.Deployment) bool {
+	if !s.unasked(ctx, d) || s.tried(ctx, d.ID) {
+		return false
+	}
+	_, err := s.st.DB.ExecContext(ctx, `UPDATE deployments SET again=1 WHERE id=?`, d.ID)
+	return err == nil
 }
 
 // requeue puts a request back that waited when Gocker ended: a push is reported only once, so without this
@@ -446,10 +500,17 @@ func (s *Service) requeue(ctx context.Context, d core.Deployment) error {
 	if err := s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE app_id=? AND number>?)`, app.ID, d.Number).Scan(&newer); err != nil {
 		return err
 	}
+	cutShort := d.Status != core.DeployQueued
+	d.Status, d.InstanceID, d.InstanceAddr = core.DeployQueued, "", ""
 	j := s.newJob(app, d)
-	if newer && d.StartedAt == 0 { // else it waited for an approval and somebody just agreed
+	if newer && (cutShort || d.StartedAt == 0) { // else it waited for an approval and somebody just agreed
 		s.settle(ctx, j, core.DeploySuperseded)
 		return nil
+	}
+	if cutShort {
+		if err := s.st.SaveDeployment(ctx, d); err != nil {
+			return err
+		}
 	}
 	_, err = s.put(l, j)
 	return err

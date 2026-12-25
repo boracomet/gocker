@@ -61,6 +61,7 @@ type timing struct {
 	steady     time.Duration // without a crash for this long, an incident is over
 	build      time.Duration // longest build or download
 	before     time.Duration // longest command before a new version
+	again      time.Duration // before a version that failed for a passing reason is tried once more
 
 	// An engine can take a request and never answer. No app may wait for that without end.
 	ask    time.Duration // the driver tells what runs
@@ -107,6 +108,7 @@ type Service struct {
 	roamed   time.Time                  // the last look at every machine
 	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
+	unlaid   map[string]bool            // compose apps whose containers may be from a version that never went live
 
 	looks    map[string]look // what the last look at the change requests of an app found
 	lookSoon chan struct{}   // look at them now
@@ -132,7 +134,7 @@ func New(o Options) *Service {
 		tm: timing{
 			health: 90 * time.Second, healthTick: 500 * time.Millisecond, settle: 4 * time.Second,
 			drain: 10 * time.Second, grace: 10 * time.Second, dataGrace: 30 * time.Second,
-			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour,
+			watch: 15 * time.Second, steady: time.Minute, build: 45 * time.Minute, before: time.Hour, again: time.Minute,
 			ask: 15 * time.Second, launch: 5 * time.Minute, remove: time.Minute, prune: 2 * time.Minute,
 			logLook: 10 * time.Second, sortOut: 45 * time.Second,
 		},
@@ -143,6 +145,7 @@ func New(o Options) *Service {
 		down:     map[string]core.Text{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
+		unlaid:   map[string]bool{},
 		soon:     make(chan struct{}, 1),
 		looks:    map[string]look{},
 		lookSoon: make(chan struct{}, 1),
