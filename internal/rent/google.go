@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -43,6 +43,7 @@ var googleCloud = &kind{
 		core.T("On the page Service accounts press \"Create service account\", type a name and press \"Create and continue\".", "Service accounts sayfasında \"Create service account\" düğmesine basın, bir ad yazın ve \"Create and continue\" düğmesine basın."),
 		core.T("Choose the roles \"Compute Instance Admin (v1)\" and \"Compute Security Admin\", then press \"Continue\" and \"Done\". The second one is for the firewall rule that lets visitors in.", "\"Compute Instance Admin (v1)\" ve \"Compute Security Admin\" rollerini seçin, ardından \"Continue\" ve \"Done\" düğmelerine basın. İkincisi, ziyaretçileri içeri alan güvenlik duvarı kuralı içindir."),
 		core.T("Click the new account in the list, open \"Keys\", press \"Add key\" and \"Create new key\", choose \"JSON\" and press \"Create\". Open the file that is downloaded and copy everything in it.", "Listede yeni hesaba tıklayın, \"Keys\" sekmesini açın, \"Add key\" ve \"Create new key\" seçeneklerine basın, \"JSON\" seçin ve \"Create\" düğmesine basın. İndirilen dosyayı açıp içindeki her şeyi kopyalayın."),
+		core.T("When Google Cloud says that making keys is disabled, a rule of your organization forbids it. Its administrator can switch off the rule \"Disable service account key creation\" for this project, under Organization policies.", "Google Cloud anahtar oluşturmanın kapalı olduğunu söylüyorsa kuruluşunuzun bir kuralı buna izin vermiyordur. Kuruluşun yöneticisi, Organization policies altında \"Disable service account key creation\" kuralını bu proje için kapatabilir."),
 	},
 	Note: core.Tf("The price holds the server, a disk of %d GB and the public address. What the server sends to visitors costs extra for each GB. Prices are the public ones in US dollars; discounts and credits of your account are not in them.", "Fiyata sunucu, %d GB disk ve genel adres dahildir. Sunucunun ziyaretçilere gönderdiği veri için GB başına ayrıca ücret alınır. Fiyatlar ABD doları cinsinden herkese açık fiyatlardır; hesabınızın indirimleri ve kredileri hesaba katılmamıştır.", googleDisk),
 }
@@ -95,6 +96,8 @@ type google struct {
 	ends  time.Time
 }
 
+var googleProjectID = lazyre.New(`^[a-z0-9][a-z0-9.:-]*$`)
+
 func openGoogle(k key, base string, c *http.Client) (company, error) {
 	var f struct {
 		Type    string `json:"type"`
@@ -104,7 +107,7 @@ func openGoogle(k key, base string, c *http.Client) (company, error) {
 		Email   string `json:"client_email"`
 	}
 	wrong := core.Bad("key", "bad_key", core.T("This is not the key file of a service account. Copy the whole text of the JSON file that Google Cloud gave you.", "Bu, bir hizmet hesabının anahtar dosyası değil. Google Cloud'un verdiği JSON dosyasının bütün metnini kopyalayın."))
-	if json.Unmarshal([]byte(k["key"]), &f) != nil || f.Type != "service_account" || f.Email == "" || !regexp.MustCompile(`^[a-z0-9][a-z0-9.:-]*$`).MatchString(f.Project) {
+	if json.Unmarshal([]byte(k["key"]), &f) != nil || f.Type != "service_account" || f.Email == "" || !googleProjectID.MatchString(f.Project) {
 		return nil, wrong
 	}
 	block, _ := pem.Decode([]byte(f.Key))
@@ -337,7 +340,7 @@ func (g *google) types(ctx context.Context, name string) (out []googleType, err 
 	return out, nil
 }
 
-var googleFamily = regexp.MustCompile(`^(?:(debian)-(\d+)|(ubuntu)-(\d\d)(\d\d)-lts)(?:-amd64|-arm64)?$`)
+var googleFamily = lazyre.New(`^(?:(debian)-(\d+)|(ubuntu)-(\d\d)(\d\d)-lts)(?:-amd64|-arm64)?$`)
 
 // systems finds the images, by system and processor.
 func (g *google) systems(ctx context.Context) (map[string]map[string]string, error) {
@@ -515,7 +518,8 @@ func (g *google) do(ctx context.Context, method, p string, in any) error {
 	return until(ctx, func() (bool, error) {
 		if op.Status != "DONE" {
 			if err := g.compute.do(ctx, "GET", g.at(where+op.Name), nil, nil, &op); err != nil {
-				return false, err
+				// The change itself was accepted and may still happen. This is no refusal of it, whatever the status.
+				return false, errAway(googleName).With(errors.New(err.Error()))
 			}
 		}
 		if op.Status == "DONE" && len(op.Error) > 0 {

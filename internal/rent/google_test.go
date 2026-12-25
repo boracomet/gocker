@@ -82,6 +82,8 @@ type googleCopy struct {
 	clock    bool
 	noIP     bool // the price of an address is only in the list of Networking
 	inserts  int
+	told     func() // called for every change that is accepted
+	deaf     bool   // questions about a change are refused, as when too many were asked
 }
 
 func newGoogleCopy() *googleCopy {
@@ -167,7 +169,7 @@ var copySKUs = []copySKU{
 	{"E2 Custom Instance Core running in Americas", "h", "OnDemand", []string{"us-central1"}, []float64{0.0229}},
 	{"Commitment v1: E2 Cpu in Americas for 1 Year", "h", "Commit1Yr", []string{"us-central1"}, []float64{0.013}},
 	{"E2 Instance Core running in Berlin", "h", "OnDemand", []string{"europe-west10"}, []float64{0.03}},
-	{"E2 Instance Ram running in Berlin", "GiBy.h", "OnDemand", []string{"europe-west10"}, []float64{0.004}},
+	{"E2 Instance Ram running in Berlin", "GiBy.h", "OnDemand", []string{"europe-west10"}, []float64{0.0041}},
 	{"N4 Instance Core running in Americas", "h", "OnDemand", []string{"us-central1"}, []float64{0.03119}},
 	{"N4 Instance Ram running in Americas", "GiBy.h", "OnDemand", []string{"us-central1"}, []float64{0.00354}},
 	{"N4A Instance Core running in Americas", "h", "OnDemand", []string{"us-central1"}, []float64{0.02646}},
@@ -449,6 +451,10 @@ func (c *googleCopy) compute(w http.ResponseWriter, r *http.Request, p string) {
 			missing(last)
 			return
 		}
+		if c.deaf {
+			copyNo(w, 403, "rateLimitExceeded", "", "Quota exceeded for quota metric 'Operation read requests'", "")
+			return
+		}
 		op.asked++
 		if op.asked == 3 && op.end != nil {
 			op.end()
@@ -587,6 +593,9 @@ func (c *googleCopy) skus(w http.ResponseWriter, r *http.Request, service string
 
 // start answers with an operation, as every change does. What it does happens later.
 func (c *googleCopy) start(w http.ResponseWriter, zone, code string, end func()) {
+	if c.told != nil {
+		c.told()
+	}
 	c.n++
 	name := fmt.Sprintf("operation-%d", c.n)
 	c.ops[name] = &copyOp{zone: zone, code: code, message: "It failed with " + code, end: end}
@@ -708,8 +717,8 @@ func TestGoogleOffers(t *testing.T) {
 			"e2-standard-2 us-central1":  "56.57 0.07749",
 			"n4-highmem-2 us-central1":   "93.73 0.12840",
 			"n4a-standard-1 us-central1": "34.95 0.04788",
-			"e2-micro europe-west10":     "16.85 0.02308",
-			"e2-small europe-west10":     "25.24 0.03458",
+			"e2-micro europe-west10":     "16.92 0.02318",
+			"e2-small europe-west10":     "25.39 0.03478",
 		}
 		if !maps.Equal(got, want) {
 			t.Errorf("prices %v, want %v", got, want)
@@ -920,3 +929,27 @@ func TestGoogleStart(t *testing.T) {
 	}
 }
 
+// Google took the order, and then does not say how it went. That is no "no": the server may be there.
+func TestGoogleNotKnown(t *testing.T) {
+	c, r, w := googleOpen(t, nil)
+	first := 0
+	r.told = func() { // the firewall rule goes through, the server does not
+		if first++; first == 2 {
+			r.deaf = true
+		}
+	}
+	if m, err := c.create(t.Context(), w); googleCode(err) != "company_away" || refused(err).Status != 0 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if err := c.remove(t.Context(), googleID("us-central1-a", w.Name, w.Mark)); err == nil {
+		t.Error("it says that a server is gone and does not know it")
+	}
+	r.deaf = false
+	all, err := c.find(t.Context(), w.Mark)
+	if err != nil || len(all) != 1 || r.inserts != 1 {
+		t.Fatalf("%+v %v after %d orders", all, err, r.inserts)
+	}
+	if err := c.remove(t.Context(), all[0].ID); err != nil || len(r.costs()) > 0 || len(r.firewalls) > 0 {
+		t.Errorf("%v: %v %v", err, r.costs(), r.firewalls)
+	}
+}
