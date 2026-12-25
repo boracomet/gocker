@@ -18,6 +18,7 @@ const routes = [
   ['monitoring', 'monitoring', 'monitoring.view', 'monitoring'],
   ['sites', 'sites', null, 'sites'], ['sites/:tab', 'sites', null, 'sites'], ['sites/:tab/:id', 'sites', null, 'sites'],
   ['servers', 'servers', 'servers.manage', 'servers'], ['servers/:id', 'servers', 'servers.manage', 'servers'], ['servers/:id/:tab', 'servers', 'servers.manage', 'servers'],
+  ['servers/rent', 'rent', 'servers.manage', 'servers'], ['servers/rent/:id', 'rent', 'servers.manage', 'servers'],
   ['terminal', 'terminal', '*', 'terminal'], ['files', 'disks', '*', 'files'],
   ['security', 'security', 'security.view', 'security'],
   ['firewall', 'firewall', 'network.manage', 'firewall'], ['firewall/:tab', 'firewall', 'network.manage', 'firewall'],

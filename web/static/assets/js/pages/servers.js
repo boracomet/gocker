@@ -17,15 +17,15 @@ const figures = (s) => h('div', { class: 'stack-s' },
   s.memKnown && line(t('Memory', 'Bellek'), `${bytes(s.memUsed)} / ${bytes(s.memTotal)}`, share(s.memUsed, s.memTotal)),
   line(t('Disk', 'Disk'), `${bytes(s.diskUsed)} / ${bytes(s.diskTotal)}`, share(s.diskUsed, s.diskTotal)));
 
-const serverCard = (s) => h('a', { class: 'card stack-s', href: '#/servers/' + s.id }, h('div', { class: 'between' }, h('h3', { class: 'break' }, s.name), look(s)),
-  h('div', { class: 'small muted break' }, [s.host, s.os, apps(s.apps)].filter(Boolean).join(' · ')),
+const serverCard = (s, bill) => h('a', { class: 'card stack-s', href: '#/servers/' + s.id }, h('div', { class: 'between' }, h('h3', { class: 'break' }, s.name), look(s)),
+  h('div', { class: 'small muted break' }, [s.host, s.os, apps(s.apps), bill].filter(Boolean).join(' · ')),
   s.state === 'away' || s.state === 'unready' ? h('p', { class: 'small' }, tx(s.problem)) : s.checked > 0 && figures(s));
 
 const hereCard = (here, n) => h('a', { class: 'card stack-s', href: '#/monitoring' }, h('div', { class: 'between' }, h('h3', null, t('This machine', 'Bu makine')), status('ok', t('The panel runs here', 'Panel burada'))),
   h('div', { class: 'small muted break' }, [here.hostname, here.platform || here.os, apps(n)].filter(Boolean).join(' · ')),
   figures({ cpu: here.now.cpu, memKnown: true, memUsed: here.now.memUsed, memTotal: here.memoryTotal, diskUsed: here.now.diskUsed, diskTotal: here.diskTotal }));
 
-const direct = (on) => check('direct', t('Visitors come to this server directly', 'Ziyaretçiler doğrudan bu sunucuya gelsin'), on, t('Its sites then work even while the panel is off, with their own certificates. Needs ports 80 and 443 free and open there. Turned off, visitors come through the panel\'s machine.', 'Böylece siteleri panel kapalıyken de çalışır ve kendi sertifikalarını alır. Orada 80 ve 443 portlarının boş ve açık olması gerekir. Kapalıysa ziyaretçiler panelin makinesinden geçer.'));
+export const direct = (on) => check('direct', t('Visitors come to this server directly', 'Ziyaretçiler doğrudan bu sunucuya gelsin'), on, t('Its sites then work even while the panel is off, with their own certificates. Needs ports 80 and 443 free and open there. Turned off, visitors come through the panel\'s machine.', 'Böylece siteleri panel kapalıyken de çalışır ve kendi sertifikalarını alır. Orada 80 ve 443 portlarının boş ve açık olması gerekir. Kapalıysa ziyaretçiler panelin makinesinden geçer.'));
 
 // add asks for the address first. Nothing secret is sent before a person has seen who answers there.
 const add = (cmd, done) => dialog(t('Add a server', 'Sunucu ekle'), (close) => {
@@ -79,16 +79,34 @@ function again(signal, fn, late) {
   timer = setTimeout(look, 3000);
 }
 
+// renting tells what was opened at companies. The file for that is only loaded when there is something.
+async function renting(signal) {
+  const r = await get('/rent', { signal }).catch((e) => ({ problem: e.message }));
+  return r.problem || r.orders.length || r.accounts.length ? { r, ui: !r.problem && await import('./rent.js') } : null;
+}
+
 export default async function servers({ params, signal, refresh }) {
   if (params.id) return one(params, signal, refresh);
-  const [r, here, made] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null, get('/builds', { signal })]);
-  const grid = h('div', { class: 'grid' }), late = h('div', { hidden: true });
-  const draw = (x) => { const refocus = keepFocus(grid); fill(grid, here && hereCard(here, x.here), x.items.map(serverCard)); refocus(); };
-  draw(r);
-  again(signal, async () => draw(await get('/servers', { signal, quiet: true })), late);
-  const plus = btn(t('Add a server', 'Sunucu ekle'), () => add(r.command, (s) => go('/servers/' + s.id)), { kind: 'primary', icon: 'plus' });
-  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length ? plus : null), late, grid, r.items.length > 0 && builds(made.on, r.items),
-    !r.items.length && h('div', { class: 'card' }, empty(t('Only this machine so far', 'Şimdilik yalnızca bu makine'), t('Add a rented server and your apps can run there, also while this computer is off.', 'Kiraladığınız bir sunucuyu ekleyin; uygulamalarınız bu bilgisayar kapalıyken de orada çalışsın.'), plus))];
+  const [first, here, made, rent] = await Promise.all([get('/servers', { signal }), can('monitoring.view') ? get('/system', { signal }).catch(() => null) : null, get('/builds', { signal }), renting(signal)]);
+  const grid = h('div', { class: 'grid' }), late = h('div', { hidden: true }), orders = h('div', { class: 'stack', hidden: true }), accounts = h('div', { hidden: true });
+  let r = first, rented = rent?.ui ? rent.r : { orders: [] };
+  const order = (s) => rented.orders.find((o) => o.server === s.id);
+  const put = (box, what) => { const refocus = keepFocus(box); fill(box, what); box.hidden = !box.firstChild; refocus(); };
+  // As long as its order is under way a server only stands above: in the list it would look as if something were missing.
+  const draw = () => put(grid, [here && hereCard(here, r.here), r.items.filter((s) => !order(s) || !rent.ui.moving(order(s))).map((s) => serverCard(s, order(s) && rent.ui.bill(rented, order(s))))]);
+  draw();
+  again(signal, async () => { r = await get('/servers', { signal, quiet: true }); draw(); }, late);
+  rent?.ui && rent.ui.watch(signal, rented, (x, changed) => { rented = x; put(orders, rent.ui.above(x, changed)); put(accounts, rent.ui.accounts(x, changed)); draw(); });
+  const mine = () => add(r.command, (s) => go('/servers/' + s.id));
+  const plus = btn(t('Add a server', 'Sunucu ekle'), async () => {
+    const way = await dialog(t('Add a server', 'Sunucu ekle'), (close) => choices('way', t('Add a server', 'Sunucu ekle'), [
+      { value: 'mine', icon: 'laptop', title: t('I have a server', 'Bir sunucum var'), text: t('A rented one or one of your own. The panel signs in there.', 'Kiraladığınız ya da kendinize ait bir sunucu. Panel oraya giriş yapar.') },
+      { value: 'new', icon: 'cloud', title: t('Open a new one', 'Yeni bir tane aç'), text: t('At a company that rents them out, through your account there. Gocker sets it up.', 'Sunucu kiraya veren bir şirkette, oradaki hesabınızla. Kurulumu Gocker yapar.') }], null, close));
+    if (way === 'new') go('/servers/rent'); else if (way) mine();
+  }, { kind: 'primary', icon: 'plus' });
+  return [head(t('Servers', 'Sunucular'), t('Run apps on several machines from this one panel, and move them between machines with their data.', 'Uygulamaları tek panelden birden çok makinede çalıştırın, verileriyle birlikte makineler arasında taşıyın.'), r.items.length || rented.orders.length ? plus : null), rent?.r.problem && note('warn', rent.r.problem), orders, late, grid, r.items.length > 0 && builds(made.on, r.items), accounts,
+    !r.items.length && !rented.orders.length && h('div', { class: 'card' }, empty(t('Only this machine so far', 'Şimdilik yalnızca bu makine'), t('Add a rented server and your apps can run there, also while this computer is off.', 'Kiraladığınız bir sunucuyu ekleyin; uygulamalarınız bu bilgisayar kapalıyken de orada çalışsın.'),
+      h('div', { class: 'row', style: 'justify-content:center' }, btn(t('I have a server', 'Bir sunucum var'), mine, { kind: 'primary', icon: 'plus' }), btn(t('Open a new one', 'Yeni bir tane aç'), null, { href: '#/servers/rent', icon: 'cloud' }))))];
 }
 
 async function one({ id, tab }, signal, refresh) {
@@ -101,12 +119,13 @@ async function one({ id, tab }, signal, refresh) {
 
   const inside = can('*') && (await get('/tunnel/servers', { signal }).catch(() => null)); // the page works without it
   const place = inside?.on && inside.items.find((x) => x.id === id)?.address;
+  const rent = await renting(signal), order = rent?.ui && rent.r.orders.find((o) => o.server === id), bill = order && rent.ui.bill(rent.r, order);
   const body = h('div', { class: 'stack-l' }), charts = h('div', { class: 'grid two' }), output = h('pre', { class: 'log', style: 'max-height:22rem;overflow:auto;white-space:pre-wrap' });
   const recheck = async () => { const r = await post(`/servers/${id}/check`); s = { ...s, ...r.item, apps: s.apps }; draw(); };
   const claim = async () => { if (!await confirm(t('Look after this server again?', 'Bu sunucuya yeniden bu panel mi baksın?'), t('This panel then looks after all its servers and the other panel leaves them alone. Do this only when the other one is no longer needed: this panel does not know what was changed there since the move.', 'O zaman tüm sunucularına bu panel bakar, diğer panel dokunmaz. Bunu yalnızca diğerine artık gerek yoksa yapın: bu panel, taşımadan sonra orada nelerin değiştiğini bilmez.'), t('Yes, this one', 'Evet, bu panel'), { danger: true })) return; const r = await post(`/servers/${id}/claim`); s = { ...s, ...r.item, apps: s.apps }; draw(); };
   const prepare = async () => { await post(`/servers/${id}/prepare`); s = await find(); draw(); };
   const remove = async () => {
-    if (!await confirm(t('Remove {0}?', '{0} kaldırılsın mı?', s.name), t('The panel forgets this server and takes its key away there. Nothing else on the server is deleted.', 'Panel bu sunucuyu unutur ve oradaki anahtarını kaldırır. Sunucudaki başka hiçbir şey silinmez.'), t('Remove', 'Kaldır'), { danger: true })) return;
+    if (!await confirm(t('Remove {0}?', '{0} kaldırılsın mı?', s.name), t('The panel forgets this server and takes its key away there. Nothing else on the server is deleted.', 'Panel bu sunucuyu unutur ve oradaki anahtarını kaldırır. Sunucudaki başka hiçbir şey silinmez.') + (bill ? ' ' + t('It goes on running and costing money there: {0}.', 'Orada çalışmaya ve ücret işlemeye devam eder: {0}.', bill) : ''), t('Remove', 'Kaldır'), { danger: true })) return;
     await del('/servers/' + id); toast(t('Removed', 'Kaldırıldı')); go('/servers');
   };
   let drawn = '';
@@ -135,16 +154,17 @@ async function one({ id, tab }, signal, refresh) {
           s.uptime > 0 && [h('dt', null, t('On for', 'Açık kalma süresi')), h('dd', null, duration(s.uptime * 1000))],
           h('dt', null, t('Apps', 'Uygulamalar')), h('dd', null, s.apps ? h('a', { href: '#/apps' }, num(s.apps)) : '0'),
           h('dt', null, t('Visitors', 'Ziyaretçiler')), h('dd', null, s.direct ? t('come directly to this server', 'doğrudan bu sunucuya gelir') : t('come through the panel\'s machine', 'panelin makinesinden geçer'), s.direct && s.addrs.length > 0 && h('div', { class: 'small muted break' }, s.addrs.join(', '))),
+          bill && [h('dt', null, t('Company', 'Şirket')), h('dd', null, h('a', { href: '#/servers/rent/' + order.id }, bill), h('div', { class: 'small muted' }, t('The price on the day you ordered it.', 'Sipariş ettiğiniz günkü fiyat.')))],
           s.checked > 0 && [h('dt', null, t('Last check', 'Son kontrol')), h('dd', null, ago(s.checked))]),
         s.state !== 'away' && s.checked > 0 && figures(s))),
       charts,
       s.state === 'ready' && can('*') && card(t('Free some space', 'Yer aç'), h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Deletes what Docker kept from building apps.', "Docker'ın uygulama hazırlarken sakladığı kalıntıları siler.")), btn(t('Clean up', 'Temizle'), () => clean(id)))),
-      card(t('Remove this server', 'Bu sunucuyu kaldır'), h('div', { class: 'between' }, h('p', { class: 'muted' }, s.apps ? t('Move or delete its apps first.', 'Önce uygulamalarını taşıyın ya da silin.') : t('The panel forgets it. Nothing else on the server is deleted.', 'Panel onu unutur. Sunucudaki başka hiçbir şey silinmez.')), btn(t('Remove', 'Kaldır'), remove, { kind: 'danger', disabled: s.apps > 0 }))));
+      order ? rent.ui.leave(rent.r, order, s.apps > 0, remove) : card(t('Remove this server', 'Bu sunucuyu kaldır'), h('div', { class: 'between' }, h('p', { class: 'muted' }, s.apps ? t('Move or delete its apps first.', 'Önce uygulamalarını taşıyın ya da silin.') : t('The panel forgets it. Nothing else on the server is deleted.', 'Panel onu unutur. Sunucudaki başka hiçbir şey silinmez.')), btn(t('Remove', 'Kaldır'), remove, { kind: 'danger', disabled: s.apps > 0 }))));
     refocus();
     if (bottom) output.scrollTop = output.scrollHeight;
   }
   draw();
   const late = h('div', { hidden: true });
   again(signal, async () => { const x = await find({ quiet: true }); if (x) { s = x; draw(); } }, late);
-  return [...top, late, body];
+  return [...top, rent?.r.problem && note('warn', rent.r.problem), late, body];
 }

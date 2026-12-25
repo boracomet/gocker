@@ -37,7 +37,7 @@ export default async function newapp({ query, signal, refresh }) {
     place = value || (here?.available || process || !far.length ? '' : far[0].id); onPanel = false;
     return machineField(value, process);
   };
-  const machineField = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value, onchange: (e) => { place = e.target.value; showAddress(); }, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
+  const machineField = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value: value ?? query.get('on'), onchange: (e) => { place = e.target.value; showAddress(); }, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
   let into = query.get('in') || '', named = true;
   const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; } }), address.host && web && addressField()];
