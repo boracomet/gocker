@@ -279,3 +279,18 @@ func TestAddressThatIsNoAuthority(t *testing.T) {
 		t.Errorf("%d keys for accounts nobody has", len(files))
 	}
 }
+
+// Whoever may choose the authority cannot make the panel ask the address where a cloud machine gets its keys.
+func TestAuthorityAtNoCloudKeys(t *testing.T) {
+	away := httptest.NewTLSServer(http.RedirectHandler("http://169.254.169.254/latest", http.StatusFound))
+	defer away.Close()
+	root := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: away.Certificate().Raw}))
+	for _, at := range []core.Authority{{URL: "https://169.254.169.254/dir"}, {URL: away.URL, Root: root}} {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		_, err := newIssuer(Options{CertDir: t.TempDir()}, nil).register(ctx, at)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Errorf("%s: %v", at.URL, err)
+		}
+	}
+}

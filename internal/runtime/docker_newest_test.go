@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const someDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -136,5 +137,24 @@ func TestDigests(t *testing.T) {
 	}
 	if _, err := d.Digests(bg, "gone:1"); err == nil {
 		t.Error("an image that is not there has digests")
+	}
+}
+
+// A registry must not send the panel to the address where a cloud machine gets its keys: apps cannot go there themselves.
+func TestRegistryLeadsToNoCloudKeys(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pass" {
+			http.Redirect(w, r, "http://169.254.169.254/latest", http.StatusFound)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="http://`+r.Host+`/pass"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	a := asker{web: registryWeb(), base: srv.URL, path: "me/app", tag: "1", plain: true}
+	if _, err := a.ask(ctx); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Errorf("the registry led us there: %v", err)
 	}
 }

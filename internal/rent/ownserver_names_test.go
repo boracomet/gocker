@@ -2,6 +2,7 @@ package rent
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -656,5 +657,18 @@ func TestOwnserverStrangeAnswers(t *testing.T) {
 		if proven && !bytes.Equal(raw, body) {
 			t.Errorf("byte %d was changed and believed", i)
 		}
+	}
+}
+
+// Whoever may connect an account cannot make the panel speak to the address where a cloud machine gets its keys.
+func TestOwnserverAtNoCloudKeys(t *testing.T) {
+	b, err := ownserverNames(ownserverKey("server", "169.254.169.254:80"), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := b.try(ctx); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Errorf("%v", err)
 	}
 }

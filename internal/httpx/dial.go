@@ -2,9 +2,12 @@ package httpx
 
 import (
 	"errors"
+	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"syscall"
+	"time"
 )
 
 // CloudData is where cloud machines are told about themselves, and at many companies that includes keys and passwords:
@@ -26,4 +29,11 @@ func NotHidden(_, address string, _ syscall.RawConn) error {
 		return errors.New("this address is not allowed")
 	}
 	return nil
+}
+
+// Careful is the usual way to other machines, except that it obeys NotHidden, also after a redirect.
+func Careful() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: NotHidden}).DialContext
+	return t
 }
