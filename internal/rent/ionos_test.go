@@ -1,6 +1,7 @@
 package rent
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -25,7 +27,7 @@ type ionosCopy struct {
 	n       int
 	centers []*ionosCopyCenter
 	gone    map[string]int // data centers that are being deleted: how often they still show up
-	failed  []ionosCopyFail
+	log     []*ionosCopyRequest
 	ordered map[string]any // the server as it was sent
 
 	products  string
@@ -34,16 +36,23 @@ type ionosCopy struct {
 	most      int    // data centers in one page, whatever is asked for
 	fail      string // the server is accepted, and its making then fails with these words
 	refuse    string // the server is refused at once with these words
-	noBilling bool
+	noBilling bool   // the user is no administrator any more: they see no prices, and nothing that others made
+	contract  string // of the token
+	queued    int    // how often the order for the server is still seen waiting, with no server yet
+	stuck     string // deleting a data center is accepted, and then fails with these words
+	busyNo    bool   // a data center that is being deleted refuses to be deleted
 }
 
-type ionosCopyFail struct{ id, url, words string }
+type ionosCopyRequest struct{ id, made, method, url, status, words string }
 
 type ionosCopyCenter struct {
 	id, made string
 	busy     int
+	waiting  *ionosCopyServer
 	props    map[string]any
 	lans     []map[string]any
+	volumes  []map[string]any // on no server
+	balancer bool
 	servers  []*ionosCopyServer
 }
 
@@ -66,7 +75,7 @@ func ionosProductJSON(id, desc, unit, cost string) string {
 }
 
 func newIonosCopy(t *testing.T) *ionosCopy {
-	return &ionosCopy{t: t, gone: map[string]int{}, products: strings.Join([]string{
+	return &ionosCopy{t: t, gone: map[string]int{}, contract: "31805900", products: strings.Join([]string{
 		ionosProductJSON("C01000", "1h core AMD", "1hour", "0.02"),
 		ionosProductJSON("CUBES1100", "1h of IONOS Cloud Cubes XS (1 vCPU, 1 GB RAM, 30 GB storage)", "1hour", "0.0028"),
 		ionosProductJSON("CUBES2100", "1h of IONOS Cloud Basic Cube XS (1 vCPU, 2 GB RAM, 60 GB storage)", "1hour", "0.007"),
@@ -78,6 +87,14 @@ func newIonosCopy(t *testing.T) *ionosCopy {
 func (c *ionosCopy) id() string {
 	c.n++
 	return fmt.Sprintf("%08d-0f51-4efc-a8ad-ef1fb31a480c", c.n)
+}
+
+// asked writes a request down, as IONOS does with everything that changes something.
+func (c *ionosCopy) asked(w http.ResponseWriter, method, path, status, words string) *ionosCopyRequest {
+	q := &ionosCopyRequest{id: c.id(), made: fmt.Sprintf("2026-12-25T10:%02d:00.000Z", len(c.log)), method: method, url: "https://api.ionos.com" + path, status: status, words: words}
+	c.log = append([]*ionosCopyRequest{q}, c.log...)
+	w.Header().Set("Location", "https://api.ionos.com/cloudapi/v6/requests/"+q.id+"/status")
+	return q
 }
 
 func (c *ionosCopy) orders(r *http.Request) bool {
@@ -93,6 +110,9 @@ func (c *ionosCopy) costs() (out []string) {
 			for _, v := range s.volumes {
 				out = append(out, fmt.Sprint("disk ", v["id"]))
 			}
+		}
+		for _, v := range d.volumes {
+			out = append(out, fmt.Sprint("disk ", v["id"]))
 		}
 	}
 	return out
@@ -168,8 +188,8 @@ func (c *ionosCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.Method + " " + r.URL.Path
 	at := ionosCopyPath.FindStringSubmatch(r.URL.Path)
 	switch {
-	case path == "GET /billing/31805900/products":
-		if c.noBilling {
+	case strings.HasPrefix(path, "GET /billing/") && strings.HasSuffix(path, "/products"):
+		if c.noBilling || path != "GET /billing/"+c.contract+"/products" {
 			ionosSay(w, 403, struct{}{})
 			return
 		}
@@ -179,7 +199,7 @@ func (c *ionosCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if c.ipLimit > 0 {
 			limit = fmt.Sprintf(`,"dynamicIpsLimitTotal":%d`, c.ipLimit)
 		}
-		list(fmt.Sprintf(`{"type":"contract","properties":{"contractNumber":31805900,"owner":"user@example.com","status":"BILLABLE","regDomain":"ionos.de","resourceLimits":{"coresPerContract":8,"dynamicIpsProvisioned":%d%s}}}`, c.ipsUsed, limit))
+		list(fmt.Sprintf(`{"type":"contract","properties":{"contractNumber":%s,"owner":"user@example.com","status":"BILLABLE","regDomain":"ionos.de","resourceLimits":{"coresPerContract":8,"dynamicIpsProvisioned":%d%s}}}`, c.contract, c.ipsUsed, limit))
 	case path == "GET /cloudapi/v6/locations":
 		list(`{"id":"de/fra","type":"location","properties":{"name":"frankfurt","features":["ssd"]}},{"id":"de/fra/2","type":"location","properties":{"name":"frankfurt","metroRegion":"de/fra"}},
 			{"id":"us/las","type":"location","properties":{"name":"lasvegas"}},{"id":"gb/lhr","type":"location","properties":{"name":"london"}}`)
@@ -202,16 +222,17 @@ func (c *ionosCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}, ","))
 	case path == "GET /cloudapi/v6/requests":
 		var items []string
-		for _, f := range c.failed {
-			if q := r.URL.Query(); q.Get("filter.status") == "FAILED" && strings.Contains(f.url, q.Get("filter.url")) {
-				items = append(items, fmt.Sprintf(`{"id":%q,"type":"request","properties":{"method":"POST","url":%q}}`, f.id, f.url))
+		for _, q := range c.log {
+			ask := r.URL.Query()
+			if (ask.Get("filter.status") == "" || ask.Get("filter.status") == q.status) && strings.Contains(q.method, ask.Get("filter.method")) && strings.Contains(q.url, ask.Get("filter.url")) {
+				items = append(items, fmt.Sprintf(`{"id":%q,"type":"request","metadata":{"createdDate":%q},"properties":{"method":%q,"url":%q}}`, q.id, q.made, q.method, q.url))
 			}
 		}
 		list(strings.Join(items, ","))
 	case strings.HasPrefix(path, "GET /cloudapi/v6/requests/") && strings.HasSuffix(path, "/status"):
-		for _, f := range c.failed {
-			if strings.Contains(path, "/"+f.id+"/") {
-				ionosSay(w, 200, map[string]any{"id": f.id + "/status", "type": "request-status", "metadata": map[string]any{"status": "FAILED", "message": f.words}})
+		for _, q := range c.log {
+			if strings.Contains(path, "/"+q.id+"/") {
+				ionosSay(w, 200, map[string]any{"id": q.id + "/status", "type": "request-status", "metadata": map[string]any{"status": q.status, "message": q.words}})
 				return
 			}
 		}
@@ -222,13 +243,18 @@ func (c *ionosCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.newCenter(w, body)
 	case at != nil:
 		i := slices.IndexFunc(c.centers, func(d *ionosCopyCenter) bool { return d.id == at[1] })
-		if i < 0 {
+		if i < 0 || c.noBilling || c.contract != "31805900" {
 			c.no(w, 404, "309", "Resource does not exist")
 			return
 		}
 		d := c.centers[i]
 		switch {
 		case r.Method == "GET" && at[2] == "":
+			if d.waiting != nil {
+				if c.queued--; c.queued == 0 {
+					d.servers, d.waiting, c.log[0].status = append(d.servers, d.waiting), nil, "DONE"
+				}
+			}
 			if n, ok := c.gone[d.id]; ok {
 				if c.gone[d.id]--; n == 0 {
 					c.centers = slices.Delete(c.centers, i, i+1)
@@ -237,8 +263,16 @@ func (c *ionosCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ionosSay(w, 200, d.show(depth))
 			d.busy = max(0, d.busy-1)
 		case r.Method == "DELETE" && at[2] == "":
-			d.busy, c.gone[d.id] = 9, 2
-			w.Header().Set("Location", "https://api.ionos.com/cloudapi/v6/requests/1/status")
+			if _, ok := c.gone[d.id]; ok && c.busyNo {
+				c.no(w, 422, "100", "the data center is being deleted")
+				return
+			}
+			if c.stuck != "" {
+				c.asked(w, "DELETE", r.URL.Path, "FAILED", c.stuck)
+			} else {
+				c.asked(w, "DELETE", r.URL.Path, "RUNNING", "")
+				d.busy, c.gone[d.id] = 9, 2
+			}
 			w.WriteHeader(202)
 		case r.Method == "POST" && at[2] != "":
 			c.newServer(w, d, body)
@@ -288,7 +322,7 @@ func (c *ionosCopy) newCenter(w http.ResponseWriter, body map[string]any) {
 		d.lans = append(d.lans, l)
 	}
 	c.centers = append(c.centers, d)
-	w.Header().Set("Location", "https://api.ionos.com/cloudapi/v6/requests/1/status")
+	c.asked(w, "POST", "/cloudapi/v6/datacenters", "RUNNING", "")
 	ionosSay(w, 202, d.show(0))
 }
 
@@ -337,10 +371,15 @@ func (c *ionosCopy) newServer(w http.ResponseWriter, d *ionosCopyCenter, body ma
 	d.busy = 3
 	s := &ionosCopyServer{id: c.id(), made: "2026-12-25T10:01:00.000Z", props: props, volumes: volumes, nics: nics}
 	volumes[0]["id"], nics[0]["id"] = c.id(), c.id()
-	w.Header().Set("Location", "https://api.ionos.com/cloudapi/v6/requests/1/status")
-	if c.fail != "" {
-		c.failed = append(c.failed, ionosCopyFail{c.id(), "https://api.ionos.com/cloudapi/v6/datacenters/" + d.id + "/servers", c.fail})
-	} else {
+	path := "/cloudapi/v6/datacenters/" + d.id + "/servers"
+	switch {
+	case c.fail != "":
+		c.asked(w, "POST", path, "FAILED", c.fail)
+	case c.queued > 0:
+		d.busy, d.waiting = 0, s
+		c.asked(w, "POST", path, "QUEUED", "")
+	default:
+		c.asked(w, "POST", path, "DONE", "")
 		d.servers = append(d.servers, s)
 	}
 	ionosSay(w, 202, map[string]any{"id": s.id, "type": "server", "metadata": map[string]any{"state": "BUSY"}, "properties": props})
@@ -361,7 +400,13 @@ func (d *ionosCopyCenter) show(depth int) map[string]any {
 	if depth == 0 {
 		return out
 	}
-	lans, servers := []any{}, []any{}
+	lans, servers, volumes, balancers := []any{}, []any{}, []any{}, []any{}
+	for _, v := range d.volumes {
+		volumes = append(volumes, v)
+	}
+	if d.balancer {
+		balancers = append(balancers, map[string]any{"id": "balancer"})
+	}
 	for _, l := range d.lans {
 		if depth < 2 {
 			l = map[string]any{"id": l["id"]}
@@ -369,6 +414,9 @@ func (d *ionosCopyCenter) show(depth int) map[string]any {
 		lans = append(lans, l)
 	}
 	for _, s := range d.servers {
+		for _, v := range s.volumes {
+			volumes = append(volumes, v)
+		}
 		one := map[string]any{"id": s.id, "type": "server"}
 		if depth >= 2 {
 			props := map[string]any{"name": s.props["name"], "vmState": "RUNNING"}
@@ -382,11 +430,12 @@ func (d *ionosCopyCenter) show(depth int) map[string]any {
 			if d.busy > 1 {
 				ips = nil
 			}
-			one["entities"] = map[string]any{"nics": map[string]any{"items": []any{map[string]any{"id": "nic", "properties": map[string]any{"ips": ips, "dhcp": true}}}}}
+			one["entities"] = map[string]any{"volumes": map[string]any{"items": s.volumes}, "nics": map[string]any{"items": []any{map[string]any{"id": "nic", "properties": map[string]any{"ips": ips, "dhcp": true}}}}}
 		}
 		servers = append(servers, one)
 	}
-	out["entities"] = map[string]any{"lans": map[string]any{"items": lans}, "servers": map[string]any{"items": servers}}
+	out["entities"] = map[string]any{"lans": map[string]any{"items": lans}, "servers": map[string]any{"items": servers},
+		"volumes": map[string]any{"items": volumes}, "networkloadbalancers": map[string]any{"items": balancers}}
 	return out
 }
 
@@ -437,6 +486,10 @@ func TestIonosOffers(t *testing.T) {
 	}
 	if p := o.Places; p[0] != (Place{"de/fra", "Frankfurt", "DE"}) || p[1] != (Place{"de/fra/2", "Frankfurt 2", "DE"}) || p[2] != (Place{"gb/lhr", "London", "GB"}) {
 		t.Errorf("%+v", p)
+	}
+	r.products = ionosProductJSON("CUBES2200", "1h of IONOS Cloud Cubes Basic S", "1hour", "0.013") + "," + ionosProductJSON("CUBES2100", "1h of IONOS Cloud Cubes Basic XS", "1hour", "0.007")
+	if o, err := c.offers(t.Context()); err != nil || len(o.Sizes) != 1 || o.Sizes[0].Prices["de/fra"].Hour != "0.007" {
+		t.Errorf("the same words in another order: %+v %v", o.Sizes, err)
 	}
 	r.products = ionosProductJSON("CUBES2100", "1h of IONOS Cloud Basic Cube XS", "30days", "5.00")
 	if _, err := c.offers(t.Context()); ionosCode(err) != "no_prices" {
@@ -530,26 +583,116 @@ func TestIonosFailsLater(t *testing.T) {
 		if ionosCode(err) != want {
 			t.Errorf("%v, want %s", err, want)
 		}
-		r.failed = nil
-		if _, err := c.look(t.Context(), m.ID); ionosCode(err) != "server_missing" {
-			t.Errorf("an empty data center: %v", err)
-		}
 		if err := c.remove(t.Context(), m.ID); err != nil || len(r.centers) > 0 {
 			t.Errorf("%v, left %d", err, len(r.centers))
 		}
 	}
 }
 
-// Somebody put a server of their own beside ours. It must not go with it.
-func TestIonosSparesOthers(t *testing.T) {
+// ionosOrdered opens a server and returns how to go on with it.
+func ionosOrdered(t *testing.T) (*ionosCopy, company, machine) {
+	t.Helper()
 	r := newIonosCopy(t)
 	c := ionosOpen(t, r, nil)
 	m, err := c.create(t.Context(), ionosTrial.wish(t, c))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.centers[0].servers = append(r.centers[0].servers, &ionosCopyServer{id: "theirs", made: "2026-12-26T10:00:00.000Z", props: map[string]any{"name": "theirs"}})
-	if err := c.remove(t.Context(), m.ID); ionosCode(err) != "company_shared" || len(r.centers[0].servers) != 2 {
-		t.Errorf("%v", err)
+	for range 5 {
+		if m, err = c.look(t.Context(), m.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, c, m
+}
+
+// What somebody else put into the data center must not go with our server, also when ours is gone already.
+func TestIonosSparesOthers(t *testing.T) {
+	theirs := &ionosCopyServer{id: "theirs", made: "2026-12-26T10:00:00.000Z", props: map[string]any{"name": "theirs"}}
+	for name, put := range map[string]func(*ionosCopyCenter){
+		"beside ours":     func(d *ionosCopyCenter) { d.servers = append(d.servers, theirs) },
+		"instead of ours": func(d *ionosCopyCenter) { d.servers = []*ionosCopyServer{theirs} },
+		"a disk":          func(d *ionosCopyCenter) { d.volumes = append(d.volumes, map[string]any{"id": "theirs"}) },
+		"a load balancer": func(d *ionosCopyCenter) { d.balancer = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, c, m := ionosOrdered(t)
+			put(r.centers[0])
+			if err := c.remove(t.Context(), m.ID); ionosCode(err) != "company_shared" || len(r.centers) != 1 || len(r.gone) > 0 {
+				t.Errorf("%v", err)
+			}
+			if name != "instead of ours" {
+				return
+			}
+			if m, err := c.look(t.Context(), m.ID); !errors.Is(err, errGone) {
+				t.Errorf("their server passes for ours: %+v %v", m, err)
+			}
+		})
+	}
+}
+
+// "Not found" is also what a token hears that may not see the server any more. It goes on costing money.
+func TestIonosHidden(t *testing.T) {
+	for name, hide := range map[string]func(*ionosCopy){
+		"no administrator": func(c *ionosCopy) { c.noBilling = true },
+		"other contract":   func(c *ionosCopy) { c.contract = "31805901" },
+	} {
+		r, c, m := ionosOrdered(t)
+		hide(r)
+		if err := c.remove(t.Context(), m.ID); ionosCode(err) != "key_rights" {
+			t.Errorf("%s: remove says %v", name, err)
+		}
+		if _, err := c.look(t.Context(), m.ID); ionosCode(err) != "key_rights" {
+			t.Errorf("%s: look says %v", name, err)
+		}
+	}
+}
+
+// IONOS puts an order into a queue. As long as it waits there, it is not lost.
+func TestIonosQueued(t *testing.T) {
+	r := newIonosCopy(t)
+	r.queued = 4
+	c := ionosOpen(t, r, nil)
+	m, err := c.create(t.Context(), ionosTrial.wish(t, c))
+	for range 9 {
+		if err == nil && !m.Running {
+			m, err = c.look(t.Context(), m.ID)
+		}
+	}
+	if err != nil || !m.Running {
+		t.Errorf("%+v %v", m, err)
+	}
+	r.centers[0].servers = nil // somebody deleted it there
+	if _, err := c.look(t.Context(), m.ID); !errors.Is(err, errGone) {
+		t.Errorf("a server that was deleted there: %v", err)
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.centers) > 0 {
+		t.Errorf("its empty data center: %v", err)
+	}
+}
+
+func TestIonosRemoveBreaksOff(t *testing.T) {
+	r, c, m := ionosOrdered(t)
+	r.stuck = "[VDC-5-1] The volume is locked"
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := c.remove(ctx, m.ID); ionosCode(err) != "company_refused" || !strings.Contains(err.Error(), r.stuck) {
+		t.Errorf("a deletion that failed: %v", err)
+	}
+	r.stuck, r.busyNo = "", true
+	stop, end := context.WithCancel(t.Context())
+	early := ionosOpen(t, r, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			next.ServeHTTP(w, q)
+			if q.Method == "DELETE" {
+				end()
+			}
+		})
+	})
+	if err := early.remove(stop, m.ID); err == nil {
+		t.Fatal("it says gone although nobody waited")
+	}
+	if err := c.remove(t.Context(), m.ID); err != nil || len(r.centers) > 0 {
+		t.Errorf("asked again: %v", err)
 	}
 }

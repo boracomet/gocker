@@ -34,8 +34,8 @@ var ionos = &kind{
 			"“TTL” altında token'ın ne kadar süre geçerli olacağını seçin (en fazla 365 gün) ve “Generate Token” düğmesine tıklayın."),
 		core.T("Copy the “Token Value” right away and paste it here.", "“Token Value” değerini hemen kopyalayıp buraya yapıştırın."),
 	},
-	Note: core.T("IONOS bills by the hour; the price of a month is that of 730 hours, with the disk and the address. A suspended server costs the same. Outgoing traffic beyond the free amount in the price list of IONOS costs extra. The address stays as long as you do not suspend the server or remove its network card there. Every server gets a data center of its own at IONOS. When you delete the server here, that data center is deleted with everything in it. Snapshots and reserved IP blocks that you made there yourself stay and go on costing money. A token ends after a year at the latest: put a new one here before that.",
-		"IONOS saatlik ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Askıya alınan (suspend) sunucu da aynı ücrete tabidir. IONOS fiyat listesindeki ücretsiz miktarı aşan giden trafik ayrıca ücretlidir. Orada sunucuyu askıya almadığınız ve ağ kartını kaldırmadığınız sürece adres aynı kalır. IONOS'ta her sunucu kendi veri merkezini (data center) alır. Sunucuyu buradan sildiğinizde bu veri merkezi içindeki her şeyle birlikte silinir. Orada kendiniz oluşturduğunuz anlık görüntüler (snapshot) ve ayrılmış IP blokları kalır ve ücretlendirilmeye devam eder. Token en geç bir yıl sonra sona erer: ondan önce buraya yenisini girin."),
+	Note: core.T("IONOS bills by the hour; the price of a month is that of 730 hours, with the disk and the address. A suspended server costs the same. Outgoing traffic beyond the free amount in the price list of IONOS costs extra. The address stays as long as you do not suspend the server or remove its network card there. Every server gets a data center of its own at IONOS, which is deleted together with the server. So put no other servers or disks into it. Snapshots and reserved IP blocks that you made there yourself stay and go on costing money. A token ends after a year at the latest: put a new one here before that.",
+		"IONOS saatlik ücret alır; aylık fiyat, disk ve adres dahil 730 saatin fiyatıdır. Askıya alınan (suspend) sunucu da aynı ücrete tabidir. IONOS fiyat listesindeki ücretsiz miktarı aşan giden trafik ayrıca ücretlidir. Orada sunucuyu askıya almadığınız ve ağ kartını kaldırmadığınız sürece adres aynı kalır. IONOS'ta her sunucu için ayrı bir veri merkezi (data center) açılır ve sunucuyla birlikte silinir. Bu yüzden içine başka sunucu ya da disk koymayın. Orada kendiniz oluşturduğunuz anlık görüntüler (snapshot) ve ayrılmış IP blokları kalır ve ücretlendirilmeye devam eder. Token en geç bir yıl sonra sona erer: ondan önce buraya yenisini girin."),
 	Net:  true,
 	Base: "https://api.ionos.com",
 	open: func(k key, base string, c *http.Client) (company, error) {
@@ -93,13 +93,41 @@ type ionosWhole struct {
 	Entities struct {
 		Lans    ionosList[struct{ Public bool }]
 		Servers struct{ Items []ionosServer }
+
+		Volumes, LoadBalancers, NetworkLoadBalancers, NatGateways ionosList[struct{}]
 	}
+}
+
+// split tells our server, whose disk is named after the mark, from what others put into its data center.
+func (d ionosWhole) split(mark string) (ours *ionosServer, others bool) {
+	e, disks := d.Entities, 0
+	for i, s := range e.Servers.Items {
+		if has := s.Entities.Volumes.Items; slices.ContainsFunc(has, func(v ionosItem[struct{ Name string }]) bool { return v.Properties.Name == mark }) {
+			ours, disks = &e.Servers.Items[i], len(has)
+		} else {
+			others = true
+		}
+	}
+	return ours, others || len(e.Volumes.Items) > disks || len(e.LoadBalancers.Items)+len(e.NetworkLoadBalancers.Items)+len(e.NatGateways.Items) > 0
+}
+
+// ionosID is the ID of a server here. The contract is in it because IONOS says "not found" to the token of another
+// contract too, and the mark because the data center alone does not tell which server in it is ours.
+func ionosID(contract int64, center, mark string) string {
+	return strconv.FormatInt(contract, 10) + "/" + center + "/" + mark
+}
+
+func ionosParts(id string) (contract, center, mark string) {
+	contract, rest, _ := strings.Cut(id, "/")
+	center, mark, _ = strings.Cut(rest, "/")
+	return contract, center, mark
 }
 
 type ionosServer struct {
 	ionosItem[struct{ Name, VmState string }]
 	Entities struct {
-		Nics ionosList[struct{ Ips []string }]
+		Nics    ionosList[struct{ Ips []string }]
+		Volumes ionosList[struct{ Name string }]
 	}
 }
 
@@ -147,33 +175,39 @@ type ionosProduct struct {
 	UnitCost                       *struct{ Quantity, Unit string }
 }
 
-func (c ionosAPI) products(ctx context.Context) ([]ionosProduct, error) {
+func (c ionosAPI) products(ctx context.Context, contract string) ([]ionosProduct, error) {
+	var a struct{ Products []ionosProduct }
+	err := c.do(ctx, "GET", "/billing/"+url.PathEscape(contract)+"/products", nil, nil, &a)
+	return a.Products, err
+}
+
+func (c ionosAPI) prices(ctx context.Context) ([]ionosProduct, error) {
 	contract, err := c.contract(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var a struct{ Products []ionosProduct }
-	err = c.do(ctx, "GET", "/billing/"+strconv.FormatInt(contract.ContractNumber, 10)+"/products", nil, nil, &a)
-	return a.Products, err
+	return c.products(ctx, strconv.FormatInt(contract.ContractNumber, 10))
 }
 
 // check reads the prices, which only those may do who may also open servers: the owner and the administrators.
 func (c ionosAPI) check(ctx context.Context) error {
-	_, err := c.products(ctx)
+	_, err := c.prices(ctx)
 	return err
 }
 
 var ionosNoWord = regexp.MustCompile(`[^a-z0-9]+`)
 
-func ionosPlain(s string) string {
-	return " " + strings.TrimSpace(ionosNoWord.ReplaceAllString(strings.ToLower(s), " ")) + " "
+func ionosWordsOf(s string) []string {
+	return strings.Fields(strings.ReplaceAll(ionosNoWord.ReplaceAllString(strings.ToLower(s), " ")+" ", "cubes ", "cube "))
 }
 
-// ionosPrice finds what an hour of a Cube costs. The description of a product holds the name of the Cube. When two
+// ionosPrice finds what an hour of a Cube costs: the description of the product holds every word of its name. When two
 // products fit, the dearer one counts, so that nobody pays more than they saw.
 func ionosPrice(products []ionosProduct, name string) (hour *big.Rat, currency string) {
 	for _, p := range products {
-		if !strings.HasPrefix(p.MeterID, "CUBE") || p.Deprecated || p.Type == "commitment" || p.Unit != "1hour" || p.UnitCost == nil || !strings.Contains(ionosPlain(p.MeterDesc), ionosPlain(name)) {
+		said := ionosWordsOf(p.MeterDesc)
+		if !strings.HasPrefix(p.MeterID, "CUBE") || p.Deprecated || p.Type == "commitment" || p.Unit != "1hour" || p.UnitCost == nil ||
+			slices.ContainsFunc(ionosWordsOf(name), func(w string) bool { return !slices.Contains(said, w) }) {
 			continue
 		}
 		if n, ok := new(big.Rat).SetString(p.UnitCost.Quantity); ok && n.Sign() > 0 && (hour == nil || n.Cmp(hour) > 0) {
@@ -185,7 +219,7 @@ func ionosPrice(products []ionosProduct, name string) (hour *big.Rat, currency s
 
 func (c ionosAPI) offers(ctx context.Context) (Offers, error) {
 	var o Offers
-	products, err := c.products(ctx)
+	products, err := c.prices(ctx)
 	if err != nil {
 		return o, err
 	}
@@ -215,7 +249,7 @@ func (c ionosAPI) offers(ctx context.Context) (Offers, error) {
 	for _, t := range templates.Items {
 		p := t.Properties
 		// What is only called "Cubes" cannot be ordered any more since October 2024, says the service catalog.
-		if len(p.Gpus) > 0 || strings.HasPrefix(ionosPlain(p.Name), " cubes ") {
+		if len(p.Gpus) > 0 || strings.HasPrefix(strings.ToLower(p.Name), "cubes ") {
 			continue
 		}
 		hour, currency := ionosPrice(products, p.Name)
@@ -324,7 +358,7 @@ func (c ionosAPI) create(ctx context.Context, w wish) (machine, error) {
 	err = c.do(ctx, "POST", ionosCenterPath(id)+"/servers", nil, ionosBody{
 		"properties": ionosBody{"name": w.Name, "hostname": w.Name, "type": "CUBE", "templateUuid": w.Size},
 		"entities": ionosBody{
-			"volumes": ionosItems(ionosBody{"name": w.Name, "type": "DAS", "image": image, "sshKeys": []string{w.Key}, "userData": base64.StdEncoding.EncodeToString([]byte(w.Script))}, nil),
+			"volumes": ionosItems(ionosBody{"name": w.Mark, "type": "DAS", "image": image, "sshKeys": []string{w.Key}, "userData": base64.StdEncoding.EncodeToString([]byte(w.Script))}, nil),
 			"nics":    ionosItems(ionosBody{"name": w.Name, "lan": lan, "dhcp": true, "firewallActive": false}, nil),
 		},
 	}, nil)
@@ -334,7 +368,7 @@ func (c ionosAPI) create(ctx context.Context, w wish) (machine, error) {
 	if err != nil {
 		return machine{}, err
 	}
-	return machine{ID: id}, nil
+	return machine{ID: ionosID(contract.ContractNumber, id, w.Mark)}, nil
 }
 
 func ionosCenterPath(id string) string { return ionosCloud + "/datacenters/" + url.PathEscape(id) }
@@ -354,7 +388,7 @@ func (c ionosAPI) center(ctx context.Context, w wish) (id string, lan int, err e
 		return "", 0, err
 	}
 	err = until(ctx, func() (bool, error) {
-		d, err := c.whole(ctx, made.ID)
+		d, err := c.get(ctx, made.ID)
 		if err == errGone { // it is new
 			return false, nil
 		}
@@ -379,7 +413,8 @@ func (c ionosAPI) undo(ctx context.Context, mark string, why error) error {
 	defer cancel()
 	found, _ := c.find(ctx, mark)
 	for _, m := range found {
-		if d, err := c.whole(ctx, m.ID); err == nil && len(d.Entities.Servers.Items) == 0 {
+		_, center, _ := ionosParts(m.ID)
+		if d, err := c.get(ctx, center); err == nil && len(d.Entities.Servers.Items) == 0 {
 			_ = c.remove(ctx, m.ID)
 		}
 	}
@@ -387,6 +422,10 @@ func (c ionosAPI) undo(ctx context.Context, mark string, why error) error {
 }
 
 func (c ionosAPI) find(ctx context.Context, mark string) ([]machine, error) {
+	contract, err := c.contract(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []machine
 	for offset := 0; ; {
 		var l ionosList[ionosCenter]
@@ -399,7 +438,7 @@ func (c ionosAPI) find(ctx context.Context, mark string) ([]machine, error) {
 				return nil, errAway("IONOS")
 			}
 			if d.Properties.Description == mark {
-				out = append(out, machine{ID: d.ID})
+				out = append(out, machine{ID: ionosID(contract.ContractNumber, d.ID, mark)})
 			}
 		}
 		offset += len(l.Items)
@@ -409,26 +448,37 @@ func (c ionosAPI) find(ctx context.Context, mark string) ([]machine, error) {
 	}
 }
 
-func (c ionosAPI) whole(ctx context.Context, id string) (d ionosWhole, err error) {
-	err = c.do(ctx, "GET", ionosCenterPath(id), ionosDepth("5"), nil, &d)
+func (c ionosAPI) get(ctx context.Context, center string) (d ionosWhole, err error) {
+	err = c.do(ctx, "GET", ionosCenterPath(center), ionosDepth("5"), nil, &d)
 	if refused(err).Status == http.StatusNotFound {
 		err = errGone
 	}
 	return d, err
 }
 
+// whole believes "not found" only when the token still belongs to an administrator of the contract: from everybody
+// else IONOS may hide a server that goes on costing money.
+func (c ionosAPI) whole(ctx context.Context, contract, center string) (ionosWhole, error) {
+	d, err := c.get(ctx, center)
+	if err == errGone {
+		if _, e := c.products(ctx, contract); e != nil {
+			err = e
+		}
+	}
+	return d, err
+}
+
 func (c ionosAPI) look(ctx context.Context, id string) (machine, error) {
-	d, err := c.whole(ctx, id)
+	contract, center, mark := ionosParts(id)
+	d, err := c.whole(ctx, contract, center)
 	if err != nil {
 		return machine{}, err
 	}
 	m := machine{ID: id}
-	settled := d.Metadata.State == "AVAILABLE"
-	if all := d.Entities.Servers.Items; len(all) > 0 {
-		// Somebody may have put another one beside it. Ours came first.
-		s := slices.MinFunc(all, func(a, b ionosServer) int { return strings.Compare(a.Metadata.CreatedDate, b.Metadata.CreatedDate) })
-		m.Running = s.Properties.VmState == "RUNNING" && s.Metadata.State == "AVAILABLE"
-		for _, n := range s.Entities.Nics.Items {
+	ours, _ := d.split(mark)
+	if ours != nil {
+		m.Running = ours.Properties.VmState == "RUNNING" && ours.Metadata.State == "AVAILABLE"
+		for _, n := range ours.Entities.Nics.Items {
 			for _, ip := range n.Properties.Ips {
 				if a, err := netip.ParseAddr(ip); err == nil && a.Is4() && !a.IsPrivate() && m.Address == "" {
 					m.Address = ip
@@ -436,61 +486,91 @@ func (c ionosAPI) look(ctx context.Context, id string) (machine, error) {
 			}
 		}
 	}
-	if settled && m.Address == "" {
-		if err := c.failed(ctx, id); err != nil {
-			return machine{}, err
+	if m.Address != "" || d.Metadata.State != "AVAILABLE" {
+		return m, nil
+	}
+	status, said, err := c.outcome(ctx, "POST", center+"/servers")
+	switch {
+	case err != nil:
+		return machine{}, err
+	case status == "FAILED":
+		if e := ionosMeans(0, "", said); e != nil {
+			return machine{}, e
 		}
-		if len(d.Entities.Servers.Items) == 0 {
-			return machine{}, core.Conflict("server_missing", core.T("IONOS did not open the server, and only its empty data center is there. That costs nothing. Delete this order and try again.",
-				"IONOS sunucuyu açmadı, orada yalnızca boş veri merkezi var. Bu ücretsizdir. Bu siparişi silip yeniden deneyin."))
-		}
+		return machine{}, errRefused("IONOS", said)
+	case ours == nil && !ionosWaits(status): // its empty data center costs nothing, and remove takes it away
+		return machine{}, errGone
 	}
 	return m, nil
 }
 
-// failed says why IONOS did not make a server that it had accepted, nil when it knows nothing of that.
-func (c ionosAPI) failed(ctx context.Context, id string) error {
+func ionosWaits(status string) bool { return status == "QUEUED" || status == "RUNNING" }
+
+// outcome tells what became of the newest request to an address: IONOS accepts first, works later, and then may fail.
+// The status is "" when there was no such request.
+func (c ionosAPI) outcome(ctx context.Context, method, end string) (status, said string, err error) {
 	var l ionosList[struct{ Method, URL string }]
-	q := url.Values{"depth": {"1"}, "filter.status": {"FAILED"}, "filter.url": {id + "/servers"}}
+	q := url.Values{"depth": {"1"}, "filter.method": {method}, "filter.url": {end}}
 	if err := c.do(ctx, "GET", ionosCloud+"/requests", q, nil, &l); err != nil {
-		return err
+		return "", "", err
 	}
+	var id, made string
 	for _, r := range l.Items {
-		if r.Properties.Method != "POST" || !strings.HasSuffix(r.Properties.URL, id+"/servers") {
-			continue
+		if r.Properties.Method == method && strings.HasSuffix(r.Properties.URL, end) && r.Metadata.CreatedDate >= made {
+			id, made = r.ID, r.Metadata.CreatedDate
 		}
-		var a struct{ Metadata struct{ Message string } }
-		if err := c.do(ctx, "GET", ionosCloud+"/requests/"+url.PathEscape(r.ID)+"/status", nil, nil, &a); err != nil {
-			return err
-		}
-		if e := ionosMeans(0, "", a.Metadata.Message); e != nil {
-			return e
-		}
-		return errRefused("IONOS", a.Metadata.Message)
 	}
-	return nil
+	if id == "" {
+		return "", "", nil
+	}
+	var a struct {
+		Metadata struct{ Status, Message string }
+	}
+	err = c.do(ctx, "GET", ionosCloud+"/requests/"+url.PathEscape(id)+"/status", nil, nil, &a)
+	return a.Metadata.Status, a.Metadata.Message, err
 }
 
 func (c ionosAPI) remove(ctx context.Context, id string) error {
-	d, err := c.whole(ctx, id)
+	contract, center, mark := ionosParts(id)
+	d, err := c.whole(ctx, contract, center)
 	if err == errGone {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if len(d.Entities.Servers.Items) > 1 {
-		return core.Conflict("company_shared", core.Tf("Other servers stand in the data center “%s” at IONOS, and they would be deleted too. Delete them there first, then try again.",
-			"IONOS'taki “%s” veri merkezinde başka sunucular da var ve onlar da silinirdi. Önce onları orada silin, sonra yeniden deneyin.", d.Properties.Name))
+	if _, others := d.split(mark); others {
+		return core.Conflict("company_shared", core.Tf("Other servers, disks or load balancers are in the data center “%s” at IONOS, and they would be deleted too. Delete them there first, then try again.",
+			"IONOS'taki “%s” veri merkezinde başka sunucular, diskler ya da yük dengeleyiciler var ve onlar da silinirdi. Önce onları orada silin, sonra yeniden deneyin.", d.Properties.Name))
 	}
-	if err := c.do(ctx, "DELETE", ionosCenterPath(id), nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
-		return err
+	status := ""
+	if d.Metadata.State != "AVAILABLE" { // perhaps it is being deleted since an earlier try
+		if status, _, err = c.outcome(ctx, "DELETE", center); err != nil {
+			return err
+		}
 	}
+	if !ionosWaits(status) {
+		if err := c.do(ctx, "DELETE", ionosCenterPath(center), nil, nil, nil); err != nil && refused(err).Status != http.StatusNotFound {
+			return err
+		}
+	}
+	idle := 0
 	return until(ctx, func() (bool, error) {
-		_, err := c.whole(ctx, id)
+		d, err := c.whole(ctx, contract, center)
 		if err == errGone {
 			return true, nil
 		}
-		return false, err
+		if err == nil && d.Metadata.State == "AVAILABLE" {
+			idle++
+		}
+		if err != nil || idle < 5 {
+			return false, err
+		}
+		// Nothing works on it any more, and it is still there.
+		status, said, err := c.outcome(ctx, "DELETE", center)
+		if err != nil || ionosWaits(status) {
+			return false, err
+		}
+		return false, errRefused("IONOS", said)
 	})
 }
