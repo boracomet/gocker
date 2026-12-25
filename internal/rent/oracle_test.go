@@ -771,7 +771,7 @@ func TestOracleSharesItsNetwork(t *testing.T) {
 }
 
 func TestOracleRemove(t *testing.T) {
-	t.Run("a disk that was kept", func(t *testing.T) {
+	for _, used := range []bool{false, true} { // whether somebody started another server from the disk that was kept
 		c, r := openOra(t)
 		m, err := c.create(t.Context(), oraWish("gocker-a"))
 		if err != nil {
@@ -782,13 +782,16 @@ func TestOracleRemove(t *testing.T) {
 		i.fields["lifecycleState"], i.next = "RUNNING", nil
 		r.delete("eu-frankfurt-1", "instances", id, true)
 		i.fields["lifecycleState"], i.next = "TERMINATED", nil
+		if used {
+			r.add("bootVolumeAttachments", "eu-frankfurt-1", map[string]any{"instanceId": "ocid1.instance.oc1..other", "bootVolumeId": r.list("bootVolumes")[0].fields["id"], "availabilityDomain": i.fields["availabilityDomain"]}, "ATTACHED")
+		}
 		if len(r.costs()) != 1 {
 			t.Fatal(r.costs())
 		}
-		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) > 0 {
-			t.Errorf("%v %v", err, r.costs())
+		if err := c.remove(t.Context(), m.ID); err != nil || len(r.costs()) != map[bool]int{true: 1}[used] {
+			t.Errorf("a disk that was kept, used %v: %v %v", used, err, r.costs())
 		}
-	})
+	}
 	// Oracle says "not found" also when the key may not see or do something. That must never count as gone.
 	for _, forbid := range []string{"DELETE instances/", "GET instances/"} {
 		c, r := openOra(t)
