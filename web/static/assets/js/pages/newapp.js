@@ -34,7 +34,7 @@ export default async function newapp({ query, signal, refresh }) {
   // Where it runs is only a question when there is more than one machine.
   let place = '', onPanel = false, showAddress = () => {};
   const machine = (value, process) => {
-    place = value || (here?.available || process || !far.length ? '' : far[0].id); onPanel = false;
+    place = value ?? query.get('on') ?? ''; place ||= (here?.available || process || !far.length ? '' : far[0].id); onPanel = false;
     return machineField(value, process);
   };
   const machineField = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value: value ?? query.get('on'), onchange: (e) => { place = e.target.value; showAddress(); }, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
