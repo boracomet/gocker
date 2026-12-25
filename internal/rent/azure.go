@@ -39,7 +39,7 @@ var azureKind = &kind{
 		core.T(`There choose Access control (IAM), Add, Add custom role. Type a name such as Gocker servers. On the tab JSON choose Edit, write "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] in place of the empty actions, then choose Save, Review + create and Create.`, `Orada Access control (IAM), Add, Add custom role'ü seçin. Gocker servers gibi bir ad yazın. JSON sekmesinde Edit'i seçin, boş actions yerine "actions": ["Microsoft.Resources/*", "Microsoft.Compute/*", "Microsoft.Network/*"] yazın, sonra Save, Review + create ve Create'i seçin.`),
 		core.T("Choose Add, Add role assignment, then the role you just made, and Next. With Select members look for the name of your app, choose it, then choose Review + assign. It can take a few minutes until this works.", "Add, Add role assignment'ı, ardından az önce oluşturduğunuz rolü ve Next'i seçin. Select members ile uygulamanızın adını arayıp seçin, sonra Review + assign'ı seçin. Bunun geçerli olması birkaç dakika sürebilir."),
 	},
-	Note: core.T("These are Microsoft's public prices in US dollars, with the disk and the address. Your contract or your currency may lead to another amount. Traffic to the internet beyond the free amount of each month and the reads and writes of the disk come on top. Every server gets a resource group of its own. Deleting the server deletes that group with everything in it, so put nothing else there.", "Bunlar Microsoft'un ABD doları cinsinden genel fiyatlarıdır, disk ve adres dahildir. Sözleşmeniz ya da para biriminiz nedeniyle tutar farklı olabilir. Her ayın ücretsiz miktarını aşan internet trafiği ile diskteki okuma ve yazmalar ayrıca ücretlendirilir. Her sunucu kendi kaynak grubunu alır. Sunucuyu silmek o grubu içindeki her şeyle birlikte siler, bu yüzden oraya başka bir şey koymayın."),
+	Note: core.T("These are Microsoft's public prices in US dollars, with the disk and the address. Your contract or your currency may lead to another amount. Traffic to the internet beyond the free amount of each month and the reads and writes of the disk come on top. Every server gets a resource group of its own. Deleting the server deletes that group with everything in it, so put nothing else there. Backups you switch on at Azure yourself stay after that and go on costing money.", "Bunlar Microsoft'un ABD doları cinsinden genel fiyatlarıdır, disk ve adres dahildir. Sözleşmeniz ya da para biriminiz nedeniyle tutar farklı olabilir. Her ayın ücretsiz miktarını aşan internet trafiği ile diskteki okuma ve yazmalar ayrıca ücretlendirilir. Her sunucu kendi kaynak grubunu alır. Sunucuyu silmek o grubu içindeki her şeyle birlikte siler, bu yüzden oraya başka bir şey koymayın. Azure'da kendiniz açtığınız yedekler bundan sonra da kalır ve ücretlendirilmeye devam eder."),
 	Net:  true,
 	Base: azureBase,
 	open: openAzure,
@@ -162,7 +162,7 @@ func azurePages[T any](ctx context.Context, w *wire, path string, q url.Values, 
 func (a *azure) check(ctx context.Context) error {
 	var got struct{ State string }
 	if err := a.do(ctx, http.MethodGet, a.sub(), azureAccount, nil, &got); err != nil {
-		if refused(err).Status == http.StatusNotFound {
+		if r := refused(err); r.Status == http.StatusNotFound || r.Code == "InvalidAuthenticationTokenTenant" {
 			return core.Bad("subscription", "no_subscription", core.T("This key does not reach the subscription. Check its ID, and that the app has a role there under Access control (IAM).", "Bu anahtar aboneliğe ulaşamıyor. Abonelik kimliğini ve uygulamanın orada Access control (IAM) altında bir rolü olduğunu kontrol edin.")).With(err)
 		}
 		return err
@@ -313,18 +313,18 @@ func (a *azure) offers(ctx context.Context) (Offers, error) {
 }
 
 // sizes lists what this account may open in one region, without prices. A size that needs more cores than the account
-// may ever use there is left out; new accounts have a limit of zero for many.
+// has left there is left out; new accounts have a limit of zero for many.
 func (a *azure) sizes(ctx context.Context, place string) (out []Size, err error) {
 	type usage struct {
-		Limit int
-		Name  struct{ Value, LocalizedValue string }
+		Limit, CurrentValue int
+		Name                struct{ Value, LocalizedValue string }
 	}
-	limit := map[string]int{}
+	left := map[string]int{}
 	err = azurePages(ctx, &a.arm, a.sub()+"/providers/Microsoft.Compute/locations/"+url.PathEscape(place)+"/usages", url.Values{"api-version": {azureCompute}}, func(u usage) {
 		if u.Name.LocalizedValue == "Total Regional vCPUs" {
 			u.Name.Value = ""
 		}
-		limit[strings.ToLower(u.Name.Value)] = u.Limit
+		left[strings.ToLower(u.Name.Value)] = u.Limit - u.CurrentValue
 	})
 	if err != nil {
 		return nil, err
@@ -353,7 +353,7 @@ func (a *azure) sizes(ctx context.Context, place string) (out []Size, err error)
 			}
 		}
 		for _, of := range []string{"", strings.ToLower(s.Family)} {
-			if most, known := limit[of]; known && most < n.Cores {
+			if free, known := left[of]; known && free < n.Cores {
 				return
 			}
 		}
@@ -598,8 +598,11 @@ func (a *azure) remove(ctx context.Context, id string) error {
 		if err == nil && g.Properties.ProvisioningState != "Deleting" {
 			err = a.do(ctx, http.MethodDelete, a.group(id), azureResources, nil, nil)
 		}
-		if refused(err).Status == http.StatusNotFound {
+		switch r := refused(err); {
+		case r.Status == http.StatusNotFound:
 			return true, nil
+		case r.Code == "ResourceGroupBeingDeleted":
+			return false, nil
 		}
 		return false, err
 	})
@@ -632,7 +635,7 @@ func azureMeans(status int, code, said string) *core.Error {
 	switch {
 	case code == "SkuNotAvailable", strings.HasSuffix(code, "AllocationFailed"), code == "InvalidTemplateDeployment" && strings.Contains(said, "currently not available"):
 		return errSoldOut(azureName)
-	case strings.Contains(code, "QuotaExceeded"), code == "OperationNotAllowed" && strings.Contains(strings.ToLower(said), "quota"):
+	case strings.Contains(code, "QuotaExceeded"), code == "PublicIPCountLimitReached", code == "OperationNotAllowed" && strings.Contains(strings.ToLower(said), "quota"):
 		return errLimit(azureName)
 	case code == "MissingSubscriptionRegistration", code == "NoRegisteredProviderFound", code == "SubscriptionNotRegistered":
 		return core.Unavailable("company_prepares", core.T("Azure is still getting your subscription ready for servers. Please try again in a few minutes.", "Azure aboneliğinizi sunucular için hâlâ hazırlıyor. Lütfen birkaç dakika sonra yeniden deneyin."))

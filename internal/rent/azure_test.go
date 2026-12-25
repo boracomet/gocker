@@ -32,7 +32,14 @@ func azureTrial(serve func() *azureCopy) trial {
 	return trial{kind: azureKind, good: azureGood, wrong: wrong, serve: func(*testing.T) replica { return serve() }}
 }
 
-func TestAzure(t *testing.T) { azureTrial(newAzureCopy).run(t) }
+// The account of the trial was connected before, so check has registered its subscription. azOpen begins without that.
+func TestAzure(t *testing.T) {
+	azureTrial(func() *azureCopy {
+		c := newAzureCopy()
+		c.registered["Microsoft.Compute"], c.registered["Microsoft.Network"] = true, true
+		return c
+	}).run(t)
+}
 
 // azureCopy answers as learn.microsoft.com and the published API descriptions (azure-rest-api-specs) show it.
 type azureCopy struct {
@@ -40,11 +47,12 @@ type azureCopy struct {
 	registered map[string]bool
 	groups     map[string]*azureGroup
 	state      string            // of the subscription
-	role       string            // "none", "reader" or "" for one that may do it
+	role       string            // "none", "stranger", "reader" or "" for one that may do it
 	refuse     string            // the body of the answer to a deployment, with status 400
 	later      string            // the error of a deployment that fails after it made the address
 	vmFails    string            // what stands after ProvisioningState/failed/
 	limits     map[string]int    // by the name of the quota
+	used       map[string]int    // of it
 	restrict   map[string]string // the type of the restriction of a size
 	busy       int               // so many questions for prices are refused first
 	stubborn   int               // so many deletions end without success
@@ -63,7 +71,7 @@ type azureGroup struct {
 }
 
 func newAzureCopy() *azureCopy {
-	return &azureCopy{registered: map[string]bool{}, groups: map[string]*azureGroup{}, state: "Enabled", limits: map[string]int{}, restrict: map[string]string{}}
+	return &azureCopy{registered: map[string]bool{}, groups: map[string]*azureGroup{}, state: "Enabled", limits: map[string]int{}, used: map[string]int{}, restrict: map[string]string{}}
 }
 
 func (c *azureCopy) orders(r *http.Request) bool {
@@ -167,6 +175,10 @@ func (c *azureCopy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Query().Get("api-version") == "":
 		azNo(w, 400, "MissingApiVersionParameter", "The api-version query parameter (?api-version=) is required for all requests.")
+		return
+	}
+	if c.role == "stranger" {
+		azNo(w, 401, "InvalidAuthenticationTokenTenant", "The access token is from the wrong issuer. It must match the tenant associated with this subscription.")
 		return
 	}
 	path := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
@@ -279,7 +291,7 @@ func (c *azureCopy) compute(w http.ResponseWriter, r *http.Request, rest []strin
 			if name == "Total Regional vCPUs" {
 				value = "cores"
 			}
-			list = append(list, azureMap{"unit": "Count", "currentValue": 0, "limit": n, "name": azureMap{"value": value, "localizedValue": name}})
+			list = append(list, azureMap{"unit": "Count", "currentValue": c.used[name], "limit": n, "name": azureMap{"value": value, "localizedValue": name}})
 		}
 		say(w, 200, azureMap{"value": list})
 	case len(rest) >= 7 && rest[0] == "locations" && rest[2] == "publishers" && strings.Join(rest[4:7], "/") == "artifacttypes/vmimage/offers":
@@ -673,13 +685,13 @@ func TestAzureOffersOnlyWhatTheAccountMayOpen(t *testing.T) {
 	c := newAzureCopy()
 	c.restrict["Standard_B2ts_v2"] = "Location"
 	c.limits["standardbasv2FAMILY"] = 0
-	c.limits["Total Regional vCPUs"] = 3
+	c.limits["Total Regional vCPUs"], c.used["Total Regional vCPUs"] = 13, 10
 	a := azOpen(t, c)
 	o, err := a.offers(t.Context())
 	if err != nil || len(o.Sizes) != 1 || o.Sizes[0].ID != "Standard_B2pts_v2" {
 		t.Errorf("%+v %v", o.Sizes, err)
 	}
-	c.limits["Total Regional vCPUs"] = 0
+	c.used["Total Regional vCPUs"] = 12
 	if _, err := a.offers(t.Context()); azCode(err) != "account_limit" {
 		t.Error(err)
 	}
@@ -693,6 +705,7 @@ func TestAzureCheck(t *testing.T) {
 		{"another tenant", "bad_key", func(_ *azureCopy, k key) { k["tenant"] = "nobody" }},
 		{"another app", "bad_key", func(_ *azureCopy, k key) { k["client"] = "nobody" }},
 		{"another subscription", "no_subscription", func(_ *azureCopy, k key) { k["subscription"] = "nobody" }},
+		{"a subscription of another tenant", "no_subscription", func(c *azureCopy, _ key) { c.role = "stranger" }},
 		{"no role", "no_subscription", func(c *azureCopy, _ key) { c.role = "none" }},
 		{"may only read", "key_rights", func(c *azureCopy, _ key) { c.role = "reader" }},
 		{"disabled", "account_payment", func(c *azureCopy, _ key) { c.state = "Disabled" }},
@@ -723,6 +736,7 @@ func TestAzureRefusals(t *testing.T) {
 		{`{"error":{"code":"InvalidTemplateDeployment","message":"The template deployment failed with error: The requested size for resource 'x' is currently not available in location 'westeurope' zones '' for subscription 'y'."}}`, "sold_out"},
 		{outer(`{"code":"OperationNotAllowed","message":"Operation results in exceeding quota limits of Core. Maximum allowed: 4, Current in use: 4, Additional requested: 2."}`), "account_limit"},
 		{outer(`{"code":"QuotaExceeded","message":"Operation could not be completed as it results in exceeding approved standardDSv5Family Cores quota."}`), "account_limit"},
+		{outer(`{"code":"PublicIPCountLimitReached","message":"Cannot create more public IP addresses."}`), "account_limit"},
 		{outer(`{"code":"OperationNotAllowed","message":"This is not possible with this size."}`), "company_refused"},
 		{`{"error":{"code":"ReadOnlyDisabledSubscription","message":"The subscription is disabled."}}`, "account_payment"},
 		{`{"error":{"code":"RequestDisallowedByPolicy","message":"A policy does not allow this."}}`, "company_refused"},
