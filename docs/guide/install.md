@@ -45,7 +45,17 @@ The panel only answers on the server itself, so nobody on the internet can reach
 ssh -o ExitOnForwardFailure=yes -L 7878:127.0.0.1:7878 you@your-server
 ```
 
-Then open the address that Gocker printed. Later, [a private tunnel](private-access.md) lets your phone and your laptop in without this command.
+Then open the address that Gocker printed.
+
+**Is port 7878 in use on your own computer**, for example because Gocker runs there too? Take another one on your side, and write `17878` instead of `7878` in the printed address:
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 17878:127.0.0.1:7878 you@your-server
+```
+
+**Only a phone at hand?** Use an SSH app that offers local port forwarding. Set local port `7878`, remote host `127.0.0.1` and remote port `7878`, connect, leave the app open and open the printed address in the browser of the phone.
+
+Later, [a private tunnel](private-access.md) lets your phone and your laptop in without this command.
 
 ## What it needs
 
@@ -56,7 +66,7 @@ Then open the address that Gocker printed. Later, [a private tunnel](private-acc
 
 ## Update
 
-Run the install command again, or let Gocker install its own new versions. You find the switch in the panel under **Settings → Panel**.
+Run the same command as the first time again, with `sudo` if you used it then and without it if you did not. Or let Gocker install its own new versions. You find the switch in the panel under **Settings → Panel**.
 
 If a new version does not start, the one from before comes back by itself, together with its data.
 

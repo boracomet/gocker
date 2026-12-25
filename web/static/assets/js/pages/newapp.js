@@ -5,7 +5,7 @@ import { h, fill, btn, card, head, note, form, field, check, choices, dialog, em
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
-import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox } from '../parts.js';
+import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox, foldersFrom } from '../parts.js';
 import { sender, codeNotes } from '../send.js';
 import { newAddress } from './address.js';
 import { allProjects, environmentField } from './projects.js';
@@ -185,6 +185,7 @@ export default async function newapp({ query, signal, refresh }) {
     const file = h('div', { class: 'form' }, field('composeFile', t('Compose file', 'Compose dosyası'), { mono: true, value: old.composeFile, placeholder: several?.file || 'compose.yaml', help: t('Only when it has another name, such as docker-compose.prod.yml.', 'Yalnızca adı farklıysa, örneğin docker-compose.prod.yml.') }), from.process && trustBox(old.trusted, true));
     // One set of questions about ports for a single program, another for several; a hidden one is switched off, so it is not sent.
     const single = h('fieldset', { class: 'form bare' }, port, web), many = h('fieldset', { class: 'form bare' }, serviceFields(several?.services, old.composeService ?? several?.service, old.port || several?.port));
+    const folders = field('keep', t('Folders that stay', 'Saklanacak klasörler'), { rows: 2, mono: true, value: old.keep, help: h('span') }), keepHelp = folders.querySelector('.help');
     const more = h('details', { open: !found.detected && !found.dockerfile }, h('summary', null, t('Advanced', 'Gelişmiş')), h('div', { class: 'form' },
       field('rootDir', t('Folder', 'Klasör'), { mono: true, value: dir, placeholder: 'apps/web', help: o.folderHelp, onchange: (e) => again(e.target.value.trim()) }),
       field('driver', t('How it runs', 'Nasıl çalışsın'), { value: driver, options: [...(docker?.available ? [['docker', from.process ? t('In a container (safer)', 'Konteynerde (daha güvenli)') : t('In a container', 'Konteynerde')], ['compose', t('In several containers, as its compose file says', 'Birkaç konteynerde, compose dosyasında yazdığı gibi')]] : []), ...(from.process ? [['process', t('Directly on this machine', 'Doğrudan bu makinede')]] : [])], onchange: (e) => tell(e.target.value) }),
@@ -195,6 +196,10 @@ export default async function newapp({ query, signal, refresh }) {
       how.hidden = where !== 'docker';
       commands.hidden = single.hidden = single.disabled = multi;
       file.hidden = many.hidden = many.disabled = !multi;
+      folders.hidden = multi; // its compose file says what is kept
+      folders.querySelector('textarea').placeholder = where === 'process' ? 'data' : '/app/uploads';
+      fill(keepHelp, where === 'process' ? t('Everything else the app writes is gone with the next version, also an SQLite file or uploads. One name per line. Gocker makes the folder, and the app finds its place in a variable: GOCKER_VOLUME_DATA for data.', 'Uygulamanın başka yere yazdığı her şey, SQLite dosyası ve yüklenen dosyalar da, bir sonraki sürümde silinir. Her satıra bir ad. Klasörü Gocker oluşturur, uygulama yerini bir değişkenden okur: data için GOCKER_VOLUME_DATA.')
+        : t('Everything else the app writes is gone with the next version, also an SQLite file or uploads. One folder per line. Your code lies in /app. Do not name the folder of the code itself, or new code would not arrive.', 'Uygulamanın başka yere yazdığı her şey, SQLite dosyası ve yüklenen dosyalar da, bir sonraki sürümde silinir. Her satıra bir klasör. Kodunuz /app içindedir. Kodun kendi klasörünü yazmayın, yoksa yeni kod yerine ulaşmaz.'));
       if (place) place.hidden = where === 'process'; // without a container it runs where the panel is
       const unused = found.dockerfile && where === 'process'; // a Dockerfile only works in a container
       if (unused) more.open = true;
@@ -206,12 +211,12 @@ export default async function newapp({ query, signal, refresh }) {
     };
     tell(driver);
     fill(o.into, o.above, told,
-      form({ class: 'narrow', label: t('Publish', 'Yayınla'), onsubmit: async (v) => {
+      form({ class: 'narrow', label: t('Publish', 'Yayınla'), names: { volumes: 'keep' }, onsubmit: async (v) => {
         const method = v.driver === 'process' ? 'command' : v.buildMethod;
         if (v.driver === 'compose') return created(await publish({ ...o.from, name: v.name, driver: 'compose', serverId: at(v), rootDir: dir, port: v.composeService ? v.port : 0, web: !!v.composeService, autoDeploy: v.autoDeploy, env: env.get(), compose: { file: v.composeFile, service: v.composeService, trusted: !!v.trusted } }));
-        created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get() }));
+        created(await publish({ ...o.from, name: v.name, driver: v.driver, serverId: v.driver === 'process' ? '' : at(v), rootDir: dir, buildMethod: method, dockerfile: v.dockerfile, buildCmd: v.buildCmd, runCmd: v.runCmd || (v.driver === 'process' ? found.runCmd : ''), beforeCmd: v.beforeCmd, port: v.port, web: v.web, autoDeploy: v.autoDeploy, env: env.get(), volumes: foldersFrom(v.keep, v.driver === 'process') }));
       } },
-      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, projectField(), o.place, single, many, o.auto,
+      field('name', t('Name', 'Ad'), { value: old.name ?? o.name, maxlength: 60 }), place, projectField(), o.place, single, many, o.auto, folders,
       h('details', { open: env.get().length > 0 }, h('summary', null, t('Variables (passwords, keys)', 'Değişkenler (parolalar, anahtarlar)')), env.el), more));
     return now;
   }

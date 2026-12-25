@@ -113,6 +113,18 @@ func TestCheckVolumesAndEnv(t *testing.T) {
 	if checkVolumes([]core.Volume{{Name: "a", Path: "/a"}, {Name: "b", Path: "/a/"}}) == nil || checkVolumes([]core.Volume{{Name: "../a", Path: "/a"}}) == nil {
 		t.Error("double or climbing storage accepted")
 	}
+	auto := core.App{Source: core.SourceGit, Driver: core.DriverDocker, BuildMethod: core.BuildAuto, RootDir: "apps/web"}
+	own, image := auto, auto
+	own.BuildMethod, image.Source = core.BuildDockerfile, core.SourceImage
+	for _, c := range []struct {
+		app  core.App
+		path string
+		ok   bool
+	}{{auto, "/app", false}, {auto, "/app/apps/web", false}, {auto, "/app/apps/web/uploads", true}, {auto, "/data", true}, {own, "/app", true}, {image, "/app", true}} {
+		if err := checkCodeFolder(c.app, []core.Volume{{Name: "data", Path: c.path}}); (err == nil) != c.ok {
+			t.Errorf("%s of %s: %v", c.path, c.app.BuildMethod, err)
+		}
+	}
 	many := make([]core.EnvVar, maxEnv+1)
 	for i := range many {
 		many[i].Key = fmt.Sprintf("K%d", i)

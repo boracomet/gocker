@@ -403,6 +403,13 @@ func (s *Service) putVolumes(c *gin.Context) {
 		return
 	}
 	ctx, now := c.Request.Context(), b.Items
+	if was, err := s.st.Volumes(ctx, app.ID); err != nil {
+		httpx.Fail(c, err)
+		return
+	} else if err := checkCodeFolder(app, now); err != nil && checkCodeFolder(app, was) == nil {
+		httpx.Fail(c, err)
+		return
+	}
 	slices.SortFunc(now, func(a, b core.Volume) int { return strings.Compare(a.Name, b.Name) })
 	changed, err := s.saveVolumes(ctx, app.ID, now)
 	if err != nil {

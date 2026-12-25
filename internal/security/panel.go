@@ -74,12 +74,12 @@ func (s *Service) https(ctx context.Context, _ *env) *Check {
 	case !https:
 		return bad(core.T("The panel is public without encryption", "Panel şifreleme olmadan herkese açık"),
 			core.T("Passwords and sessions can be read on the way, because HTTPS is turned off.", "HTTPS kapalı olduğu için şifreler ve oturumlar yolda okunabilir."),
-			core.T("Turn HTTPS on (remove GOCKER_HTTPS=off and run Gocker as a service), or switch access back to private.", "HTTPS'i açın (GOCKER_HTTPS=off ayarını kaldırıp Gocker'ı hizmet olarak çalıştırın) ya da erişimi yeniden özel yapın.")).at("/access")
+			core.T("Switch access back to private, or turn HTTPS on. Run this on the machine: sudo GOCKER_HTTPS=:443 gocker service install", "Erişimi yeniden özel yapın ya da HTTPS'i açın. Makinede bunu çalıştırın: sudo GOCKER_HTTPS=:443 gocker service install")).at("/access")
 	}
 	if host, _, err := net.SplitHostPort(addr); err == nil && !loopback(host) {
 		return warn(core.T("The panel also answers without encryption", "Panel şifresiz bağlantıya da yanıt veriyor"),
 			core.T("Besides HTTPS, the panel listens on a network address over plain HTTP.", "Panel HTTPS'in yanında bir ağ adresinde düz HTTP ile de dinliyor."),
-			core.T("Set GOCKER_ADDR back to 127.0.0.1:7878 and restart Gocker, or block that port in the firewall.", "GOCKER_ADDR değerini yeniden 127.0.0.1:7878 yapıp Gocker'ı yeniden başlatın ya da o portu güvenlik duvarında kapatın.")).at("/access")
+			core.T("Block that port in the firewall, or run this on the machine: sudo GOCKER_ADDR=127.0.0.1:7878 gocker service install", "O portu güvenlik duvarında kapatın ya da makinede bunu çalıştırın: sudo GOCKER_ADDR=127.0.0.1:7878 gocker service install")).at("/access")
 	}
 	return okay(core.T("The public panel is offered over HTTPS", "Herkese açık panel HTTPS ile sunuluyor"),
 		core.T("HTTPS is turned on. Always open the panel with https://.", "HTTPS açık. Paneli her zaman https:// ile açın."))

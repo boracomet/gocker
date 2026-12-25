@@ -47,6 +47,26 @@ func serviceThere() bool {
 	return err == nil
 }
 
+// otherKind refuses a second Gocker beside the first: one for the whole computer next to one for a single person.
+// Both would want the same port, and whichever starts first would show its own, perhaps empty, panel.
+func otherKind() error {
+	if ownService() {
+		if serviceForAll() {
+			return errors.New(say("Gocker is installed here for the whole computer. Run this again with sudo", "Gocker burada bilgisayarın tamamı için kurulu. Bunu sudo ile yeniden çalıştırın"))
+		}
+		return nil
+	}
+	if u, err := user.Lookup(os.Getenv("SUDO_USER")); err == nil && u.Uid != "0" && serviceOf(u.HomeDir) {
+		return errors.New(say("Gocker is installed here only for you. Run this again without sudo", "Gocker burada yalnızca sizin için kurulu. Bunu sudo olmadan yeniden çalıştırın"))
+	}
+	return nil
+}
+
+// serviceOf reports whether the person with this home folder has a Gocker of their own in the background.
+func serviceOf(home string) bool {
+	return exists(filepath.Join(home, "Library/LaunchAgents/gocker.plist")) || exists(filepath.Join(home, ".config/systemd/user/gocker.service"))
+}
+
 // serviceForAll is a service that somebody without administrator rights can see but not change.
 func serviceForAll() bool {
 	return slices.ContainsFunc([]string{"/Library/LaunchDaemons/gocker.plist", "/etc/systemd/system/gocker.service", "/etc/init.d/gocker", "/usr/local/etc/rc.d/gocker"}, exists)
@@ -428,6 +448,43 @@ func installService(cfg config.Config, s service.Service, always bool) error {
 		return bootOf().Set(false)
 	}
 	return nil
+}
+
+// changeService gives the installed service the settings of this moment and starts it again. Those that were not named
+// stay: config.Load has read them from the file of the service. Whether it starts with the machine stays too. When
+// something goes wrong in between, the same command does all of it again.
+func changeService(cfg config.Config) error {
+	if where, err := config.ServiceDataDir(); err != nil {
+		return err
+	} else if !sameFolder(where, cfg.DataDir) {
+		return fmt.Errorf(say("Gocker is already installed here with its data in %s, and it would not find it in another folder. To install it anew: gocker service uninstall", "Gocker burada zaten kurulu, verileri %s klasöründe; başka bir klasörde onları bulamaz. Yeniden kurmak için: gocker service uninstall"), where)
+	}
+	on, err := bootOf().On()
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if to := lasting(exe); to != "" && exists(to) {
+		exe = to // not the copy somebody has just downloaded
+	}
+	s, err := newService(cfg, exe)
+	if err != nil {
+		return err
+	}
+	if err := removeService(s); err != nil {
+		return err
+	}
+	if release, err := lockWithin(cfg.DataDir, stopLimit); err == nil { // its files are in use until it is gone
+		release()
+	}
+	if err := installService(cfg, s, on); err != nil {
+		return err
+	}
+	fmt.Println(say("Gocker runs again, with the settings you gave it. Those you did not name stay as they were.", "Gocker verdiğiniz ayarlarla yeniden çalışıyor. Yazmadığınız ayarlar olduğu gibi kaldı."))
+	return waitAndPrintSetup(cfg)
 }
 
 func removeService(s service.Service) error {

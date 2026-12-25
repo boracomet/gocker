@@ -159,8 +159,8 @@ const (
 func explainListen(err error, port, variable, dataDir string) core.Text {
 	switch problemOf(err) {
 	case portBusy:
-		return core.Tf("Port %s is already used by another program, often another web server such as nginx, Apache or IIS. Stop that program, or choose another port with %s. If that web server is to pass visitors on to Gocker, also name its address in GOCKER_FRONT, for example 127.0.0.1. We try again every 30 seconds.",
-			"%s numaralı port başka bir program tarafından kullanılıyor; bu çoğu zaman nginx, Apache ya da IIS gibi başka bir web sunucusudur. O programı durdurun ya da %s ile başka bir port seçin. Ziyaretçileri Gocker'a o web sunucusu aktaracaksa adresini GOCKER_FRONT ile bildirin, örneğin 127.0.0.1. 30 saniyede bir yeniden denenir.", port, variable)
+		return core.Tf("Port %s is already used by another program, often another web server such as nginx, Apache or IIS. Stop that program, or choose another port with %s. If that web server is to pass visitors on to Gocker, also name its address in GOCKER_FRONT, for example 127.0.0.1. The page Configuration of the guide shows how to set both. We try again every 30 seconds.",
+			"%s numaralı port başka bir program tarafından kullanılıyor; bu çoğu zaman nginx, Apache ya da IIS gibi başka bir web sunucusudur. O programı durdurun ya da %s ile başka bir port seçin. Ziyaretçileri Gocker'a o web sunucusu aktaracaksa adresini GOCKER_FRONT ile bildirin, örneğin 127.0.0.1. İkisinin nasıl ayarlandığını kılavuzun Configuration sayfası gösterir. 30 saniyede bir yeniden denenir.", port, variable)
 	case portNeedsRights:
 		// Without the folder the service would start with an empty one of its own, next to this Gocker.
 		return core.Tf("Port %s may only be opened with administrator rights. Choose a port above 1023 with %s. Or stop this Gocker and install it as a system service that keeps your apps and accounts: sudo env GOCKER_DATA=\"%s\" gocker service install",

@@ -87,8 +87,8 @@ var (
 		"This repository has no code yet. Push your first commit and try again.",
 		"Bu depoda henüz kod yok. İlk değişikliğinizi (commit) gönderip tekrar deneyin."))
 	errPrivateHost = core.Bad("cloneUrl", "private_address", core.T(
-		"This address leads into a private network, so Gocker does not open it. If this is your own Git server, start Gocker with GOCKER_ALLOW_PRIVATE_GIT=1.",
-		"Bu adres özel bir ağa çıkıyor, bu yüzden Gocker onu açmıyor. Bu sizin kendi Git sunucunuzsa Gocker'ı GOCKER_ALLOW_PRIVATE_GIT=1 ile başlatın."))
+		"This address leads into a private network, so Gocker does not open it. If this is your own Git server, allow it with this command on the machine of the panel: sudo GOCKER_ALLOW_PRIVATE_GIT=1 gocker service install",
+		"Bu adres özel bir ağa çıkıyor, bu yüzden Gocker onu açmıyor. Bu sizin kendi Git sunucunuzsa panelin makinesinde şu komutla izin verin: sudo GOCKER_ALLOW_PRIVATE_GIT=1 gocker service install"))
 )
 
 func errBranchMissing(branch string) *core.Error {

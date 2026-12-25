@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,5 +27,22 @@ func TestFailedStartIsInTheLog(t *testing.T) {
 	b, err := os.ReadFile(gservice.LogFile(cfg.DataDir))
 	if err != nil || !strings.Contains(string(b), "Gocker stopped") || !strings.Contains(string(b), "The encryption key is missing") {
 		t.Fatalf("%v: %s", err, b)
+	}
+}
+
+func TestNoSecondGockerOfAnotherKind(t *testing.T) {
+	home := t.TempDir()
+	if serviceOf(home) {
+		t.Fatal("found a service in an empty folder")
+	}
+	unit := filepath.Join(home, ".config/systemd/user/gocker.service")
+	if err := os.MkdirAll(filepath.Dir(unit), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !serviceOf(home) {
+		t.Error("the service of one person was not found")
 	}
 }

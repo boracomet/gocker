@@ -131,3 +131,15 @@ func TestSiblingCannotPlantASession(t *testing.T) {
 		}
 	}
 }
+
+func TestTwoPanelsOnTwoPortsKeepTheirCookies(t *testing.T) {
+	for host, want := range map[string]string{
+		"gocker.localhost:7878": sessionCookie, "gocker.localhost": sessionCookie, "gocker.localhost:17878": sessionCookie + "_17878", "a:b;c": sessionCookie, "a:": sessionCookie,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Host = host
+		if got := cookieName(r, sessionCookie); got != want {
+			t.Errorf("%s: %s", host, got)
+		}
+	}
+}

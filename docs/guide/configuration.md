@@ -19,6 +19,24 @@ You can run Gocker without changing anything here. Most settings are in the pane
 | `GOCKER_ALLOW_PRIVATE_GIT` | Empty | `1` lets Gocker fetch code from a Git server in your own network |
 | `GOCKER_BACKUP_PASSPHRASE` | Empty | For `gocker restore` with an encrypted backup |
 
+### Change a setting of an installed Gocker
+
+A service does not see the variables of your terminal. Give the setting to the command that installs the service, also when Gocker is installed already:
+
+```sh
+sudo GOCKER_FRONT="127.0.0.1" gocker service install
+```
+
+Gocker writes it down and starts again; your sites are away for a few seconds. Settings you do not name stay as they are. Leave out `sudo` when Gocker runs only for you. On Windows, in PowerShell as administrator:
+
+```powershell
+$env:GOCKER_FRONT = "127.0.0.1"; gocker service install
+```
+
+- **Behind Cloudflare without a tunnel:** give `GOCKER_FRONT` all the networks from [cloudflare.com/ips](https://www.cloudflare.com/ips/), with commas between them.
+- **A Git server in your own network:** `GOCKER_ALLOW_PRIVATE_GIT=1`.
+- **To forget the settings:** `gocker service uninstall` and then `gocker service install` with those you want. Your data stays. If you use `GOCKER_DATA` or `GOCKER_DB`, name them again.
+
 ## The data folder
 
 | System | Installed for the machine |
@@ -31,13 +49,17 @@ When Gocker runs only for you, it uses your own configuration folder instead.
 
 ## SQLite or PostgreSQL
 
-The panel's own data sits in one SQLite file. To use PostgreSQL, set `GOCKER_DB` and start Gocker again. What is in the file moves there at that start.
+The panel's own data sits in one SQLite file. To use PostgreSQL, give Gocker the address of an empty database. What is in the file moves there at that start:
+
+```sh
+sudo GOCKER_DB="postgres://name:password@host/database" gocker service install
+```
 
 ## The service
 
 | Command | What it does |
 |---|---|
-| `gocker service install` | Runs in the background and starts with the machine |
+| `gocker service install` | Runs in the background and starts with the machine. On an installed Gocker it changes the settings |
 | `gocker service status` | Shows whether it runs |
 | `gocker service restart` | Starts it again |
 | `gocker service enable`, `disable` | Starts with the machine, or not |

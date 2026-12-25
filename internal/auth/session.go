@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -279,9 +281,16 @@ func (s *Service) notifySignIn(ctx context.Context, userID, device, ip string) {
 // cookieName is what a cookie is called on this connection. Browsers accept a name with __Host- only over TLS and
 // only from this very host. Without it an app on shop.example.com could set a cookie for panel.example.com too, and
 // sign its owner out or into an account of somebody else.
+// They also send a cookie to every port of a name. Without the port in it, signing in to a server through SSH on
+// another port would sign people out of the panel at home.
 func cookieName(r *http.Request, name string) string {
 	if r.TLS != nil {
 		return "__Host-" + name
+	}
+	if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "7878" {
+		if n, err := strconv.ParseUint(port, 10, 16); err == nil {
+			return name + "_" + strconv.FormatUint(n, 10)
+		}
 	}
 	return name
 }
