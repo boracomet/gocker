@@ -576,6 +576,7 @@ func (r *rollout) start(ctx context.Context) (core.Instance, error) {
 // is laid over it in the same way.
 func (r *rollout) update(ctx context.Context) error {
 	r.shared = true
+	r.s.keepOutput(ctx, r.drv, r.old.InstanceID, r.old.ID) // the containers that change take theirs along
 	inst, err := r.start(ctx)
 	if err == nil {
 		err = r.goLive(ctx, inst)
@@ -586,6 +587,7 @@ func (r *rollout) update(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*r.s.tm.launch)
 	defer cancel()
 	r.say(core.T("Going back to the previous version.", "Önceki sürüme geri dönülüyor."))
+	r.s.keepOutput(ctx, r.drv, r.old.InstanceID, r.d.ID)
 	back, berr := r.s.launchTo(ctx, r.drv, core.InstanceSpec{App: r.app, DeploymentID: r.old.ID, Artifact: r.old.Artifact, Env: r.env, Volumes: r.vols}, r.log)
 	if berr != nil {
 		slog.Error("previous version not brought back", "app", r.app.ID, "err", r.hide(berr.Error()))

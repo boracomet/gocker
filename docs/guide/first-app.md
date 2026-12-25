@@ -69,12 +69,14 @@ Write that address into a variable of the other app, such as `API_URL`. Then it 
 
 Open an app, and its tabs show what happens inside:
 
-- **Live output:** what the app writes, as it happens.
+- **Live output:** what the app writes, as it happens. **Search earlier output** below it finds words in a time you choose, also in what earlier versions wrote.
 - **Terminal:** a command line inside the container.
 - **Files:** look at the files in the container and download them. Gocker marks the folders that outlive a new version.
 - **Tasks:** commands that run every few minutes, every day or on your own schedule, such as a nightly report. If Gocker or the machine is off at that moment, a task that is less than ten minutes late still runs. A later one is listed as left out.
 
 In a project with several containers you choose the service first.
+
+When a version is replaced, Gocker keeps the end of what it wrote: up to 2 MB of text for each version and 5 MB on the disk for each app. The oldest goes first, and secret values are hidden. With the app its output is deleted too. To keep everything for longer, send it to a log service under **Settings → Logs and numbers**.
 
 ## Next steps
 

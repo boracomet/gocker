@@ -205,6 +205,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer s.wg.Wait()
 	defer s.shutdown()
 
+	s.tidyOutput()
+	s.spawn(s.keepEarlier) // no app waits for it
 	s.recover(ctx)
 	s.resumeTakeover(ctx)
 	s.resumeMoved(ctx)
@@ -330,6 +332,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.POST("/kept/:id/use", httpx.Need(core.CapAll), s.o.Confirm, s.useKept)
 	api.GET("/apps/:id/deployments", s.appDeployments)
 	api.GET("/apps/:id/logs", s.appLogs)
+	api.GET("/apps/:id/logs/search", s.searchLogs)
 	api.GET("/apps/:id/domains", s.listDomains)
 	api.POST("/apps/:id/domains", s.addDomain)
 	api.POST("/apps/:id/domains/ip", s.addIPName)
