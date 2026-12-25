@@ -320,7 +320,7 @@ func (p Price) says(currency string) core.Text {
 	return core.Tf("%s %s a month (%s %s an hour)", "ayda %s %s (saatte %s %s)", p.Month, currency, p.Hour, currency)
 }
 
-var plainLetters = strings.NewReplacer("ç", "c", "ğ", "g", "ı", "i", "ö", "o", "ş", "s", "ü", "u", "ä", "a", "á", "a", "é", "e", "è", "e", "ñ", "n", "ß", "ss")
+var plainLetters = strings.NewReplacer("ç", "c", "ğ", "g", "ı", "i", "ö", "o", "ş", "s", "ü", "u", "â", "a", "î", "i", "û", "u", "ä", "a", "á", "a", "é", "e", "è", "e", "ñ", "n", "ß", "ss")
 
 // hostOf makes a host name out of a name. What it ends with keeps it apart from all others.
 func hostOf(name string) string {
@@ -527,14 +527,18 @@ func (s *Service) still(ctx context.Context, k *kind, o order) error {
 // seek looks for the server of an order by its mark. A company may not list a new server at once. So when an answer
 // got lost, it is asked again and again before we believe that there is none.
 func (s *Service) seek(ctx context.Context, c company, k *kind, o *order) (*machine, error) {
-	since := s.now()
-	if asked := time.UnixMilli(o.Offer.Asked); asked.Before(since) {
+	lag, since := s.tm.lag, s.now()
+	if o.Offer.Asked == 0 {
+		lag = 0
+	} else if asked := time.UnixMilli(o.Offer.Asked); asked.Before(since) {
 		since = asked
 	}
 	var found []machine
 	err := s.insist(ctx, func() (ok bool, err error) {
-		found, err = c.find(ctx, o.Mark)
-		return err == nil && (len(found) > 0 || s.now().Sub(since) >= s.tm.lag), err
+		if found, err = c.find(ctx, o.Mark); err != nil {
+			since = s.now() // a company that comes back may be behind with its lists
+		}
+		return err == nil && (len(found) > 0 || s.now().Sub(since) >= lag), err
 	})
 	switch {
 	case err != nil:
@@ -767,13 +771,12 @@ func (s *Service) remove(c *gin.Context) {
 				}
 			}
 			o.State, o.Problem = stateLeaving, core.Text{}
-			return s.write(ctx, o)
+			return s.decided(ctx, httpx.User(c), "rent.delete", o)
 		})
 		if err != nil {
 			httpx.Fail(c, err)
 			return
 		}
-		s.record(c.Request.Context(), httpx.User(c), "rent.delete", o)
 	}
 	httpx.OK(c, gin.H{"item": s.view(o)})
 }
@@ -787,11 +790,8 @@ func (s *Service) retry(c *gin.Context) {
 	if err == nil && !o.Problem.IsZero() {
 		o, err = s.decide(c.Request.Context(), o.ID, func(ctx context.Context, o *order) error {
 			o.Problem = core.Text{}
-			return s.write(ctx, o)
+			return s.decided(ctx, httpx.User(c), "rent.retry", o)
 		})
-		if err == nil {
-			s.record(c.Request.Context(), httpx.User(c), "rent.retry", o)
-		}
 	}
 	if err != nil {
 		httpx.Fail(c, err)
@@ -806,17 +806,24 @@ func (s *Service) forget(c *gin.Context) {
 	if !ok {
 		return
 	}
-	o, err := s.decide(c.Request.Context(), o.ID, func(ctx context.Context, o *order) error {
-		gone := *o
-		gone.State = stateGone
-		return s.write(ctx, &gone)
+	_, err := s.decide(c.Request.Context(), o.ID, func(ctx context.Context, o *order) error {
+		o.State = stateGone
+		return s.decided(ctx, httpx.User(c), "rent.forget", o)
 	})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.record(c.Request.Context(), httpx.User(c), "rent.forget", o)
 	httpx.OK(c, nil)
+}
+
+// decided writes down what a person decided, before the order goes on.
+func (s *Service) decided(ctx context.Context, p *core.Principal, action string, o *order) error {
+	err := s.write(ctx, o)
+	if err == nil {
+		s.record(ctx, p, action, *o)
+	}
+	return err
 }
 
 // errSlow says what did not happen in time.
