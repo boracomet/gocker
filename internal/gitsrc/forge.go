@@ -194,7 +194,7 @@ func (s *Service) addHook(ctx context.Context, src source, r repoRow, target, se
 		"name": "web", "type": "gitea", "active": true, "events": []string{"push"}, "config": gin.H{"url": target, "content_type": "json", "secret": secret},
 	})
 	if src.provider == providerGitLab {
-		in = gin.H{"url": target, "token": secret, "push_events": true, "enable_ssl_verification": true}
+		in = gin.H{"url": target, "token": secret, "push_events": true, "tag_push_events": true, "enable_ssl_verification": true}
 	}
 	var out struct {
 		ID int64 `json:"id"`

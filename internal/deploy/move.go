@@ -125,7 +125,7 @@ func (s *Service) Move(ctx context.Context, appID, server, userID string) (*core
 		return nil, err
 	}
 	return s.enqueue(ctx, app, core.Deployment{Trigger: core.TriggerMove, CreatedBy: userID, ServerID: server,
-		Branch: cur.Branch, CommitSHA: cur.CommitSHA, CommitMessage: cur.CommitMessage, CommitAuthor: cur.CommitAuthor})
+		Branch: cur.Branch, CommitSHA: cur.CommitSHA, CommitMessage: cur.CommitMessage, CommitAuthor: cur.CommitAuthor, MadeFor: cur.MadeFor})
 }
 
 // bring makes the live version available on the new machine.

@@ -24,6 +24,14 @@ Without a number, `gocker rollback` takes the newest earlier version.
 
 New code goes live by itself. To decide yourself, open **Settings** of the app and turn off **Publish new code by itself**. Then press **Publish newest code** when you are ready, or let [your pipeline](command-line.md) do it.
 
+## Only publish releases
+
+Some teams mark a finished version with a Git tag such as `v1.4.0`. Write `v*` under **Settings → Only new Git tags**, and the app follows these tags in place of the branch. A new tag goes live by itself; commits without one do nothing.
+
+The highest version number counts, so a correction of an older line, such as `v1.3.9` after `v1.4.0`, does not replace the newer one. Trial versions such as `v2.0.0-rc1` are left out, unless the pattern names them: `v*-rc*`. Deleting a tag takes nothing offline.
+
+When you turn it on, nothing is published yet. Press **Publish newest code** to get the newest tag that is there already.
+
 ## Tell Gocker when a version works
 
 Gocker waits until the app answers on its port. An app can also have a page that says whether everything is fine, such as `/healthz`. Write it under **Settings → Health page**, and a version only goes live when that page works.
@@ -67,3 +75,15 @@ GitHub asks for one more permission the first time; the panel leads you there. A
 ## A copy for tests
 
 **Make a copy** gives you a second app with the same settings. Change whatever you like there; the first one stays as it is.
+
+## Put live what you tested
+
+When the test app uses the same repository, its version can go live as it is. Open the test app, choose **Versions** and press **Put live in another app** next to the version. Nothing is built again, so visitors get exactly what you tried. The live app keeps its own variables, addresses and data, and its rules for approval count here too.
+
+```sh
+gocker promote shop-test shop
+```
+
+Turn off **Publish new code by itself** in the live app, or new code gets there on its own way.
+
+> Tools for web pages often write addresses into the pages while they are built, for example variables that begin with `VITE_` or `NEXT_PUBLIC_`. These stay as they were in the test app. Gocker names the variables that differ before you confirm.

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -367,7 +368,7 @@ func (d *Docker) artifact(ctx context.Context, e *engine, panel string, s core.I
 		return i, errArtifactMissing.With(err)
 	case err != nil:
 		return i, d.engineError(err)
-	case built && (i.Config.Labels[labelImagePanel] != panel || i.Config.Labels[labelImageApp] != s.App.ID):
+	case built && (i.Config.Labels[labelImagePanel] != panel || i.Config.Labels[labelImageApp] != cmp.Or(s.MadeFor, s.App.ID)):
 		return i, errArtifactMissing.With(errors.New("the image was built for another app"))
 	}
 	return i, nil

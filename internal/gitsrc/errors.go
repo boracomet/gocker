@@ -93,12 +93,22 @@ var (
 )
 
 func errBranchMissing(branch string) *core.Error {
+	if tag, ok := strings.CutPrefix(branch, core.TagRef); ok {
+		return core.Conflict("tag_not_found", core.Tf(
+			"The tag “%s” is not in this repository any more. Publish the newest version instead.",
+			"“%s” etiketi artık bu depoda yok. Bunun yerine en yeni sürümü yayınlayın.", tag))
+	}
 	return core.Conflict("branch_not_found", core.Tf(
 		"The branch “%s” does not exist in this repository. Choose another branch in the app's settings.",
 		"“%s” dalı bu depoda yok. Uygulamanın ayarlarından başka bir dal seçin.", branch))
 }
 
 func errCommitGone(sha, branch string) *core.Error {
+	if tag, ok := strings.CutPrefix(branch, core.TagRef); ok {
+		return core.Conflict("commit_not_on_branch", core.Tf(
+			"The version %s does not belong to the tag “%s” any more. Publish the newest version instead.",
+			"%s sürümü artık “%s” etiketine ait değil. Bunun yerine en yeni sürümü yayınlayın.", short(sha), tag))
+	}
 	return core.Conflict("commit_not_on_branch", core.Tf(
 		"The version %s is not part of the branch “%s” any more. Publish the newest version instead.",
 		"%s sürümü artık “%s” dalında yok. Bunun yerine en yeni sürümü yayınlayın.", short(sha), branch))

@@ -265,6 +265,10 @@ func (f *fakeSource) set(file string) {
 	f.file = file
 }
 
+func (f *fakeSource) NewestTag(context.Context, core.App) (tag, sha string, err error) {
+	return "v1.10.0", "77777777aa", nil
+}
+
 func (f *fakeSource) Checkout(_ context.Context, _, branch, sha, dir string, log io.Writer) (core.Commit, error) {
 	if branch == "gone" {
 		return core.Commit{}, errors.New("secret internal reason")

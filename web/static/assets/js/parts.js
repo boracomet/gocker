@@ -15,9 +15,9 @@ export const deployState = (d) => status(...({
 }[d.status] || ['', d.status]));
 export const isBusy = (d) => ['queued', 'building', 'starting'].includes(d?.status);
 
-export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği'), move: t('moved', 'taşındı'), arrive: t('with the panel', 'panelle birlikte'), takeover: t('from the old panel', 'eski panelden') })[d.trigger] || d.trigger;
+export const trigger = (d) => ({ manual: t('by hand', 'elle'), push: t('new code on GitHub', "GitHub'a yeni kod geldi"), poll: t('new code found', 'yeni kod bulundu'), rollback: t('went back', 'geri dönüş'), promote: t('tried in another app', 'başka bir uygulamada denendi'), create: t('first version', 'ilk sürüm'), config: t('settings changed', 'ayar değişikliği'), move: t('moved', 'taşındı'), arrive: t('with the panel', 'panelle birlikte'), takeover: t('from the old panel', 'eski panelden') })[d.trigger] || d.trigger;
 export const deployTitle = (d) => d.trigger === 'move' ? t('Moved to another machine', 'Başka makineye taşındı') : d.trigger === 'arrive' && !d.commitMessage ? t('Came here with the panel', 'Panelle birlikte geldi') : d.trigger === 'takeover' ? t('Taken over from the old panel', 'Eski panelden devralındı') : d.commitMessage || (d.trigger === 'rollback' ? t('Back to an earlier version', 'Önceki bir sürüme dönüş') : t('Version {0}', 'Sürüm {0}', d.number));
-export const deployMeta = (d) => [trigger(d), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
+export const deployMeta = (d) => [trigger(d), d.branch?.startsWith('refs/tags/') && d.branch.slice(10), d.commitSha && d.commitSha.slice(0, 7), d.createdByName, ago(d.createdAt), d.finishedAt && d.startedAt && duration(d.finishedAt - d.startedAt)].filter(Boolean).join(' · ');
 
 export const noPort = () => t('Leave it empty if the program does not listen on a port, as most bots do.', 'Program bir port dinlemiyorsa boş bırakın; botların çoğu dinlemez.');
 

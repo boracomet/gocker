@@ -118,8 +118,13 @@ func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.In
 	if spec.Volumes, err = f.Apply(&spec.App, spec.Volumes); err != nil {
 		return spec, err
 	}
-	if spec.Env, err = s.introduce(ctx, spec.App, spec.DeploymentID, f.WithEnv(spec.Env)); err != nil {
-		return spec, err
+	spec.Env = f.WithEnv(spec.Env)
+	if spec.DeploymentID != "" {
+		d, err := s.st.Deployment(ctx, spec.DeploymentID)
+		if err != nil {
+			return spec, err
+		}
+		spec.MadeFor, spec.Env = d.MadeFor, introduce(spec.App, d, spec.Env)
 	}
 	spec.Files, err = s.st.StartFiles(ctx, spec.App)
 	return spec, err
@@ -127,20 +132,13 @@ func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.In
 
 // introduce tells a version who it is, for its error reports and for the comment a preview leaves at its request. What
 // people chose under the same name wins.
-func (s *Service) introduce(ctx context.Context, app core.App, deploymentID string, env []core.EnvVar) ([]core.EnvVar, error) {
-	if deploymentID == "" {
-		return env, nil
-	}
-	d, err := s.st.Deployment(ctx, deploymentID)
-	if err != nil {
-		return nil, err
-	}
+func introduce(app core.App, d core.Deployment, env []core.EnvVar) []core.EnvVar {
 	for _, v := range []core.EnvVar{{Key: "GOCKER_VERSION", Value: strconv.Itoa(d.Number)}, {Key: "GOCKER_COMMIT", Value: d.CommitSHA}, {Key: "GOCKER_REQUEST", Value: strconv.Itoa(app.Preview.Number)}} {
 		if v.Value != "" && v.Value != "0" && !slices.ContainsFunc(env, func(x core.EnvVar) bool { return x.Key == v.Key }) {
 			env = append(env, v)
 		}
 	}
-	return env, nil
+	return env
 }
 
 // keepSettings writes the settings of the version that is live now into the app, where the panel and everything else

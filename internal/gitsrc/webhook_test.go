@@ -115,7 +115,8 @@ func TestHookEvents(t *testing.T) {
 	}{
 		"ping":           {"ping", `{"zen":"x"}`, 200},
 		"other event":    {"issues", `{}`, 200},
-		"tag":            {"push", push("refs/tags/v1", zero, shaB), 200},
+		"deleted tag":    {"push", push("refs/tags/v1", shaA, zero), 200},
+		"note":           {"push", push("refs/notes/x", zero, shaB), 200},
 		"deleted branch": {"push", push("refs/heads/main", shaA, zero), 200},
 		"odd branch":     {"push", push("refs/heads/-x", shaA, shaB), 200},
 		"not json":       {"push", `payload=%7B`, 400},
@@ -127,6 +128,10 @@ func TestHookEvents(t *testing.T) {
 		if n := b.work(); n != 0 {
 			t.Errorf("%s: caused work", name)
 		}
+	}
+	calls := b.headCalls()
+	if b.hook(id, "push", secret, push("refs/tags/v1", zero, shaB)); b.work() != 1 || b.headCalls() != calls || len(b.dep.list()) != 0 {
+		t.Error("a tag that no app follows was looked at")
 	}
 	for range hookQueue {
 		if status, _ := b.hook(id, "push", secret, push("refs/heads/main", shaA, shaB)); status != 200 {

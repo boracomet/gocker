@@ -178,7 +178,7 @@ func (s *Service) catchUp(ctx context.Context, appID string, since int64) error 
 	err := s.st.DB.QueryRowContext(ctx, `SELECT h.sha FROM apps a JOIN repos r ON r.id=a.repo_id
 		JOIN repo_heads h ON h.repo_id=r.id AND h.branch=CASE a.branch WHEN '' THEN r.default_branch ELSE a.branch END
 		JOIN deployments d ON d.id=a.current_id
-		WHERE a.id=?1 AND a.source='git' AND a.auto_deploy=1 AND h.seen_at>=?2 AND h.sha<>d.commit_sha
+		WHERE a.id=?1 AND a.source='git' AND a.tag_pattern='' AND a.auto_deploy=1 AND h.seen_at>=?2 AND h.sha<>d.commit_sha
 		AND NOT EXISTS (SELECT 1 FROM deployments WHERE app_id=a.id AND commit_sha=h.sha AND created_at>=?2)`, appID, since).Scan(&sha)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

@@ -232,6 +232,7 @@ type checkRequest struct {
 	trigger string
 	userID  string // "" = automatic
 	branch  string // only this one; "" = all that apps use
+	tag     string // look at the tags only, because this one is new
 	manual  bool   // a person asked: also report branches that nothing is deployed from automatically
 }
 
@@ -271,13 +272,37 @@ func (s *Service) check(ctx context.Context, st *repoState, id string, q checkRe
 		return res, err
 	}
 	follow, lasting := map[string]bool{}, map[string]bool{} // branch → does an app follow it, and one that is no preview?
+	var byTag []core.App
 	for _, a := range apps {
-		if b := branchOf(a, r.Repo); (q.manual || follows(a)) && (q.branch == "" || q.branch == b) {
+		if a.TagPattern != "" {
+			if (q.manual || follows(a)) && q.branch == "" && (q.tag == "" || fits(a.TagPattern, q.tag)) {
+				byTag = append(byTag, a)
+			}
+			continue
+		}
+		if b := branchOf(a, r.Repo); q.tag == "" && (q.manual || follows(a)) && (q.branch == "" || q.branch == b) {
 			follow[b] = follow[b] || follows(a)
 			lasting[b] = lasting[b] || a.Preview.Of == ""
 		}
 	}
+	var tags progress
+	if len(byTag) > 0 {
+		if tags, err = s.checkTags(ctx, r.Repo, byTag, q, &res); err != nil {
+			if ctx.Err() == nil {
+				s.finishCheck(ctx, id, asText(err))
+			}
+			return res, err
+		}
+		res.Deployed += tags.deployed
+	}
 	if len(follow) == 0 {
+		if len(byTag) > 0 {
+			if tags.waiting || q.tag == "" {
+				s.lookAgain(st, tags.waiting)
+			}
+			s.finishCheck(ctx, id, tags.problem)
+			return res, nil
+		}
 		if !q.manual {
 			return res, nil
 		}
@@ -302,8 +327,7 @@ func (s *Service) check(ctx context.Context, st *repoState, id string, q checkRe
 	}
 	// From here on changes are made; a closed browser tab must not leave them half done.
 	ctx = context.WithoutCancel(ctx)
-	var problem core.Text
-	waiting := false
+	problem, waiting := tags.problem, tags.waiting
 	for _, b := range names {
 		sha, was := fresh[b], known[b]
 		if sha == "" {
@@ -435,7 +459,7 @@ func (s *Service) deployBranch(ctx context.Context, r core.Repo, branch, sha str
 		return progress{waiting: true, problem: errNotDeployed}
 	}
 	for _, a := range apps {
-		if !follows(a) || branchOf(a, r) != branch {
+		if !follows(a) || a.TagPattern != "" || branchOf(a, r) != branch {
 			continue
 		}
 		state, err := s.compare(ctx, a, branch, sha, moved)

@@ -17,6 +17,7 @@ import (
 type patchBody struct {
 	Name        *string   `json:"name"`
 	Branch      *string   `json:"branch"`
+	TagPattern  *string   `json:"tagPattern"`
 	RootDir     *string   `json:"rootDir"`
 	BuildMethod *string   `json:"buildMethod"`
 	Dockerfile  *string   `json:"dockerfile"`
@@ -53,6 +54,7 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.Name, b.Name)
 	if a.HasCode() {
 		set(&a.Branch, b.Branch)
+		set(&a.TagPattern, b.TagPattern)
 		set(&a.RootDir, b.RootDir)
 		set(&a.BuildMethod, b.BuildMethod)
 		set(&a.Dockerfile, b.Dockerfile)
@@ -109,7 +111,8 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		deploy  bool
 	}{
 		{"name", old.Name != now.Name, false},
-		{"branch", old.Branch != now.Branch, true},
+		{"branch", old.Branch != now.Branch && now.TagPattern == "", true},
+		{"tagPattern", old.TagPattern != now.TagPattern, true},
 		{"rootDir", old.RootDir != now.RootDir, true},
 		{"buildMethod", old.BuildMethod != now.BuildMethod, true},
 		{"dockerfile", old.Dockerfile != now.Dockerfile, true},
@@ -141,7 +144,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 
 // otherProgram tells whether a change makes an app that may use the machine start something else.
 func otherProgram(old, now core.App) bool {
-	return old.Compose.File != now.Compose.File || (now.Compose.Trusted && !old.Compose.Trusted) || old.Branch != now.Branch || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd || old.BeforeCmd != now.BeforeCmd
+	return old.Compose.File != now.Compose.File || (now.Compose.Trusted && !old.Compose.Trusted) || old.Branch != now.Branch || old.TagPattern != now.TagPattern || old.RootDir != now.RootDir || old.BuildCmd != now.BuildCmd || old.RunCmd != now.RunCmd || old.BeforeCmd != now.BeforeCmd
 }
 
 func (s *Service) patchApp(c *gin.Context) {

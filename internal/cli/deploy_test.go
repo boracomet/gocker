@@ -163,6 +163,21 @@ func TestVersionsAndRollback(t *testing.T) {
 	gocker(t, "rollback", "shop").want(t, 1, "no earlier version")
 }
 
+func TestPromote(t *testing.T) {
+	f := newFake(t)
+	signIn(t, f)
+	f.json("GET /apps/app_blog/deployments", history)
+	f.json("GET /apps/app_blog/targets", `{"items":[{"id":"app_shop","differs":["VITE_API"]}]}`)
+	f.json("POST /apps/app_shop/promote", `{"deployment":{"id":"dep_90","number":90,"status":"queued"}}`)
+	gocker(t, "promote", "blog", "shop", "#10", "--no-wait").want(t, 0, "Version 10 of blog goes to shop", "VITE_API")
+	if got := f.body("POST /apps/app_shop/promote"); got != `{"deploymentId":"dep_10"}` {
+		t.Error(got)
+	}
+	gocker(t, "promote", "blog", "shop", "--no-wait").want(t, 0, "Version 12 of blog")
+	gocker(t, "promote", "blog", "shop", "99").want(t, 1, "no version 99")
+	gocker(t, "promote", "blog", "shop", "x").want(t, 2, "is a number")
+}
+
 func TestRollbackAfterARollback(t *testing.T) {
 	d := func(n int, artifact, trigger string) deployment {
 		return deployment{Deployment: core.Deployment{ID: fmt.Sprint("dep_", n), Number: n, Artifact: artifact, Trigger: trigger}, CanRollback: true}

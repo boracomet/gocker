@@ -293,7 +293,10 @@ CREATE TABLE commit_marks ( -- what a Git server has not heard yet about a commi
   turn INTEGER NOT NULL DEFAULT 1, -- higher with each newer word
   tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, sha, name)
-) STRICT;`
+) STRICT;
+ALTER TABLE apps ADD COLUMN tag_pattern TEXT NOT NULL DEFAULT ''; -- it follows new tags that look like this, '' = its branch
+ALTER TABLE apps ADD COLUMN tag_seen TEXT NOT NULL DEFAULT ''; -- the newest one we know, as commit and name; '-' = there was none, '' = nobody looked
+ALTER TABLE deployments ADD COLUMN made_for TEXT NOT NULL DEFAULT ''; -- the app that a version was built for, '' = its own`
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.

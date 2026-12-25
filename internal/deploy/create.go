@@ -21,6 +21,7 @@ type createBody struct {
 	RepoID      string        `json:"repoId"`
 	UploadID    string        `json:"uploadId"` // with the source "upload"
 	Branch      string        `json:"branch"`
+	TagPattern  string        `json:"tagPattern"`
 	RootDir     string        `json:"rootDir"`
 	BuildMethod string        `json:"buildMethod"`
 	Dockerfile  string        `json:"dockerfile"`
@@ -148,7 +149,7 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 		if a.Branch == "" {
 			a.Branch = def
 		}
-		a.AutoDeploy = b.AutoDeploy == nil || *b.AutoDeploy
+		a.TagPattern, a.AutoDeploy = b.TagPattern, b.AutoDeploy == nil || *b.AutoDeploy
 	case core.SourceUpload:
 		if err := s.o.Code.Waiting(ctx, b.UploadID, p.UserID); err != nil {
 			return d, err
