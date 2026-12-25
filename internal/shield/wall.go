@@ -205,7 +205,7 @@ func (s *Service) keepWall(ctx context.Context) {
 }
 
 // Opened tells which ports are open for apps from now on. The rules let people through to them, unless one of the rules
-// somebody wrote says otherwise. It does not wait for the kernel.
+// somebody wrote says otherwise. The kernel learns of it in the background.
 func (s *Service) Opened(all []core.Opening) {
 	s.wall.mu.Lock()
 	defer s.wall.mu.Unlock()
