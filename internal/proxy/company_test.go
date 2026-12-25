@@ -169,3 +169,42 @@ func TestCompanyWithAddresses(t *testing.T) {
 		t.Errorf("both, from outside: %d", w.Code)
 	}
 }
+
+// Two apps of one name sign in for themselves: nobody lands at the other one, and nobody is signed out there.
+func TestCompanyBelowAPath(t *testing.T) {
+	app := backend(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "inside "+r.URL.Path) })
+	f := &fakeCompany{m: core.Member{ID: "id-1", Email: "ada@example.com", Domain: "example.com"}}
+	p := New(Options{HTTPAddr: ":80", Company: f})
+	root, api := route("root", app, plain("shop.example.com")), route("api", app, core.RouteHost{Host: "shop.example.com", Path: "/api", Strip: true})
+	well := route("well", app, core.RouteHost{Host: "shop.example.com", Path: "/.well-known"})
+	root.Guard, api.Guard = &core.Guard{People: list("@example.com")}, &core.Guard{People: list("@example.com")}
+	p.Apply([]core.Route{root, api, well})
+	enter := func(page, back, folder string) *http.Cookie {
+		t.Helper()
+		w := ask(p, "GET", "http://shop.example.com"+page, browser)
+		if f.back != "http://shop.example.com"+back || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].Path != back {
+			t.Fatalf("%s comes back to %s, %v", page, f.back, w.Result().Cookies())
+		}
+		trip := w.Result().Cookies()[0]
+		to, _ := url.Parse(w.Header().Get("Location"))
+		w = ask(p, "GET", f.back+"?code=good&state="+to.Query().Get("state"), func(r *http.Request) { browser(r); r.AddCookie(trip) })
+		if w.Header().Get("Location") != "http://shop.example.com"+page {
+			t.Fatalf("%s: %d %v", page, w.Code, w.Header())
+		}
+		for _, c := range w.Result().Cookies() {
+			if c.Name == memberCookie && c.Path == folder {
+				return c
+			}
+		}
+		t.Fatalf("%s: no pass for %s: %v", page, folder, w.Result().Cookies())
+		return nil
+	}
+	one, two := enter("/page", backPath, "/"), enter("/api/users", "/api"+backPath, "/api")
+	w := ask(p, "GET", "http://shop.example.com/api/users", func(r *http.Request) { browser(r); r.AddCookie(two); r.AddCookie(one) })
+	if w.Body.String() != "inside /users" {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w = ask(p, "GET", "http://shop.example.com/api/users", func(r *http.Request) { browser(r); r.AddCookie(one) }); w.Code != http.StatusSeeOther {
+		t.Errorf("the pass of the other app opens this one: %d", w.Code)
+	}
+}

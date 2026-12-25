@@ -41,7 +41,7 @@ func (p *Proxy) signedIn(w *answer, r *http.Request, to *app, v visitor, home ne
 	m, known := readMember(r, people, to.id)
 	switch {
 	case coming && known: // the same answer once more, for example with the back button
-		sendTo(w, r, v, "/")
+		sendTo(w, r, v, to.folder())
 	case coming:
 		p.comesBack(w, r, to, v, home)
 	case known:
@@ -75,30 +75,30 @@ func (p *Proxy) sendOff(w *answer, r *http.Request, to *app, v visitor) {
 		want += "?" + r.URL.RawQuery
 	}
 	if len(want) > maxBack {
-		want = "/"
+		want = to.folder()
 	}
-	url, state, trip, err := p.o.Company.SendOff(r.Context(), hostURL(r, v)+backPath, to.id+"\n"+want, to.guard.People.ByGroup())
+	url, state, trip, err := p.o.Company.SendOff(r.Context(), hostURL(r, v)+to.back(), to.id+"\n"+want, to.guard.People.ByGroup())
 	if err != nil {
 		slog.Warn("visitors cannot sign in", "app", to.name, "err", err)
 		showPage(w, r, pageNoCompany())
 		return
 	}
-	http.SetCookie(w, wayBack(state, trip, v, wayTime))
+	http.SetCookie(w, wayBack(to, state, trip, v, wayTime))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", url)
 	w.WriteHeader(http.StatusSeeOther)
 }
 
 // wayBack is the cookie of one trip. It goes nowhere but to the address the visitor comes back to.
-func wayBack(state, trip string, v visitor, life time.Duration) *http.Cookie {
+func wayBack(to *app, state, trip string, v visitor, life time.Duration) *http.Cookie {
 	_, secret, _ := strings.Cut(state, ".")
-	return &http.Cookie{Name: wayCookie + secret[:min(len(secret), 12)], Value: trip, Path: backPath, MaxAge: int(life / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode}
+	return &http.Cookie{Name: wayCookie + secret[:min(len(secret), 12)], Value: trip, Path: to.back(), MaxAge: int(life / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode}
 }
 
 // comesBack reads the answer of the provider.
 func (p *Proxy) comesBack(w *answer, r *http.Request, to *app, v visitor, home netip.Addr) {
 	q := r.URL.Query()
-	trip, err := r.Cookie(wayBack(q.Get("state"), "", v, 0).Name)
+	trip, err := r.Cookie(wayBack(to, q.Get("state"), "", v, 0).Name)
 	if err != nil || p.o.Company == nil {
 		showPage(w, r, pageLostWay())
 		return
@@ -111,7 +111,7 @@ func (p *Proxy) comesBack(w *answer, r *http.Request, to *app, v visitor, home n
 		showPage(w, r, pageTooFast())
 		return
 	}
-	http.SetCookie(w, wayBack(q.Get("state"), "", v, -time.Second))
+	http.SetCookie(w, wayBack(to, q.Get("state"), "", v, -time.Second))
 	m, note, err := p.o.Company.Welcome(r.Context(), trip.Value, q)
 	app, want, _ := strings.Cut(note, "\n")
 	if err != nil || app != to.id {
@@ -124,7 +124,7 @@ func (p *Proxy) comesBack(w *answer, r *http.Request, to *app, v visitor, home n
 		showPage(w, r, pageNotListed(m))
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: memberCookie, Value: newMember(to.guard.People, to.id, member{m.ID, m.Email}), Path: "/", MaxAge: int(memberTime / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: memberCookie, Value: newMember(to.guard.People, to.id, member{m.ID, m.Email}), Path: to.folder(), MaxAge: int(memberTime / time.Second), HttpOnly: true, Secure: v.secure, SameSite: http.SameSiteLaxMode})
 	sendTo(w, r, v, want)
 }
 

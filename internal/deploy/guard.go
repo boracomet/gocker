@@ -67,12 +67,19 @@ func (s *Service) guardView(c *gin.Context, app core.App, g core.Guard) guardVie
 	if err != nil {
 		slog.Warn("addresses of an app not read", "app", app.Name, "err", err)
 	}
-	for _, d := range names {
+	paths, err := s.st.Paths(ctx, app.ID)
+	if err != nil {
+		slog.Warn("paths of an app not read", "app", app.Name, "err", err)
+	}
+	for _, d := range append(names, paths...) {
+		if d.AppID != app.ID {
+			continue
+		}
 		scheme := "http://"
 		if d.HTTPS || d.Via == core.ViaTunnel {
 			scheme = "https://"
 		}
-		v.Back = append(v.Back, scheme+d.Host+core.CompanyBack)
+		v.Back = append(v.Back, scheme+d.Host+d.Path+core.CompanyBack)
 	}
 	return v
 }

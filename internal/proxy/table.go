@@ -101,7 +101,7 @@ func (p *Proxy) build(routes []core.Route) *table {
 
 // at is where a path of this name leads.
 func (to *place) at(path string) *place {
-	if to != nil {
+	if to != nil && path != backPath { // there the visitors of the name itself come back from the company's sign-in
 		for _, b := range to.below {
 			if rest, ok := strings.CutPrefix(path, b.app.path); ok && (rest == "" || rest[0] == '/') {
 				return b
@@ -113,6 +113,9 @@ func (to *place) at(path string) *place {
 
 // folder is the part of a name whose cookies are for this app.
 func (a *app) folder() string { return cmp.Or(a.path, "/") }
+
+// back is where the visitors of this app come back to from the company's sign-in.
+func (a *app) back() string { return a.path + backPath }
 
 // inner is an address as the app sees it.
 func (a *app) inner(u *url.URL) *url.URL {

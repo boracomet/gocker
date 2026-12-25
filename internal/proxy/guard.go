@@ -45,7 +45,7 @@ func (p *Proxy) refuses(w *answer, r *http.Request, to *app) bool {
 		return true
 	}
 	entering := r.Method == http.MethodPost && strings.Contains(r.URL.RawQuery, passParam+"=")
-	coming := g.People != nil && r.URL.Path == backPath
+	coming := g.People != nil && r.URL.Path == to.back()
 	if isOpen(g.Open, to.inner(r.URL)) && !entering && !coming {
 		return false
 	}
