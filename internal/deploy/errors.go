@@ -19,16 +19,16 @@ var (
 		"A new version is being put live right now. Wait until it is done, or cancel it first.",
 		"Şu anda yeni bir sürüm yayına alınıyor. Bitmesini bekleyin ya da önce onu iptal edin."))
 	errNotDeployed = core.Conflict("not_deployed", core.T(
-		"This app has not been live yet. Deploy it first.",
+		"This app has not been live yet. Publish it first.",
 		"Bu uygulama henüz yayına girmedi. Önce yayına alın."))
 	errStopped = core.Conflict("app_stopped", core.T(
-		"This app is stopped, so new code is not put live by itself. Start it, then deploy.",
+		"This app is stopped, so new code is not put live by itself. Start it, then publish.",
 		"Bu uygulama durdurulmuş, bu yüzden yeni kod kendiliğinden yayına alınmıyor. Önce başlatın, sonra yayına alın."))
 	errFinished = core.Conflict("already_finished", core.T(
-		"This deployment is already over, so there is nothing to cancel.",
+		"This version is already finished, so there is nothing to cancel.",
 		"Bu yayına alma işlemi zaten bitti, iptal edilecek bir şey yok."))
 	errNoRollback = core.Conflict("cannot_roll_back", core.T(
-		"We no longer keep this version, so we cannot go back to it. Choose a newer one, or deploy again.",
+		"We no longer keep this version, so we cannot go back to it. Choose a newer one, or publish again.",
 		"Bu sürüm artık saklanmıyor, bu yüzden ona dönülemez. Daha yeni bir sürüm seçin ya da yeniden yayına alın."))
 	errClosing = core.Unavailable("shutting_down", core.T(
 		"Gocker is restarting. Please try again in a moment.",
@@ -36,11 +36,11 @@ var (
 )
 
 var textInterrupted = core.T(
-	"Gocker was stopped while this was running. Nothing was changed; please deploy again.",
+	"Gocker was stopped while this was running. Nothing was changed; please publish again.",
 	"Bu işlem sürerken Gocker durduruldu. Hiçbir şey değişmedi, lütfen yeniden yayına alın.")
 
 var textCutShort = core.T(
-	"Gocker was stopped while this version was being started, so it did not go live. A command that runs before the start may have run already. Please deploy again.",
+	"Gocker was stopped while this version was being started, so it did not go live. A command that runs before the start may have run already. Please publish again.",
 	"Bu sürüm başlatılırken Gocker durduruldu, bu yüzden yayına girmedi. Başlatmadan önce çalışan bir komut varsa o çalışmış olabilir. Lütfen yeniden yayına alın.")
 
 // interrupted says what the end of Gocker did to a version. While it is still being built, nothing has run yet.

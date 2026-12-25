@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"database/sql"
+	"maps"
 
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/store"
@@ -81,18 +82,18 @@ func (s *Service) restore(ctx context.Context) error {
 	if s.loaded {
 		return nil
 	}
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT rule_id, id, started_at FROM alert_events WHERE resolved_at = 0`)
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT rule_id, server_id, id, started_at FROM alert_events WHERE resolved_at = 0`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
+		var at spot
 		st := &state{firing: true}
-		if err := rows.Scan(&id, &st.event, &st.started); err != nil {
+		if err := rows.Scan(&at.rule, &at.server, &st.event, &st.started); err != nil {
 			return err
 		}
-		s.state[id] = st
+		s.state[at] = st
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -101,9 +102,22 @@ func (s *Service) restore(ctx context.Context) error {
 	return nil
 }
 
-// close ends an open alert without telling anybody: its rule was switched off or now watches something else.
-func (s *Service) close(ctx context.Context, ruleID string) error {
-	delete(s.state, ruleID)
+// close ends an open alert without telling anybody: there is nothing left to watch.
+func (s *Service) close(ctx context.Context, at spot) error {
+	_, err := s.st.DB.ExecContext(ctx, `UPDATE alert_events SET resolved_at = ? WHERE rule_id = ? AND server_id = ? AND resolved_at = 0`, s.now().UnixMilli(), at.rule, at.server)
+	if err == nil {
+		delete(s.state, at)
+	}
+	return err
+}
+
+// closeAll does it on every machine: the rule was switched off or now watches something else.
+func (s *Service) closeAll(ctx context.Context, ruleID string) error {
+	s.forget(ruleID)
 	_, err := s.st.DB.ExecContext(ctx, `UPDATE alert_events SET resolved_at = ? WHERE rule_id = ? AND resolved_at = 0`, s.now().UnixMilli(), ruleID)
 	return err
+}
+
+func (s *Service) forget(ruleID string) {
+	maps.DeleteFunc(s.state, func(at spot, _ *state) bool { return at.rule == ruleID })
 }

@@ -76,6 +76,9 @@ func detect(s source) Plan {
 		}
 	}
 	p.build, p.run, p.dir = p.BuildCmd, p.RunCmd, s.sub
+	if p.StaticDir == "" && usesSQLite(s, p) {
+		p.Notes = append(p.Notes, sqliteNote(p, s.read("Dockerfile")))
+	}
 	if s.isFile("Dockerfile") {
 		withDockerfile(&p, s.read("Dockerfile"))
 	} else if p.Lang == "" {

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"path"
 	"strconv"
+	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
 )
@@ -115,6 +116,14 @@ func newEndpointStep(t tunnelSettings) Step {
 	return step(core.T("Change the address on your devices", "Cihazlarınızdaki adresi değiştirin"), core.Tf(
 		"The devices you already have still look for the server where it was. On each of them open the settings of the tunnel in the WireGuard app, press Edit and change one line to: Endpoint = %[1]s\nOr remove the device here and add it again.",
 		"Mevcut cihazlarınız sunucuyu hâlâ eski yerinde arar. Her birinde WireGuard uygulamasında tünelin ayarlarını açın, \"Düzenle\" (\"Edit\") düğmesine basın ve bir satırı şöyle değiştirin: Endpoint = %[1]s\nYa da cihazı buradan kaldırıp yeniden ekleyin.", net.JoinHostPort(t.Endpoint, strconv.Itoa(t.Port))))
+}
+
+// widenStep is for devices whose file was made before there were doors.
+func widenStep(names []string, allowed string) Step {
+	return step(core.T("Change one line on older devices", "Eski cihazlarda bir satırı değiştirin"), core.Tf(
+		"These devices only know the way to the panel: %[1]s. In the WireGuard app open the tunnel, press Edit and change Allowed IPs to: %[2]s\nOr remove the device here and add it again.",
+		"Bu cihazlar yalnızca panele giden yolu biliyor: %[1]s. WireGuard uygulamasında tüneli açın, \"Düzenle\" (\"Edit\") düğmesine basın ve \"Allowed IPs\" (izin verilen IP adresleri) satırını şöyle değiştirin: %[2]s\nYa da cihazı buradan kaldırıp yeniden ekleyin.",
+		strings.Join(names, ", "), allowed))
 }
 
 func undoDeviceStep(os, name string) Step {

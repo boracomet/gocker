@@ -206,6 +206,15 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 			return app, false, err
 		}
 	}
+	if app.BuildMethod != old.BuildMethod || app.RootDir != old.RootDir {
+		vols, err := s.st.Volumes(ctx, id)
+		if err != nil {
+			return app, false, err
+		}
+		if err := checkCodeFolder(app, vols); err != nil && checkCodeFolder(old, vols) == nil {
+			return app, false, err
+		}
+	}
 	if err := s.checkCopies(ctx, app); err != nil {
 		return app, false, err
 	}
@@ -427,6 +436,13 @@ func (s *Service) putVolumes(c *gin.Context) {
 		return
 	}
 	ctx, now := c.Request.Context(), b.Items
+	if was, err := s.st.Volumes(ctx, app.ID); err != nil {
+		httpx.Fail(c, err)
+		return
+	} else if err := checkCodeFolder(app, now); err != nil && checkCodeFolder(app, was) == nil { // an older app may live with it
+		httpx.Fail(c, err)
+		return
+	}
 	slices.SortFunc(now, func(a, b core.Volume) int { return strings.Compare(a.Name, b.Name) })
 	changed, err := s.saveVolumes(ctx, app.ID, now)
 	if err != nil {

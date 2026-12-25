@@ -92,6 +92,35 @@ func waitFor(t *testing.T, what string, yes func() bool) {
 	t.Fatalf("never: %s", what)
 }
 
+// openDoors gives every machine of a panel an address in the tunnel and some doors.
+func (w *world) openDoors() {
+	w.t.Helper()
+	for i, id := range []string{"", "srv_far", "srv_near"} {
+		w.exec(`INSERT INTO tunnel_places (server_id, place) VALUES (?, ?)`, id, i+1)
+		w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, name, created_by, created_at) VALUES (?, ?, 20022, ?, 'ssh', 'SSH', '', 1)`, "ssh"+strings.TrimPrefix(id, "srv"), i+1, id)
+	}
+	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, name, host, target, created_by, created_at) VALUES ('db', 1, 25432, '', 'port', 'DB', '127.0.0.1', 5432, '', 1)`)
+	w.exec(`INSERT INTO tunnel_doors (id, place, port, server_id, kind, app_id, name, target, created_by, created_at) VALUES ('web', 1, 28080, '', 'app', 'app_web', 'Web', 8080, '', 1)`)
+}
+
+// doorsNow says of every door at which address it is and where it leads, and which machine has which address.
+func (w *world) doorsNow() string {
+	w.t.Helper()
+	var all []string
+	for _, q := range []string{`SELECT id || '@' || place || ':' || port, server_id FROM tunnel_doors ORDER BY id`, `SELECT 'place ' || place, server_id FROM tunnel_places ORDER BY place`} {
+		rows, err := w.st.DB.Query(q)
+		must(w.t, err)
+		for rows.Next() {
+			var what, server string
+			must(w.t, rows.Scan(&what, &server))
+			all = append(all, what+">"+server)
+		}
+		must(w.t, rows.Err())
+		must(w.t, rows.Close())
+	}
+	return strings.Join(all, " ")
+}
+
 // pair is a panel, and a Gocker on its server srv_near that nobody set up yet.
 func pair(t *testing.T) (from, to *world, way *street, fromEnds, toEnds *atomic.Int32) {
 	from, to = newWorld(t), newWorld(t)
@@ -117,6 +146,7 @@ func pair(t *testing.T) (from, to *world, way *street, fromEnds, toEnds *atomic.
 	for _, app := range []string{"app_web", "app_twice", "app_near", "app_far"} {
 		from.exec(`INSERT INTO domains (id, host, app_id, status, created_at) VALUES (?, ?, ?, 'active', 1)`, "dom_"+app, strings.TrimPrefix(app, "app_")+".example.com", app)
 	}
+	from.openDoors()
 	way = &street{open: map[string]bool{"203.0.113.9:443": true}}
 	way.lead(to.srv)
 	fromEnds, toEnds = from.movable(), to.movable()
@@ -286,6 +316,9 @@ func TestStandby(t *testing.T) {
 	must(t, to.st.DB.QueryRow(`SELECT id, name, host, host_key, direct FROM servers WHERE id<>'srv_far'`).Scan(&old, &name, &host, &key, &direct))
 	if host != "203.0.113.9" || key != "ssh-ed25519 AAAAold" || !direct || name == "" {
 		t.Errorf("the old machine is known as %s at %s with %s, direct %v", name, host, key, direct)
+	}
+	if got, want := strings.ReplaceAll(to.doorsNow(), old, "OLD"), "db@1:25432>OLD ssh@1:20022>OLD ssh_far@2:20022>srv_far ssh_near@3:20022> web@1:28080> place 1>OLD place 2>srv_far place 3>"; got != want {
+		t.Errorf("doors:\n%s, want\n%s", got, want)
 	}
 	apps, err := to.st.Apps(t.Context())
 	must(t, err)

@@ -23,7 +23,12 @@ type private struct {
 	tunnel   int      // the tunnel's UDP port, 0 = no tunnel
 	panel    string   // the panel's TCP port
 	networks []string // who may open the panel, e.g. 10.77.0.0/24
+	doors    string   // where devices of the tunnel reach the servers, e.g. 10.77.0.224/27, "" = they do not
+	devices  string   // the network of these devices
 }
+
+// The name and the ports are those of internal/tunnel.
+const tunnelName, firstDoor, lastDoor = "gocker", "20001", "65535"
 
 // plan is how to turn a firewall on without locking anybody out.
 type plan struct {
@@ -53,6 +58,7 @@ func firewallUnknown(p plan) *Check {
 type tool struct {
 	port func(port, proto string) string
 	from func(network, port string) string
+	door func(p private) string
 	web  string
 	on   string
 }
@@ -61,6 +67,9 @@ var ufw = tool{
 	port: func(port, proto string) string { return "ufw allow " + port + "/" + proto },
 	from: func(network, port string) string {
 		return "ufw allow from " + network + " to any port " + port + " proto tcp"
+	},
+	door: func(p private) string {
+		return "ufw allow in on " + tunnelName + " to " + p.doors + " port " + firstDoor + ":" + lastDoor + " proto tcp"
 	},
 	web: "ufw allow 80,443/tcp",
 	on:  "ufw enable",
@@ -74,6 +83,9 @@ var firewalld = tool{
 			family = "ipv6"
 		}
 		return `firewall-offline-cmd --add-rich-rule='rule family="` + family + `" source address="` + network + `" port port="` + port + `" protocol="tcp" accept'`
+	},
+	door: func(p private) string {
+		return `firewall-offline-cmd --add-rich-rule='rule family="ipv4" source address="` + p.devices + `" destination address="` + p.doors + `" port port="` + firstDoor + "-" + lastDoor + `" protocol="tcp" accept'`
 	},
 	web: "firewall-offline-cmd --add-service=http --add-service=https",
 	on:  "systemctl enable --now firewalld",
@@ -92,8 +104,13 @@ func (t tool) plan(ctx context.Context, e *env) plan {
 	for _, n := range p.networks {
 		cmds = append(cmds, rootCmd(e, "Keep the panel open for your private network", "Panel özel ağınıza açık kalsın", t.from(n, p.panel)))
 	}
+	if p.doors != "" {
+		cmds = append(cmds, rootCmd(e, keepDoorsEN, keepDoorsTR, t.door(p)))
+	}
 	return finishPlan(fwFix, cmds, known, sure, rootCmd(e, "Turn the firewall on", "Güvenlik duvarını açın", t.on))
 }
+
+const keepDoorsEN, keepDoorsTR = "Keep the way to your servers through the tunnel open", "Sunucularınıza tünelden giden yol açık kalsın"
 
 // finishPlan adds the command that turns the firewall on, but only when nothing in front of it is a guess:
 // people copy these lines one after the other, and a wrong one locks them out of their server.
@@ -243,6 +260,9 @@ func pfPlan(ctx context.Context, e *env) plan {
 	for _, n := range p.networks {
 		rules = append(rules, "pass in proto tcp from "+n+" to port "+p.panel)
 	}
+	if p.doors != "" {
+		rules = append(rules, "pass in on "+tunnelName+" proto tcp to "+p.doors+" port "+firstDoor+":"+lastDoor)
+	}
 	cmds = append(cmds,
 		rootCmd(e, "Write a simple rule file, only if there is none", "Yalnızca dosya yoksa basit bir kural dosyası yazın", `test -e /etc/pf.conf || printf '%s\n' '`+strings.Join(rules, "' '")+`' > /etc/pf.conf`),
 		rootCmd(e, "Check that SSH is allowed and there are no mistakes", "SSH'ye izin verildiğini ve hata olmadığını kontrol edin", "cat /etc/pf.conf && pfctl -nf /etc/pf.conf"))
@@ -259,6 +279,10 @@ func windowsPlan(ctx context.Context, e *env) plan {
 	for _, n := range p.networks {
 		cmds = append(cmds, cmd("Keep the panel open for your private network", "Panel özel ağınıza açık kalsın",
 			`New-NetFirewallRule -DisplayName "Gocker panel in the tunnel" -Direction Inbound -Protocol TCP -RemoteAddress `+n+` -LocalPort `+p.panel+` -Action Allow`))
+	}
+	if p.doors != "" {
+		cmds = append(cmds, cmd(keepDoorsEN, keepDoorsTR,
+			`New-NetFirewallRule -DisplayName "Gocker doors in the tunnel" -Direction Inbound -Protocol TCP -LocalAddress `+p.doors+` -LocalPort `+firstDoor+"-"+lastDoor+` -Action Allow`))
 	}
 	return finishPlan(fwFix, cmds, true, sure, cmd("Turn the firewall on (PowerShell as administrator)", "Güvenlik duvarını açın (yönetici PowerShell)", "Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True"))
 }

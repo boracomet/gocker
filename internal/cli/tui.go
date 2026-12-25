@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -17,7 +18,7 @@ func (c screenClient) Call(ctx context.Context, method, path string, in, out any
 }
 
 func (c screenClient) Stream(ctx context.Context, path string, emit func(name string, data []byte) bool) error {
-	_, err := c.p.stream(ctx, path, func() { emit("", nil) }, func(e event) bool { return emit(e.name, e.data) })
+	_, err := c.p.stream(ctx, http.MethodGet, path, nil, func() { emit("", nil) }, func(e event) bool { return emit(e.name, e.data) })
 	return err
 }
 

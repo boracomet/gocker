@@ -11,6 +11,7 @@ import (
 	"github.com/boracomet/gocker/internal/catalog"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/movein"
 )
 
 func (s *Service) listApps(c *gin.Context) {
@@ -68,7 +69,11 @@ func (s *Service) getApp(c *gin.Context) {
 	if ip, err := netip.ParseAddr(c.ClientIP()); err == nil && !ip.Unmap().IsLoopback() {
 		you = ip.Unmap().WithZone("").String()
 	}
-	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn, "canTry": s.mayTry(ctx, app) == nil, "you": you})
+	bring := []movein.Step{} // how a dump or a folder from elsewhere gets in
+	if app.Driver == core.DriverDocker && v.Level >= core.LevelManage {
+		bring = append(bring, movein.Load(app.TemplateID, "label=dev.gocker.app="+app.ID, vols)...)
+	}
+	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn, "bring": bring, "canTry": s.mayTry(ctx, app) == nil, "you": you})
 }
 
 // connection tells how to reach a ready-made app, e.g. a database. Secrets are left empty unless reveal is set.

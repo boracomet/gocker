@@ -507,6 +507,9 @@ func TestMachine(t *testing.T) {
 	if _, ok := w.s.Machine("srv_none"); ok {
 		t.Error("figures of a server that does not exist")
 	}
+	if all := w.s.Machines(); len(all) != 1 || all[0].ID != v.row.ID || all[0].Name != v.name() || all[0].Cores != 4 || all[0].CPU != -1 || all[0].Load != -1 || all[0].DiskTotal != 0 {
+		t.Errorf("a silent server has no figures: %+v", all)
+	}
 }
 
 // A program that reads its input must not swallow the rest of a script.
@@ -525,6 +528,9 @@ func TestScriptKeepsItsEnd(t *testing.T) {
 
 func TestFacts(t *testing.T) {
 	f := parseFacts("kernel=Linux\narch=x86_64\nos=Ubuntu 24.04\nuser=ubuntu\ncores=4\nmem_total=1000\nmem_free=400\ncpu=cpu  100 0 50 800 40 0 10 0 5 0\nload=0.25\nuptime=99\ndisk=1000 250\ndocker=1\nlocked=/var/run/docker.sock\naddr=10.0.0.4\naddr=100.101.1.1\naddr=203.0.113.4\naddr=fd00::1\n")
+	if odd := parseFacts("disk=100 130\n"); odd.diskUsed != odd.diskTotal { // some systems count the reserve as less than nothing
+		t.Error("more than full:", odd.diskUsed, odd.diskTotal)
+	}
 	if f.memUsed != 600 || f.cpuAll != 1000 || f.cpuBusy != 160 || f.diskUsed != 250<<10 || len(f.addrs) != 1 || f.addrs[0] != "203.0.113.4" || f.root {
 		t.Errorf("%+v", f)
 	}
@@ -551,7 +557,7 @@ func TestSplitHost(t *testing.T) {
 func itoa(n int) string { return strings.TrimSpace(string(mustJSON(n))) }
 
 func TestFrontConfig(t *testing.T) {
-	if c := frontConfig(nil, "x@example.com"); c == nil || len(c) != 0 {
+	if c := frontConfig(nil, "x@example.com", nil); c == nil || len(c) != 0 {
 		t.Errorf("%q", c)
 	}
 	raw := frontConfig([]core.Route{
@@ -560,7 +566,7 @@ func TestFrontConfig(t *testing.T) {
 		{Hosts: []core.RouteHost{{Host: "www.example.com", HTTPS: true}}, Redirect: &core.Redirect{Target: "https://shop.example.com/", KeepPath: true, Permanent: true}},
 		{AppID: "c", AppName: "No name", Inside: "ffffffffffff:80"},
 		{AppID: "d", AppName: "Hidden", Inside: "dddddddddddd:80", NoIndex: true, Hosts: []core.RouteHost{{Host: "hidden.example.com"}}},
-	}, "me@example.com")
+	}, "me@example.com", nil)
 	s := string(raw)
 	for _, want := range []string{`"dial":"0123456789ab:80"`, `"host":["shop.example.com"]`, `"host":["old.example.com"]`, `"listen":[":443"]`, `"listen":[":80"]`,
 		`"Location":["https://shop.example.com{http.request.uri}"]`, `"status_code":308`, `"status_code":503`, `"email":"me@example.com"`} {
@@ -574,7 +580,7 @@ func TestFrontConfig(t *testing.T) {
 	if strings.Contains(s, "load_balancing") {
 		t.Errorf("one copy needs no choice: %s", s)
 	}
-	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, ""))
+	two := string(frontConfig([]core.Route{{AppID: "a", Inside: "aaaaaaaaaaaa:80", InsideAlso: []string{"bbbbbbbbbbbb:80"}, Hosts: []core.RouteHost{{Host: "shop.example.com"}}}}, "", nil))
 	if !strings.Contains(two, `"upstreams":[{"dial":"aaaaaaaaaaaa:80"},{"dial":"bbbbbbbbbbbb:80"}]`) || !strings.Contains(two, `"retries":1`) || !strings.Contains(two, `"fail_duration":"10s"`) {
 		t.Errorf("two copies: %s", two)
 	}
@@ -626,5 +632,19 @@ func TestOnePanelPerServer(t *testing.T) {
 	must(t, err)
 	if !old.online || old.link.isTaken() || strings.TrimSpace(string(raw)) != "2" || turn != 2 {
 		t.Errorf("online %v, file %q, turn %d", old.online, raw, turn)
+	}
+}
+
+// Docker's folder can lie on a disk of its own; the fuller one is the one to know about.
+func TestDiskOfDocker(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("no df")
+	}
+	_, line, _ := strings.Cut(factsScript, "say disk ")
+	line, _, _ = strings.Cut(line, "\n")
+	run := `df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/a 1000 100 850 11%% /\n/dev/b 4000000000 3500000000 300000000 93%% /var/lib/docker\n'; }; printf %s ` + line
+	out, err := exec.Command("sh", "-c", run).Output()
+	if err != nil || string(out) != "4000000000 3700000000" {
+		t.Errorf("%q %v", out, err)
 	}
 }

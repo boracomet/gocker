@@ -277,6 +277,9 @@ var (
 	noteFiles = core.T(
 		"Its stored files stay on the old machine for now. Copy them here before people use the app.",
 		"Depoladığı dosyalar şimdilik eski makinede kalır. İnsanlar uygulamayı kullanmadan önce buraya kopyalayın.")
+	noteProject = core.T(
+		"Whatever its containers stored stays on the old machine, and Gocker has no commands for it. Copy it yourself before people use the app here.",
+		"Konteynerlerinin depoladığı her şey eski makinede kalır ve Gocker bunlar için komut vermez. İnsanlar uygulamayı burada kullanmadan önce bunları kendiniz kopyalayın.")
 	noteHidden = core.T(
 		"This key may not read passwords, so they would be missing here. Make a key that may: in Coolify with the permission read:sensitive.",
 		"Bu anahtarın parolaları okuma izni yok, bu yüzden burada eksik kalırlardı. Okuyabilen bir anahtar oluşturun: Coolify'da read:sensitive iznini verin.")

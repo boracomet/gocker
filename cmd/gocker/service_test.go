@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,5 +27,61 @@ func TestFailedStartIsInTheLog(t *testing.T) {
 	b, err := os.ReadFile(gservice.LogFile(cfg.DataDir))
 	if err != nil || !strings.Contains(string(b), "Gocker stopped") || !strings.Contains(string(b), "The encryption key is missing") {
 		t.Fatalf("%v: %s", err, b)
+	}
+}
+
+func TestNoSecondGockerOfAnotherKind(t *testing.T) {
+	home := t.TempDir()
+	if serviceOf(home) {
+		t.Fatal("found a service in an empty folder")
+	}
+	unit := filepath.Join(home, ".config/systemd/user/gocker.service")
+	if err := os.MkdirAll(filepath.Dir(unit), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !serviceOf(home) {
+		t.Error("the service of one person was not found")
+	}
+}
+
+func TestTerminalThatEndsWithTheService(t *testing.T) {
+	for groups, want := range map[string]bool{
+		"0::/system.slice/gocker.service\n": true,
+		"12:cpu:/\n1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/gocker.service\n0::/\n": true,
+		"0::/system.slice/gocker.service/shell\n":                 true,
+		"0::/user.slice/user-0.slice/session-4.scope\n":           false,
+		"0::/system.slice/not-gocker.service\n":                   false,
+		"0::/system.slice/run-gocker.service-of-somebody.scope\n": false,
+		"": false,
+	} {
+		if endsWithService(groups) != want {
+			t.Errorf("%q", groups)
+		}
+	}
+}
+
+func TestSettingsOutliveAFailedChange(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(k, home)
+	}
+	const db = "postgres://g:p@db/gocker"
+	t.Setenv("GOCKER_DATA", filepath.Join(home, "data"))
+	t.Setenv("GOCKER_DB", db)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := errors.New("no room on the disk")
+	if err := swapService(cfg, func() error { return nil }, func() error { return broken }); !errors.Is(err, broken) {
+		t.Fatal(err)
+	}
+	t.Setenv("GOCKER_DATA", "")
+	t.Setenv("GOCKER_DB", "")
+	if cfg, err = config.Load(); err != nil || cfg.Source() != db || cfg.DataDir != filepath.Join(home, "data") {
+		t.Errorf("the next try does not know the settings any more: %+v %v", cfg, err)
 	}
 }

@@ -66,13 +66,18 @@ type Service struct {
 	signer ssh.Signer
 	run    context.Context // while Run works
 	wg     sync.WaitGroup
-	looked time.Time // when somebody last had the page open
+	looked time.Time  // when somebody last had the page open
+	joins  sync.Mutex // one server joins at a time
 
 	turn int // see core.SettingTurn
 
 	// Where tells at which address of this machine an app answers, "" when it does not. Set it before Run.
 	Where func(appID string) string
 	banks map[string]*bank // by server, "" is this machine
+
+	// Shelter knows who is to be kept away from sites on servers that receive their visitors themselves, nil = nobody.
+	// Set it before Run.
+	Shelter core.Shelter
 
 	// Needed says why a server has to stay in the list, although no app runs there. Set it before Run.
 	Needed func(ctx context.Context, server string) error
@@ -113,11 +118,34 @@ type server struct {
 	points  []point
 	job     *job
 
-	want     []byte // configuration of the front, nil = nobody said yet, empty = none
-	have     []byte
-	applied  bool // have is true
-	frontErr core.Text
-	retryAt  time.Time
+	barred    chan struct{} // like wake, but only for new bans
+	front     front
+	designing sync.Mutex // one configuration at a time
+	routes    []core.Route
+	routed    bool   // somebody said which they are
+	want      []byte // configuration of the front, nil = nobody said yet, empty = none
+	plain     []byte // the same without protection against attackers
+	have      []byte
+	applied   bool // have is true
+	bare      bool // it took only plain
+	frontErr  core.Text
+	retryAt   time.Time
+	shelter   shelterState
+
+	state    runtime.FrontState // at the last look
+	gone     bool               // it was away although nobody took it away
+	goneTold bool
+	renewed  time.Time // when somebody last looked for a newer one
+	stale    core.Text // why there is still the old one
+}
+
+// front is the web server of a server, a part of runtime.Docker.
+type front interface {
+	Front(ctx context.Context, config []byte) error
+	RemoveFront(ctx context.Context) error
+	FrontState(ctx context.Context) (runtime.FrontState, error)
+	RenewFront(ctx context.Context) (changed bool, err error)
+	InFront(ctx context.Context, s core.ExecSpec) (int, error)
 }
 
 type point struct {
@@ -167,7 +195,7 @@ func (r Row) target() target { return target{r.Host, r.Port, r.User, r.HostKey} 
 
 // add makes a server usable.
 func (s *Service) add(r Row) *server {
-	v := &server{row: r, cpu: -1, wake: make(chan struct{}, 1)}
+	v := &server{row: r, cpu: -1, wake: make(chan struct{}, 1), barred: make(chan struct{}, 1)}
 	v.link = newLink(r.target(), v.name, s.key)
 	s.mu.Lock()
 	v.link.turn = s.turn
@@ -176,6 +204,7 @@ func (s *Service) add(r Row) *server {
 		Dir: filepath.Join(s.o.DataDir, "servers", r.ID), Logins: s.o.Logins,
 		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket,
 	})
+	v.front = v.drv
 	s.o.Drivers.Set(core.Place(core.DriverDocker, r.ID), v.drv)
 	s.o.Drivers.Set(core.Place(core.DriverCompose, r.ID), runtime.NewCompose(runtime.ComposeOptions{Docker: v.drv, Dir: filepath.Join(s.o.DataDir, "compose"), Store: s.st}))
 	s.mu.Lock()
@@ -258,21 +287,19 @@ func (s *Service) tend(ctx context.Context, v *server) {
 		if ctx.Err() != nil {
 			return
 		}
+		s.upkeep(ctx, v)
 		s.publish(ctx, v)
+		s.tell(ctx, v)
+		s.observe(ctx, v)
 		wait := restTime
 		s.mu.Lock()
 		if time.Since(s.looked) < watching {
 			wait = watchTime
 		}
 		s.mu.Unlock()
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			t.Stop()
+		s.rest(ctx, v, wait)
+		if ctx.Err() != nil {
 			return
-		case <-t.C:
-		case <-v.wake:
-			t.Stop()
 		}
 	}
 }
@@ -437,12 +464,31 @@ func (s *Service) Machine(id string) (m core.MachineState, ok bool) {
 	if !v.online {
 		return m, false
 	}
+	return v.stateLocked(), true
+}
+
+// Machines tells it for every server. Of one that does not answer only the name and the cores are known.
+func (s *Service) Machines() []core.MachineState {
+	var out []core.MachineState
+	for _, v := range s.list() {
+		v.mu.Lock()
+		m := core.MachineState{ID: v.row.ID, Name: v.row.Name, Cores: v.facts.cores, CPU: -1, Load: -1}
+		if v.online {
+			m = v.stateLocked()
+		}
+		v.mu.Unlock()
+		out = append(out, m)
+	}
+	return out
+}
+
+func (v *server) stateLocked() core.MachineState {
 	f := v.facts
-	m = core.MachineState{Name: v.row.Name, System: f.os, Cores: f.cores, Uptime: time.Duration(f.uptime) * time.Second, CPU: v.cpu, Load: f.load, DiskUsed: f.diskUsed, DiskTotal: f.diskTotal}
+	m := core.MachineState{ID: v.row.ID, Name: v.row.Name, System: f.os, Cores: f.cores, Uptime: time.Duration(f.uptime) * time.Second, CPU: v.cpu, Load: f.load, DiskUsed: f.diskUsed, DiskTotal: f.diskTotal}
 	if f.memKnown {
 		m.MemUsed, m.MemTotal = f.memUsed, f.memTotal
 	}
-	return m, true
+	return m
 }
 
 // Direct implements core.Fronts.

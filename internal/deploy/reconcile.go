@@ -110,6 +110,7 @@ func (s *Service) reconcile(ctx context.Context) {
 	}
 	asking.Wait()
 	var repairs []*repair
+	s.tellSilence(ctx, apps, s.now())
 	changed := s.silence()
 	for _, a := range apps {
 		home, away := answers[a.Place()], map[string]seenOn{}

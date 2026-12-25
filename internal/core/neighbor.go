@@ -34,6 +34,12 @@ type NeighborMount struct {
 	ReadOnly bool
 }
 
+// NeighborPart is storage of a Neighbor on its way into a storage of ours.
+type NeighborPart struct {
+	From NeighborMount
+	Into string // the folder there, or the name of a single file; "" for all of it
+}
+
 // NeighborPort is a port of a Neighbor.
 type NeighborPort struct {
 	HostIP   string

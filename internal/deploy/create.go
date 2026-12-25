@@ -177,7 +177,10 @@ func (s *Service) draft(ctx context.Context, p *core.Principal, b createBody) (d
 	if err := checkEnv(d.env); err != nil {
 		return d, err
 	}
-	return d, checkVolumes(d.vols)
+	if err := checkVolumes(d.vols); err != nil {
+		return d, err
+	}
+	return d, checkCodeFolder(*a, d.vols)
 }
 
 // usableRepo checks that the person may create apps from a repository and returns its default branch.

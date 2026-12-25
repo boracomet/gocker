@@ -143,6 +143,29 @@ func TestRealDumps(t *testing.T) {
 				t.Errorf("%s commands stayed behind", n)
 			}
 
+			// The same data goes straight into another database, without a file in between.
+			next := app
+			next.ID = core.NewID("app")
+			two, err := drv.Start(t.Context(), core.InstanceSpec{App: next, DeploymentID: app.CurrentID, Artifact: image, Env: c.env, Volumes: tpl.Volumes})
+			must(t, err)
+			t.Cleanup(func() {
+				ctx := context.Background()
+				_ = drv.Remove(ctx, two.ID)
+				for _, v := range tpl.Volumes {
+					_ = drv.RemoveVolume(ctx, next.ID, v.Name)
+				}
+			})
+			side := func(id string) Side {
+				return func(ctx context.Context, x core.ExecSpec) (int, error) { return drv.Exec(ctx, id, x) }
+			}
+			if wrote, err := Carry(t.Context(), c.engine, side(in.ID), side(two.ID), nil); err != nil || !wrote {
+				t.Fatalf("straight into another one: %v %v", wrote, err)
+			}
+			var there bytes.Buffer
+			if code, err := drv.Exec(t.Context(), two.ID, core.ExecSpec{Cmd: []string{"sh", "-c", c.look}, Stdout: &there, Stderr: &there}); err != nil || code != 0 || strings.TrimSpace(there.String()) != c.want {
+				t.Fatalf("the other database has %q instead of %q: %d %v", &there, c.want, code, err)
+			}
+
 			// Damaged data is refused by the database, and what was there before comes back.
 			srv, err := w.s.serverOf(t.Context(), app)
 			must(t, err)

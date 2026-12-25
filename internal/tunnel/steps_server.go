@@ -14,6 +14,9 @@ const installPage = "https://www.wireguard.com/install/"
 // says where the person finds the settings to copy.
 func (s *Service) serverSteps(os string, t tunnelSettings, settings core.Text) []Step {
 	steps := []Step{installServerStep(os), saveServerStep(os, settings), s.firewallStep(os, t)}
+	if in := s.inside.Load(); in.On {
+		steps = append(steps, doorsFirewallStep(os, in)...)
+	}
 	if s.maybeAtHome(t) {
 		steps = append(steps, atHomeStep(t))
 	}
@@ -199,6 +202,63 @@ func refreshStep(os string) Step {
 	return step(title, join(body, keepSecret), saveCommand(os), cmd(os, "Use the new settings", "Yeni ayarları kullanın", apply))
 }
 
+// refreshSteps is for a tunnel that runs here. New addresses need a restart: they are a setting of wg-quick, and the
+// program that takes over new devices does not know it.
+func (s *Service) refreshSteps(os string, t tunnelSettings) []Step {
+	if !s.lacksDoors() {
+		return []Step{refreshStep(os)}
+	}
+	firewall := doorsFirewallStep(os, s.inside.Load())
+	if os == osWindows || os == osMac { // there the refresh is a restart
+		return append(firewall, refreshStep(os))
+	}
+	return append(append([]Step{saveServerStep(os, settingsHere(os))}, firewall...), startServerStep(os))
+}
+
+// doorPorts are all numbers a door can have.
+func doorPorts(between string) string { return fmt.Sprintf("%d%s%d", doorsFrom, between, maxPort) }
+
+func (in *inside) ufwRule() string {
+	return fmt.Sprintf("allow in on %s to %s port %s proto tcp", tunnelName, in.block, doorPorts(":"))
+}
+
+func (in *inside) richRule() string {
+	return fmt.Sprintf(`rule family="ipv4" source address="%s" destination address="%s" port port="%s" protocol="tcp" accept`, in.network, in.block, doorPorts("-"))
+}
+
+const doorsRuleName = "Gocker doors in the tunnel" // in the firewall of Windows
+
+// doorsFirewallStep has one line for all doors, also for those that come later. A Mac needs none: its firewall asks
+// about programs, and the panel is allowed already.
+func doorsFirewallStep(os string, in *inside) []Step {
+	const en, tr = "allow the doors inside the tunnel", "kapılara tünelin içinde izin verin"
+	var commands []Command
+	switch os {
+	case osLinux, osAlpine:
+		commands = []Command{cmd(os, "ufw: "+en, "ufw: "+tr, root(os, "ufw "+in.ufwRule()))}
+		if os == osLinux {
+			commands = append(commands, cmd(os, "firewalld: "+en, "firewalld: "+tr, fmt.Sprintf("sudo firewall-cmd --permanent --add-rich-rule='%s' && sudo firewall-cmd --reload", in.richRule())))
+		}
+	case osFreeBSD:
+		commands = []Command{cmd(os, "pf: "+en, "pf: "+tr, fmt.Sprintf(`printf '%%s\n' 'pass in on %s proto tcp to %s port %s' >> /etc/pf.conf && pfctl -nf /etc/pf.conf && pfctl -f /etc/pf.conf`, tunnelName, in.block, doorPorts(":")))}
+	case osWindows:
+		commands = []Command{cmd(os, "Allow the doors inside the tunnel", "Kapılara tünelin içinde izin verin",
+			fmt.Sprintf(`New-NetFirewallRule -DisplayName "%s" -Direction Inbound -Protocol TCP -LocalAddress %s -LocalPort %s -Action Allow`, doorsRuleName, in.block, doorPorts("-")))}
+	default:
+		return nil
+	}
+	return []Step{step(core.T("Let your devices through to the doors", "Cihazlarınızın kapılardan geçmesine izin verin"), core.T(
+		"Only if a firewall is on here. The line opens the doors inside the tunnel and nothing to the internet.",
+		"Yalnızca burada bir güvenlik duvarı açıksa gerekir. Bu satır kapıları tünelin içinde açar, internete hiçbir şey açmaz."), commands...)}
+}
+
+// giveAddressesStep is for a tunnel from before the doors.
+func giveAddressesStep(link string) Step {
+	return step(core.T("Give the tunnel the addresses of your servers", "Tünele sunucularınızın adreslerini verin"), core.T(
+		"The running tunnel does not know them yet. Open the page below, press \"Show the setup steps\" and follow them once. After that you can add servers and doors without touching it again.",
+		"Çalışan tünel onları henüz bilmiyor. Aşağıdaki sayfayı açın, \"Kurulum adımlarını göster\" düğmesine basın ve adımları bir kez izleyin. Bundan sonra tünele hiç dokunmadan sunucu ve kapı ekleyebilirsiniz.")).at(link)
+}
+
 // tellServerStep leads to the page with the settings and the lines that belong to them.
 func tellServerStep(link string) Step {
 	return step(core.T("Tell the tunnel on the server", "Sunucudaki tünele bildirin"), core.T(
@@ -218,18 +278,24 @@ func (s *Service) undoServerStep(os string, t tunnelSettings) Step {
 	body := core.T(
 		"First choose \"Only this machine\" under Who can open it. If you came through the tunnel, connect with SSH before that. Then turn the tunnel off and delete its settings.",
 		"Önce Kim açabilir bölümünde \"Yalnızca bu makine\" seçeneğini seçin. Tünelden bağlandıysanız bundan önce SSH ile bağlanın. Sonra tüneli kapatıp ayarlarını silin.")
-	file := configPath(os)
-	ufw := cmd(os, "ufw: close the ports again", "ufw: portları yeniden kapatın",
-		root(os, fmt.Sprintf("ufw delete allow %d/udp; ", t.Port))+root(os, fmt.Sprintf("ufw delete allow in on %s to any port %s proto tcp", tunnelName, s.listenPort)))
+	file, in := configPath(os), s.inside.Load()
+	closeUFW := root(os, fmt.Sprintf("ufw delete allow %d/udp; ", t.Port)) + root(os, fmt.Sprintf("ufw delete allow in on %s to any port %s proto tcp", tunnelName, s.listenPort))
+	rules, names := "--remove-rich-rule='"+richRule(t, s.listenPort)+"'", `"Gocker tunnel","Gocker panel in the tunnel"`
+	if in.block.IsValid() && in.ever {
+		closeUFW += "; " + root(os, "ufw delete "+in.ufwRule())
+		rules += " --remove-rich-rule='" + in.richRule() + "'"
+		names += `,"` + doorsRuleName + `"`
+	}
+	ufw := cmd(os, "ufw: close the ports again", "ufw: portları yeniden kapatın", closeUFW)
 	switch os {
 	case osWindows:
 		return step(title, join(body, core.Tf(" In the WireGuard window select %[1]s and press the delete button.", " WireGuard penceresinde %[1]s satırını seçip silme düğmesine basın.", tunnelName)),
-			cmd(os, "Close the ports again (Terminal as administrator)", "Portları yeniden kapatın (yönetici Terminal)", `Remove-NetFirewallRule -DisplayName "Gocker tunnel","Gocker panel in the tunnel"`))
+			cmd(os, "Close the ports again (Terminal as administrator)", "Portları yeniden kapatın (yönetici Terminal)", `Remove-NetFirewallRule -DisplayName `+names))
 	case osMac:
 		return step(title, body, cmd(os, "Turn off and delete", "Kapatın ve silin", "sudo wg-quick down "+file+"; sudo rm "+file))
 	case osFreeBSD:
-		return step(title, join(body, core.T(" If you added rules to /etc/pf.conf, delete those two lines there and run the second line, otherwise the ports stay open.",
-			" /etc/pf.conf dosyasına kural eklediyseniz o iki satırı silip ikinci satırı çalıştırın, yoksa portlar açık kalır.")),
+		return step(title, join(body, core.T(" If you added rules to /etc/pf.conf, delete those lines there and run the second line, otherwise the ports stay open.",
+			" /etc/pf.conf dosyasına kural eklediyseniz o satırları silip ikinci satırı çalıştırın, yoksa portlar açık kalır.")),
 			cmd(os, "Turn off and delete", "Kapatın ve silin", "wg-quick down "+tunnelName+"; sysrc wireguard_interfaces-="+tunnelName+"; rm "+file),
 			cmd(os, "pf: load the rules again", "pf: kuralları yeniden yükleyin", "pfctl -nf /etc/pf.conf && pfctl -f /etc/pf.conf"))
 	case osAlpine:
@@ -240,5 +306,5 @@ func (s *Service) undoServerStep(os string, t tunnelSettings) Step {
 	return step(title, body,
 		cmd(os, "Turn off and delete", "Kapatın ve silin", "sudo systemctl disable --now wg-quick@"+tunnelName+"; sudo rm "+file), ufw,
 		cmd(os, "firewalld: close the ports again", "firewalld: portları yeniden kapatın",
-			fmt.Sprintf("sudo firewall-cmd --permanent --remove-port=%d/udp --remove-rich-rule='%s' && sudo firewall-cmd --reload", t.Port, richRule(t, s.listenPort))))
+			fmt.Sprintf("sudo firewall-cmd --permanent --remove-port=%d/udp %s && sudo firewall-cmd --reload", t.Port, rules)))
 }

@@ -75,10 +75,18 @@ func (m *model) keys() []hint {
 	}
 	if a.mayUse() {
 		switch {
-		case m.shown != nil && !finished(m.shown.Status):
+		case m.shown != nil && pending(m.shown.Status):
+			if a.mayApprove(*m.shown) {
+				out = append(out, hint{"y", m.t("let it go live", "yayına al")})
+			}
 			out = append(out, hint{"x", m.t("cancel version", "sürümü iptal et")})
 		case m.opened != "" && m.part == partVersions && m.shown == nil && len(m.versions) > 0:
-			out = append(out, hint{"enter", m.t("log", "günlük")}, hint{"b", m.t("go back to it", "bu sürüme dön")})
+			out = append(out, hint{"enter", m.t("log", "günlük")})
+			if a.mayApprove(m.versions[m.version].Deployment) {
+				out = append(out, hint{"y", m.t("let it go live", "yayına al")}, hint{"x", m.t("cancel version", "sürümü iptal et")})
+			} else {
+				out = append(out, hint{"b", m.t("go back to it", "bu sürüme dön")})
+			}
 		case m.opened != "" && m.part == partVars:
 			out = append(out, hint{"a", m.t("add", "ekle")}, hint{"enter", m.t("change", "değiştir")}, hint{"x", m.t("delete", "sil")})
 		}
@@ -237,8 +245,12 @@ func (m *model) appKey(key string) tea.Cmd {
 				return m.rollback(a, m.versions[m.version])
 			}
 		case "x":
-			if v := m.versions[m.version]; a.mayUse() && !finished(v.Status) {
+			if v := m.versions[m.version]; a.mayUse() && pending(v.Status) {
 				return m.stopVersion(v.Deployment)
+			}
+		case "y":
+			if v := m.versions[m.version]; a.mayApprove(v.Deployment) {
+				return m.approve(v.Deployment)
 			}
 		}
 	}
@@ -266,8 +278,12 @@ func (m *model) appKey(key string) tea.Cmd {
 	case "r":
 		return m.restart(a)
 	case "x":
-		if m.shown != nil && !finished(m.shown.Status) {
+		if m.shown != nil && pending(m.shown.Status) {
 			return m.stopVersion(*m.shown)
+		}
+	case "y":
+		if m.shown != nil && a.mayApprove(*m.shown) {
+			return m.approve(*m.shown)
 		}
 	}
 	return nil
@@ -327,6 +343,7 @@ func (m *model) help() []hint {
 		{"s", m.t("stop or start", "durdur ya da başlat")},
 		{"r", m.t("restart", "yeniden başlat")},
 		{"b", m.t("go back to the chosen version", "seçili sürüme dön")},
+		{"y", m.t("let a version go live that waits for approval", "onay bekleyen bir sürümü yayına al")},
 		{"x", m.t("cancel a version, delete a variable", "sürümü iptal et, değişkeni sil")},
 		{"o", m.t("open the app in the browser", "uygulamayı tarayıcıda aç")},
 		{"p", m.t("open or close a temporary address on the internet", "internette geçici bir adres aç ya da kapat")},

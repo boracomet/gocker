@@ -88,7 +88,7 @@ func (s *Service) acquireIdle(ctx context.Context, l *lane) error {
 }
 
 var textNotStarted = core.T(
-	"The app could not be started. Its log may say why; deploying again often helps.",
+	"The app could not be started. Its log may say why; publishing it again often helps.",
 	"Uygulama başlatılamadı. Nedenini günlüğü söyleyebilir; yeniden yayına almak çoğu zaman işe yarar.")
 
 // Restart implements core.Deployer. A stopped app is started.
@@ -519,6 +519,7 @@ func (s *Service) deleteFrom(ctx context.Context, app core.App, withData, gone b
 	l.waiting = nil
 	s.mu.Unlock()
 	l.nudge()
+	s.endRuns(l)
 	done := false
 	defer func() {
 		if !done {

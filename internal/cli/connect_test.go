@@ -9,9 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/boracomet/gocker/internal/socket/sockettest"
 )
 
 // database lets the fake panel answer for an app that repeats what it hears.
@@ -149,5 +152,81 @@ func TestConnectTellsWhyNot(t *testing.T) {
 		if n := strings.Count(text(), "The app is not running."); n != 1 {
 			t.Errorf("said %d times:\n%s", n, text())
 		}
+	})
+}
+
+// oldPanel carries the bytes as panels did up to version 0.3.2: it asks whether we are there when nothing moves.
+func oldPanel(t *testing.T, to net.Conn) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		defer to.Close()
+		from := websocket.NetConn(r.Context(), conn, websocket.MessageBinary)
+		ended := make(chan struct{}, 2)
+		carry := func(dst io.Writer, src io.Reader) {
+			_, _ = io.Copy(dst, src)
+			ended <- struct{}{}
+		}
+		go carry(to, from)
+		go carry(from, to)
+		tick := time.NewTicker(25 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ended:
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+				return
+			case <-tick.C:
+			}
+			short, done := context.WithTimeout(r.Context(), 5*time.Second)
+			_ = conn.Ping(short)
+			done()
+		}
+	}
+}
+
+// TestConnectStandstill has a database take nothing for ten minutes in the middle of an import. The panel beside it is
+// one that was not updated.
+func TestConnectStandstill(t *testing.T) {
+	home(t)
+	synctest.Test(t, func(t *testing.T) {
+		to, app := net.Pipe()
+		s := newSession(Env{Stdout: io.Discard, Stderr: io.Discard})
+		s.dial = sockettest.Serve(t, oldPanel(t, to), time.Hour)
+		p, err := s.newPanel("http://127.0.0.1:7878", testToken, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		big := strings.Repeat("0123456789abcdef", 1<<16) // 1 MB
+		go func() {
+			defer app.Close()
+			got := make([]byte, len(big))
+			n, _ := io.ReadFull(app, got[:100<<10])
+			time.Sleep(10 * time.Minute)
+			if m, err := io.ReadFull(app, got[n:]); err != nil || string(got) != big {
+				t.Errorf("heard %d of %d bytes: %v", n+m, len(big), err)
+			}
+			_, _ = io.WriteString(app, "done")
+		}()
+		c, program := net.Pipe()
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			defer c.Close()
+			if err := p.join(t.Context(), "/apps/app_shop/connect", c); err != nil {
+				t.Error(err)
+			}
+		}()
+		if n, err := io.WriteString(program, big); err != nil {
+			t.Errorf("said %d of %d bytes: %v", n, len(big), err)
+		}
+		if got, err := io.ReadAll(program); err != nil || string(got) != "done" {
+			t.Errorf("the answer is %q: %v", got, err)
+		}
+		<-over
 	})
 }

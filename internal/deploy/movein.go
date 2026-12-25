@@ -53,6 +53,7 @@ type moveView struct {
 	Notes       []core.Text `json:"notes"`
 	Blocked     *core.Text  `json:"blocked"` // why it cannot come along
 	Here        bool        `json:"here"`    // an app with this name is in the same project already
+	Near        *nearView   `json:"near"`    // the machine Gocker reaches on which it runs now
 }
 
 type moveResult struct {
@@ -62,7 +63,8 @@ type moveResult struct {
 	AppID   string        `json:"appId"`
 	Domains []string      `json:"domains"` // that the app got here
 	Notes   []core.Text   `json:"notes"`
-	Steps   []movein.Step `json:"steps"` // that bring its data along
+	Steps   []movein.Step `json:"steps"`  // that bring its data along
+	Copies  bool          `json:"copies"` // Gocker can copy its data by itself
 	Error   *core.Text    `json:"error"`
 }
 
@@ -88,6 +90,7 @@ func (s *Service) lookMove(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	near := s.nearby(ctx, httpx.User(c), r.Items)
 	out := []moveView{}
 	for _, i := range r.Items {
 		v := moveView{ID: i.ID, Kind: i.Kind, Name: i.Name, Project: i.Project, Environment: i.Environment, Source: i.Source,
@@ -101,6 +104,10 @@ func (s *Service) lookMove(c *gin.Context) {
 		}
 		for _, d := range i.Domains {
 			v.Domains = append(v.Domains, d.Host)
+		}
+		if n, ok := near[i.ID]; ok {
+			_, pieces := n.Come()
+			v.Near = &nearView{ID: n.server, Name: s.whereText(n.server), Copies: len(pieces) > 0}
 		}
 		out = append(out, v)
 	}
@@ -134,8 +141,17 @@ func (s *Service) bringMove(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	// Somebody who closes the page must not end up with half of an app.
-	httpx.OK(c, gin.H{"items": s.bring(context.WithoutCancel(ctx), httpx.User(c), b.Panel, r.Items, chosen)})
+	pieces := s.fromAfar(ctx, httpx.User(c), r.Items, chosen)
+	if err := ctx.Err(); err != nil { // nothing is made yet, and later nobody would offer to copy the data
+		httpx.Fail(c, core.Unavailable("move_slow", core.T(
+			"Looking at the old machine took too long, so nothing was brought over. Please try again.",
+			"Eski makineye bakmak çok uzun sürdü, bu yüzden hiçbir şey getirilmedi. Lütfen yeniden deneyin.")).With(err))
+		return
+	}
+	ctx = context.WithoutCancel(ctx) // somebody who closes the page must not end up with half of an app
+	out := s.bring(ctx, httpx.User(c), b.Panel, r.Items, chosen)
+	s.expectData(out, pieces)
+	httpx.OK(c, gin.H{"items": out})
 }
 
 // arrival is an item with the app it became.

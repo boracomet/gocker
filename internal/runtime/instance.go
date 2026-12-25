@@ -229,7 +229,7 @@ func (p *Process) Stats(ctx context.Context, id string) (core.InstanceStats, err
 	c, last := in.child, in.last
 	in.mu.Unlock()
 	if c == nil {
-		return core.InstanceStats{}, nil
+		return core.InstanceStats{NoTraffic: true}, nil
 	}
 	if last.at.IsZero() || time.Since(last.at) > maxSample {
 		last = measure(ctx, c.group.leader(), usage{})
@@ -237,7 +237,7 @@ func (p *Process) Stats(ctx context.Context, id string) (core.InstanceStats, err
 		case <-ctx.Done():
 			return core.InstanceStats{}, ctx.Err()
 		case <-c.exited:
-			return core.InstanceStats{}, nil
+			return core.InstanceStats{NoTraffic: true}, nil
 		case <-time.After(p.sampleGap):
 		}
 	}
@@ -250,7 +250,7 @@ func (p *Process) Stats(ctx context.Context, id string) (core.InstanceStats, err
 		in.last = now
 	}
 	in.mu.Unlock()
-	return core.InstanceStats{CPUPercent: now.percent, MemoryBytes: now.memory}, nil
+	return core.InstanceStats{CPUPercent: now.percent, MemoryBytes: now.memory, NoTraffic: true}, nil
 }
 
 func measure(ctx context.Context, pid int, last usage) usage {

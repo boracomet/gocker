@@ -76,41 +76,51 @@ func at[N uint32 | uint64](g *geo, from []N, land []uint8, n N) string {
 	return g.codes[land[i]]
 }
 
-// networks lists the addresses of a country, for the firewall.
-func (g *geo) networks(code string) (v4, v6 []netip.Prefix) {
-	i := slices.Index(g.codes, code)
-	if i <= 0 {
-		return nil, nil
+// networks lists the addresses of some countries, sorted. Neighbours become one network, whichever of them they belong to.
+func (g *geo) networks(codes ...string) (v4, v6 []netip.Prefix) {
+	in := make([]bool, len(g.codes))
+	for i, code := range g.codes {
+		in[i] = i > 0 && slices.Contains(codes, code)
 	}
-	for k, l := range g.land4 {
-		if int(l) != i {
-			continue
+	runs(g.from4, g.land4, in, func(k, end int) {
+		last := uint64(1) << 32
+		if end < len(g.from4) {
+			last = uint64(g.from4[end])
 		}
-		end := uint64(1) << 32
-		if k+1 < len(g.from4) {
-			end = uint64(g.from4[k+1])
-		}
-		for n := uint64(g.from4[k]); n < end; {
-			size := min(bits.TrailingZeros64(n|1<<32), bits.Len64(end-n)-1)
+		for n := uint64(g.from4[k]); n < last; {
+			size := min(bits.TrailingZeros64(n|1<<32), bits.Len64(last-n)-1)
 			var b [4]byte
 			binary.BigEndian.PutUint32(b[:], uint32(n))
 			v4 = append(v4, netip.PrefixFrom(netip.AddrFrom4(b), 32-size))
 			n += 1 << size
 		}
-	}
-	for k, l := range g.land6 {
-		if int(l) != i || k+1 == len(g.from6) { // the end of the whole space belongs to no country
-			continue
+	})
+	runs(g.from6, g.land6, in, func(k, end int) {
+		if end == len(g.from6) { // the end of the whole space belongs to no country
+			end--
 		}
-		for n, end := g.from6[k], g.from6[k+1]; n < end; {
-			size := min(bits.TrailingZeros64(n), bits.Len64(end-n)-1)
+		for n, last := g.from6[k], g.from6[end]; n < last; {
+			size := min(bits.TrailingZeros64(n), bits.Len64(last-n)-1)
 			var b [16]byte
 			binary.BigEndian.PutUint64(b[:8], n)
 			v6 = append(v6, netip.PrefixFrom(netip.AddrFrom16(b), 64-size))
 			n += 1 << size
 		}
-	}
+	})
 	return v4, v6
+}
+
+// runs finds the ranges behind one another whose countries are in.
+func runs[N uint32 | uint64](from []N, land []uint8, in []bool, each func(k, end int)) {
+	for k := 0; k < len(from); k++ {
+		if !in[land[k]] {
+			continue
+		}
+		first := k
+		for k++; k < len(from) && in[land[k]]; k++ {
+		}
+		each(first, k)
+	}
 }
 
 // readGeo reads both lists, packed or not, and refuses what cannot be complete.

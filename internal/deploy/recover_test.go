@@ -65,7 +65,7 @@ func TestPushGoesOnAfterARestart(t *testing.T) {
 		t.Errorf("what was built already is built again: %s", h)
 	}
 	for _, id := range []string{a.ID, w.ID} {
-		if got := b.wait(id); got.Status != core.DeployFailed || !strings.Contains(got.Error.EN, "deploy again") {
+		if got := b.wait(id); got.Status != core.DeployFailed || !strings.Contains(got.Error.EN, "publish again") {
 			t.Errorf("%+v", got)
 		}
 	}

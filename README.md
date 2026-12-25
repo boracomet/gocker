@@ -223,6 +223,8 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 | `gocker wake` | bring a panel back that rests because it moved to another computer, or because its standby took over |
 | `gocker takeover` | on a standby: become the panel now |
 
+An installed Gocker takes a new setting with the command that installed it: `sudo GOCKER_HTTP=:8081 gocker service install`. What you do not name stays.
+
 | Variable | Default | |
 |---|---|---|
 | `GOCKER_ADDR` | `127.0.0.1:7878` | where the panel listens |
@@ -246,7 +248,7 @@ On the machine itself (with `sudo`, or in PowerShell as administrator, when Gock
 - The protection against attacks runs in Gocker itself. An attack so large that it fills the line of your server has to be stopped before it, by Cloudflare or your provider. Apps on other servers are not covered yet.
 - Backups of an app hold its storage folders. Data that an image keeps in a place of its own is only included after you add storage at that place.
 - Going back to a moment works with PostgreSQL 13 or newer from the catalogue. That history stays on the panel's machine and does not go to the S3 storage; the last minute or so may be missing from it.
-- Code you send as a folder or zip file is kept on the machine, but not in the panel's own backup. Keep the folder: after restoring a panel on another machine, send it again.
+- The daily backup of the panel takes up to 200 MB of the code you sent as a folder or zip file, and names the apps whose code did not fit. Keep those folders, or use `gocker backup`, which takes all of it.
 - How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API: [docs/API.md](docs/API.md). Settings in the code: [docs/APP-FILE.md](docs/APP-FILE.md).
 
 ## Remove Gocker

@@ -260,6 +260,19 @@ CREATE TABLE message_waits ( -- channels that did not get a message yet, or neve
 ) STRICT;
 DELETE FROM settings WHERE key = 'notify.pending'; -- message_waits took its place
 ALTER TABLE remote_copies ADD COLUMN tried TEXT NOT NULL DEFAULT ''; -- how it went when the copy was last read from there, as JSON
+ALTER TABLE alert_events ADD COLUMN server_id TEXT NOT NULL DEFAULT ''; -- the machine it was about, '' = this one or an app
+ALTER TABLE tunnel_peers ADD COLUMN servers INTEGER NOT NULL DEFAULT 0; -- may use the doors
+ALTER TABLE tunnel_peers ADD COLUMN knows TEXT NOT NULL DEFAULT ''; -- where its file leads besides the panel: '' or 'doors'
+CREATE TABLE tunnel_places ( -- the address of a machine inside the tunnel
+  server_id TEXT PRIMARY KEY, place INTEGER NOT NULL UNIQUE -- '' = the panel's machine
+) STRICT;
+CREATE TABLE tunnel_doors ( -- openings to other machines. The place says at which address people see one and never changes, server_id where it leads
+  id TEXT PRIMARY KEY, place INTEGER NOT NULL, port INTEGER NOT NULL, server_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('ssh','port','app')), app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  host TEXT NOT NULL DEFAULT '', target INTEGER NOT NULL DEFAULT 0, web INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE (place, port)
+) STRICT;
 ALTER TABLE deployments ADD COLUMN again INTEGER NOT NULL DEFAULT 0; -- it was tried once more by itself
 CREATE TABLE names_due ( -- names whose DNS record still has to follow: to where the app is now, or away when nobody uses the name
   host TEXT PRIMARY KEY,

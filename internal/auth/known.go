@@ -23,7 +23,7 @@ func (s *Service) rememberBrowser(c *gin.Context, email string) {
 
 // knownBrowser reports whether this browser was signed in to the account in the last months.
 func (s *Service) knownBrowser(r *http.Request, email string) bool {
-	cookie, err := r.Cookie(cookieName(r, knownCookie))
+	cookie, err := readCookie(r, knownCookie)
 	if err != nil {
 		return false
 	}

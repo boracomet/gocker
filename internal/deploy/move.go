@@ -251,6 +251,7 @@ func copyImage(ctx context.Context, src, dst mover, artifact string) error {
 func (r *rollout) carry(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, carryTime)
 	defer cancel()
+	r.s.endRuns(r.s.lane(r.app.ID)) // what they still write would stay behind
 	names, err := r.s.everyVolume(ctx, r.app.ID)
 	if err != nil {
 		return err
@@ -301,6 +302,11 @@ func copyVolume(ctx context.Context, src, dst core.Driver, from, to, name string
 		return 0, err
 	}
 	defer in.Close()
+	return pourVolume(ctx, in, dst, to, name)
+}
+
+// pourVolume replaces a storage with an archive and reads it back.
+func pourVolume(ctx context.Context, in io.Reader, dst core.Driver, appID, name string) (int64, error) {
 	pr, pw := io.Pipe()
 	type result struct {
 		sum  string
@@ -313,7 +319,7 @@ func copyVolume(ctx context.Context, src, dst core.Driver, from, to, name string
 		_, _ = io.Copy(io.Discard, pr)
 		sent <- result{sum, size, err}
 	}()
-	err = dst.WriteVolume(ctx, to, name, io.TeeReader(in, pw))
+	err := dst.WriteVolume(ctx, appID, name, io.TeeReader(in, pw))
 	if err == nil { // what follows the last file, so that the reader above sees the end too
 		_, err = io.Copy(pw, in)
 	}
@@ -322,7 +328,7 @@ func copyVolume(ctx context.Context, src, dst core.Driver, from, to, name string
 	if err = errors.Join(err, was.err); err != nil {
 		return 0, err
 	}
-	back, err := dst.ReadVolume(ctx, to, name)
+	back, err := dst.ReadVolume(ctx, appID, name)
 	if err != nil {
 		return 0, err
 	}

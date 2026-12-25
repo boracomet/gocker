@@ -319,9 +319,10 @@ type previewsView struct {
 	Foreign   int            `json:"foreign"` // requests from other people's copies of the repository
 	Problem   core.Text      `json:"problem"`
 	CheckedAt int64          `json:"checkedAt"`
-	Refused   core.Text      `json:"refused"` // why this app can have none
-	Address   bool           `json:"address"` // new apps get an address by themselves
-	Loose     bool           `json:"loose"`   // the machine does not keep them away from the other apps completely
+	Refused   core.Text      `json:"refused"`  // why this app can have none
+	Address   bool           `json:"address"`  // new apps get an address by themselves
+	Straight  bool           `json:"straight"` // they get none, because visitors go straight to the server of this app
+	Loose     bool           `json:"loose"`    // the machine does not keep them away from the other apps completely
 }
 
 func (s *Service) previewsView(ctx context.Context, p *core.Principal, app core.App) (v previewsView, err error) {
@@ -371,7 +372,7 @@ func (s *Service) previewsView(ctx context.Context, p *core.Principal, app core.
 		v.Loose = err == nil && !apart
 	}
 	b, err := s.baseName(ctx)
-	v.Address = b.Host != ""
+	v.Address, v.Straight = b.Host != "" && !s.unreached(b, app), s.unreached(b, app)
 	if on {
 		s.mu.Lock()
 		l := s.looks[app.ID]

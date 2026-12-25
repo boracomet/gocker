@@ -108,14 +108,13 @@ func (s *Service) get(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	var away int
-	if err := s.o.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM apps WHERE server_id <> '' OR also_on <> ''`).Scan(&away); err != nil {
-		httpx.Fail(c, err)
-		return
+	elsewhere := []core.Sheltered{}
+	if s.Elsewhere != nil {
+		elsewhere = s.Elsewhere()
 	}
 	httpx.OK(c, gin.H{
 		"settings": set, "bans": bans[:min(len(bans), shownBans)], "banned": len(bans), "attacks": attacks, "countries": countries,
-		"day": day, "month": month, "you": gin.H{"address": you, "country": mine}, "behindCloudflare": behind, "elsewhere": away,
+		"day": day, "month": month, "you": gin.H{"address": you, "country": mine}, "behindCloudflare": behind, "elsewhere": elsewhere,
 	})
 }
 
@@ -186,6 +185,7 @@ func (s *Service) change(ctx context.Context, to func(*Settings) error) (Setting
 	if always {
 		s.applyAgain(ctx)
 	}
+	s.spread(true)
 	s.nudge()
 	return next, nil
 }
@@ -290,6 +290,7 @@ func (s *Service) postBan(c *gin.Context) {
 	}
 	s.mu.Unlock()
 	s.applyAgain(ctx)
+	s.spread(!single(p))
 	s.o.Audit.Record(ctx, u, "firewall.ban", "address", b.Address, map[string]any{"hours": in.Hours, "note": in.Note})
 	httpx.OK(c, b)
 }
@@ -317,6 +318,7 @@ func (s *Service) deleteBan(c *gin.Context) {
 		return
 	}
 	s.applyAgain(ctx)
+	s.spread(!single(p))
 	s.o.Audit.Record(ctx, httpx.User(c), "firewall.unban", "address", show(p), nil)
 	httpx.OK(c, nil)
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,9 @@ type sshd struct {
 	key      ssh.PublicKey
 	forbid   bool // forwarding
 	noFiles  bool
+	tools    string // a folder with programs that come before those of this machine
+	engine   string // where a socket leads to, whichever was asked for
+	seen     string // SSH_CONNECTION, "" for a server that does not tell
 
 	mu    sync.Mutex
 	conns []net.Conn
@@ -62,12 +66,13 @@ func newSSHD(t *testing.T) *sshd {
 		PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			raw, _ := os.ReadFile(d.keys())
 			for len(raw) > 0 {
-				known, _, _, rest, err := ssh.ParseAuthorizedKey(raw)
+				known, _, options, rest, err := ssh.ParseAuthorizedKey(raw)
 				if err != nil {
 					break
 				}
-				if string(known.Marshal()) == string(k.Marshal()) {
-					return nil, nil
+				if string(known.Marshal()) == string(k.Marshal()) { // the first one counts, as in OpenSSH
+					forced := slices.ContainsFunc(options, func(o string) bool { return strings.HasPrefix(o, "command=") })
+					return &ssh.Permissions{Extensions: map[string]string{"forced": strconv.FormatBool(forced)}}, nil
 				}
 				raw = rest
 			}
@@ -89,6 +94,10 @@ func newSSHD(t *testing.T) *sshd {
 	}()
 	t.Cleanup(func() { _ = l.Close(); d.drop() })
 	return d
+}
+
+func (d *sshd) path() string {
+	return strings.TrimPrefix(d.tools+string(os.PathListSeparator)+os.Getenv("PATH"), string(os.PathListSeparator))
 }
 
 func (d *sshd) keys() string { return filepath.Join(d.home, ".ssh", "authorized_keys") }
@@ -113,7 +122,7 @@ func (d *sshd) serve(c net.Conn, conf *ssh.ServerConfig) {
 	for n := range chans {
 		switch n.ChannelType() {
 		case "session":
-			go d.session(n)
+			go d.session(n, conn.Permissions != nil && conn.Permissions.Extensions["forced"] == "true")
 		case "direct-tcpip", "direct-streamlocal@openssh.com":
 			go d.forward(n)
 		default:
@@ -187,6 +196,9 @@ func (d *sshd) forward(n ssh.NewChannel) {
 	if addr = host; n.ChannelType() == "direct-tcpip" {
 		network, addr = "tcp", net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint32(rest))))
 	}
+	if network == "unix" && d.engine != "" {
+		addr = d.engine
+	}
 	to, err := net.Dial(network, addr)
 	if err != nil {
 		_ = n.Reject(ssh.ConnectionFailed, err.Error())
@@ -203,7 +215,7 @@ func (d *sshd) forward(n ssh.NewChannel) {
 	_ = to.Close()
 }
 
-func (d *sshd) session(n ssh.NewChannel) {
+func (d *sshd) session(n ssh.NewChannel, forced bool) {
 	ch, reqs, err := n.Accept()
 	if err != nil {
 		return
@@ -225,8 +237,11 @@ func (d *sshd) session(n ssh.NewChannel) {
 		switch kind {
 		case "exec":
 			_ = r.Reply(true, nil)
+			if forced {
+				line = "echo 'Please login as another user'; exit 142"
+			}
 			cmd := exec.Command("sh", "-c", line)
-			cmd.Env = []string{"HOME=" + d.home, "PATH=" + os.Getenv("PATH"), "TMPDIR=" + d.home}
+			cmd.Env = []string{"HOME=" + d.home, "PATH=" + d.path(), "TMPDIR=" + d.home, "SSH_CONNECTION=" + d.seen}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 			go func() {
 				var bad *exec.ExitError

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -149,6 +150,35 @@ func TestMistakesInTheFile(t *testing.T) {
 	}
 }
 
+func TestFileThatKeepsTheCodeItself(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	for folder, want := range map[string]bool{"/app": true, "/app/uploads": false} {
+		b.git.set("volumes:\n  data: " + folder)
+		log, err := os.ReadFile(b.logPath(b.live(app.ID).ID))
+		if err != nil || strings.Contains(string(log), "holds the code of the app") != want {
+			t.Errorf("%s: %v %s", folder, err, log)
+		}
+	}
+}
+
+func TestCodeMustNotMoveIntoAFolderThatStays(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	app.BuildMethod = core.BuildDockerfile
+	if err := errors.Join(b.st.UpdateApp(t.Context(), app), b.st.SetVolumes(t.Context(), app.ID, []core.Volume{{Name: "data", Path: "/app"}})); err != nil {
+		t.Fatal(err)
+	}
+	auto, name, admin := core.BuildAuto, "two", &core.Principal{Caps: []core.Cap{core.CapAll}}
+	var e *core.Error
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{BuildMethod: &auto}); !errors.As(err, &e) || e.Code != "code_folder" {
+		t.Errorf("new code would never arrive: %v", err)
+	}
+	if _, _, err := b.saveApp(t.Context(), admin, app.ID, patchBody{Name: &name}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestFileTravelsWithTheApp(t *testing.T) {
 	b, here, there, _ := twoMachines(t)
 	app := b.addGitApp("one")
@@ -195,5 +225,22 @@ func TestAppFileOverHTTP(t *testing.T) {
 	other := w.addApp(nil, nil, nil)
 	if code, name, _ := w.call("owner", "GET", "/apps/"+other.ID+"/file", ""); code != 409 || name != "no_code" {
 		t.Errorf("an image: %d %s", code, name)
+	}
+}
+
+func TestAVersionKnowsWhoItIs(t *testing.T) {
+	b := newBench(t)
+	app := b.addGitApp("one")
+	d := b.wait(b.deploy(app.ID).ID)
+	if env := b.spec(d).Env; value(env, "GOCKER_VERSION") != "1" || d.CommitSHA == "" || value(env, "GOCKER_COMMIT") != d.CommitSHA || value(env, "GOCKER_REQUEST") != "missing" {
+		t.Errorf("%v", env)
+	}
+	b.must(b.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "GOCKER_COMMIT", Value: "mine"}}))
+	if env := b.spec(b.wait(b.deploy(app.ID).ID)).Env; value(env, "GOCKER_VERSION") != "2" || value(env, "GOCKER_COMMIT") != "mine" || len(env) != 2 {
+		t.Errorf("%v", env)
+	}
+	app.Preview.Number = 7
+	if env, err := b.introduce(bg, app, d.ID, nil); err != nil || value(env, "GOCKER_REQUEST") != "7" {
+		t.Errorf("%v %v", env, err)
 	}
 }

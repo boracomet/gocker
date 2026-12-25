@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,5 +130,33 @@ func TestSiblingCannotPlantASession(t *testing.T) {
 		if p, err := e.s.Authenticate(r, "192.0.2.1"); err == nil {
 			t.Errorf("a planted cookie signed %s in", p.UserID)
 		}
+	}
+}
+
+func TestTwoPanelsOnTwoPortsKeepTheirCookies(t *testing.T) {
+	for host, want := range map[string]string{
+		"gocker.localhost:7878": sessionCookie, "gocker.localhost": sessionCookie, "gocker.localhost:17878": sessionCookie + "_17878", "a:b;c": sessionCookie, "a:": sessionCookie,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Host = host
+		if got := cookieName(r, sessionCookie); got != want {
+			t.Errorf("%s: %s", host, got)
+		}
+	}
+
+	// From before the names had a port. The own one goes first, and over TLS only the protected name counts.
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = "gocker.localhost:17878"
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "old"})
+	if c, err := readCookie(r, sessionCookie); err != nil || c.Value != "old" {
+		t.Errorf("the cookie from before: %v, %v", c, err)
+	}
+	r.AddCookie(&http.Cookie{Name: sessionCookie + "_17878", Value: "new"})
+	if c, err := readCookie(r, sessionCookie); err != nil || c.Value != "new" {
+		t.Errorf("the own cookie: %v, %v", c, err)
+	}
+	r.TLS = &tls.ConnectionState{}
+	if c, err := readCookie(r, sessionCookie); err == nil {
+		t.Errorf("over TLS: %v", c)
 	}
 }

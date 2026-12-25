@@ -39,11 +39,23 @@ Go, Node, Python, PHP, Ruby, Rust, Java, .NET, Deno and plain HTML. If your fold
 
 Does your app need its own build or start command? Write it in the panel, or keep it with the code in [gocker.yaml](gocker-yaml.md).
 
+## Files your app writes
+
+Every new version starts with a clean copy of your code. What the app wrote before is gone then, also an SQLite file and the pictures people uploaded, except in **folders that stay**. Name them when you make the app, one per line, for example `/data` or `/app/uploads`; later they stand under **Settings → Storage that stays**. When Gocker sees that your project uses SQLite, it tells you so.
+
+Your code lies in `/app`. Keep the data in a folder of its own: an app whose database is `/app/db.sqlite3` should write it to `/data/db.sqlite3` instead, and `/data` is the folder that stays. Backups of an app hold these folders, see [Backups](backups.md).
+
 ## Ready-made apps and databases
 
 Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, n8n, Nextcloud, Gitea and Uptime Kuma. Passwords are made for you, and the data survives updates.
 
-Apps on one panel share a private network, so your code reaches a database by its name.
+To put an existing dump into a database, open the app: **Bring your data along** shows the command for its kind. For the files of another app, such as an uploads folder, look under **Settings → Storage that stays**. The commands run on the machine of the app, next to your file. An administrator can upload the file under **Files** and run the command under **Terminal**, all in the panel.
+
+## One app reaches another
+
+Apps in containers on one panel share a private network. An app answers there under its short name and its port. The page of the app shows the whole address with a button to copy it, for example `http://shop-api:3000` for an API or `postgresql://...@shop-db:5432/shop` for a database.
+
+Write that address into a variable of the other app, such as `API_URL`. Then it needs no public address, and between two apps on one server the traffic never leaves it. On different servers of the panel, Gocker makes the way between them.
 
 ## Docker Compose, an image or a docker run command
 

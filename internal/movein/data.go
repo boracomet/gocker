@@ -71,6 +71,38 @@ func (i Item) Steps(slug, here string) []Step {
 	return out
 }
 
+// Load tells how a dump or a folder from anywhere gets into an app that is here already. engine is its ready-made
+// database, here a filter of the docker command as in Steps. The commands run where the app runs.
+func Load(engine, here string, volumes []core.Volume) []Step {
+	here = `$(docker ps -q --filter ` + here + ` | head -n 1)`
+	if d, ok := dumps[engine]; ok {
+		into := func(program, file string) string {
+			return `docker exec -i ` + here + ` sh -c '` + program + `' < ` + file
+		}
+		switch engine {
+		case "postgresql":
+			return []Step{
+				{core.T("A file with SQL, made with pg_dump. Messages about a role that does not exist do no harm:", "pg_dump ile oluşturulmuş, SQL içeren bir dosya. Var olmayan bir rolden (role) söz eden iletiler zararsızdır:"), into(`exec psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"`, "dump.sql")},
+				{core.T("A file made with pg_dump -Fc. Tables with the same names are replaced:", "pg_dump -Fc ile oluşturulmuş bir dosya. Aynı addaki tabloların yerine geçer:"), into(d[1], "backup.dump")},
+			}
+		case "mongodb":
+			return []Step{{core.T("A file made with mongodump --archive --gzip. Collections with the same names are replaced:", "mongodump --archive --gzip ile oluşturulmuş bir dosya. Aynı addaki koleksiyonların yerine geçer:"), into(d[1], "dump.archive.gz")}}
+		}
+		return []Step{{core.T("A file with SQL, made with mysqldump, mariadb-dump or phpMyAdmin. Tables with the same names are usually replaced:", "mysqldump, mariadb-dump ya da phpMyAdmin ile oluşturulmuş, SQL içeren bir dosya. Aynı addaki tabloların yerine genellikle dosyadakiler geçer:"), into(d[1], "dump.sql")}}
+	}
+	var out []Step
+	for _, v := range volumes {
+		if strings.ContainsFunc(v.Path, func(r rune) bool { return r == '\'' || r < ' ' }) {
+			continue
+		}
+		// What docker cp writes belongs to root, and the app could not change it.
+		to := `'` + v.Path + `'`
+		out = append(out, Step{core.Tf("Everything in the folder %[1]s goes into %[2]s. Files with the same names are replaced:", "%[1]s klasöründeki her şey %[2]s içine gider. Aynı addaki dosyaların yerine geçer:", v.Name, v.Path),
+			`app=` + here + ` && owner=$(docker exec "$app" stat -c %u:%g ` + to + `) && docker cp ./` + v.Name + `/. "$app":` + to + ` && docker exec -u 0 "$app" chown -R "$owner" ` + to})
+	}
+	return out
+}
+
 func plainName(s string) bool {
 	return s != "" && s[0] != '-' && !strings.ContainsFunc(s, func(r rune) bool {
 		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.'

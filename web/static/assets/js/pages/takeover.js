@@ -29,6 +29,7 @@ export default async function takeover({ signal, refresh }) {
         h('ul', { class: 'list' }, [
           ['key', t('Gocker makes itself a key in {0}, reads your apps there and sets them up here.', 'Gocker {0} içinde kendine bir anahtar oluşturur, oradaki uygulamalarınızı okur ve burada kurar.', name)],
           ['copy', t('Then your sites are away for a few minutes while their data is copied.', 'Sonra verileri kopyalanırken siteleriniz birkaç dakika kapalı kalır.')],
+          ['database', t('Databases come with their data. What a container keeps outside its storage does not come along.', 'Veritabanları verileriyle gelir. Bir konteynerin depolama alanı dışında tuttukları gelmez.')],
           ['globe', t('After that they run here, with the same addresses and passwords.', 'Ardından aynı adresler ve parolalarla burada çalışırlar.')],
           ['shield', t('Nothing old is deleted: {0} and its apps are only switched off.', 'Eski hiçbir şey silinmez: {0} ve uygulamaları yalnızca kapatılır.', name)],
           ['undo', t('One click brings everything back.', 'Tek tıkla her şey geri gelir.')],
@@ -107,7 +108,7 @@ export default async function takeover({ signal, refresh }) {
     });
     const all = (on) => { for (const r of rows.values()) if (!r.box.disabled) r.box.checked = on; count(); };
     turn(toStart(), stop && note('bad', tx(problem)), about.map((n) => note('warn', tx(n))),
-      h('div', { class: 'between' }, h('p', { class: 'muted' }, t('Everything comes along unless you take the tick away.', 'İşaretini kaldırmadığınız her şey gelir.')),
+      h('div', { class: 'between' }, h('p', { class: 'muted' }, t('What has a tick comes along. Apps that are stopped there have none at first.', 'İşaretli olanlar gelir. Orada durmuş olan uygulamalar başta işaretsizdir.')),
         h('div', { class: 'row' }, btn(t('All', 'Hepsi'), () => all(true), { kind: 's quiet' }), btn(t('None', 'Hiçbiri'), () => all(false), { kind: 's quiet' }))),
       [...places].map(([place, list]) => h('section', { class: 'card flush' }, place && h('h2', null, place), h('div', { class: 'list' }, list.map(row)))),
       h('div', { class: 'stack' }, room, lost, h('p', { class: 'muted' }, t('Gocker asks for your password and starts. Your sites stay up until everything is prepared.', 'Gocker parolanızı sorar ve başlar. Her şey hazırlanana kadar siteleriniz açık kalır.')), h('div', { class: 'row' }, go), wait));

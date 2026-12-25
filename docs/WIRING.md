@@ -26,12 +26,13 @@ deploy.New(deploy.Options{Store, Drivers map[string]core.Driver, Source core.Sou
 
 metrics.New(metrics.Options{Store, Drivers map[string]core.Driver, DataDir string}) *metrics.Service        // httpx.Module; Run(ctx); Latest() metrics.Sample
 alerts.New(alerts.Options{Store, Metrics *metrics.Service, Notify core.Notifier, Audit}) *alerts.Service     // httpx.Module; Run(ctx)
-security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Audit}) *security.Service   // httpx.Module
+security.New(security.Options{Store, Drivers, Access func() string /* access mode */, Doors func() string /* tunnel.Doors */, Audit}) *security.Service   // httpx.Module
 
 mail.New(mail.Options{Store, Audit, PanelURL func() string}) *mail.Service       // httpx.Module, core.Mailer; Run(ctx)
 notify.New(notify.Options{Store, Mail core.Mailer, Audit, PanelURL func() string}) *notify.Service    // httpx.Module, core.Notifier; Run(ctx)
-tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm gin.HandlerFunc}) (*tunnel.Service, error)
+tunnel.New(tunnel.Options{Store, Audit, PanelAddr string, DataDir string, Confirm, Person gin.HandlerFunc}) (*tunnel.Service, error)
     // httpx.Module, core.NetPolicy; Mode() string; PanelHost() string; PanelURL() string
+    // Machines (*servers.Service), Where func(appID string) string, HereSSH func(ctx) int: set before Run(ctx), which keeps the doors to the servers; Doors() string: their addresses, "" while switched off
     // ExtraListen() []string: private addresses the panel should also listen on; Changed() <-chan struct{}; Listened(addr string, err error): result of opening an address of ExtraListen
     // AllowedPlain(ip netip.Addr) bool: may this address use the panel without TLS
     // PublicIPs(ctx) []string: addresses of this machine that are reachable from outside, from its own interfaces only
@@ -70,6 +71,14 @@ update.New(update.Options{…}); engine.New(engine.Options{…}); mcp.New(versio
 startup.New(startup.Options{…})          // Settle: ends the panel, then settle() in cmd/gocker makes it a service of the system
 ```
 
+New in 0.4:
+
+```go
+rent.New(rent.Options{Store, Audit, Notify, Machines, Person, Base})   // Machines: internal/servers. Person: auth.RequirePerson(), because these routes cost money
+```
+
+`rent.Options.Base func(company string) string` is another address for the API of a company, for trials with a copy of it. `cmd/gocker` reads it from `GOCKER_RENT_API="hetzner=http://127.0.0.1:9000,vultr=http://127.0.0.1:9001"`; without it every company is asked at its own address.
+
 `cmd/gocker/serve.go` is the place where all of this is joined; read it for the full options.
 
 ## Decided after the review of access rights
@@ -83,7 +92,8 @@ startup.New(startup.Options{…})          // Settle: ends the panel, then settl
 - The proxy never passes the panel's own cookies (`gocker_session`, `gocker_known` and both with the prefix `__Host-`) on to an app.
 - Who may open an app is `core.Route.Guard`. The proxy asks before it does anything else with a request, also on a temporary address and while the app is stopped, and keeps whoever knows the password in with the cookie `gocker_pass` (30 days, signed with a key that is new with every password), which the app never sees. Answers of a guarded app are marked `private`, so no cache in between keeps them. A lock that cannot be read any more fits no password: the site stays closed. On servers that receive their visitors themselves `servers` writes the same rules for the web server there, except the limit per minute.
 - `core.Route.Notice` is the maintenance page in the owner's words. The proxy shows it after the question who may open the app, and it uses the same words when the app is stopped or does not answer. `servers` does the same, except for an app that does not answer.
-- `uptime.Options.Pass func(host string) *http.Cookie` is `(*proxy.Proxy).OwnPass`: a pass of two minutes that only looks, so that the panel's own check does not call a guarded site down, or one that shows its maintenance page.
+- `uptime.Options.Pass func(host string) *http.Cookie` is `(*proxy.Proxy).OwnPass`: a pass of two minutes that only looks, so that the panel's own check does not call a guarded site down, or one that shows its maintenance page. For names whose visitors go straight to a server there is no pass; `Refuses` is `(*deploy.Service).Refuses` and tells whether the answer 401, 403 or 503 is what the owner wants. `Well` is `(*proxy.Proxy).Listening`, asked before every sign of life.
+- `alerts.Options.Servers` is `(*servers.Service).Machines`: the last look at every server, with nothing but the name and the cores for one that is silent. `Unseen` and `traffic.Service.Aside` come from `(*deploy.Service).Aside`: apps whose visitors never pass this machine.
 - Two versions of an app can run side by side: `core.Route.Trial` names the second one. The proxy gives every visitor one of them and keeps him there with the cookie `gocker_version`, which the app never sees. What the visitor chose himself with the link (`?gocker-try=KEY`, back with `?gocker-try=off`) counts first, then the addresses in `From`, then `Percent`. `KEY` is made for one trial; the proxy takes it out of the address before the app sees it. `proxy.Visit.Version` and the table `traffic_versions` keep the visits of both apart, and `GET /apps/:id/traffic` returns them as `versions`. Apps that a server publishes itself (`core.Fronts`) ignore `Trial`. When the second version gives no answer, the live one is asked instead, unless the request may already have done something; `Visit` still counts it as a failure of the second one.
 - `deploy` keeps the second version in `app_trials`, one per app at most. As long as there is one, everything that publishes (a push, a click, the CLI, an assistant) replaces the version on trial and never the live one; only `OpenTrial` and a rollback change what everybody sees. Apps that store data never run twice. The live version is always `apps.current_id`, so code that asks for the version of an app needs to know nothing about trials; whoever deletes or counts containers does.
 - `http://gocker.localhost:<port>` is the panel's address on its own machine, so that apps on `127.0.0.1` do not receive its cookie. `tunnel` accepts this name in every mode; `127.0.0.1` keeps working.

@@ -246,15 +246,17 @@ func (d *Docker) readFrom(ctx context.Context, e *engine, panel, full string) (i
 
 // inVolume turns the name of an entry in the archive of a helper into the one inside the volume. Docker writes
 // "volume/file"; Podman, as long as the container does not run, "/file".
-func inVolume(n string) (string, error) {
+func inVolume(n string) (string, error) { return inMount(helperMount, n) }
+
+func inMount(mount, n string) (string, error) {
 	if rest, ok := strings.CutPrefix(n, "/"); ok {
 		return entryName(rest)
 	}
 	n, err := entryName(n)
-	if err != nil || n == helperMount {
+	if err != nil || n == mount {
 		return ".", err
 	}
-	return strings.TrimPrefix(n, helperMount+"/"), nil
+	return strings.TrimPrefix(n, mount+"/"), nil
 }
 
 // tarPipe is an archive that is produced while it is read. Close ends the producer and waits for it.
@@ -286,7 +288,9 @@ func (p *tarPipe) Close() error {
 	return err
 }
 
-// copyTar copies an archive and renames its entries on the way.
+var errLeaveOut = errors.New("this entry is left out")
+
+// copyTar copies an archive and renames its entries on the way. rename can answer errLeaveOut.
 func copyTar(w *tar.Writer, from io.Reader, rename func(string) (string, error)) error {
 	in := &wholeTar{r: from}
 	r := tar.NewReader(in)
@@ -306,7 +310,9 @@ func copyTar(w *tar.Writer, from io.Reader, rename func(string) (string, error))
 		default:
 			continue // devices and pipes hold no data
 		}
-		if h.Name, err = rename(h.Name); err != nil {
+		if h.Name, err = rename(h.Name); err == errLeaveOut {
+			continue
+		} else if err != nil {
 			return err
 		}
 		if h.Typeflag == tar.TypeLink {

@@ -20,14 +20,17 @@ Without an address you sign in to the panel on this machine.
 
 | Command | What it does |
 |---|---|
-| `gocker status` | The machine, your apps, open warnings and the security score |
+| `gocker status` | Your machines, your apps, open warnings and the security score |
 | `gocker apps` | Lists your apps |
 | `gocker create shop .` | Makes an app from the folder you are in |
+| `gocker create shop-db --template postgres` | Makes a database or another ready-made app |
 | `gocker deploy blog` | Puts the newest code online and follows the log |
 | `gocker logs blog` | Shows what an app writes, live |
 | `gocker versions blog` | Lists the versions |
 | `gocker rollback blog` | Goes back to the version before |
 | `gocker approve blog` | Lets a version go live that waits for approval |
+| `gocker run blog npm run migrate` | Runs a command once, beside the live version |
+| `gocker domain blog www.example.com` | Adds a domain; without the name it lists them |
 | `gocker env blog set API_KEY --secret` | Asks for a value and stores it as a secret |
 | `gocker share blog` | Gives the app a temporary address |
 | `gocker access blog --password` | Only people who know the password get in |
@@ -35,6 +38,38 @@ Without an address you sign in to the panel on this machine.
 | `gocker restart blog` | Stops an app and starts it again |
 
 `gocker help <command>` explains each one with an example. Add `--json` to get the raw answer for scripts.
+
+With several servers, `gocker create shop . --on berlin` chooses where the app runs. `--memory`, `--cpu` and `--storage` set its limits and the folders that are kept.
+
+An app with several containers writes one log together. `gocker logs shop --service worker` shows one of them, and `--copy 2` another copy of an app that runs several times.
+
+## Run a command once
+
+```sh
+gocker run blog npm run migrate
+```
+
+The command runs in a fresh container of the live version, with its variables and storage. Visitors do not notice it, and the container is gone afterwards. You see what it writes, and `gocker` ends with the same exit code, so a script can stop when it failed.
+
+Put the line in quotes when it holds signs such as `&&` or `$NAME`. The command cannot ask questions, and it ends when you press Ctrl+C or the connection breaks. Gocker also stops it before the app is deleted or moved, or its stored data is backed up or restored, so do not start a long one shortly before a backup. For an app with several containers use the terminal on its page.
+
+You need the right to change the app and a key with full control, because such a command can read everything the app can.
+
+To run something before every new version, set **Command before a new version** in the app's settings instead.
+
+## Try a version first
+
+```sh
+gocker deploy blog --trial
+gocker trial blog --percent 10
+gocker trial blog --open
+```
+
+The first command starts the new version beside the live one and only people with its link get it. The second gives it to a tenth of your visitors, and the third to everybody. `gocker trial blog --end` takes it back.
+
+## What an app knows about itself
+
+Every version gets its number in `GOCKER_VERSION` and, when it comes from Git, its commit in `GOCKER_COMMIT`. A preview also gets the number of its pull request in `GOCKER_REQUEST`. A variable of your own with the same name wins. Apps with a compose file do not get them.
 
 ## The whole panel in a terminal
 

@@ -23,6 +23,7 @@ func TestAppsNeverSeeTheCookiesOfThePanel(t *testing.T) {
 		{[]string{"a=1", "gocker_session=T", "b=2; gocker_known=K", "__Host-gocker_known=K ; c=3"}, []string{"a=1", "b=2", "c=3"}},
 		{[]string{"gocker_session=T; "}, nil},
 		{[]string{"gocker_session"}, nil},
+		{[]string{"gocker_session_17878=T; a=1; gocker_known_17878=K"}, []string{"a=1"}},
 		{[]string{"a=gocker_session=1; GOCKER_SESSION=2"}, []string{"a=gocker_session=1; GOCKER_SESSION=2"}},
 	} {
 		for host, want := range map[string][]string{"a.example.com": c.want, "panel.example.com": c.in, "hooks.example.com": c.in} {

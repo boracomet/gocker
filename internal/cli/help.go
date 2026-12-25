@@ -26,7 +26,7 @@ func commands() []command {
 		},
 		{
 			name: "status", usage: core.T("status [--json]", "status [--json]"), options: []option{asJSON}, run: (*session).status,
-			about:   core.T("the machine, your apps, open warnings and the security score", "makine, uygulamalarınız, açık uyarılar ve güvenlik puanı"),
+			about:   core.T("your machines, your apps, open warnings and the security score", "makineleriniz, uygulamalarınız, açık uyarılar ve güvenlik puanı"),
 			example: "gocker status",
 		},
 		{
@@ -43,26 +43,33 @@ func commands() []command {
 			example: "gocker apps",
 		},
 		{
-			name: "create", usage: core.T("create <name> [folder] [--port 3000] [--no-container] [--no-wait]", "create <ad> [klasör] [--port 3000] [--no-container] [--no-wait]"), min: 1, max: 2, run: (*session).create,
-			about: core.T("make a new app from a folder on this computer", "bu bilgisayardaki bir klasörden yeni uygulama oluşturur"),
+			name: "create", min: 1, max: 2, run: (*session).create,
+			usage: core.T("create <name> [folder] [--template ID] [--on SERVER] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]", "create <ad> [klasör] [--template KİMLİK] [--on SUNUCU] [--port 3000] [--memory 512] [--cpu 0.5] [--storage /data,…] [--no-container] [--no-wait]"),
+			about: core.T("make a new app from a folder on this computer, or a database", "bu bilgisayardaki bir klasörden yeni uygulama ya da bir veritabanı oluşturur"),
 			more: core.T(
-				"Takes the folder you are in or the one you name; a .zip or .tar.gz file works too. No Git repository is needed. What .gitignore names, node_modules and .env files are not sent.\nGocker recognises the usual kinds of projects and builds them itself. For everything else, put a Dockerfile into the folder.",
-				"Bulunduğunuz ya da yazdığınız klasörü alır; .zip veya .tar.gz dosyası da olur. Git deposu gerekmez. .gitignore'da yazanlar, node_modules ve .env dosyaları gönderilmez.\nGocker yaygın proje türlerini tanır ve kendisi hazırlar. Diğerleri için klasöre bir Dockerfile koyun."),
+				"Takes the folder you are in or the one you name; a .zip or .tar.gz file works too. No Git repository is needed. What .gitignore names, node_modules and .env files are not sent.\nGocker recognises the usual kinds of projects and builds them itself. For everything else, put a Dockerfile into the folder.\nReady-made apps need no folder: gocker create shop-db --template postgres",
+				"Bulunduğunuz ya da yazdığınız klasörü alır; .zip veya .tar.gz dosyası da olur. Git deposu gerekmez. .gitignore'da yazanlar, node_modules ve .env dosyaları gönderilmez.\nGocker yaygın proje türlerini tanır ve kendisi hazırlar. Diğerleri için klasöre bir Dockerfile koyun.\nHazır uygulamalar klasör istemez: gocker create shop-db --template postgres"),
 			options: []option{
 				{"port", "3000", core.T("where your program answers; 0 = it has no web page", "programınızın yanıt verdiği port; 0 = web sayfası yok")},
+				{"template", "postgres", core.T("a ready-made app or database instead of a folder", "klasör yerine hazır bir uygulama ya da veritabanı")},
+				{"on", "SERVER", core.T("the server it runs on; without it the panel's own machine", "çalışacağı sunucu; yazmazsanız panelin kendi makinesi")},
+				{"memory", "512", core.T("the most memory it may use, in megabytes", "kullanabileceği en fazla bellek, megabayt olarak")},
+				{"cpu", "0.5", core.T("the most processor cores it may use", "kullanabileceği en fazla işlemci çekirdeği")},
+				{"storage", "/data,…", core.T("folders inside the app whose files are kept when a new version comes", "uygulamanın içinde, yeni sürüm gelince dosyaları saklanan klasörler")},
 				{"no-container", "", core.T("run it directly on the panel's machine; your role must allow that", "panelin makinesinde doğrudan çalıştırır; rolünüz buna izin vermeli")},
 				noWait,
 			},
 			example: "gocker create blog .",
 		},
 		{
-			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--anyway] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--anyway] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
+			name: "deploy", usage: core.T("deploy <app> [folder] [--commit SHA] [--trial] [--anyway] [--no-wait]", "deploy <uygulama> [klasör] [--commit SHA] [--trial] [--anyway] [--no-wait]"), min: 1, max: 2, run: (*session).deploy,
 			about: core.T("put the newest code of an app online", "bir uygulamanın en yeni kodunu yayına alır"),
 			more: core.T(
 				"Shows the log until the end. The exit code is 1 when the version did not go live.\nThe folder, or a .zip or .tar.gz file, is for apps you made from one: it is sent and takes the place of the older code. --commit is only for apps from a Git repository.",
 				"Bitene kadar günlüğü gösterir. Sürüm yayına giremezse çıkış kodu 1 olur.\nKlasör ya da .zip, .tar.gz dosyası, bir klasörden oluşturduğunuz uygulamalar içindir: gönderilir ve eski kodun yerini alır. --commit yalnızca bir Git deposundan gelen uygulamalar içindir."),
 			options: []option{
 				{"commit", "SHA", core.T("this commit instead of the newest one: its full number, 40 characters", "en yenisi yerine bu commit: 40 karakterlik tam numarası")},
+				{"trial", "", core.T("start it beside the live version, only for people with its link at first", "yayındaki sürümün yanında başlatır, ilk başta yalnızca bağlantısını bilenler görür")},
 				noWait, anyway,
 			},
 			example: "gocker deploy blog",
@@ -73,10 +80,44 @@ func commands() []command {
 			example: "gocker approve blog",
 		},
 		{
-			name: "logs", usage: core.T("logs <app> [-n 300] [--json]", "logs <uygulama> [-n 300] [--json]"), min: 1, max: 1, run: (*session).logs,
+			name: "trial", usage: core.T("trial <app> [--percent 10 | --open | --end]", "trial <uygulama> [--percent 10 | --open | --end]"), min: 1, max: 1, run: (*session).trial,
+			about: core.T("choose who gets the version on trial", "denenen sürümü kimlerin göreceğini seçer"),
+			more: core.T(
+				"Start one with: gocker deploy <app> --trial. Without an option this shows the version on trial and its link.",
+				"Başlatmak için: gocker deploy <uygulama> --trial. Seçenek yazmazsanız denenen sürümü ve bağlantısını gösterir."),
+			options: []option{
+				{"percent", "10", core.T("this part of all visitors gets it, 0 to 100; 0 = only people with the link", "ziyaretçilerin yüzde kaçının göreceği, 0 ile 100 arası; 0 = yalnızca bağlantısını bilenler")},
+				{"open", "", core.T("it takes the place of the live version for everybody", "herkes için yayındaki sürümün yerine geçer")},
+				{"end", "", core.T("take it back; everybody gets the live version", "geri çeker; herkes yayındaki sürümü görür")},
+			},
+			example: "gocker trial blog --percent 10",
+		},
+		{
+			name: "run", usage: core.T("run <app> <command…>", "run <uygulama> <komut…>"), min: 2, max: -1, verbatim: true, run: (*session).runOnce,
+			about: core.T("run a command once, in a fresh container of the live version", "bir komutu yayındaki sürümün yeni bir konteynerinde bir kez çalıştırır"),
+			more: core.T(
+				"For example a database migration. The command has the variables and the storage of the app; visitors do not notice it. Its container is removed afterwards, and gocker ends with the same exit code. An app without a container runs it in the folder of its live version.\nPut the whole line in quotes when it holds signs such as && or $NAME: gocker run blog 'npm run migrate && npm run seed'\nThe command cannot ask you anything; for that there is the terminal on the app's page. It ends when you press Ctrl+C or the connection breaks. Secret values are hidden in what it prints. You need the right to change the app and a key with full control.",
+				"Örneğin bir veritabanı geçişi. Komut, uygulamanın değişkenlerini ve depolamasını kullanır; ziyaretçiler fark etmez. Konteyneri sonra kaldırılır ve gocker aynı çıkış koduyla biter. Konteynersiz bir uygulama komutu yayındaki sürümünün klasöründe çalıştırır.\n&& ya da $AD gibi işaretler varsa tüm satırı tırnak içine alın: gocker run blog 'npm run migrate && npm run seed'\nKomut size soru soramaz; bunun için uygulama sayfasında terminal var. Ctrl+C'ye basınca ya da bağlantı kopunca biter. Yazdıklarında gizli değerler görünmez. Uygulamayı değiştirme yetkiniz ve tam yetkili bir anahtarınız olmalı."),
+			example: "gocker run blog npm run migrate",
+		},
+		{
+			name: "domain", usage: core.T("domain <app> [name] [--remove NAME] [--json]", "domain <uygulama> [ad] [--remove AD] [--json]"), min: 1, max: 2, run: (*session).domain,
+			about: core.T("show, add or remove the domains of an app", "bir uygulamanın alan adlarını gösterir, ekler ya da kaldırır"),
+			options: []option{
+				{"remove", "www.example.com", core.T("this name does not lead to the app any more", "bu ad artık uygulamaya götürmez")},
+				asJSON,
+			},
+			example: "gocker domain blog www.example.com",
+		},
+		{
+			name: "logs", usage: core.T("logs <app> [-n 300] [--service NAME] [--copy 2] [--on SERVER] [--trial] [--json]", "logs <uygulama> [-n 300] [--service AD] [--copy 2] [--on SUNUCU] [--trial] [--json]"), min: 1, max: 1, run: (*session).logs,
 			about: core.T("show what an app writes, live until you press Ctrl+C", "bir uygulamanın yazdıklarını Ctrl+C'ye kadar canlı gösterir"),
 			options: []option{
 				{"n", "300", core.T("start with this many earlier lines, 1 to 5000", "bu kadar eski satırla başlar, 1 ile 5000 arası")},
+				{"service", "worker", core.T("only this service of an app with several containers", "birkaç konteynerli bir uygulamanın yalnızca bu servisi")},
+				{"copy", "2", core.T("which copy, when the app runs several times; the first one without this", "uygulama birden çok kez çalışıyorsa hangi kopya; yazmazsanız ilki")},
+				{"on", "SERVER", core.T("the copies on this server, when the app runs on several machines", "uygulama birkaç makinede çalışıyorsa bu sunucudaki kopyalar")},
+				{"trial", "", core.T("the version on trial instead of the live one", "yayındaki sürüm yerine denenen sürüm")},
 				{"json", "", core.T("print one JSON object per line, for scripts", "betikler için her satırı bir JSON nesnesi olarak yazar")},
 			},
 			example: "gocker logs blog -n 50",

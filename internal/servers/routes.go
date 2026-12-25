@@ -261,11 +261,7 @@ func (s *Service) create(c *gin.Context) {
 		err = s.letIn(ctx, r, in.Password)
 	}
 	if err == nil {
-		_, err = s.st.DB.ExecContext(ctx, `INSERT INTO servers (id, name, host, port, username, host_key, direct, addrs, created_at) VALUES (?,?,?,?,?,?,?,'[]',?)`,
-			r.ID, r.Name, r.Host, r.Port, r.User, r.HostKey, r.Direct, r.CreatedAt)
-		if store.IsUnique(err) {
-			err = errNameTaken
-		}
+		err = s.insert(ctx, r)
 	}
 	if err != nil {
 		httpx.Fail(c, first(err))
@@ -274,6 +270,21 @@ func (s *Service) create(c *gin.Context) {
 	v := s.add(r)
 	s.o.Audit.Record(ctx, httpx.User(c), "server.add", "server", r.ID, map[string]any{"name": r.Name, "host": r.target().addr(), "user": r.User})
 	httpx.OK(c, gin.H{"item": v.view(0)})
+}
+
+// insert writes a new server down.
+func (s *Service) insert(ctx context.Context, r Row) error {
+	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO servers (id, name, host, port, username, host_key, direct, addrs, created_at) VALUES (?,?,?,?,?,?,?,'[]',?)`,
+		r.ID, r.Name, r.Host, r.Port, r.User, r.HostKey, r.Direct, r.CreatedAt)
+	if store.IsUnique(err) {
+		return errNameTaken
+	}
+	return err
+}
+
+func (s *Service) stored(ctx context.Context, id string) (there bool, err error) {
+	err = s.st.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM servers WHERE id=?)`, id).Scan(&there)
+	return there, err
 }
 
 var errNameTaken = core.Conflict("name_taken", core.T("Another server already has this name.", "Bu adı başka bir sunucu kullanıyor."))
@@ -405,37 +416,12 @@ func (s *Service) remove(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	counts, err := s.counts(ctx)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
 	v.mu.Lock()
 	r, online := v.row, v.online
 	v.mu.Unlock()
-	if n := counts[r.ID]; n > 0 {
-		httpx.Fail(c, core.Conflict("server_in_use", core.Tf("%d apps still run on this server. Move or delete them first. If the server is gone for good, delete them all the same: Gocker then asks whether to forget them.", "Bu sunucuda hâlâ %d uygulama var. Önce onları taşıyın ya da silin. Sunucu artık hiç yoksa yine de silin: Gocker bu durumda onları unutup unutmayacağını sorar.", n)))
-		return
-	}
-	if s.Needed != nil {
-		if err := s.Needed(ctx, r.ID); err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-	}
-	// The condition is part of the command: an app may have moved there a moment ago.
-	res, err := s.st.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=? AND NOT EXISTS (SELECT 1 FROM apps WHERE server_id=? OR ',' || also_on || ',' LIKE '%,' || ? || ',%')`, r.ID, r.ID, r.ID)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n == 0 {
-			err = core.ErrNotFound
-		}
-	}
-	if err != nil {
+	if err := s.letGo(ctx, r); err != nil {
 		httpx.Fail(c, err)
 		return
-	}
-	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM left_behind WHERE server_id=?`, r.ID); err != nil {
-		slog.Warn("notes about a removed server not removed", "server", r.Name, "err", err)
 	}
 	if online { // what we put there goes too, as far as it can be reached
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -455,6 +441,46 @@ func (s *Service) remove(c *gin.Context) {
 	s.forget(v)
 	s.o.Audit.Record(ctx, httpx.User(c), "server.delete", "server", r.ID, map[string]any{"name": r.Name})
 	httpx.OK(c, nil)
+}
+
+// letGo takes a server out of the table, unless something still needs it there.
+func (s *Service) letGo(ctx context.Context, r Row) error {
+	counts, err := s.counts(ctx)
+	if err != nil {
+		return err
+	}
+	if n := counts[r.ID]; n > 0 {
+		return errInUse(n)
+	}
+	if s.Needed != nil {
+		if err := s.Needed(ctx, r.ID); err != nil {
+			return err
+		}
+	}
+	// The condition is part of the command: an app may have moved there a moment ago.
+	res, err := s.st.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=? AND NOT EXISTS (SELECT 1 FROM apps WHERE server_id=? OR ',' || also_on || ',' LIKE '%,' || ? || ',%')`, r.ID, r.ID, r.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		still, err := s.stored(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		if still {
+			return errInUse(1)
+		}
+		return core.ErrNotFound
+	}
+	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM left_behind WHERE server_id=?`, r.ID); err != nil {
+		slog.Warn("notes about a removed server not removed", "server", r.Name, "err", err)
+	}
+	return nil
+}
+
+func errInUse(apps int) error {
+	return core.Conflict("server_in_use", core.Tf("%d apps still run on this server. Move or delete them first. If the server is gone for good, delete them all the same: Gocker then asks whether to forget them.",
+		"Bu sunucuda hâlâ %d uygulama var. Önce onları taşıyın ya da silin. Sunucu artık hiç yoksa yine de silin: Gocker bu durumda onları unutup unutmayacağını sorar.", apps))
 }
 
 func (s *Service) recheck(c *gin.Context) {
@@ -507,10 +533,31 @@ func (s *Service) claim(c *gin.Context) {
 
 // job is work on a server that takes minutes. The page reads along.
 type job struct {
+	over chan struct{} // closed at the end
+	err  error         // why it failed, to be read after that
+
 	mu      sync.Mutex
 	out     bytes.Buffer
 	running bool
 	ok      bool
+}
+
+// newJob gives a server work, unless it has some already: then it returns that, and mine is false.
+func (v *server) newJob() (j *job, mine bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.job != nil && v.job.view().Running {
+		return v.job, false
+	}
+	v.job = &job{running: true, over: make(chan struct{})}
+	return v.job, true
+}
+
+func (j *job) end(err error) {
+	j.mu.Lock()
+	j.running, j.ok, j.err = false, err == nil, err
+	j.mu.Unlock()
+	close(j.over)
 }
 
 type jobView struct {
@@ -542,36 +589,54 @@ func (s *Service) prepare(c *gin.Context) {
 		return
 	}
 	v.mu.Lock()
-	busy := v.job != nil && v.job.view().Running
-	j := &job{running: true}
-	if !busy {
-		v.job = j
-	}
 	r := v.row
 	v.mu.Unlock()
-	s.mu.Lock()
-	run := s.run
-	if !busy && run != nil && run.Err() == nil {
-		s.wg.Go(func() {
-			ctx, cancel := context.WithTimeout(run, 20*time.Minute)
-			defer cancel()
-			err := v.link.run(ctx, engine.Prepare, j)
-			if err != nil {
-				slog.Warn("server not prepared", "server", r.Name, "err", err)
-			}
-			v.link.reset(v.link.target()) // the rights of the account count from the next sign-in on
-			s.check(ctx, v)
-			j.mu.Lock()
-			j.running, j.ok = false, err == nil
-			j.mu.Unlock()
-			v.poke()
-		})
-	}
-	s.mu.Unlock()
-	if busy {
+	j, mine := v.newJob()
+	if !mine {
 		httpx.Fail(c, core.Conflict("already_running", core.T("This is already running.", "Bu zaten çalışıyor.")))
 		return
 	}
+	s.mu.Lock()
+	run := s.run
+	works := run != nil && run.Err() == nil
+	if works {
+		s.wg.Go(func() { s.install(run, v, j) })
+	}
+	s.mu.Unlock()
+	if !works {
+		j.end(context.Canceled)
+	}
 	s.o.Audit.Record(c.Request.Context(), httpx.User(c), "server.prepare", "server", r.ID, map[string]any{"name": r.Name})
 	httpx.OK(c, gin.H{"item": v.view(0)})
+}
+
+// Tests take others, because these install something and are slow.
+var (
+	installScript = engine.Prepare
+	lockPause     = 15 * time.Second // before the next try while a system updates itself
+)
+
+// install does the work of a job, and does it again as long as the system there is busy with an update of its own. apt
+// can wait for such a one before it installs, but not before it reads its lists. While it waits it names the lock too, so
+// only the line of an error counts.
+func (s *Service) install(ctx context.Context, v *server, j *job) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	var err error
+	for {
+		said := &job{} // in this try
+		err = v.link.run(ctx, installScript, io.MultiWriter(j, said))
+		if err == nil || !strings.Contains(said.view().Output, "E: Could not get lock") {
+			break
+		}
+		_, _ = io.WriteString(j, "This system is busy with an update of its own. Gocker waits a moment and tries again.\n")
+		rest(ctx, lockPause)
+	}
+	if err != nil {
+		slog.Warn("server not prepared", "server", v.name(), "err", err)
+	}
+	v.link.reset(v.link.target()) // the rights of the account count from the next sign-in on
+	s.check(ctx, v)
+	j.end(err)
+	v.poke()
 }

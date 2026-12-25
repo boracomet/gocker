@@ -206,6 +206,13 @@ func TestRealStartup(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	run(program, "service", "disable")
+	t.Setenv("GOCKER_ALLOW_PRIVATE_GIT", "1")
+	run(program, "service", "install") // again: it takes the new setting and keeps the answer from before
+	b.call("GET", "/startup", nil, &v, 200)
+	kept, err := os.ReadFile(filepath.Join(lasting, config.ServiceFile))
+	if v.On || !v.Service || !strings.Contains(string(kept), "GOCKER_ALLOW_PRIVATE_GIT=1") {
+		t.Fatalf("a changed setting: %+v %q %v", v, kept, err)
+	}
 	run(program, "service", "uninstall")
 	eventually(t, "the service to be gone", 30*time.Second, func() bool { return !answers() && !serviceThere() })
 	if _, err := os.Stat(filepath.Join(lasting, config.DatabaseFile)); err != nil {

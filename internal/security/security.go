@@ -31,6 +31,8 @@ type Options struct {
 	Access  func() string // "local", "tunnel" or "public"
 	Audit   core.Auditor
 	DataDir string
+	// Doors is the block of addresses in the tunnel at which devices reach the servers, "" while nobody does.
+	Doors func() string
 	// MailReady reports whether outgoing mail is set up. Without it that check says "unknown".
 	MailReady func() bool
 }

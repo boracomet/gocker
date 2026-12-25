@@ -10,8 +10,8 @@ import (
 
 func (s *Service) dockerChecks() []check {
 	return []check{
-		{"docker.ports", groupNetwork, 3, core.T("Ports of containers", "Kapsayıcıların portları"), s.dockerPorts},
-		{"docker.memory", groupApps, 2, core.T("Memory limits of containers", "Kapsayıcıların bellek sınırları"), s.dockerMemory},
+		{"docker.ports", groupNetwork, 3, core.T("Ports of containers", "Konteynerlerin portları"), s.dockerPorts},
+		{"docker.memory", groupApps, 2, core.T("Memory limits of containers", "Konteynerlerin bellek sınırları"), s.dockerMemory},
 	}
 }
 
@@ -29,7 +29,7 @@ func (s *Service) dockerPorts(ctx context.Context, e *env) *Check {
 		return nil
 	}
 	if major >= 28 {
-		return okay(core.T("Ports of containers stay on this machine", "Kapsayıcıların portları bu makinede kalıyor"),
+		return okay(core.T("Ports of containers stay on this machine", "Konteynerlerin portları bu makinede kalıyor"),
 			core.T("Visitors reach your apps only through Gocker's proxy.", "Ziyaretçiler uygulamalarınıza yalnızca Gocker'ın vekil sunucusu üzerinden ulaşır."))
 	}
 	return warn(core.Tf("Docker %s is older than version 28", "Docker %s, 28 sürümünden eski", st.Version),

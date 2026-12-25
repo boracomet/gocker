@@ -87,6 +87,9 @@ func (s *Service) usage(ctx context.Context, u *core.Principal, page *prom.Page)
 		if x.MemoryLimit > 0 {
 			page.Gauge("gocker_app_memory_limit_bytes", "The most memory an app may use. Missing when there is no limit.", float64(x.MemoryLimit), "app", a.Slug)
 		}
+		if x.NoTraffic {
+			continue
+		}
 		page.Gauge("gocker_app_network_receive_bytes_per_second", "Data that arrives at an app.", float64(x.NetRx), "app", a.Slug)
 		page.Gauge("gocker_app_network_transmit_bytes_per_second", "Data an app sends.", float64(x.NetTx), "app", a.Slug)
 		page.Gauge("gocker_app_disk_read_bytes_per_second", "Data an app reads from disks.", float64(x.DiskRead), "app", a.Slug)
