@@ -63,6 +63,7 @@ type movedItem struct {
 	Status string        `json:"status"`
 	Error  *core.Text    `json:"error"`
 	Again  bool          `json:"again"` // everything is copied once more
+	Agreed bool          `json:"-"`     // a person knows that this replaces what the app has stored here
 	Ran    bool          `json:"ran"`   // it was stopped here for this and starts when all is well
 	At     int64         `json:"at"`    // when the last copy ended
 	Pieces []*movedPiece `json:"pieces"`
@@ -83,6 +84,9 @@ var (
 		"The data of this app is already being copied, or waits for its turn.", "Bu uygulamanın verileri zaten kopyalanıyor ya da sırasını bekliyor."))
 	errDataAgain = core.Conflict("copy_again", core.T(
 		"This replaces what the app has stored here. Agree to that first.", "Bu, uygulamanın burada depoladıklarının yerini alır. Önce bunu onaylayın."))
+	errDataSince = core.Conflict("copy_again", core.T(
+		"The apps here were used before the copy had its turn. Copying now would replace what they have stored since. Start it again if you want that.",
+		"Kopyalamaya sıra gelmeden önce buradaki uygulamalar kullanıldı. Şimdi kopyalamak, o zamandan beri depoladıklarının yerini alır. Bunu istiyorsanız kopyalamayı yeniden başlatın."))
 	errDataStopped = core.Conflict("copy_stopped", core.T("Somebody stopped the copying.", "Kopyalamayı biri durdurdu."))
 	errDataStall   = core.Unavailable("copy_stalled", core.T("No data came for ten minutes.", "On dakika boyunca hiç veri gelmedi."))
 	errDataLong    = core.Unavailable("copy_too_long", core.T("Copying took longer than six hours.", "Kopyalama altı saatten uzun sürdü."))
@@ -92,6 +96,8 @@ var (
 	errFarFiles = core.Unavailable("files_unread", core.T(
 		"The files could not be read to the end on the old machine. That also happens when the app there writes at the same moment. Try again, or stop it there first.",
 		"Dosyalar eski makinede sonuna kadar okunamadı. Oradaki uygulama aynı anda yazarken de bu olur. Yeniden deneyin ya da önce onu orada durdurun."))
+	errFarMissing = core.Conflict("data_missing", core.T(
+		"What this app has stored was not found on the old machine any more.", "Bu uygulamanın depoladıkları eski makinede artık bulunamadı."))
 	errDataDiffers = core.Unavailable("copy_differs", core.T(
 		"The copy is not identical to what arrived.", "Kopya, gelen verilerle aynı çıkmadı."))
 	errDataFailed = core.T("The data could not be copied. The details are in Gocker's log.", "Veriler kopyalanamadı. Ayrıntılar Gocker günlüğünde.")
@@ -101,7 +107,7 @@ var (
 		"Uygulamanın burada depoladıkları şu an eksik olabilir. Uygulamayı kullanmadan önce yeniden kopyalayın.")
 	textDataInterrupted = core.T(
 		"Gocker was restarted while the data was copied.", "Veriler kopyalanırken Gocker yeniden başladı.")
-	textDataStays = core.T("The app stays stopped until then.", "Uygulama o zamana kadar durmuş kalır.")
+	textDataStays = core.T("The app stays stopped until then.", "Uygulama o zamana kadar durdurulmuş olarak kalır.")
 	textDataLater = core.T(
 		"First publish the app here, or start it: its database has to run while the data comes in. Then copy again.",
 		"Önce uygulamayı burada yayınlayın ya da başlatın: veriler gelirken veritabanının çalışıyor olması gerekir. Sonra yeniden kopyalayın.")
@@ -247,6 +253,9 @@ func (s *Service) copyMovedItem(ctx context.Context, i *movedItem) {
 		for _, p := range i.Pieces {
 			if i.Again || p.Status != dataDone {
 				p.Status, p.Error, p.Done = dataWaiting, nil, 0
+				if i.At > 0 { // it has grown since the last copy
+					p.Size = nil
+				}
 			}
 		}
 	})
@@ -291,11 +300,11 @@ func (s *Service) copyPieces(ctx context.Context, i *movedItem) error {
 	if err != nil {
 		return err
 	}
-	near, err := far.Neighbors(ctx)
-	if err != nil {
+	if err := s.untilIdle(ctx, app.ID); err != nil {
 		return err
 	}
-	if err := s.untilIdle(ctx, app.ID); err != nil {
+	near, err := far.Neighbors(ctx)
+	if err != nil {
 		return err
 	}
 	var files []*movedPiece
@@ -319,7 +328,7 @@ func (s *Service) copyPieces(ctx context.Context, i *movedItem) error {
 		if p.Kind != movein.PieceDatabase || p.Status == dataDone {
 			continue
 		}
-		if err := s.copyDatabase(ctx, i, p, app, far, near); err != nil {
+		if err := s.copyDatabase(ctx, i, p, app, far); err != nil {
 			if s.base.Err() != nil {
 				return err
 			}
@@ -356,26 +365,51 @@ func (s *Service) untilIdle(ctx context.Context, appID string) error {
 	return nil
 }
 
+// keepStill lets no new version of the app begin until release is called, and returns the app as it is then. Somebody may
+// have published it, or an app that uses it, after the copying was asked for: then what it wrote is not replaced unasked.
+func (s *Service) keepStill(ctx context.Context, i *movedItem) (app core.App, release func(), err error) {
+	release = s.Hold(i.AppID)
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
+	if err = s.untilIdle(ctx, i.AppID); err != nil {
+		return app, release, err
+	}
+	if app, err = s.st.App(ctx, i.AppID); err != nil || i.Agreed {
+		return app, release, err
+	}
+	all, err := s.st.Apps(ctx)
+	if err != nil {
+		return app, release, err
+	}
+	asks := false
+	if err = s.seen(func(d *movedData) { asks = i.asks(app, d.used(app, all)) }); err == nil && asks {
+		err = errDataSince
+	}
+	return app, release, err
+}
+
 // copyFiles replaces storage of the app. It must not run here meanwhile, and starts again only when all of it is here.
 func (s *Service) copyFiles(ctx context.Context, i *movedItem, app core.App, far farMachine, files []*movedPiece) (err error) {
 	if len(files) == 0 {
 		return s.startMoved(ctx, i) // when only that is left from an earlier time
-	}
-	app, err = s.st.App(ctx, app.ID) // it may have got its first version while we waited
-	if err != nil {
-		return err
-	}
-	drv, err := s.driver(ctx, app.Place())
-	if err != nil {
-		return err
 	}
 	for _, p := range files {
 		if err := s.fits(ctx, far, app, p); err != nil {
 			return err
 		}
 	}
-	release := s.Hold(app.ID)
+	app, release, err := s.keepStill(ctx, i)
+	if err != nil {
+		return err
+	}
 	defer release()
+	drv, err := s.driver(ctx, app.Place())
+	if err != nil {
+		return err
+	}
 	if was := i.Ran; app.CurrentID != "" {
 		if app.Desired == core.StateRunning {
 			if err := s.moved(func(*movedData) { i.Ran = true }); err != nil {
@@ -440,7 +474,7 @@ func (s *Service) copyStorage(ctx context.Context, app core.App, drv core.Driver
 	}
 	in, err := far.ReadNeighborData(ctx, parts)
 	if err != nil {
-		return false, err
+		return false, unread(err)
 	}
 	defer in.Close()
 	src := &arriving{r: in, told: func(n int64) { s.came(p, n) }, stall: time.AfterFunc(dataStall, func() { cancel(errDataStall) })}
@@ -452,11 +486,19 @@ func (s *Service) copyStorage(ctx context.Context, app core.App, drv core.Driver
 	case ctx.Err() != nil: // when everything had come already, it may have been put in place
 		return src.err == nil, context.Cause(ctx)
 	case src.err != nil: // then the storage here keeps what it had
-		return false, plain(src.err, errFarFiles.Code, errFarFiles.Message)
+		return false, unread(src.err)
 	case errors.Is(err, errNotEqual):
 		return true, errDataDiffers.With(err)
 	}
 	return true, err
+}
+
+// unread says why files did not come. The driver over there calls its own machine "this machine".
+func unread(err error) error {
+	if known, ok := errors.AsType[*core.Error](err); ok && known.Code == errFarMissing.Code {
+		return errFarMissing.With(err)
+	}
+	return plain(err, errFarFiles.Code, errFarFiles.Message)
 }
 
 func (s *Service) came(p *movedPiece, n int64) {
@@ -491,11 +533,15 @@ func (a *arriving) Read(p []byte) (int, error) {
 }
 
 // copyDatabase lets the running database over there write its data out and the one here read it.
-func (s *Service) copyDatabase(ctx context.Context, i *movedItem, p *movedPiece, app core.App, far farMachine, near []core.Neighbor) error {
-	app, err := s.st.App(ctx, app.ID)
+func (s *Service) copyDatabase(ctx context.Context, i *movedItem, p *movedPiece, app core.App, far farMachine) error {
+	if err := s.fits(ctx, far, app, p); err != nil {
+		return err
+	}
+	app, release, err := s.keepStill(ctx, i)
 	if err != nil {
 		return err
 	}
+	defer release()
 	id, run, err := s.runsHere(ctx, app, p.Service)
 	if err != nil {
 		return err
@@ -504,14 +550,14 @@ func (s *Service) copyDatabase(ctx context.Context, i *movedItem, p *movedPiece,
 		s.endPiece(p, dataLater, textDataLater)
 		return nil
 	}
+	near, err := far.Neighbors(ctx) // again: with many files it is long ago
+	if err != nil {
+		return err
+	}
 	old, ok := movein.Live(i.Kind, i.Host, p.Service, near)
 	if !ok {
 		return errFarDatabase
 	}
-	if err := s.fits(ctx, far, app, p); err != nil {
-		return err
-	}
-	defer s.Hold(app.ID)() // no new version in the middle of it
 	if err := s.moved(func(*movedData) { p.Status, p.Name = dataCopying, old.Name }); err != nil {
 		return err
 	}

@@ -29,6 +29,7 @@ export function dataCard(signal, byHand = new Map()) {
     if (items.some(busy)) timer = setTimeout(again, 2000);
   }
   async function again() {
+    if (!box.isConnected) return; // another step of the page draws its own
     if (document.hidden) { timer = setTimeout(again, 2000); return; }
     try { show(await get('/movein/data', { signal })); } catch (e) { if (e.name !== 'AbortError' && e.status !== 401) timer = setTimeout(again, 5000); }
   }

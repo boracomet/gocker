@@ -142,6 +142,12 @@ func (s *Service) bringMove(c *gin.Context) {
 		return
 	}
 	pieces := s.fromAfar(ctx, httpx.User(c), r.Items, chosen)
+	if err := ctx.Err(); err != nil { // nothing is made yet, and later nobody would offer to copy the data
+		httpx.Fail(c, core.Unavailable("move_slow", core.T(
+			"Looking at the old machine took too long, so nothing was brought over. Please try again.",
+			"Eski makineye bakmak çok uzun sürdü, bu yüzden hiçbir şey getirilmedi. Lütfen yeniden deneyin.")).With(err))
+		return
+	}
 	ctx = context.WithoutCancel(ctx) // somebody who closes the page must not end up with half of an app
 	out := s.bring(ctx, httpx.User(c), b.Panel, r.Items, chosen)
 	s.expectData(out, pieces)

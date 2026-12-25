@@ -88,9 +88,10 @@ S`,
 			return pgSetup + `PGDATABASE="$GOCKER_DB" exec pg_dump -Fc`
 		},
 		load: func(name string) string {
-			if name == pgRoles { // most of them exist already, which is fine
+			if name == pgRoles { // most of them exist already, which is fine. Others on the machine can read the arguments of psql
 				return pgSetup + feed + `psql -Xq >/dev/null 2>&1 || true
-q -v name="$PGUSER" -v pass="$PGPASSWORD" <<'S'
+q -v name="$PGUSER" <<'S'
+\set pass ` + "`printf %s \"$PGPASSWORD\"`" + `
 ALTER ROLE :"name" WITH LOGIN SUPERUSER PASSWORD :'pass';
 S`
 			}

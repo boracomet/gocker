@@ -145,6 +145,32 @@ func TestCarryThatGoesWrong(t *testing.T) {
 	}
 }
 
+func TestCarryIsOnlyDoneWhenAllOfItIs(t *testing.T) {
+	carryTick = time.Millisecond
+	long := strings.Repeat("a row\n", 40_000)
+	early := Side(func(_ context.Context, s core.ExecSpec) (int, error) { // it is content with the first bytes
+		if s.Stdin != nil {
+			_, _ = io.ReadFull(s.Stdin, make([]byte, 100))
+		}
+		return 0, nil
+	})
+	wrote, err := Carry(t.Context(), "mongodb", giver(map[string]string{"app": long}, "app", ""), early, nil)
+	if e, ok := errors.AsType[*core.Error](err); !ok || e.Code != "broke_off" || !wrote {
+		t.Errorf("the rest never came: %v %v", wrote, err)
+	}
+	take := taker(t, map[string]string{})
+	norights := Side(func(ctx context.Context, s core.ExecSpec) (int, error) {
+		if strings.Contains(s.Cmd[2], "GRANT ALL") {
+			return 1, nil
+		}
+		return take(ctx, s)
+	})
+	wrote, err = Carry(t.Context(), "mysql", giver(map[string]string{"app": "x"}, "", ""), norights, nil)
+	if e, ok := errors.AsType[*core.Error](err); !ok || e.Code != "not_loaded" || !wrote {
+		t.Errorf("the app cannot read its data: %v %v", wrote, err)
+	}
+}
+
 func TestCarryIsEnded(t *testing.T) {
 	carryTick = time.Millisecond
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -213,6 +239,38 @@ func TestCarryScripts(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Everybody on a machine can read the arguments of the programs in its containers.
+func TestNoPasswordInArguments(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil || filepath.Separator != '/' {
+		t.Skip("no shell here")
+	}
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	for _, name := range []string{"psql", "pg_restore", "pg_dump", "pg_dumpall", "mysql", "mysqldump", "mongodump", "mongorestore"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"${0##*/} $*\" >> \"$LOG\"; cat >/dev/null; echo 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for engine, r := range engines {
+		for _, name := range []string{"x", pgRoles} {
+			for _, script := range []string{r.names, whole(r.dump(name)), unlined(r.load(name)), r.finish, r.ready} {
+				c := exec.Command(sh, "-c", script)
+				c.Env = append(c.Environ(), "PATH="+bin+":/usr/bin:/bin", "LOG="+log, "GOCKER_DB=x", "GOCKER_OLD=old", "GOCKER_END=end")
+				for _, key := range []string{"POSTGRES_PASSWORD", "MYSQL_ROOT_PASSWORD", "MYSQL_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD"} {
+					c.Env = append(c.Env, key+"=hidden-word")
+				}
+				c.Env, c.Stdin = append(c.Env, "MONGO_INITDB_ROOT_USERNAME=root", "MYSQL_USER=app"), strings.NewReader("eA==\n.\n")
+				_ = c.Run()
+			}
+		}
+		raw, err := os.ReadFile(log)
+		if err != nil || strings.Contains(string(raw), "hidden-word") {
+			t.Errorf("%s: %v\n%s", engine, err, raw)
+		}
+		_ = os.Remove(log)
 	}
 }
 

@@ -328,7 +328,7 @@ func (s *Service) copyMoved(c *gin.Context) {
 		was := make([]movedItem, len(items))
 		for n, i := range items {
 			was[n] = *i
-			i.Status, i.Error, i.Again = dataQueued, nil, b.Again
+			i.Status, i.Error, i.Again, i.Agreed = dataQueued, nil, b.Again, b.Again || b.Replace
 		}
 		if err = s.saveMoved(d); err != nil {
 			for n, i := range items {

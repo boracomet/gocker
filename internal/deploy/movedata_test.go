@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -32,12 +33,20 @@ type farTown struct {
 	at    chan string       // and say so
 	cut   bool              // the connection ends early and looks like a normal end
 	tears bool              // reading files ends with an error
+	torn  string            // the same for one volume
+	gone  bool              // what the files were in is not there any more
+	looks func()            // when set, runs while the list of containers is made
+	sizes func()            // the same while somebody measures
 }
 
 func (f *farTown) Neighbors(context.Context) ([]core.Neighbor, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.near), nil
+	near, looks := slices.Clone(f.near), f.looks
+	f.mu.Unlock()
+	if looks != nil {
+		looks()
+	}
+	return near, nil
 }
 func (f *farTown) NeighborServices(context.Context) ([]core.NeighborService, error) { return nil, nil }
 func (f *farTown) AskNeighbor(context.Context, string, io.Reader, ...string) (string, error) {
@@ -47,6 +56,12 @@ func (f *farTown) ReadNeighborFile(context.Context, string, string) ([]byte, err
 	return nil, errors.New("a folder")
 }
 func (f *farTown) SizeOfNeighbor(_ context.Context, m core.NeighborMount) (int64, error) {
+	f.mu.Lock()
+	sizes := f.sizes
+	f.mu.Unlock()
+	if sizes != nil {
+		sizes()
+	}
 	if m.Name == "unknown" {
 		return 0, errors.New("nobody knows")
 	}
@@ -104,6 +119,12 @@ func (f *farTown) ExecNeighbor(ctx context.Context, id string, s core.ExecSpec) 
 }
 
 func (f *farTown) ReadNeighborData(ctx context.Context, parts []core.NeighborPart) (io.ReadCloser, error) {
+	f.mu.Lock()
+	gone := f.gone
+	f.mu.Unlock()
+	if gone {
+		return nil, core.Conflict("data_missing", core.T("The data was not found on this machine.", "Bu makinede bulunamadı."))
+	}
 	var b bytes.Buffer
 	w := tar.NewWriter(&b)
 	what := "files"
@@ -122,7 +143,7 @@ func (f *farTown) ReadNeighborData(ctx context.Context, parts []core.NeighborPar
 		_, _ = pw.Write(b.Bytes()[:512])
 		err := f.pause(ctx, what)
 		f.mu.Lock()
-		if err == nil && f.tears {
+		if err == nil && (f.tears || f.torn != "" && what == "files "+f.torn) {
 			err = io.ErrUnexpectedEOF
 		}
 		f.mu.Unlock()
@@ -150,6 +171,7 @@ type home struct {
 	stored  map[string][]byte // by app/volume
 	holds   map[string]string // by container/database
 	refuses bool
+	spoils  bool // what is read back is not what was written
 }
 
 func (h *home) WriteVolume(_ context.Context, app, name string, r io.Reader) error {
@@ -167,7 +189,11 @@ func (h *home) WriteVolume(_ context.Context, app, name string, r io.Reader) err
 func (h *home) ReadVolume(_ context.Context, app, name string) (io.ReadCloser, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return io.NopCloser(bytes.NewReader(h.stored[app+"/"+name])), nil
+	raw := h.stored[app+"/"+name]
+	if h.spoils {
+		raw = bytes.ReplaceAll(raw, []byte("picture"), []byte("pixture"))
+	}
+	return io.NopCloser(bytes.NewReader(raw)), nil
 }
 
 func (h *home) Exec(_ context.Context, id string, s core.ExecSpec) (int, error) {
@@ -418,6 +444,56 @@ func TestDataBreaksOff(t *testing.T) {
 	}
 }
 
+// An app must not run with new files in one storage and old ones in another, nor with files that arrived damaged.
+func TestAppStaysStoppedWithHalfOfItsFiles(t *testing.T) {
+	m := newFarMove(t)
+	m.bring("a1")
+	m.live(m.apps["web"])
+	m.must(m.moved(func(d *movedData) {
+		i := d.item(m.apps["web"])
+		i.Pieces = append(i.Pieces, &movedPiece{Status: dataWaiting, Piece: movein.Piece{Kind: movein.PieceFiles, Volume: "more", Copies: []movein.Copy{{From: core.NeighborMount{Kind: core.MountVolume, Name: "cache"}, Volume: "more"}}}})
+	}))
+	yes := strings.Replace(m.ask("web"), "{", `{"replace":true,`, 1)
+	stopped := func(v movedView) {
+		t.Helper()
+		if a, err := m.st.App(bg, m.apps["web"]); err != nil || a.Desired != core.StateStopped || !strings.Contains(said(v.Error), "may be incomplete") || !strings.Contains(said(v.Error), "stays stopped") {
+			t.Errorf("%s %v: %s", a.Desired, err, said(v.Error))
+		}
+	}
+	m.far.set(func() { m.far.torn = "cache" })
+	m.ok("owner", "POST", "/movein/data/copy", yes)
+	v := m.ends("web", dataFailed)
+	stopped(v)
+	if v.Pieces[0].Status != dataDone {
+		t.Errorf("%+v", v.Pieces)
+	}
+	m.far.set(func() { m.far.torn, m.far.read = "", nil })
+	m.ok("owner", "POST", "/movein/data/copy", yes)
+	m.ends("web", dataDone)
+	if a, err := m.st.App(bg, m.apps["web"]); err != nil || a.Desired != core.StateRunning || strings.Join(m.far.read, ", ") != "files cache" {
+		t.Errorf("%s %v %q", a.Desired, err, m.far.read)
+	}
+
+	m.here.mu.Lock()
+	m.here.spoils = true
+	m.here.mu.Unlock()
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(yes, "replace", "again", 1))
+	v = m.ends("web", dataFailed)
+	stopped(v)
+	if !strings.Contains(said(v.Error), "not identical") {
+		t.Errorf("%s", said(v.Error))
+	}
+
+	// The storage over there can be gone. Then nothing here was touched.
+	m = newFarMove(t)
+	m.bring("a1")
+	m.far.set(func() { m.far.gone = true })
+	m.ok("owner", "POST", "/movein/data/copy", m.ask("web"))
+	if v = m.ends("web", dataFailed); !strings.Contains(said(v.Error), "on the old machine any more") || strings.Contains(said(v.Error), "incomplete") {
+		t.Errorf("%s", said(v.Error))
+	}
+}
+
 // Apps that were published before the data came have written into the new database already.
 func TestDataAskedForWhenTheDatabaseIsUsed(t *testing.T) {
 	m := newFarMove(t)
@@ -438,6 +514,96 @@ func TestDataAskedForWhenTheDatabaseIsUsed(t *testing.T) {
 	m.ends("main db", dataDone)
 	if code, why, _ := m.call("owner", "POST", "/movein/data/copy", yes); code != 409 || why != "copy_again" {
 		t.Errorf("nothing is left to copy: %d %s", code, why)
+	}
+}
+
+// Measuring many files takes long enough for somebody to publish the app meanwhile.
+func TestAppPublishedWhileItsDataIsMeasured(t *testing.T) {
+	m := newFarMove(t)
+	m.bring("a1", "d1")
+	m.far.set(func() { m.far.sizes = sync.OnceFunc(func() { m.live(m.apps["web"]) }) })
+	m.ok("owner", "POST", "/movein/data/copy", m.ask("web"))
+	v := m.ends("web", dataFailed)
+	if !strings.Contains(said(v.Error), "before the copy had its turn") || !v.Asks || strings.Contains(m.drv.history(), "write") {
+		t.Errorf("nobody agreed to replace what it stored: %s, %s", said(v.Error), m.drv.history())
+	}
+	if a, err := m.st.App(bg, m.apps["web"]); err != nil || a.Desired != core.StateRunning {
+		t.Errorf("%s %v", a.Desired, err)
+	}
+
+	// With a yes it is stopped for the copy, also when it was not running when the copying began.
+	m.must(m.Stop(bg, m.apps["web"]))
+	m.drv.with(func() { m.drv.calls = nil })
+	m.far.set(func() { m.far.sizes = sync.OnceFunc(func() { m.must(m.Start(bg, m.apps["web"])) }) })
+	m.must(m.moved(func(d *movedData) { d.item(m.apps["web"]).Pieces[0].Size = nil }))
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("web"), "{", `{"replace":true,`, 1))
+	m.ends("web", dataDone)
+	did := m.drv.history()
+	if stop, write := strings.Index(did, "stop"), strings.Index(did, "write data"); stop < 0 || write < stop {
+		t.Errorf("the app ran while its files were replaced: %s", did)
+	}
+	if a, err := m.st.App(bg, m.apps["web"]); err != nil || a.Desired != core.StateRunning {
+		t.Errorf("it stays stopped and nobody says so: %s %v", a.Desired, err)
+	}
+
+	// The data goes into the database that runs when it comes, not into the one that was there before.
+	m.live(m.apps["main db"])
+	m.far.set(func() { m.far.sizes = sync.OnceFunc(func() { m.live(m.apps["main db"]) }) })
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("main db"), "{", `{"replace":true,`, 1))
+	m.ends("main db", dataDone)
+	db, err := m.st.App(bg, m.apps["main db"])
+	m.must(err)
+	d, err := m.st.Deployment(bg, db.CurrentID)
+	m.must(err)
+	m.here.mu.Lock()
+	defer m.here.mu.Unlock()
+	if m.here.holds[d.InstanceID+"/db"] == "" {
+		t.Errorf("%s has nothing", d.InstanceID)
+	}
+}
+
+// Apps that were published after somebody pressed the button have written into the new database too.
+func TestDatabaseUsedWhileItsDataWaits(t *testing.T) {
+	m := newFarMove(t)
+	m.bring("a1", "a2", "d1")
+	m.live(m.apps["main db"])
+	m.far.set(func() { m.far.sizes = sync.OnceFunc(func() { m.live(m.apps["web"]) }) })
+	m.ok("owner", "POST", "/movein/data/copy", m.ask("main db"))
+	if v := m.ends("main db", dataFailed); !strings.Contains(said(v.Error), "before the copy had its turn") || strings.Contains(said(v.Error), "incomplete") || m.database() != "" {
+		t.Errorf("%s %q", said(v.Error), m.database())
+	}
+}
+
+// What was measured for the first copy says little about the last one.
+func TestDataIsMeasuredAgain(t *testing.T) {
+	m := newFarMove(t)
+	m.bring("a1")
+	count := 0
+	m.far.set(func() { m.far.sizes = func() { count++ } })
+	m.ok("owner", "POST", "/movein/data/look", m.ask("web"))
+	m.ok("owner", "POST", "/movein/data/copy", m.ask("web"))
+	m.ends("web", dataDone)
+	if count != 1 {
+		t.Errorf("measured %d times for the first copy", count)
+	}
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("web"), "{", `{"again":true,`, 1))
+	m.ends("web", dataDone)
+	if count != 2 {
+		t.Errorf("measured %d times", count)
+	}
+}
+
+// Whoever closes the page before anything was made gets nothing, instead of apps whose data nobody offers to copy.
+func TestPageClosedWhileTheOldMachineIsAsked(t *testing.T) {
+	m := newFarMove(t)
+	ctx, leave := context.WithCancel(bg)
+	defer leave()
+	m.far.set(func() { m.far.looks = leave })
+	r := httptest.NewRequestWithContext(ctx, "POST", "/api/v1/movein/bring", strings.NewReader(`{"panel":"dokploy","url":"`+m.url+`","key":"the-key","items":[{"id":"a1"}]}`))
+	r.Header.Set("X-User", "owner")
+	m.srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
+	if all, err := m.st.Apps(bg); err != nil || len(all) != 0 {
+		t.Errorf("%d apps, %v", len(all), err)
 	}
 }
 
@@ -499,7 +665,7 @@ func TestGockerEndsWhileDataIsCopied(t *testing.T) {
 	m.far.set(func() { m.far.gate = make(chan struct{}) })
 	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("web"), "{", `{"again":true,`, 1))
 	<-m.far.at
-	m.ok("owner", "POST", "/movein/data/copy", m.ask("main db"))
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("main db"), "{", `{"replace":true,`, 1))
 	m.shutdown()
 	m.wg.Wait()
 
@@ -520,7 +686,7 @@ func TestGockerEndsWhileDataIsCopied(t *testing.T) {
 
 	// Copied again, it runs again.
 	m.far.set(func() { m.far.gate = nil })
-	web.Status, web.Again, next.data.queue = dataQueued, true, []string{web.AppID}
+	web.Status, web.Again, web.Agreed, next.data.queue = dataQueued, true, true, []string{web.AppID}
 	next.workMoved()
 	a, err := m.st.App(bg, m.apps["web"])
 	if err != nil || web.Status != dataDone || web.Error != nil || a.Desired != core.StateRunning || m.here.file(a.ID, "data") != "file=picture" {
@@ -574,6 +740,14 @@ func TestDataOfAProject(t *testing.T) {
 	}
 	if a, err := m.st.App(bg, app.ID); err != nil || a.Desired != core.StateRunning {
 		t.Errorf("%s %v", a.Desired, err)
+	}
+	// The files of the project took those of the database with them.
+	m.must(m.moved(func(d *movedData) { i := d.item(app.ID); i.Status, i.Pieces[1].Status = dataPartly, dataWaiting }))
+	m.far.set(func() { m.far.read = nil })
+	m.ok("owner", "POST", "/movein/data/copy", strings.Replace(m.ask("shop"), "{", `{"replace":true,`, 1))
+	m.ends("shop", dataDone)
+	if got := strings.Join(m.far.read, ", "); got != "files /srv/conf v, dump c-db" {
+		t.Errorf("the database here is empty: %s", got)
 	}
 	m.here.mu.Lock()
 	defer m.here.mu.Unlock()
