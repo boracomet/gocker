@@ -352,11 +352,11 @@ func TestAFullDiskDoesNotLoseCertificates(t *testing.T) {
 
 func TestDamagedFilesAreReplaced(t *testing.T) {
 	b := newBench(t, "a.example.com")
-	key, err := b.files.account()
+	key, err := b.files.account(accountFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := b.files.account(); err != nil || !again.Equal(key) {
+	if again, err := b.files.account(accountFile); err != nil || !again.Equal(key) {
 		t.Fatalf("the account key is not kept: %v", err)
 	}
 	good := pair(t, "other.example.com", b.clock, b.clock.Add(life))
@@ -365,7 +365,7 @@ func TestDamagedFilesAreReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if again, err := b.files.account(); err != nil || again.Equal(key) {
+	if again, err := b.files.account(accountFile); err != nil || again.Equal(key) {
 		t.Errorf("a damaged account key: %v", err)
 	}
 	if b.after(t, 0) != 1 || b.files.cert("a.example.com", b.clock) == nil {

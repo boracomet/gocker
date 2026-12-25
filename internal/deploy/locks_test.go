@@ -62,6 +62,13 @@ func TestLocksElsewhere(t *testing.T) {
 	if s, p := status(); s != domainError || !strings.Contains(p, "run out") || told() != 2 {
 		t.Errorf("it ran out: %s %s %d", s, p, told())
 	}
+	own := &tls.Certificate{Leaf: &x509.Certificate{NotAfter: now.Add(time.Hour)}}
+	b.o.Kept = func(string) *tls.Certificate { return own }
+	asked = nil
+	b.checkLocks()
+	if own.Leaf.NotAfter = now.Add(-time.Hour); len(asked) != 0 {
+		t.Errorf("one that people brought along is watched elsewhere: %v", asked)
+	}
 	l, fail = lock{now, now.Add(6 * 24 * time.Hour)}, nil // some are only valid for days
 	b.checkLocks()
 	if s, p := status(); s != domainActive || p != "" || told() != 2 {

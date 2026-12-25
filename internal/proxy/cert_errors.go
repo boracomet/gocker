@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io/fs"
@@ -26,8 +27,8 @@ var (
 		"Let's Encrypt could not reach this server under this name. Check that the name leads to this server and that ports 80 and 443 are open in your firewall or router. We try again by ourselves.",
 		"Let's Encrypt bu ad üzerinden bu sunucuya ulaşamadı. Adın bu sunucuya götürdüğünü ve 80 ile 443 numaralı portların güvenlik duvarınızda ya da modeminizde açık olduğunu kontrol edin. Kendiliğinden yeniden denenir."))
 	errStar = core.Unavailable("star_needs_dns", core.T(
-		"A certificate for a name with a star needs a DNS record that Gocker makes itself. Connect the account that looks after this domain in the settings, under Domains, or add the names one by one.",
-		"Yıldızlı bir adın sertifikası, Gocker'ın kendisinin oluşturacağı bir DNS kaydı ister. Ayarların Alan adları bölümünden bu alan adına bakan hesabı bağlayın ya da adları tek tek ekleyin."))
+		"A certificate for a name with a star needs a DNS record that Gocker makes itself. Connect the account that looks after this domain in the settings, under Domains, add a certificate of your own for it, or add the names one by one.",
+		"Yıldızlı bir adın sertifikası, Gocker'ın kendisinin oluşturacağı bir DNS kaydı ister. Ayarların Alan adları bölümünden bu alan adına bakan hesabı bağlayın, bu ad için kendi sertifikanızı ekleyin ya da adları tek tek ekleyin."))
 	errRecord = core.Unavailable("record_not_confirmed", core.T(
 		"Let's Encrypt did not find the DNS record that Gocker made for this certificate. Perhaps another company looks after the DNS of this domain, or its DNSSEC has errors. See in the settings, under Domains, whether the right account is connected. We try again by ourselves.",
 		"Let's Encrypt, Gocker'ın bu sertifika için oluşturduğu DNS kaydını bulamadı. Bu alan adının DNS'ine başka bir şirket bakıyor ya da DNSSEC ayarında hata var olabilir. Ayarların Alan adları bölümünde doğru hesabın bağlı olduğunu kontrol edin. Kendiliğinden yeniden denenir."))
@@ -55,7 +56,22 @@ var (
 	errNoCert = core.Unavailable("no_certificate", core.T(
 		"We could not get a certificate for this name. The details are in Gocker's log. We try again by ourselves.",
 		"Bu ad için sertifika alınamadı. Ayrıntılar Gocker günlüğünde. Kendiliğinden yeniden denenir."))
+	errAccountKey = core.Unavailable("account_key_refused", core.T(
+		"The certificate authority does not accept this account key. Many accept a key only once: make a new one there and enter it in the settings.",
+		"Sertifika kurumu bu hesap anahtarını kabul etmiyor. Birçok kurum bir anahtarı yalnızca bir kez kabul eder: orada yenisini oluşturup ayarlara girin."))
+	errKeyNeeded = core.Unavailable("account_key_needed", core.T(
+		"This certificate authority only works with an account key. Make one there and enter its ID and the key in the settings.",
+		"Bu sertifika kurumu yalnızca bir hesap anahtarıyla çalışır. Orada bir anahtar oluşturup kimliğini ve anahtarı ayarlara girin."))
+	errStranger = core.Unavailable("authority_not_trusted", core.T(
+		"This machine does not know the certificate of the authority's own address. Paste the root certificate of the authority in the settings.",
+		"Bu makine, kurumun kendi adresindeki sertifikayı tanımıyor. Kurumun kök sertifikasını ayarlara yapıştırın."))
+	errOwnEnds = core.Unavailable("own_certificate_ends", core.T(
+		"Your own certificate for this name ends soon. Add the new one in the settings. After the end Gocker tries to get a certificate by itself.",
+		"Bu ad için kendi eklediğiniz sertifikanın süresi yakında doluyor. Yenisini ayarlarda ekleyin. Süre dolunca Gocker kendisi bir sertifika almayı dener."))
 	// These come with the reason, see because.
+	errOwnEnded = core.Unavailable("certificate_expired", core.T(
+		"Your own certificate for this name has ended, so browsers warn visitors. Add the new one in the settings. Gocker also tries to get a certificate by itself.",
+		"Bu ad için kendi eklediğiniz sertifikanın süresi doldu, bu yüzden tarayıcılar ziyaretçileri uyarıyor. Yenisini ayarlarda ekleyin. Gocker kendisi de bir sertifika almayı dener."))
 	errExpired = core.Unavailable("certificate_expired", core.T(
 		"The certificate has ended and could not be renewed, so browsers warn visitors.",
 		"Sertifikanın süresi doldu ve yenilenemedi, bu yüzden tarayıcılar ziyaretçileri uyarıyor."))
@@ -78,9 +94,51 @@ func because(e, cause *core.Error) *core.Error {
 	return &full
 }
 
+// elsewhere holds the same reasons for an authority that is not Let's Encrypt.
+var elsewhere = map[string]core.Text{
+	errNotReached.Code: core.T(
+		"The certificate authority could not reach this server under this name. Check that the name leads to this server and that the authority can reach its ports 80 and 443. We try again by ourselves.",
+		"Sertifika kurumu bu ad üzerinden bu sunucuya ulaşamadı. Adın bu sunucuya götürdüğünü ve kurumun 80 ile 443 numaralı portlara ulaşabildiğini kontrol edin. Kendiliğinden yeniden denenir."),
+	errRecord.Code: core.T(
+		"The certificate authority did not find the DNS record that Gocker made for this certificate. See in the settings, under Domains, whether the right account is connected. We try again by ourselves.",
+		"Sertifika kurumu, Gocker'ın bu sertifika için oluşturduğu DNS kaydını bulamadı. Ayarların Alan adları bölümünde doğru hesabın bağlı olduğunu kontrol edin. Kendiliğinden yeniden denenir."),
+	errCAA.Code: core.T(
+		"The settings of this domain do not allow your certificate authority to give it certificates. At your domain provider, delete the record of type CAA or add one for this authority. We try again by ourselves.",
+		"Bu alan adının ayarları, sertifika kurumunuzun ona sertifika vermesine izin vermiyor. Alan adı sağlayıcınızda CAA türündeki kaydı silin ya da bu kurum için bir kayıt ekleyin. Kendiliğinden yeniden denenir."),
+	errDNS.Code: core.T(
+		"The certificate authority could not look up this name. Check that it has a record of type A or AAAA with the address of this server, also in the network of the authority. We try again by ourselves.",
+		"Sertifika kurumu bu adı sorgulayamadı. Bu sunucunun adresini gösteren A ya da AAAA türünde bir kaydın kurumun ağında da olduğunu kontrol edin. Kendiliğinden yeniden denenir."),
+	errLimited.Code: core.T(
+		"The certificate authority asks us to wait. You do not have to do anything, we try again later.",
+		"Sertifika kurumu beklememizi istiyor. Bir şey yapmanız gerekmiyor, daha sonra yeniden denenir."),
+	errRefused.Code: core.T(
+		"The certificate authority does not give certificates for this name. Ask those who run it, or use another name.",
+		"Sertifika kurumu bu ada sertifika vermiyor. Kurumu işletenlere sorun ya da başka bir ad kullanın."),
+	errOffline.Code: core.T(
+		"This server could not reach the certificate authority. Check its address in the settings. We try again by ourselves.",
+		"Bu sunucu sertifika kurumuna ulaşamadı. Ayarlardaki adresini kontrol edin. Kendiliğinden yeniden denenir."),
+	errClock.Code: core.T(
+		"The certificate of the authority's own address has ended, or the clock of this server is wrong. Correct whichever it is. We try again by ourselves.",
+		"Kurumun kendi adresindeki sertifikanın süresi dolmuş ya da bu sunucunun saati yanlış. Hangisiyse düzeltin. Kendiliğinden yeniden denenir."),
+}
+
+// theirs says a reason in words that do not name Let's Encrypt.
+func theirs(e *core.Error) *core.Error {
+	var unsure *tls.CertificateVerificationError
+	var name x509.HostnameError
+	if errors.Is(e, errOffline) && errors.As(e.Err, &unsure) && !errors.As(unsure, &name) {
+		return errStranger.With(e.Err)
+	}
+	if text, ok := elsewhere[e.Code]; ok {
+		e = e.With(e.Err)
+		e.Message = text
+	}
+	return e
+}
+
 // isCheap tells that a try used up nothing at the authority, so the next one may come soon.
 func isCheap(e *core.Error) bool {
-	return slices.ContainsFunc([]*core.Error{errNoName, errStar, errOffline, errDisk, errClock}, func(c *core.Error) bool { return c.Code == e.Code })
+	return slices.ContainsFunc([]*core.Error{errNoName, errStar, errOffline, errDisk, errClock, errAccountKey, errKeyNeeded, errStranger}, func(c *core.Error) bool { return c.Code == e.Code })
 }
 
 // explainCert turns the error of a try into words. wait is how long the authority wants us to stay away.

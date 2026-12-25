@@ -43,6 +43,8 @@ type Certificate struct {
 	Host      string
 	ExpiresAt int64 // unix milliseconds
 	Error     core.Text
+	Own       bool  // people brought it along
+	NextTry   int64 // when it is asked for again by itself, 0 while nothing is wrong
 }
 
 func (s *Service) proxyStatus() ProxyStatus {
@@ -62,7 +64,7 @@ func (s *Service) getProxy(c *gin.Context) {
 	st := s.proxyStatus()
 	certs := make([]gin.H, 0, len(st.Certificates))
 	for _, cert := range st.Certificates {
-		certs = append(certs, gin.H{"host": cert.Host, "expiresAt": cert.ExpiresAt, "error": cert.Error.In(localeFor(p))})
+		certs = append(certs, gin.H{"host": cert.Host, "expiresAt": cert.ExpiresAt, "error": cert.Error.In(localeFor(p)), "own": cert.Own, "nextTry": cert.NextTry})
 	}
 	ips := []string{}
 	if s.o.PublicIPs != nil {

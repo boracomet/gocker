@@ -60,6 +60,21 @@ If your domains are at Cloudflare, Gocker can also
 - open a permanent tunnel, so apps at home are online without an open port,
 - get a certificate for a panel nobody can reach from the internet.
 
+## A certificate of your own
+
+Normally you do nothing: Gocker gets free certificates from Let's Encrypt and renews them. If your company gives you its own certificate, or a name cannot be checked from the internet, add it under **Settings → Panel → Your own certificates**. Paste the certificate, with its whole chain, and the private key.
+
+- It is used at once for every name in it, also for names with a star such as `*.example.com`.
+- The key is kept encrypted and is never shown again. A server that receives its visitors itself gets a copy, because it cannot answer without it.
+- Gocker cannot renew it. It warns you a month before the end, in the last week, and when it has ended. After that it tries to get one by itself.
+- To renew it, add the new one. It takes the place of the old one when it has the same names.
+
+## Another certificate authority
+
+Under **Settings → Panel → Who gives out the certificates** you can enter the ACME directory of another authority, for example the one of your company. If it gave you an account key (often called EAB, with a key ID and an HMAC key), enter that too. Gocker signs up there before it saves anything, so you see at once whether it works. Certificates that work stay until they have to be renewed.
+
+> Many authorities accept an account key only once. A server that receives its visitors itself signs up on its own, so it may be refused there. If you entered a root certificate, such servers go on with Let's Encrypt.
+
 ## Decide who can open an app
 
 Under **Who can open it** you choose between everybody, people who know a password, and certain addresses. Your code does not change.

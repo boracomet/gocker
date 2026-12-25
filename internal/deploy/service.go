@@ -4,6 +4,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
 	"sync"
 	"time"
@@ -34,10 +35,11 @@ type Options struct {
 	Notify    core.Notifier
 	Audit     core.Auditor
 	DataDir   string
-	PublicIPs func(context.Context) []string // addresses of this machine that are reachable from outside
-	Share     Sharer                         // temporary addresses; nil when there are none
-	Names     Namer                          // makes names lead here; nil when there is none
-	RecordIPs func(context.Context) []string // what a DNS record for this machine should say
+	PublicIPs func(context.Context) []string     // addresses of this machine that are reachable from outside
+	Share     Sharer                             // temporary addresses; nil when there are none
+	Kept      func(host string) *tls.Certificate // the certificate people brought along for a name, nil without; may be nil
+	Names     Namer                              // makes names lead here; nil when there is none
+	RecordIPs func(context.Context) []string     // what a DNS record for this machine should say
 
 	Template   func(id string) (catalog.Template, bool)                          // catalog.Get
 	PanelNames func() []string                                                   // every name the panel is opened under; no app may take one

@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"slices"
@@ -107,6 +108,23 @@ func TestDomains(t *testing.T) {
 	}
 }
 
+// With a certificate of one's own nobody has to connect the account of the domain for a name with a star.
+func TestStarWithOwnCertificate(t *testing.T) {
+	w := newWeb(t)
+	app := w.addApp(nil, nil, nil)
+	path, body := "/apps/"+app.ID+"/domains", `{"host":"*.example.com","https":true}`
+	if code, out, _ := w.call("owner", "POST", path, body); code != 409 || out != "star_needs_dns" {
+		t.Fatalf("without: %d %v", code, out)
+	}
+	w.o.Kept = func(host string) *tls.Certificate {
+		if host == "*.example.com" {
+			return &tls.Certificate{}
+		}
+		return nil
+	}
+	w.ok("owner", "POST", path, body)
+}
+
 type retried struct {
 	fakeProxy
 	hosts []string
@@ -125,6 +143,7 @@ func TestCertificateNews(t *testing.T) {
 	w.OnCert("a.example.com", nil)
 	for _, c := range []struct{ host, code, status string }{
 		{"a.example.com", "certificate_not_saved", domainActive},
+		{"a.example.com", "own_certificate_ends", domainActive}, // others tell about it, once for all its names
 		{"a.example.com", "certificate_not_renewed", domainActive},
 		{"a.example.com", "certificate_expired", domainError},
 		{"panel.example.com", "certificate_expired", domainError},

@@ -589,6 +589,38 @@ func TestFrontConfig(t *testing.T) {
 	}
 }
 
+// A server that receives its visitors itself gets the certificates people brought along for its names, and asks the
+// authority that was chosen for all others.
+func TestFrontTrust(t *testing.T) {
+	routes := []core.Route{{AppID: "a", Inside: "0123456789ab:80", Hosts: []core.RouteHost{{Host: "shop.example.com", HTTPS: true}, {Host: "www.example.com", HTTPS: true}, {Host: "free.example.org", HTTPS: true}, {Host: "plain.example.com"}}}}
+	at := core.Authority{}
+	s := &Service{o: Options{Authority: func() core.Authority { return at }, Pair: func(host string) *core.KeptCert {
+		if host == "plain.example.com" {
+			t.Error("a name without https needs no certificate")
+		}
+		if strings.HasSuffix(host, ".example.com") {
+			return &core.KeptCert{Chain: "the chain", Key: "the key"}
+		}
+		return nil
+	}}}
+	config := func(email string) string { return string(frontConfig(routes, email, nil, s.brought(routes))) }
+	if c := config(""); strings.Count(c, `{"certificate":"the chain","key":"the key"}`) != 1 || !strings.Contains(c, `"tls_connection_policies":[{}]`) || strings.Contains(c, "automation") {
+		t.Error(c)
+	}
+	at = core.Authority{URL: "https://ca.example.net/dir", KeyID: "kid", Key: "bWFj"}
+	if c := config("me@example.com"); !strings.Contains(c, `{"ca":"https://ca.example.net/dir","email":"me@example.com","external_account":{"key_id":"kid","mac_key":"bWFj"},"module":"acme"}`) {
+		t.Error(c)
+	}
+	at.Root = "only this panel knows it"
+	if c := config(""); strings.Contains(c, "ca.example.net") {
+		t.Errorf("the server cannot reach that authority safely: %s", c)
+	}
+	none := &Service{}
+	if a, b := string(frontConfig(routes, "", nil, none.brought(routes))), string(frontConfig(routes, "", nil)); a != b || strings.Contains(a, `"tls`) {
+		t.Errorf("nothing changes for everybody else: %s", a)
+	}
+}
+
 // Of a panel that was moved and the one that stayed behind, only the newer looks after the servers.
 func TestOnePanelPerServer(t *testing.T) {
 	w, d := newWorld(t), newSSHD(t)

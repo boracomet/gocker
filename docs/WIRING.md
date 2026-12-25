@@ -62,6 +62,7 @@ New in 0.3. All of them are `httpx.Module`; those with something to do in the ba
 store.Open(source string, box) (*store.Store, error)         // source: a file, or postgres://…
 registry.New(registry.Options{Store, Audit, Confirm, Try func(ctx, runtime.Login) error})   // also gives runtime.NewDocker its sign-ins
 servers.New(servers.Options{…}) (*servers.Service, error)   // its drivers join those of this machine under core.Place(driver, serverID)
+certs.New(certs.Options{…})              // people's own certificates and the authority; set TryAuthority, Changed and Moved before Run
 cloudflare.New(cloudflare.Options{…})    // proves names to the certificate authority, too
 traffic.New(store); uptime.New(uptime.Options{Store, Notify, Audit})
 terminal.New(terminal.Options{Store, Drivers, Audit, Confirm, Servers, Metrics, Tally}); files.New(…); files.NewMachines(files.MachineOptions{Store, Servers, Audit, Confirm, Still: people.Still, DataDir}); tasks.New(…)

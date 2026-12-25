@@ -35,6 +35,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/movein` | reads the apps of a Coolify or Dokploy through its public API and says them in Gocker's words, with a note for everything that is different here. For a panel on the same machine it also compares that with the containers that really run (`onserver.go`), and makes itself a key there that lives for an hour (`makekey.go`), for which it may have to switch on the API of Coolify for that moment; nothing else is ever written there. `afar.go` says what of an app on another machine can be copied, and how |
 | `internal/catalog` | ready-made apps and databases |
 | `internal/proxy` | reverse proxy with automatic certificates; asks for the password of an app and keeps out addresses |
+| `internal/certs` | certificates people bring along (the key is sealed), the warning before one ends, and which authority gives out all others; `internal/proxy` and `internal/servers` ask it |
 | `internal/share` | temporary addresses: runs one `cloudflared` per app, which reaches only that app through a listener of its own |
 | `internal/cloudflare` | DNS records, the permanent tunnel and certificates through a Cloudflare account |
 | `internal/reach` | carries the connection of a program on somebody's own computer to the port of an app, for `gocker connect`; no port is opened for it |

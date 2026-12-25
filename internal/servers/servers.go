@@ -51,6 +51,9 @@ type Options struct {
 	Logins  func(context.Context) []runtime.Login
 	Email   func() string // for certificates
 	Confirm gin.HandlerFunc
+
+	Pair      func(host string) *core.KeptCert // the certificate people brought along for a name, nil without; may be nil
+	Authority func() core.Authority            // who gives out all others; may be nil
 }
 
 // Service implements httpx.Module and core.Fronts.

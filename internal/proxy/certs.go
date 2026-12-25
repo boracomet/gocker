@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"log/slog"
 	"maps"
@@ -41,10 +42,11 @@ var errNotOurs = errors.New("not one of our host names")
 type certNeeds struct {
 	name  func(host string) string // on its certificate, "" for a host that is not ours
 	hosts func() []string
-	open  func() bool                // whether the https port is open; without it a try can only fail
-	kinds func(host string) []string // of checks that can work
-	byDNS func(host string) bool     // whether we make its records ourselves; may be nil
-	known <-chan struct{}            // closed when the first table is here
+	open  func() bool                        // whether the https port is open; without it a try can only fail
+	kinds func(host string) []string         // of checks that can work
+	byDNS func(host string) bool             // whether we make its records ourselves; may be nil
+	kept  func(host string) *tls.Certificate // one that people brought along for a name, also one that has ended; may be nil
+	known <-chan struct{}                    // closed when the first table is here
 }
 
 // certs gets certificates before the first visitor needs them and renews them in time, keeps failing hosts
@@ -126,10 +128,53 @@ func (c *certs) get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if len(hello.SupportedProtos) == 1 && hello.SupportedProtos[0] == acme.ALPNProto {
 		return c.issuer.answerTLS(host) // the authority checks that the name leads here
 	}
+	own := c.own(host)
+	if own != nil && c.now().Before(own.Leaf.NotAfter) {
+		return own, nil
+	}
 	c.mu.Lock()
 	name := c.best(host)
 	c.mu.Unlock()
-	return c.obtain(ctx, name)
+	cert, err := c.obtain(ctx, name)
+	if err != nil && own != nil { // a visitor can still decide to go on with that one
+		return own, nil
+	}
+	return cert, err
+}
+
+// own is what people brought along for a name, nil without.
+func (c *certs) own(host string) *tls.Certificate {
+	if c.kept == nil {
+		return nil
+	}
+	return c.kept(host)
+}
+
+// shown is the certificate behind a name and what its owner should know about it.
+func (c *certs) shown(host string, s *certState) (cert *tls.Certificate, e *core.Error, own bool) { // c.mu is held
+	mine, now := c.own(host), c.now()
+	switch {
+	case mine != nil && now.Before(mine.Leaf.NotAfter):
+		if EndsSoon(mine.Leaf, now) {
+			e = errOwnEnds
+		}
+		return mine, e, true
+	case mine != nil && (s == nil || s.cert == nil):
+		var why *core.Error
+		if s != nil {
+			why = s.cause
+		}
+		return mine, because(errOwnEnded, why), true
+	case s == nil:
+		return nil, nil, false
+	}
+	return s.cert, s.problem(now), false
+}
+
+// EndsSoon tells that somebody should look for the next certificate: a month before the end, or in the last third of a
+// shorter life.
+func EndsSoon(leaf *x509.Certificate, now time.Time) bool {
+	return leaf.NotAfter.Sub(now) < min(leaf.NotAfter.Sub(leaf.NotBefore)/3, 30*24*time.Hour)
 }
 
 // of returns the state of a wanted host. The first time it looks for a certificate on the disk.
@@ -183,6 +228,9 @@ func (c *certs) usable(host string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	name := c.best(host)
+	if own := c.own(host); name != "" && own != nil && c.now().Before(own.Leaf.NotAfter) {
+		return true
+	}
 	return name != "" && c.good(name)
 }
 
@@ -294,6 +342,9 @@ func (c *certs) try(host string, s *certState) {
 // failed decides when the next try may be.
 func (c *certs) failed(host string, s *certState, err error) { // c.mu is held
 	e, asked := explainCert(err)
+	if c.issuer.elsewhere() {
+		e = theirs(e)
+	}
 	var checks *checksFailed
 	if errors.As(err, &checks) {
 		if s.settled.Before(s.last) {
@@ -381,19 +432,19 @@ func (s *certState) due(now time.Time) bool {
 	if s.cert == nil {
 		return true
 	}
-	leaf := s.cert.Leaf
-	return leaf.NotAfter.Sub(now) < min(leaf.NotAfter.Sub(leaf.NotBefore)/3, 30*24*time.Hour)
+	return EndsSoon(s.cert.Leaf, now)
 }
 
 // news returns the function that tells OnCert, which does nothing when there is nothing new.
 func (c *certs) news(host string, s *certState) func() { // c.mu is held
 	word, err := "ok", error(nil)
-	if e := s.problem(c.now()); e != nil {
+	cert, e, _ := c.shown(host, s)
+	if e != nil {
 		word, err = e.Code, e
 		if s.cause != nil {
 			word += " " + s.cause.Code
 		}
-	} else if s.cert == nil {
+	} else if cert == nil {
 		return func() {} // not tried yet
 	}
 	if word == s.told || c.report == nil {
@@ -430,7 +481,8 @@ func (c *certs) round(ctx context.Context) {
 		c.mu.Lock()
 		s := c.of(host)
 		var running <-chan struct{}
-		if s.running == nil && s.due(c.now()) {
+		own := c.own(host)
+		if s.running == nil && s.due(c.now()) && (own == nil || !c.now().Before(own.Leaf.NotAfter)) {
 			running = c.start(host, s)
 		}
 		tell := c.news(host, s)
@@ -486,6 +538,20 @@ func (c *certs) retry(host string) {
 	c.wakeUp()
 }
 
+// startOver forgets every wait, because another authority is asked from now on.
+func (c *certs) startOver() {
+	c.mu.Lock()
+	for _, s := range c.state {
+		s.asked, s.settled, s.next, s.fails, s.cause, s.told = time.Time{}, time.Time{}, time.Time{}, 0, nil, ""
+	}
+	clear(c.pauses)
+	if err := c.files.keepPauses(c.pauses); err != nil {
+		slog.Warn("the waits for certificates were not saved", "err", err)
+	}
+	c.mu.Unlock()
+	c.wakeUp()
+}
+
 func (c *certs) wakeUp() {
 	select {
 	case c.wake <- struct{}{}:
@@ -500,12 +566,15 @@ func (c *certs) list() []Certificate {
 	defer c.mu.Unlock()
 	for _, host := range hosts {
 		v := Certificate{Host: host}
-		if s := c.state[host]; s != nil {
-			if s.cert != nil {
-				v.ExpiresAt = s.cert.Leaf.NotAfter.UnixMilli()
-			}
-			if e := s.problem(c.now()); e != nil {
-				v.Error, v.NextTry = e.Message, max(s.next.UnixMilli(), 0) // it has no time before the first try
+		s := c.state[host]
+		cert, e, own := c.shown(host, s)
+		if v.Own = own; cert != nil {
+			v.ExpiresAt = cert.Leaf.NotAfter.UnixMilli()
+		}
+		if e != nil {
+			v.Error = e.Message
+			if s != nil && e.Code != errOwnEnds.Code {
+				v.NextTry = max(s.next.UnixMilli(), 0) // it has no time before the first try
 			}
 		}
 		out = append(out, v)
