@@ -24,11 +24,13 @@ type gcoreNamesFake struct {
 	most   int                         // on one page
 	reads  int
 	onRead func(n int) // after the n-th list of records was sent
+	onSet  func()      // after one set was sent
+	none   int         // the status for a set that is not there: the documentation does not say which
 	role   string
 }
 
 func gcoreNamesNew() *gcoreNamesFake {
-	f := &gcoreNamesFake{sets: map[string][]map[string]any{}, most: 2}
+	f := &gcoreNamesFake{sets: map[string][]map[string]any{}, most: 2, none: 404}
 	for _, z := range []string{"example.com", "example.org"} {
 		f.zones = append(f.zones, map[string]any{"name": z, "enabled": true})
 		f.put(z, z, "NS", `{"ttl":3600,"resource_records":[{"content":["ns1.gcorelabs.net"],"enabled":true},{"content":["ns2.gcdn.services"],"enabled":true}]}`)
@@ -128,7 +130,12 @@ func (f *gcoreNamesFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 3 && parts[2] == "rrsets" && r.Method == http.MethodGet {
-		page("rrsets", f.sets[zone])
+		// The documentation shows this list without the settings of a set, and sometimes without its values.
+		var all []map[string]any
+		for _, s := range f.sets[zone] {
+			all = append(all, map[string]any{"name": s["name"], "type": s["type"], "ttl": s["ttl"]})
+		}
+		page("rrsets", all)
 		if f.reads++; f.onRead != nil {
 			f.onRead(f.reads)
 		}
@@ -143,6 +150,13 @@ func (f *gcoreNamesFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case name != zone && !strings.HasSuffix(name, "."+zone):
 		no(400, "name is outside of the zone")
+	case r.Method == http.MethodGet && i < 0:
+		no(f.none, "record is not found")
+	case r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(f.sets[zone][i])
+		if f.onSet != nil {
+			f.onSet()
+		}
 	case r.Method == http.MethodDelete && i < 0:
 		no(404, "record is not found")
 	case r.Method == http.MethodDelete:
@@ -151,6 +165,13 @@ func (f *gcoreNamesFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && i >= 0:
 		no(400, "record already exists")
 	case r.Method == http.MethodPost, r.Method == http.MethodPut:
+		if name == zone && slices.ContainsFunc(f.sets[zone], func(s map[string]any) bool {
+			k := s["type"]
+			return s["name"] == name && k != kind && k != "NS" && k != "SOA" && (k == "CNAME" || kind == "CNAME")
+		}) {
+			no(409, "cname can't coexists with other records")
+			return
+		}
 		var raw bytes.Buffer
 		_, _ = raw.ReadFrom(r.Body)
 		if said := gcoreNamesWrong(kind, raw.Bytes()); said != "" {
@@ -206,7 +227,12 @@ func gcoreNamesTrial(f func() *gcoreNamesFake) namesTrial {
 	}
 }
 
-func TestGcoreNames(t *testing.T) { gcoreNamesTrial(gcoreNamesNew).run(t) }
+func TestGcoreNames(t *testing.T) {
+	gcoreNamesTrial(gcoreNamesNew).run(t)
+	t.Run("NotThereIs400", func(t *testing.T) {
+		gcoreNamesTrial(func() *gcoreNamesFake { f := gcoreNamesNew(); f.none = 400; return f }).run(t)
+	})
+}
 
 func gcoreNamesOpen(t *testing.T) (book, *gcoreNamesFake) {
 	t.Helper()
@@ -295,7 +321,28 @@ func TestGcoreNamesSomebodyFaster(t *testing.T) {
 			t.Errorf("%s is missing in %v", want, got)
 		}
 	}
-	// The other way round: it goes while we want to delete it.
+	// A change of somebody else while the list is read is seen, because the set itself is read last.
+	f.reads, f.onRead = 0, func(n int) {
+		f.put("example.com", r.Name, "TXT", `{"ttl":600,"resource_records":[{"content":["theirs"]},{"content":["late"]},{"content":["ours"]}]}`)
+	}
+	if err := b.drop(t.Context(), "example.com", r); err != nil {
+		t.Fatal(err)
+	}
+	if now := f.says("example.com", r.Name, "TXT"); !strings.Contains(now, "late") || !strings.Contains(now, "600") || strings.Contains(now, "ours") {
+		t.Error(now)
+	}
+	// It goes between the last look and the deleting.
+	f.onRead = nil
+	f.put("example.com", r.Name, "TXT", `{"ttl":300,"resource_records":[{"content":["ours"]}]}`)
+	f.onSet = func() {
+		i := f.at("example.com", r.Name, "TXT")
+		f.sets["example.com"] = slices.Delete(f.sets["example.com"], i, i+1)
+	}
+	if err := b.drop(t.Context(), "example.com", r); err != nil {
+		t.Error(err)
+	}
+	f.onSet = nil
+	// It goes while the list is read.
 	f.put("example.com", r.Name, "TXT", `{"ttl":300,"resource_records":[{"content":["ours"]}]}`)
 	f.reads, f.onRead = 0, func(n int) {
 		if n == 1 {
@@ -304,6 +351,25 @@ func TestGcoreNamesSomebodyFaster(t *testing.T) {
 	}
 	if err := b.drop(t.Context(), "example.com", r); err != nil {
 		t.Error(err)
+	}
+}
+
+// A set before ours goes between two pages, everything moves up by one, and the list never shows ours.
+func TestGcoreNamesListMoves(t *testing.T) {
+	b, f := gcoreNamesOpen(t)
+	r := record{Type: "TXT", Name: "_acme-challenge.example.com", Value: "ours"}
+	f.put("example.com", r.Name, "TXT", `{"ttl":300,"resource_records":[{"content":["ours"]},{"content":["theirs"]}]}`)
+	f.onRead = func(n int) {
+		if n == 2 {
+			i := f.at("example.com", "www.example.com", "A")
+			f.sets["example.com"] = slices.Delete(f.sets["example.com"], i, i+1)
+		}
+	}
+	if err := b.drop(t.Context(), "example.com", r); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.lines("example.com"); slices.Contains(got, r.Name+" TXT ours") || !slices.Contains(got, r.Name+" TXT theirs") {
+		t.Error(got)
 	}
 }
 
@@ -348,6 +414,19 @@ func TestGcoreNamesRefusals(t *testing.T) {
 		t.Error(err)
 	}
 	if got := code(b.add(t.Context(), "example.info", record{Type: "A", Name: "example.info", Value: "192.0.2.1"})); got != "company_refused" {
+		t.Error(got)
+	}
+	// Nothing may stand beside a CNAME, and only for the domain itself the company takes care of that.
+	for _, r := range []record{
+		{Type: "TXT", Name: "blog.example.com", Value: "x"},
+		{Type: "CNAME", Name: "www.example.com", Value: "shop.example.com"},
+		{Type: "CNAME", Name: "example.com", Value: "shop.example.com"},
+	} {
+		if got := code(b.add(t.Context(), "example.com", r)); got != "record_exists" {
+			t.Errorf("%+v: %s", r, got)
+		}
+	}
+	if got := f.lines("example.com"); len(got) != 4 {
 		t.Error(got)
 	}
 	f.role = "viewer"

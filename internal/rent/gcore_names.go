@@ -3,6 +3,7 @@ package rent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -54,11 +55,6 @@ type gcoreBookLine struct {
 	Meta    json.RawMessage   `json:"meta,omitempty"`
 }
 
-type gcoreBookNamed struct {
-	Name, Type string
-	gcoreBookSet
-}
-
 func (l gcoreBookLine) off() bool { return l.Enabled != nil && !*l.Enabled }
 
 // values returns what a line says. One line may hold several addresses, but the pieces of a text are one text.
@@ -106,8 +102,8 @@ func gcoreBookPlain(kind, v string) string {
 
 type gcoreBookPage struct {
 	Zones []struct{ Name string }
-	Sets  []gcoreBookNamed `json:"rrsets"`
-	Total int              `json:"total_amount"`
+	Sets  []struct{ Name, Type string } `json:"rrsets"`
+	Total int                           `json:"total_amount"`
 }
 
 // pages reads a list to its end. Which page is the last tells the total, because the company may send fewer than asked for.
@@ -141,23 +137,52 @@ func (b *gcoreBook) zones(ctx context.Context) (all []string, err error) {
 	return all, err
 }
 
-// sets returns what stands under one name. It looks through the list of the domain, because the documentation does not
-// say how the company answers when somebody asks for a name that is not there.
-func (b *gcoreBook) sets(ctx context.Context, zone, name string) (all []gcoreBookNamed, err error) {
+// kinds tells which kinds of records stand under one name.
+func (b *gcoreBook) kinds(ctx context.Context, zone, name string) (all []string, err error) {
 	err = b.pages(ctx, "/dns/v2/zones/"+url.PathEscape(zone)+"/rrsets", url.Values{}, func(p gcoreBookPage) {
 		for _, s := range p.Sets {
 			if strings.EqualFold(full(zone, s.Name), name) {
-				all = append(all, s)
+				all = append(all, s.Type)
 			}
 		}
 	})
 	return all, err
 }
 
+func gcoreBookPath(zone, name, kind string) string {
+	return "/dns/v2/zones/" + url.PathEscape(zone) + "/" + strings.ReplaceAll(url.PathEscape(strings.ToLower(name)), "%2A", "*") + "/" + kind
+}
+
+// set reads all values of one name and kind, nil = there are none. Only this answer may be written back: the list of a
+// domain leaves out settings and values in the documentation. The documentation names only the status 400 for a
+// refusal, so whether that means "not there" tells the list.
+func (b *gcoreBook) set(ctx context.Context, zone, name, kind string, listed bool) (*gcoreBookSet, error) {
+	var s gcoreBookSet
+	err := b.do(ctx, http.MethodGet, gcoreBookPath(zone, name, kind), nil, nil, &s)
+	no := refused(err).Status
+	switch {
+	case no == http.StatusNotFound, !listed && (no == http.StatusBadRequest || err == nil && len(s.Lines) == 0):
+		return nil, nil
+	case err == nil && len(s.Lines) == 0:
+		return nil, errAway(b.name).With(errors.New("a set of records without records"))
+	}
+	return &s, err
+}
+
 func (b *gcoreBook) records(ctx context.Context, zone, name string) (all []record, err error) {
-	sets, err := b.sets(ctx, zone, name)
-	for _, s := range sets {
-		if !slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, s.Type) {
+	kinds, err := b.kinds(ctx, zone, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, kind := range kinds {
+		if !slices.Contains([]string{"A", "AAAA", "CNAME", "TXT"}, kind) {
+			continue
+		}
+		s, err := b.set(ctx, zone, name, kind, true)
+		if err != nil {
+			return nil, err
+		}
+		if s == nil { // gone since
 			continue
 		}
 		ttl, _ := strconv.Atoi(string(s.TTL))
@@ -165,25 +190,28 @@ func (b *gcoreBook) records(ctx context.Context, zone, name string) (all []recor
 			if l.off() {
 				continue
 			}
-			for _, v := range l.values(s.Type) {
-				all = append(all, record{Type: s.Type, Name: full(zone, s.Name), Value: v, TTL: ttl})
+			for _, v := range l.values(kind) {
+				all = append(all, record{Type: kind, Name: strings.ToLower(name), Value: v, TTL: ttl})
 			}
 		}
 	}
-	return all, err
+	return all, nil
 }
 
 func (b *gcoreBook) add(ctx context.Context, zone string, r record) error {
 	value := gcoreBookPlain(r.Type, r.Value)
-	return b.change(ctx, zone, r, func(s *gcoreBookSet) (bool, error) {
+	return b.change(ctx, zone, r, func(s *gcoreBookSet, kinds []string) (bool, error) {
 		for _, l := range s.Lines {
 			if !l.off() && slices.Contains(l.values(r.Type), value) {
 				return false, nil
 			}
 		}
 		gcoreBookDrop(s, r.Type, value) // the same line, switched off
-		if r.Type == "CNAME" && len(s.Lines) > 0 {
-			return false, core.Conflict("record_exists", core.Tf("%s already leads somewhere else. Delete that record at Gcore first.", "%s zaten başka bir yere yönleniyor. Önce o kaydı Gcore'da silin.", r.Name))
+		// Beside a CNAME nothing may stand, and Gcore refuses that only for the domain itself. The NS and SOA there may stay.
+		if len(s.Lines) > 0 && r.Type == "CNAME" || slices.ContainsFunc(kinds, func(k string) bool {
+			return k != r.Type && (k == "CNAME" || r.Type == "CNAME" && k != "NS" && k != "SOA")
+		}) {
+			return false, core.Conflict("record_exists", core.Tf("At Gcore %s already has a record that cannot stand beside the new one. Delete it there first.", "Gcore'da %s için yeni kayıtla yan yana duramayan bir kayıt zaten var. Önce onu oradan silin.", r.Name))
 		}
 		if r.Type == "CNAME" {
 			value += "."
@@ -195,7 +223,7 @@ func (b *gcoreBook) add(ctx context.Context, zone string, r record) error {
 }
 
 func (b *gcoreBook) drop(ctx context.Context, zone string, r record) error {
-	return b.change(ctx, zone, r, func(s *gcoreBookSet) (bool, error) {
+	return b.change(ctx, zone, r, func(s *gcoreBookSet, _ []string) (bool, error) {
 		return gcoreBookDrop(s, r.Type, gcoreBookPlain(r.Type, r.Value)), nil
 	})
 }
@@ -220,32 +248,36 @@ func gcoreBookDrop(s *gcoreBookSet, kind, value string) (was bool) {
 
 // change reads the set a record belongs to and writes it back with one line more or less. edit tells whether there is
 // something to do. When the company says no, somebody else may have been faster, so it looks once more.
-func (b *gcoreBook) change(ctx context.Context, zone string, r record, edit func(*gcoreBookSet) (bool, error)) error {
+func (b *gcoreBook) change(ctx context.Context, zone string, r record, edit func(s *gcoreBookSet, kinds []string) (bool, error)) error {
 	select {
 	case gcoreNamesTurn <- struct{}{}:
 		defer func() { <-gcoreNamesTurn }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	path := strings.ReplaceAll(url.PathEscape(strings.ToLower(r.Name)), "%2A", "*")
 	var no error
 	for range 2 {
-		sets, err := b.sets(ctx, zone, r.Name)
+		kinds, err := b.kinds(ctx, zone, r.Name)
 		if err != nil {
 			return err
 		}
-		set, method := gcoreBookSet{TTL: json.RawMessage(strconv.Itoa(max(r.TTL, gcoreNamesTTL)))}, http.MethodPost
-		if i := slices.IndexFunc(sets, func(s gcoreBookNamed) bool { return s.Type == r.Type }); i >= 0 {
-			set, method = sets[i].gcoreBookSet, http.MethodPut
+		// Read last, so that little time is left for others before it is written back.
+		set, err := b.set(ctx, zone, r.Name, r.Type, slices.Contains(kinds, r.Type))
+		if err != nil {
+			return err
 		}
-		if todo, err := edit(&set); err != nil || !todo {
+		method := http.MethodPut
+		if set == nil {
+			set, method = &gcoreBookSet{TTL: json.RawMessage(strconv.Itoa(max(r.TTL, gcoreNamesTTL)))}, http.MethodPost
+		}
+		if todo, err := edit(set, kinds); err != nil || !todo {
 			return err
 		}
 		var in any = set
 		if len(set.Lines) == 0 {
 			in, method = nil, http.MethodDelete
 		}
-		no = b.do(ctx, method, "/dns/v2/zones/"+url.PathEscape(zone)+"/"+path+"/"+r.Type, nil, in, nil)
+		no = b.do(ctx, method, gcoreBookPath(zone, r.Name, r.Type), nil, in, nil)
 		if s := refused(no).Status; s != http.StatusBadRequest && s != http.StatusNotFound && s != http.StatusConflict {
 			return no
 		}
