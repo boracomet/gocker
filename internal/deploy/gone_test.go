@@ -154,13 +154,13 @@ func TestOldDataGoesOnceItsMachineIsBack(t *testing.T) {
 	}
 }
 
-func composeAway(t *testing.T) (b *bench, here, there *farCompose, app core.App) {
+func composeAway(t *testing.T, server string) (b *bench, here, there *farCompose, app core.App) {
 	b, h, f, _ := twoMachines(t)
 	here, there = &farCompose{h, b}, &farCompose{f, b}
 	b.o.Drivers.Set(core.DriverCompose, here)
 	b.o.Drivers.Set(core.Place(core.DriverCompose, "srv_far"), there)
 	app = b.addApp(func(a *core.App) {
-		a.Source, a.Driver, a.Image, a.Compose = core.SourceCompose, core.DriverCompose, "", core.Compose{Service: "web", Text: shop}
+		a.Source, a.Driver, a.Image, a.ServerID, a.Compose = core.SourceCompose, core.DriverCompose, "", server, core.Compose{Service: "web", Text: shop}
 	}, nil, nil)
 	for _, d := range []*farCompose{here, there} {
 		d.with(func() {
@@ -173,7 +173,7 @@ func composeAway(t *testing.T) (b *bench, here, there *farCompose, app core.App)
 
 // A compose app comes back with the machine from which it was moved away. There it would work on old data.
 func TestOldComposeProjectEndsOnTheOtherMachine(t *testing.T) {
-	b, here, there, app := composeAway(t)
+	b, here, there, app := composeAway(t, "")
 	old := func() {
 		there.with(func() { there.inst[app.ID] = &core.Instance{ID: app.ID, AppID: app.ID, Running: true} })
 	}
@@ -204,9 +204,9 @@ func TestOldComposeProjectEndsOnTheOtherMachine(t *testing.T) {
 }
 
 func TestForgottenComposeAppEndsWhenItsServerIsBack(t *testing.T) {
-	b, _, there, app := composeAway(t)
-	if d := b.move(app.ID, "srv_far"); d.Status != core.DeployLive {
-		t.Fatalf("%+v", d)
+	b, _, there, app := composeAway(t, "srv_far")
+	if len(there.ids()) != 1 {
+		t.Fatal("it does not run there")
 	}
 	there.vmu.Lock()
 	there.volumes[app.ID+"/db"] = map[string]string{"a": "1"}
@@ -335,7 +335,7 @@ func TestLimitsWhereTheyWork(t *testing.T) {
 	}
 
 	app := b.addApp(func(a *core.App) {
-		a.Source, a.Driver, a.Image, a.Compose = core.SourceCompose, core.DriverCompose, "", core.Compose{Service: "web", Text: shop}
+		a.Source, a.Driver, a.Image, a.ServerID, a.Compose = core.SourceCompose, core.DriverCompose, "", server, core.Compose{Service: "web", Text: shop}
 	}, nil, nil)
 	some, none, cmd := 512, 0, "npm run migrate"
 	for _, p := range []patchBody{{MemoryMB: &some}, {CPUMilli: &some}, {BeforeCmd: &cmd}} {
