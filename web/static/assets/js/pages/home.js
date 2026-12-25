@@ -19,7 +19,7 @@ export default async function home({ signal, refresh }) {
     can('monitoring.view') ? quiet(get('/system', { signal })) : null, safety && Promise.race([safety, soon()]),
     can('network.manage') ? quiet(get('/access', { signal })) : null, can('backups.manage') ? quiet(get('/backups', { signal })) : null, quiet(get('/repos', { signal })), can('*') ? quiet(get('/backups/move', { signal })) : null, panel && Promise.race([panel, soon()]),
     can('alerts.manage') ? quiet(get('/channels', { signal })) : null,
- can('monitoring.view') ? quiet(get('/alerts', { signal })) : null,
+    can('monitoring.view') ? quiet(get('/alerts', { signal })) : null,
   ]);
   const [items] = withoutPreviews(apps.items), bad = items.filter((a) => ['crashed', 'failed'].includes(a.state)), busy = items.filter((a) => a.state === 'deploying');
   const lost = items.filter((a) => a.unchecked && a.state === 'running'), warned = alerts?.rules.some((r) => r.firing || r.servers.some((s) => s.firing));

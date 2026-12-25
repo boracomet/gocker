@@ -171,7 +171,7 @@ func loadGrants(ctx context.Context, q querier, p *core.Principal) (err error) {
 }
 
 func (s *Service) bySession(r *http.Request) (access, error) {
-	cookie, err := r.Cookie(cookieName(r, sessionCookie))
+	cookie, err := readCookie(r, sessionCookie)
 	if err != nil || len(cookie.Value) != secretLen {
 		return access{}, core.ErrUnauthorized
 	}
@@ -225,7 +225,7 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		return
 	}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
-		if old, err := c.Request.Cookie(cookieName(c.Request, sessionCookie)); err == nil {
+		if old, err := readCookie(c.Request, sessionCookie); err == nil {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id_hash = ?`, hashToken(old.Value)); err != nil {
 				return err
 			}
@@ -293,6 +293,16 @@ func cookieName(r *http.Request, name string) string {
 		}
 	}
 	return name
+}
+
+// readCookie finds a cookie. Before 0.4 its name had no port, so whoever signed in then stays signed in. A cookie of
+// another panel can be found that way too, but nobody knows it here.
+func readCookie(r *http.Request, name string) (*http.Cookie, error) {
+	cookie, err := r.Cookie(cookieName(r, name))
+	if err != nil && r.TLS == nil {
+		return r.Cookie(name)
+	}
+	return cookie, err
 }
 
 // putCookie sets a cookie that scripts and other sites cannot use. A negative life removes it.

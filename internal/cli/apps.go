@@ -26,14 +26,14 @@ type appView struct {
 
 	CopiesUp int       `json:"copiesUp"`
 	Machines []machine `json:"machines"` // when it runs on several, its own first
+
+	Unchecked bool `json:"unchecked"` // its machine does not answer
 }
 
 // machine is one of several on which an app runs.
 type machine struct {
 	ServerID string    `json:"serverId"`
 	Name     core.Text `json:"name"`
-
-	Unchecked bool `json:"unchecked"` // its machine does not answer
 }
 
 // shown is the state as people should read it: what was not checked is not called running.

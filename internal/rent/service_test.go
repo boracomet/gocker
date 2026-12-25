@@ -50,6 +50,7 @@ func TestAccounts(t *testing.T) {
 	}
 	d.want("POST", "/rent/accounts", add(form{"token": "token-of-anna-1", "project": "7"}, "Again"), nil, 409, "account_known")
 	d.want("POST", "/rent/accounts", add(form{"token": "token-of-bert-1", "project": "7"}, "ACME"), nil, 409, "name_taken")
+	time.Sleep(2 * time.Millisecond) // the older account comes first in the list
 	d.want("POST", "/rent/accounts", add(form{"token": "token-of-bert-1", "project": "7"}), &second, 200, "")
 	if second.Item.Name != "Acme 2" {
 		t.Errorf("a second account is called %q", second.Item.Name)
