@@ -172,3 +172,22 @@ func TestVersionsAreCountedApart(t *testing.T) {
 		t.Errorf("two hours later: %+v", a.Versions)
 	}
 }
+
+func TestDeletedAppsAreForgotten(t *testing.T) {
+	st, err := store.Open(storetest.Source(t, filepath.Join(t.TempDir(), "x.db")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CreateApp(t.Context(), core.App{ID: "a", Slug: "a", Name: "A", Source: core.SourceImage, Driver: core.DriverDocker}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st)
+	for _, id := range []string{"a", "preview"} {
+		s.Seen(proxy.Visit{AppID: id, Path: "/", Status: 200, Took: 1})
+	}
+	s.forgetDeleted(t.Context())
+	if len(s.apps) != 1 || s.apps["a"] == nil {
+		t.Errorf("%d apps are remembered", len(s.apps))
+	}
+}

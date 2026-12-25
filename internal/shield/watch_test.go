@@ -170,11 +170,11 @@ func TestLongerBans(t *testing.T) {
 		t.Fatal(err)
 	}
 	again.now = s.now
-	again.bans, again.times = map[netip.Prefix]*ban{}, map[netip.Prefix]int{}
+	again.bans, again.times = map[netip.Prefix]*ban{}, map[netip.Prefix]past{}
 	if err := again.loadBans(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if visit(again, from("2001:db8:1:2:3:4:5:6", "app_1", "GET", "/"), 200) != proxy.Banned || again.times[homeOf(home)] != 7 {
+	if visit(again, from("2001:db8:1:2:3:4:5:6", "app_1", "GET", "/"), 200) != proxy.Banned || again.times[homeOf(home)].n != 7 {
 		t.Errorf("%v %v", again.bans, again.times)
 	}
 }
@@ -405,7 +405,7 @@ func TestProbing(t *testing.T) {
 }
 
 func BenchmarkAdmit(b *testing.B) {
-	s := &Service{now: time.Now, set: usual(), known: map[netip.Addr]*one{}, regulars: map[netip.Addr]int64{}, crowds: map[string]*crowd{}, bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]int{}, wake: make(chan struct{}, 1), counts: map[string]int64{}}
+	s := &Service{now: time.Now, set: usual(), known: map[netip.Addr]*one{}, regulars: map[netip.Addr]int64{}, crowds: map[string]*crowd{}, bans: map[netip.Prefix]*ban{}, times: map[netip.Prefix]past{}, wake: make(chan struct{}, 1), counts: map[string]int64{}}
 	s.set.Strength = "huge"
 	strengths["huge"] = limits{1 << 60, 1 << 60, 1 << 60, 1 << 60, 1 << 60}
 	b.Cleanup(func() { delete(strengths, "huge") })
@@ -442,5 +442,26 @@ func TestAtTheDoor(t *testing.T) {
 	}
 	if stop := s.Admit(at("203.0.113.3", "/.env", false)); stop != proxy.Banned {
 		t.Errorf("somebody who looks for holes gets on: %d", stop)
+	}
+}
+
+// Scanners come from ever new addresses and previews come and go: neither may stay in memory for good.
+func TestWhatIsOverIsForgotten(t *testing.T) {
+	s, c, _ := service(t)
+	home := netip.MustParseAddr("203.0.113.7")
+	s.ban(home, "probe", "preview", c.t)
+	s.crowds["preview"], s.crowds["attacked"] = &crowd{}, &crowd{attack: &attack{}}
+	c.add(time.Hour)
+	s.save(t.Context())
+	if len(s.times) != 1 { // the next ban is still a longer one
+		t.Errorf("%v", s.times)
+	}
+	if s.crowds["preview"] != nil || s.crowds["attacked"] == nil {
+		t.Errorf("%v", s.crowds)
+	}
+	c.add(remember)
+	s.save(t.Context())
+	if len(s.times) != 0 {
+		t.Errorf("%v", s.times)
 	}
 }

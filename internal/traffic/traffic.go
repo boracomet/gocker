@@ -282,11 +282,33 @@ func (s *Service) Run(ctx context.Context) {
 		s.flush(ctx)
 		if s.now().Sub(cleaned) >= time.Hour {
 			cleaned = s.now()
+			s.forgetDeleted(ctx)
 			for _, q := range []string{`DELETE FROM traffic WHERE at < ?`, `DELETE FROM traffic_versions WHERE at < ?`} {
 				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
 					slog.Warn("old visits not removed", "err", err)
 				}
 			}
+		}
+	}
+}
+
+// forgetDeleted lets go of the numbers of apps that no longer exist, such as previews.
+func (s *Service) forgetDeleted(ctx context.Context) {
+	s.mu.Lock()
+	seen := slices.Collect(maps.Keys(s.apps)) // before the question: an app made after it is not missing
+	s.mu.Unlock()
+	there, err := s.st.AppIDs(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("numbers of deleted apps not forgotten", "err", err)
+		}
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range seen {
+		if !there[id] {
+			delete(s.apps, id)
 		}
 	}
 }
