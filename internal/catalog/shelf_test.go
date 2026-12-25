@@ -355,9 +355,14 @@ func TestListOfTheOwner(t *testing.T) {
 }
 
 func TestReadList(t *testing.T) {
+	growing := "x0: &x0 [a, a, a, a, a, a, a, a, a, a]\n"
+	for i := range 12 {
+		growing += fmt.Sprintf("x%d: &x%d [%s*x%d]\n", i+1, i+1, strings.Repeat(fmt.Sprintf("*x%d, ", i), 9), i)
+	}
+	growing += "apps: [{id: a, name: a, image: 'a:1', variables: *x12}]"
 	for name, text := range map[string]string{
 		"nothing": "", "a page": "<!doctype html><title>404</title>", "other": "items: []", "empty": "apps: []", "not a list": "apps: 5",
-		"growing": "a: &a [x, x]\nb: &b [*a, *a]\napps: [{id: a, name: a, image: 'a:1', variables: *b}]", "tabs": "apps:\n\t- id: a",
+		"growing": growing, "tabs": "apps:\n\t- id: a",
 	} {
 		if good, _, err := readList([]byte(text)); err == nil {
 			t.Errorf("%s: %+v", name, good)

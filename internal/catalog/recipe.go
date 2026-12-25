@@ -13,8 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 
 	"github.com/boracomet/gocker/internal/compose"
 	"github.com/boracomet/gocker/internal/core"
@@ -191,7 +189,7 @@ var errListFile = core.Bad("url", "bad_list", core.T(
 
 // readList takes a list apart. What is wrong with single apps is told in problems; the others can be used.
 func readList(raw []byte) (good []recipe, problems []core.Text, err error) {
-	if hasAlias(raw) { // a few lines of them can grow to gigabytes
+	if compose.Grows(raw) {
 		return nil, nil, errListFile
 	}
 	var doc struct {
@@ -249,27 +247,4 @@ func message(err error) core.Text {
 		return e.Message
 	}
 	return core.T("It is not understood.", "Anlaşılmadı.")
-}
-
-type aliases struct{ found bool }
-
-func (a *aliases) Visit(n ast.Node) ast.Visitor {
-	if _, ok := n.(*ast.AliasNode); ok {
-		a.found = true
-	}
-	return a
-}
-
-func hasAlias(raw []byte) bool {
-	f, err := parser.ParseBytes(raw, 0)
-	if err != nil {
-		return false // reading it fails too, with a reason
-	}
-	var a aliases
-	for _, d := range f.Docs {
-		if d.Body != nil {
-			ast.Walk(&a, d.Body)
-		}
-	}
-	return a.found
 }

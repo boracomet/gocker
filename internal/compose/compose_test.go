@@ -301,8 +301,10 @@ func TestPeekDoesNotGrow(t *testing.T) {
 		one := fmt.Sprintf("*x%d", i)
 		text += fmt.Sprintf("x%d: &x%d [%s]\n", i+1, i+1, strings.Join(slices.Repeat([]string{one}, 10), ", "))
 	}
-	o, err := Peek([]byte(text + "services:\n  web: {image: *x12, ports: [*x12, {target: *x12, protocol: *x12}, 80]}\n"))
-	if err != nil || len(o.Services) != 1 || o.Services[0].Image != "" || !slices.Equal(o.Services[0].Ports, []int{80}) {
+	if o, err := Peek([]byte(text + "services:\n  web: {image: *x12}\n")); !errors.Is(err, errGrows) {
 		t.Errorf("%+v %v", o, err)
+	}
+	if text := "x: &x {restart: always}\nservices:\n" + strings.Repeat("  a: {<<: *x}\n", 200); Grows([]byte(text)) {
+		t.Error("a normal file is refused")
 	}
 }

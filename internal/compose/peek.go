@@ -64,6 +64,10 @@ var errNoServices = core.Bad("composeText", "no_services", core.T(
 	"This compose file names no services, so there is nothing to run.",
 	"Bu compose dosyasında hiç servis yok, bu yüzden çalıştırılacak bir şey de yok."))
 
+var errGrows = core.Bad("composeText", "compose_too_long", core.T(
+	"This compose file repeats parts of itself (with * and &) so often that it would become far too long. Write it without that.",
+	"Bu compose dosyası kendi bölümlerini (* ve & ile) o kadar çok yineliyor ki aşırı uzun olurdu. Dosyayı bunlar olmadan yazın."))
+
 // ServiceName is what a service may be called.
 var ServiceName = lazyre.New(`^[a-zA-Z0-9._-]{1,100}$`)
 
@@ -72,6 +76,9 @@ func Peek(text []byte) (Outline, error) {
 	o := Outline{Services: []Part{}, Variables: []string{}}
 	if len(text) > MaxText {
 		return o, core.Bad("composeText", "compose_too_long", core.Tf("The compose file may have at most %d KB.", "Compose dosyası en fazla %d KB olabilir.", MaxText>>10))
+	}
+	if Grows(text) {
+		return o, errGrows
 	}
 	var doc struct {
 		Services map[string]map[string]any `yaml:"services"`
@@ -89,7 +96,7 @@ func Peek(text []byte) (Outline, error) {
 		s := doc.Services[name]
 		p := Part{Name: name, Ports: []int{}}
 		if s["build"] == nil {
-			p.Image = settled(word(s["image"]))
+			p.Image = settled(fmt.Sprint(cmp.Or(s["image"], any(""))))
 		}
 		for _, key := range []string{"ports", "expose"} {
 			list, _ := s[key].([]any)
@@ -130,24 +137,15 @@ var variable = lazyre.New(`\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-([^{}]*))?[^{}]*\}`)
 // settled puts the default of every variable in its place, which is all that is known before a project runs.
 func settled(s string) string { return variable.ReplaceAllString(s, "$1") }
 
-// word writes a single value. Lists and maps do not count: with a few aliases one can grow to gigabytes.
-func word(v any) string {
-	switch v.(type) {
-	case nil, []any, map[string]any:
-		return ""
-	}
-	return fmt.Sprint(v)
-}
-
 // target is the port inside the container that an entry of "ports" or "expose" stands for, 0 when it is not TCP.
 func target(v any) int {
 	if m, ok := v.(map[string]any); ok {
-		if p := word(m["protocol"]); m["protocol"] != nil && p != "tcp" {
+		if p := fmt.Sprint(m["protocol"]); m["protocol"] != nil && p != "tcp" {
 			return 0
 		}
 		v = m["target"]
 	}
-	s, proto, _ := strings.Cut(settled(word(v)), "/")
+	s, proto, _ := strings.Cut(settled(fmt.Sprint(v)), "/")
 	if proto != "" && proto != "tcp" {
 		return 0
 	}
