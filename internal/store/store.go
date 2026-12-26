@@ -344,7 +344,7 @@ CREATE TABLE app_ports ( -- ports of the panel's machine that lead to an app, fo
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-// version06 comes with 0.5. It is not released yet: each part has its own block, so that several can be written side by side.
+// version06 came with 0.5.
 const (
 	version06      = version06Sleep + version06Copies + version06Projects + version06Rest
 	version06Sleep = `
