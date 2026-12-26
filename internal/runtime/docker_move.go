@@ -242,7 +242,7 @@ func (d *Docker) Front(ctx context.Context, config []byte) error {
 			return frontError(err)
 		}
 	}
-	if err := letFrontIn(ctx, e, panel, c); err != nil {
+	if err := letFrontEverywhere(ctx, e, panel, c); err != nil {
 		return d.engineError(err)
 	}
 	var said strings.Builder

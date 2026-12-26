@@ -110,9 +110,21 @@ Gocker reads the list when somebody opens the page, at most once an hour. If the
 
 ## One app reaches another
 
-Apps in containers on one panel share a private network. An app answers there under its short name and its port. The page of the app shows the whole address with a button to copy it, for example `http://shop-api:3000` for an API or `postgresql://...@shop-db:5432/shop` for a database.
+Apps in containers on one panel share a private network, unless their project is kept apart. An app answers there under its short name and its port. The page of the app shows the whole address with a button to copy it, for example `http://shop-api:3000` for an API or `postgresql://...@shop-db:5432/shop` for a database.
 
 Write that address into a variable of the other app, such as `API_URL`. Then it needs no public address, and between two apps on one server the traffic never leaves it. On different servers of the panel, Gocker makes the way between them.
+
+### Keep a project apart
+
+Under **Apps → Projects** you can turn on **Keep this project apart**. Its apps then have a network of their own: they reach each other as before, under the same short names, but not the apps of other projects, and those do not reach them. It is off until you turn it on.
+
+- Visitors, health checks, tasks, the terminal, backups, temporary addresses and `gocker connect` go on working. An app can still open the public address of another one, like any visitor.
+- Running apps change their network without a restart. Connections that are open at that moment break, and a page may not answer for a few seconds. In rare cases Docker loses the port of an app; then Gocker starts that app again.
+- A server that is away follows when it is back. The page says what is still waiting.
+- Previews of such a project have a network of their own as well, apart from its apps.
+- Apps without a container run on the machine itself and cannot be kept apart. With Docker Desktop, and for compose apps with Podman, networks are not separated completely; the page says so.
+- Docker has a limited number of address ranges for networks. When none is left, the switch stays off, the page says so, and the apps run on where they are.
+- Containers of one machine still share its kernel. This keeps projects from each other's databases, but it does not replace a machine of its own for people you do not trust.
 
 ## Docker Compose, an image or a docker run command
 

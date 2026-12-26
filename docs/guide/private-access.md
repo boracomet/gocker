@@ -108,5 +108,5 @@ Under **Settings → Devices and keys** you make API keys, for example for [the 
 
 ## Keep in mind
 
-- Apps on one panel share a private network. Do not run apps of people who must not reach each other on the same panel.
+- Apps on one panel share a private network, unless their project [is kept apart](first-app.md#keep-a-project-apart). That separates networks and nothing more: containers of one machine share its kernel, and apps without a container are not kept apart. Do not run apps of people you do not trust on the same machine.
 - Whoever may run apps directly on the machine, without a container, has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.

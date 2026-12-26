@@ -293,11 +293,13 @@ A project keeps apps together that belong together, each of its environments (Li
 
 | Route | Body → answer |
 |---|---|
-| `GET /projects` | → `{items: [{id, name, createdAt, level, environments: [{id, projectId, name, level, used: n, apps: [{id, name, level}]}]}]}`: projects with rights on them, and those that hold an app the caller may see. `used` counts all apps, `apps` lists the visible ones |
+| `GET /projects` | → `{items: [{id, name, createdAt, level, apart: bool, limits: {memoryMb, cpuMilli, apps}, used: {memoryMb, cpuMilli, apps, bare: n}, environments: [{id, projectId, name, level, used: n, apps: [{id, name, level}]}]}]}`: projects with rights on them, and those that hold an app the caller may see. `used` counts all apps, `apps` lists the visible ones |
 | `POST /projects` *(settings.manage)* | `{name, environments: [name]}` → `{item}`; at most 200 projects with 1 to 10 environments. 400 `bad_name`, `too_many_environments`; 409 `name_taken`, `too_many_projects` |
 | `PATCH /projects/:id`, `PATCH /environments/:id` *(manage on it)* | `{name}` |
 | `POST /projects/:id/environments` *(manage on the project)* | `{name}` |
 | `DELETE /projects/:id`, `DELETE /environments/:id` *(manage on the project)* | 409 `in_use` while apps are in it, `last_environment` |
+| `GET /projects/:id/apart` *(view on the project)* | → `{item: {cuts: [{from, to}], unseen: n, hosts: [name], loose: bool, waiting: [Text]}}`: apps that name one on the other side of the project (`unseen` counts those the caller may not see), apps without a container, whether a machine does not separate networks completely, and what has not changed its network yet |
+| `PUT /projects/:id/apart` *(manage on the project)* | `{apart: bool}` → `{item}`. The apps change their network soon after, without a restart. 503 `no_network_left`, `podman_too_old`: then nothing was changed |
 | `GET /projects/:id/env`, `GET /environments/:id/env` *(manage on it)* | → `{items: [EnvVar]}`, for an environment also `given`, those of its project; secret values are `""` |
 | `PUT` on both *(manage on it)* | `{items: [EnvVar]}`, `null` keeps a secret; at most 100 → `{apps: [{id, name, level}]}`, the apps that run and have to be published again to get the new values. Needs *host.run* too when an app with `driver: "process"` is in it, and so does moving such an app |
 

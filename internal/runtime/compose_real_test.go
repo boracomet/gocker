@@ -344,6 +344,32 @@ func TestRealCompose(t *testing.T) {
 		t.Errorf("from another app: %v %s", err, probe)
 	}
 
+	// Its project is kept apart and shared again, while it runs.
+	begun := in.StartedAt
+	for _, room := range []string{"prj_test", ""} {
+		moved := app
+		moved.Room = room
+		must(c.Rehouse(bg, core.InstanceSpec{App: moved}))
+		now, err := c.List(bg)
+		must(err)
+		if len(now) != 1 || !slices.Equal(now[0].Rooms, []string{room}) || now[0].StartedAt != begun {
+			t.Fatalf("in the room %q: %+v, begun %d", room, now, begun)
+		}
+		in = now[0]
+		page(in, "/page.html", "page one")
+		for _, from := range []string{"prj_test", ""} {
+			probe, _ := exec.Command("docker", "run", "--rm", "--network", networkIn(panel, from), "busybox:1.37", "wget", "-T", "3", "-qO-", "http://"+core.InsideName(id, "db")+":8000/").CombinedOutput()
+			if got := strings.Contains(string(probe), "from-db"); got != (from == room) {
+				t.Errorf("in the room %q, reached from %q: %v %s", room, from, got, probe)
+			}
+		}
+	}
+	d.asked = map[string]time.Time{}
+	must(d.TidyRooms(bg))
+	if left, err := e.roomsOf(bg, panel); err != nil || len(left) != 0 {
+		t.Errorf("networks left: %v %v", left, err)
+	}
+
 	must(c.Stop(bg, id, time.Second))
 	all, err := c.List(bg)
 	must(err)

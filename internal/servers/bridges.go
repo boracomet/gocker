@@ -144,6 +144,20 @@ func (s *Service) Cross(ctx context.Context, server string, need []core.Bridge) 
 	return s.span(ctx, b)
 }
 
+// Unhold implements core.Bridges.
+func (s *Service) Unhold(apps []string) {
+	s.mu.Lock()
+	banks := slices.Collect(maps.Values(s.banks))
+	s.mu.Unlock()
+	for _, b := range banks {
+		b.mu.Lock()
+		for _, app := range apps {
+			delete(b.hold, app)
+		}
+		b.mu.Unlock()
+	}
+}
+
 // tendBank looks after a machine from the moment on when Run works.
 func (s *Service) tendBank(b *bank, now bool) {
 	s.mu.Lock()
@@ -239,7 +253,7 @@ func (s *Service) spanOne(ctx context.Context, b *bank, drv builder, x core.Brid
 	b.mu.Lock()
 	open := b.doors[x.AppID] != nil
 	b.mu.Unlock()
-	to := runtime.Bridge{Name: x.Slug, Port: x.Port}
+	to := runtime.Bridge{Name: x.Slug, Room: x.Room, Port: x.Port}
 	var err error
 	var l net.Listener
 	if b.id == "" {

@@ -59,6 +59,7 @@ type App struct {
 
 	EnvironmentID string  `json:"environmentId"` // "" = in no project
 	ProjectID     string  `json:"projectId"`     // the project of that environment
+	Room          string  `json:"-"`             // that project too, when it is kept apart from all other apps
 	FromFile      Covered `json:"fromFile"`      // the settings that the live version takes from gocker.yaml in its code
 	NoIndex       bool    `json:"noIndex"`       // ask search engines to leave its pages out
 	Copies        int     `json:"copies"`        // how many times it runs on each of its machines, at least 1
@@ -79,7 +80,16 @@ type Project struct {
 	ID           string        `json:"id"`
 	Name         string        `json:"name"`
 	CreatedAt    int64         `json:"createdAt"`
+	Apart        bool          `json:"apart"` // its apps and those of other projects do not reach each other
+	Limits       ProjectLimits `json:"limits"`
 	Environments []Environment `json:"environments"`
+}
+
+// ProjectLimits is what all apps of a project may use together, every copy counted. 0 = no limit.
+type ProjectLimits struct {
+	MemoryMB int `json:"memoryMb"`
+	CPUMilli int `json:"cpuMilli"`
+	Apps     int `json:"apps"`
 }
 
 type Environment struct {

@@ -36,6 +36,9 @@ type fakeEngine struct {
 	volumes         map[string]labels
 	images          map[string]*image // by reference
 	networks        map[string]bool
+	netLabels       map[string]labels
+	full            string            // why no network can be made any more
+	portless        bool              // a container loses its port when it leaves a network
 	grouped         map[string]labels // networks of compose projects
 	sizes           map[string]int64  // of volumes
 	user            string            // of every created container
@@ -88,6 +91,7 @@ type fakeContainer struct {
 	name    string
 	running bool
 	port    int
+	nets    map[string][]string // its networks with its names there
 	started time.Time
 	image   string // its id
 }
@@ -95,7 +99,7 @@ type fakeContainer struct {
 func newFakeEngine(t *testing.T) *fakeEngine {
 	f := &fakeEngine{t: t, api: "1.51", minAPI: "1.24", os: "linux", component: "Engine", containers: map[string]*fakeContainer{},
 		volumes: map[string]labels{}, images: map[string]*image{}, archives: map[string][]byte{}, put: map[string][]byte{}, configs: map[string]string{}, queries: map[string]string{}, headers: map[string]http.Header{},
-		networks: map[string]bool{}, pullID: "sha256:new", pullSum: strings.Repeat("ab", 32)}
+		networks: map[string]bool{}, netLabels: map[string]labels{}, pullID: "sha256:new", pullSum: strings.Repeat("ab", 32)}
 	f.srv = httptest.NewServer(f)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -129,7 +133,14 @@ func (f *fakeEngine) add(l labels) string {
 func (f *fakeEngine) addLocked(r createRequest, name string) string {
 	f.next++
 	id := fmt.Sprintf("%064x", f.next)
-	f.containers[id] = &fakeContainer{req: r, name: name, started: time.Unix(1700000000, 5).UTC()}
+	c := &fakeContainer{req: r, name: name, started: time.Unix(1700000000, 5).UTC()}
+	if r.NetworkingConfig != nil {
+		c.nets = map[string][]string{}
+		for name, e := range r.NetworkingConfig.EndpointsConfig {
+			c.nets[name] = e.Aliases
+		}
+	}
+	f.containers[id] = c
 	return id
 }
 
@@ -172,23 +183,39 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/networks/create":
 		var n struct {
 			Name    string
+			Labels  labels
 			Options map[string]string
 		}
 		_ = json.Unmarshal(body, &n)
+		if f.full != "" {
+			reply(500, map[string]string{"message": f.full})
+			return
+		}
 		if f.noStrict && n.Options["isolate"] != "" {
 			reply(500, map[string]string{"message": "failed to parse isolate option"})
 			return
 		}
-		f.networks[n.Name], f.isolate = true, n.Options["isolate"]
+		f.networks[n.Name], f.netLabels[n.Name], f.isolate = true, n.Labels, n.Options["isolate"]
 		reply(201, nil)
 	case path == "/networks":
 		out := []map[string]any{}
 		for id, l := range f.grouped {
 			out = append(out, map[string]any{"Id": id, "Labels": l})
 		}
+		for name, l := range f.netLabels {
+			out = append(out, map[string]any{"Id": name, "Name": name, "Labels": l})
+		}
 		reply(200, out)
 	case parts[0] == "networks" && r.Method == "DELETE":
+		for _, c := range f.containers {
+			if _, in := c.nets[parts[1]]; in && c.running {
+				reply(403, map[string]string{"message": "network has active endpoints"})
+				return
+			}
+		}
 		delete(f.grouped, parts[1])
+		delete(f.networks, parts[1])
+		delete(f.netLabels, parts[1])
 		reply(204, nil)
 	case path == "/system/df":
 		var out []map[string]any
@@ -200,6 +227,29 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !f.networks[parts[1]] {
 			missing()
 			return
+		}
+		if len(parts) == 3 {
+			var in struct {
+				Container      string
+				EndpointConfig endpoint
+			}
+			_ = json.Unmarshal(body, &in)
+			c := f.containers[in.Container]
+			if c == nil {
+				missing()
+				return
+			}
+			if parts[2] == "connect" {
+				if c.nets == nil {
+					c.nets = map[string][]string{}
+				}
+				c.nets[parts[1]] = in.EndpointConfig.Aliases
+			} else {
+				delete(c.nets, parts[1])
+				if c.port++; f.portless {
+					c.port = 0
+				}
+			}
 		}
 		reply(200, map[string]string{"Name": parts[1]})
 	case path == "/volumes":
@@ -295,11 +345,15 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out := []map[string]any{}
 		for id, c := range f.containers {
 			var mounts []map[string]string
+			nets := map[string]any{}
+			for name := range c.nets {
+				nets[name] = map[string]any{}
+			}
 			for _, m := range c.req.HostConfig.Mounts {
 				mounts = append(mounts, map[string]string{"Name": m.Source})
 			}
 			if c.running || r.URL.Query().Get("all") == "1" {
-				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "Created": 1, "Mounts": mounts, "State": map[bool]string{true: "running", false: "exited"}[c.running], "Status": map[bool]string{true: "Up 2 hours", false: "Exited (0) 2 hours ago"}[c.running],
+				out = append(out, map[string]any{"Id": id, "Labels": c.req.Labels, "NetworkSettings": map[string]any{"Networks": nets}, "HostConfig": map[string]any{"NetworkMode": c.req.HostConfig.NetworkMode}, "Created": 1, "Mounts": mounts, "State": map[bool]string{true: "running", false: "exited"}[c.running], "Status": map[bool]string{true: "Up 2 hours", false: "Exited (0) 2 hours ago"}[c.running],
 					"Ports": []map[string]any{{"PrivatePort": 80, "PublicPort": c.port, "Type": "tcp"}}})
 			}
 		}
@@ -397,7 +451,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 	case action == "rename":
 		c.name = r.URL.Query().Get("name")
 		reply(204, nil)
-	case action == "start":
+	case action == "start" || action == "restart":
 		if f.startError != "" {
 			reply(400, map[string]string{"message": f.startError})
 			return
@@ -474,18 +528,22 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, parts []s
 
 func (f *fakeEngine) inspect(id string, c *fakeContainer) map[string]any {
 	ports := map[string]any{}
-	if c.running {
+	if c.running && c.port > 0 {
 		for p := range c.req.HostConfig.PortBindings {
 			ports[p] = []portBinding{{HostIp: "127.0.0.1", HostPort: fmt.Sprint(c.port)}}
 		}
 		ports["9999/tcp"] = nil // exposed by the image, not published
+	}
+	nets := map[string]any{}
+	for name, aliases := range c.nets {
+		nets[name] = map[string]any{"Aliases": aliases}
 	}
 	return map[string]any{
 		"Id": id, "RestartCount": 2, "Image": c.image,
 		"State":           map[string]any{"Running": c.running, "ExitCode": 0, "StartedAt": c.started},
 		"Config":          map[string]any{"Labels": c.req.Labels, "User": f.user},
 		"HostConfig":      map[string]any{"Memory": c.req.HostConfig.Memory},
-		"NetworkSettings": map[string]any{"Ports": ports},
+		"NetworkSettings": map[string]any{"Ports": ports, "Networks": nets},
 	}
 }
 

@@ -270,6 +270,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 	}
 	app, err = s.st.App(ctx, id)
+	if err == nil && app.Room != old.Room {
+		s.moveRooms(context.WithoutCancel(ctx), []string{id})
+	}
 	return app, needsDeploy, err
 }
 

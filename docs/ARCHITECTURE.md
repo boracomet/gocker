@@ -123,6 +123,10 @@ A checkout is completed before the app sees it. **Submodules** are read from `.g
 
 What cannot be had for a lasting reason stays empty, with a line in the log, so a project that worked without it still works. What failed for a passing reason stops the new version, and so do large files that were there for the version before: an app must not lose its pictures quietly.
 
+## Projects that are kept apart
+
+Every app has a room (`core.RoomOf`): the network that all share, that of its project when it is kept apart (`gocker-<panel>-<project>`), or one for previews. A container is in exactly one of them. Nothing remembers that a move is due: `Driver.List` tells the rooms of every container, and each look compares them with what the database says (`internal/deploy/rooms.go`). So a restart in the middle and a server that was away are made good by the next look. `Rehouse` connects a running container with the new network first and then disconnects it from the old one; its port on the machine may change with that, which the same look notices. Bridges between machines exist inside a room only, and the front of a server is in all of them. `TidyRooms` removes a network when no container needs it any more, a quarter of an hour after it was last asked for at the earliest.
+
 ## Previews of pull requests
 
 `internal/deploy/previews.go` asks `internal/gitsrc` once a minute, and soon after a webhook, which requests into an app's branch are open, and makes the previews fit: a missing one is created as an app of its own (`App.Preview`), one whose request is closed is deleted with its data. An answer that does not come closes nothing, and when the list is too long to be read to its end, each missing request is asked for by its number first.

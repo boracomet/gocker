@@ -37,6 +37,7 @@ var errBridge = core.Unavailable("bridge_failed", core.T(
 // Bridge leads to an app on another machine.
 type Bridge struct {
 	Name   string // the short name of that app
+	Room   string // in which it is known, "" = the network all apps share
 	Port   int
 	Folder string // on the engine's computer, holds the socket
 	Door   string // the name of the socket in Folder, or without one a port of the engine's computer
@@ -79,7 +80,11 @@ func (d *Docker) Lead(ctx context.Context, b Bridge) error {
 		return err
 	}
 	name, conf := bridgeName(panel, b.Name), b.config(e.podman)
-	sum := sha256.Sum256([]byte(bridgeImage + "\n" + bridgeStart + "\n" + b.Folder + "\n" + conf))
+	from := bridgeImage + "\n" + bridgeStart + "\n" + b.Folder + "\n" + conf
+	if b.Room != "" {
+		from += "\n" + b.Room
+	}
+	sum := sha256.Sum256([]byte(from))
 	made := hex.EncodeToString(sum[:8])
 	c, err := e.inspect(ctx, name)
 	switch {
@@ -95,7 +100,7 @@ func (d *Docker) Lead(ctx context.Context, b Bridge) error {
 			return d.engineError(err)
 		}
 	}
-	if err := d.ensureNetwork(ctx, e, panel, networkFor(panel)); err != nil {
+	if err := d.ensureNetwork(ctx, e, panel, networkIn(panel, b.Room)); err != nil {
 		return d.engineError(err)
 	}
 	id, err := d.buildBridge(ctx, e, panel, name, made, conf, b)
@@ -114,7 +119,7 @@ func (d *Docker) Lead(ctx context.Context, b Bridge) error {
 }
 
 func (d *Docker) buildBridge(ctx context.Context, e *engine, panel, name, made, conf string, b Bridge) (string, error) {
-	network := networkFor(panel)
+	network := networkIn(panel, b.Room)
 	r := createRequest{
 		Image: bridgeImage, Entrypoint: []string{"sh", "-c"}, Cmd: []string{bridgeStart}, Env: []string{"CONF=" + conf},
 		Labels: panelLabels(panel, labels{labelBridge: b.Name, labelMade: made}),

@@ -26,6 +26,8 @@ func (f *fakeBridges) Cross(_ context.Context, server string, need []core.Bridge
 	return f.fail
 }
 
+func (f *fakeBridges) Unhold([]string) {}
+
 // show writes bridges down as "machine:name".
 func show(all []core.Bridge) string {
 	var out []string
