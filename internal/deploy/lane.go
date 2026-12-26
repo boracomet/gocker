@@ -31,11 +31,13 @@ type lane struct {
 	holds   int               // backup jobs that work with the app's data: nothing may start it
 	target  string            // where the proxy sends traffic, "" = nowhere
 	ports   map[string]string // as Instance.Ports
+	up      bool              // the instance itself runs, also one without an address
 	seen    bool              // the driver told us about this app at least once
 	w       watch
 	second  string // where the version on trial answers, "" = nowhere
 	w2      watch  // the same as w for that version
 	copies  copies // more of the live version beside its instance
+	load    *load  // how busy they are, only when their number follows that
 
 	away map[string]*copies // those on other machines, by server
 	runs []*once            // commands that people run beside the live version

@@ -117,6 +117,7 @@ func (s *Service) collect(ctx context.Context) map[string]AppUsage {
 			// Two instances of one app run side by side during a deployment.
 			u := out[j.in.AppID]
 			u.AppID = j.in.AppID
+			u.Instances++
 			u.CPUPercent += st.CPUPercent
 			u.MemoryBytes += st.MemoryBytes
 			u.MemoryLimit += st.MemoryLimit

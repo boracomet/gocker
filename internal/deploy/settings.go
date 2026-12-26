@@ -34,6 +34,7 @@ type patchBody struct {
 	CPUMilli    *int      `json:"cpuMilli"`
 	NoIndex     *bool     `json:"noIndex"`
 	Copies      *int      `json:"copies"`
+	CopiesMax   *int      `json:"copiesMax"`
 	AlsoOn      *[]string `json:"alsoOn"`
 	Compose     struct {
 		File    *string `json:"file"`
@@ -77,6 +78,10 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.CPUMilli, b.CPUMilli)
 	set(&a.NoIndex, b.NoIndex)
 	set(&a.Copies, b.Copies)
+	set(&a.CopiesMax, b.CopiesMax)
+	if a.CopiesMax == a.Copies { // the same as a fixed number
+		a.CopiesMax = 0
+	}
 	if b.AlsoOn != nil {
 		a.AlsoOn = alsoOn(*b.AlsoOn)
 	}
@@ -134,6 +139,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},
 		{"copies", old.Copies != now.Copies, false},
+		{"copiesMax", old.CopiesMax != now.CopiesMax, false},
 		{"alsoOn", old.AlsoOn != now.AlsoOn, false},
 		{"tags", old.Tags != now.Tags, false},
 		{"composeFile", old.Compose.File != now.Compose.File, true},
@@ -262,7 +268,16 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 				return app, false, err
 			}
 		}
-		if app.Copies != old.Copies || app.AlsoOn != old.AlsoOn {
+		if app.CopiesMax > 0 && old.CopiesMax == 0 { // it goes on from the number that runs
+			app.CopiesNow = old.CopiesNow
+			if _, err := s.st.SetCopiesNow(ctx, app, old.Copies); err != nil {
+				return app, false, err
+			}
+		}
+		if app.CopiesMax > 0 || old.CopiesMax > 0 {
+			s.forgetLoad(id)
+		}
+		if app.Copies != old.Copies || app.CopiesMax != old.CopiesMax || app.AlsoOn != old.AlsoOn {
 			s.checkSoon()
 		}
 		if s.direct(app) != s.direct(old) {
@@ -485,7 +500,7 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 		return false, err
 	} else if app.FromFile.Has("volumes") {
 		return false, inAppFile("volumes")
-	} else if len(now) > 0 && app.Copies > 1 {
+	} else if len(now) > 0 && app.Several() {
 		return false, errDataCopies
 	} else if len(now) > 0 && len(app.Others()) > 0 {
 		return false, errDataSpread

@@ -204,6 +204,9 @@ func (w world) describe(a appRow, d details) appfile.PanelApp {
 	} else {
 		cpu := float64(a.CPUMilli) / 1000
 		f.Build, f.Before, f.Start, f.Memory, f.CPU, f.Copies = said(a.BuildCmd), said(a.BeforeCmd), said(a.RunCmd), &a.MemoryMB, &cpu, &a.Copies
+		if a.CopiesMax > 0 {
+			f.Most = &a.CopiesMax
+		}
 		if a.HasCode() && a.BuildMethod == core.BuildDockerfile {
 			name := a.Dockerfile
 			if name == "" {

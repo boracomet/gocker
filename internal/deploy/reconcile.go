@@ -20,6 +20,9 @@ type place struct {
 	instanceID, addr string
 }
 
+// mute tells that this version has no port: its copies work without an address.
+func (p place) mute(app core.App) bool { return p.addr == "" || app.Port == 0 }
+
 // find looks for its instance, -1 when it is gone.
 func (p place) find(found []core.Instance) int {
 	if p.id == "" {
@@ -152,6 +155,7 @@ func (s *Service) reconcile(ctx context.Context) {
 			s.report(ctx, r)
 		}
 	}
+	s.weigh(ctx, apps, trials)
 }
 
 func (s *Service) generations() map[string]int {
@@ -286,7 +290,7 @@ func (s *Service) compare(app core.App, at, try place, found []core.Instance, an
 		moved = s.compareHome(l, r, at, try, found)
 	}
 	var elsewhere bool
-	r.away, elsewhere = s.compareAway(l, app, at.id, home, away)
+	r.away, elsewhere = s.compareAway(l, app, at, home, away)
 	moved = moved || elsewhere
 	if !r.needed() && r.news == (news{}) {
 		return nil, moved
@@ -303,13 +307,14 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 			more = append(more, found[i])
 		}
 	}
-	more, r.surplus, r.copies, moved = l.copies.sortOut(s.now(), s.tm.steady, besideOf(app), at.id, more)
+	more, r.surplus, r.copies, moved = l.copies.sortOut(s.now(), s.tm.steady, besideOf(app), at.id, at.mute(app), more)
 	for _, i := range more {
 		r.leftovers = append(r.leftovers, i.ID)
 	}
 
 	l.seen = true
 	target, ports := "", map[string]string(nil)
+	l.up = false
 	switch {
 	case app.CurrentID == "":
 	case app.Desired == core.StateStopped:
@@ -326,6 +331,7 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 		r.news = l.w.observe(now, inst, s.tm.steady)
 		r.exitCode = l.w.exitCode
 		if inst.Running {
+			l.up = true
 			target, ports = inst.Addr, inst.Ports
 			if inst.ID != at.instanceID || inst.Addr != at.addr {
 				r.moved = &inst
@@ -499,6 +505,7 @@ func (s *Service) mendLive(ctx context.Context, r *repair) {
 // target is where the traffic of an app goes.
 type target struct {
 	addr  string
+	runs  bool              // the instance itself, which has no address without a port
 	ports map[string]string // as Instance.Ports
 	seen  bool              // looked at since Gocker started
 
@@ -516,10 +523,44 @@ func (t target) home() []string {
 	if t.addr != "" {
 		out = append(out, t.addr)
 	}
-	for _, c := range t.copies {
-		out = append(out, c.Addr)
+	return append(out, addrsOf(t.copies)...)
+}
+
+func addrsOf(all []core.Instance) (out []string) {
+	for _, c := range all {
+		if c.Addr != "" {
+			out = append(out, c.Addr)
+		}
 	}
 	return out
+}
+
+// up counts the copies at work on one machine, whether it answers right now or not.
+func (t target) up(app core.App, server string) int {
+	all, n := t.away[server], 0
+	if server == app.ServerID {
+		all = t.copies
+		if t.addr != "" || t.runs && app.Port == 0 {
+			n = 1
+		}
+	}
+	if app.Port == 0 {
+		return n + len(all)
+	}
+	return n + len(addrsOf(all))
+}
+
+// working counts those of all machines that answer; without a port nothing else tells that they are there.
+func (t target) working(app core.App) (n int) {
+	if app.Port > 0 || app.Driver == core.DriverCompose {
+		return len(t.everywhere(app))
+	}
+	for _, server := range append([]string{app.ServerID}, app.Others()...) {
+		if !t.silent[server] {
+			n += t.up(app, server)
+		}
+	}
+	return n
 }
 
 // everywhere lists all of them, the instance itself first. A machine that does not answer is left out as long as
@@ -530,12 +571,10 @@ func (t target) everywhere(app core.App) []string {
 		open, shut = nil, open
 	}
 	for _, server := range app.Others() {
-		for _, c := range t.away[server] {
-			if t.silent[server] {
-				shut = append(shut, c.Addr)
-			} else {
-				open = append(open, c.Addr)
-			}
+		if at := addrsOf(t.away[server]); t.silent[server] {
+			shut = append(shut, at...)
+		} else {
+			open = append(open, at...)
 		}
 	}
 	if len(open) == 0 {
@@ -555,7 +594,7 @@ func (s *Service) snapshotTargets() map[string]target {
 	}
 	out := make(map[string]target, len(s.lanes))
 	for id, l := range s.lanes {
-		out[id] = target{l.target, l.ports, l.seen, l.second, l.copies.run, l.awayNow(), silent} // ports and copies are never changed, only replaced
+		out[id] = target{l.target, l.up, l.ports, l.seen, l.second, l.copies.run, l.awayNow(), silent} // ports and copies are never changed, only replaced
 	}
 	return out
 }

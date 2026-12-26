@@ -62,6 +62,8 @@ type App struct {
 	FromFile      Covered `json:"fromFile"`      // the settings that the live version takes from gocker.yaml in its code
 	NoIndex       bool    `json:"noIndex"`       // ask search engines to leave its pages out
 	Copies        int     `json:"copies"`        // how many times it runs on each of its machines, at least 1
+	CopiesMax     int     `json:"copiesMax"`     // more than Copies: as many as its load needs, from Copies up to this; 0 = always Copies
+	CopiesNow     int     `json:"-"`             // how many the load needed last
 	AlsoOn        Tags    `json:"alsoOn"`        // the servers where it runs besides ServerID, OnPanel for the panel's machine
 	Desired       string  `json:"desired"`       // running or stopped
 	CurrentID     string  `json:"currentDeploymentId"`
@@ -72,6 +74,9 @@ type App struct {
 	Compose Compose `json:"compose"` // only with DriverCompose
 	Preview Preview `json:"preview"` // only of a copy for a change request
 }
+
+// Several tells whether an app may run more than once on a machine.
+func (a App) Several() bool { return max(a.Copies, a.CopiesMax) > 1 }
 
 // Project keeps apps together that belong together. Each environment is one place where they run, such as the live one
 // and one for tests.

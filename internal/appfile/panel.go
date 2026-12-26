@@ -67,8 +67,9 @@ type PanelApp struct {
 	Memory  *int     `yaml:"memory,omitempty"` // megabytes, 0 = no limit
 	CPU     *float64 `yaml:"cpu,omitempty"`    // cores, 0 = no limit
 	Copies  *int     `yaml:"copies,omitempty"`
-	Server  *string  `yaml:"server,omitempty"` // "" = the panel's machine
-	Also    []string `yaml:"also,omitzero"`    // other servers it runs on
+	Most    *int     `yaml:"maxcopies,omitempty"` // more than copies: as many as the load needs, up to this
+	Server  *string  `yaml:"server,omitempty"`    // "" = the panel's machine
+	Also    []string `yaml:"also,omitzero"`       // other servers it runs on
 	Tags    []string `yaml:"tags,omitzero"`
 	NoIndex *bool    `yaml:"noindex,omitempty"`
 

@@ -159,7 +159,7 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 	if err != nil {
 		slog.Warn("version on trial not started, trying again later", "app", app.ID, "err", err)
 	}
-	if app.Copies > 1 || len(app.Others()) > 0 {
+	if app.Several() || len(app.Others()) > 0 {
 		s.checkSoon()
 	}
 	return nil

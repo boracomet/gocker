@@ -14,17 +14,13 @@ import (
 )
 
 // An app that keeps no data of its own can run several times. Its visitors are shared out, and while one copy starts
-// again the others answer. One of them is the instance everything else works with, as without copies; the ones beside it
+// again the others answer. One without a port gets no visitors: its copies share the work among themselves. One of them is the instance everything else works with, as without copies; the ones beside it
 // are the same version. The periodic check keeps as many of them running as people asked for.
 
 const maxCopies = 10
 
 var (
-	errCopies = core.Bad("copies", "bad_copies", core.Tf("Choose a number from 1 to %d.", "1 ile %d arasında bir sayı seçin.", maxCopies))
-
-	errCopiesPages = core.Bad("copies", "copies_not_possible", core.T(
-		"Only an app that visitors open can run several times. Write 1 here.",
-		"Yalnızca ziyaretçilerin açtığı bir uygulama birden çok kez çalışabilir. Buraya 1 yazın."))
+	errCopies        = core.Bad("copies", "bad_copies", core.Tf("Choose a number from 1 to %d.", "1 ile %d arasında bir sayı seçin.", maxCopies))
 	errCopiesCompose = core.Bad("copies", "copies_not_possible", core.T(
 		"An app with several containers cannot run several times.", "Birkaç konteynerli bir uygulama birden çok kez çalışamaz."))
 	errCopiesData = core.Bad("copies", "copies_not_possible", core.T(
@@ -49,14 +45,16 @@ func (s *Service) checkCopies(ctx context.Context, a core.App) error {
 	switch {
 	case a.Copies < 1 || a.Copies > maxCopies:
 		return errCopies
-	case a.Copies == 1 && !spread:
+	case a.CopiesMax != 0 && (a.CopiesMax < a.Copies || a.CopiesMax > maxCopies):
+		return errLoadMost
+	case !a.Several() && !spread:
 		return nil
 	case a.Driver == core.DriverProcess && spread:
 		return errOnlyContainers
 	case a.Driver == core.DriverCompose:
 		return either(spread, errSpreadCompose, errCopiesCompose)
-	case !a.Web || a.Port == 0:
-		return either(spread, errSpreadPages, errCopiesPages)
+	case a.CopiesMax != 0 && spread:
+		return errLoadSpread
 	}
 	vols, err := s.st.Volumes(ctx, a.ID)
 	if err != nil {
@@ -87,10 +85,10 @@ func either(first bool, a, b error) error {
 
 // onEach is how many copies should run on each machine of an app, the instance itself included.
 func onEach(a core.App) int {
-	if !a.Web || a.Port == 0 || a.Driver == core.DriverCompose || a.CurrentID == "" || a.Desired != core.StateRunning {
+	if a.Driver == core.DriverCompose || a.CurrentID == "" || a.Desired != core.StateRunning {
 		return 0
 	}
-	return min(a.Copies, maxCopies)
+	return onOne(a)
 }
 
 // besideOf is how many copies should run next to the instance of an app.
@@ -98,7 +96,7 @@ func besideOf(a core.App) int { return max(onEach(a)-1, 0) }
 
 // copies is what a lane knows about those on one machine. Guarded by Service.mu.
 type copies struct {
-	run    []core.Instance // those that get visitors, never changed, only replaced
+	run    []core.Instance // those that work, never changed, only replaced
 	single string          // a version that must run only once, because it stores data
 	next   time.Time       // the earliest moment to start another one
 	pause  time.Duration
@@ -109,8 +107,8 @@ type copies struct {
 func sameCopy(a, b core.Instance) bool { return a.ID == b.ID && a.Addr == b.Addr }
 
 // sortOut finds the copies among the instances of an app. rest are those it says nothing about, surplus are running
-// copies nobody wants any more, missing is how many to start now.
-func (c *copies) sortOut(now time.Time, steady time.Duration, want int, version string, found []core.Instance) (rest []core.Instance, surplus []string, missing int, changed bool) {
+// copies nobody wants any more, missing is how many to start now. Without mute one that has no address does not count.
+func (c *copies) sortOut(now time.Time, steady time.Duration, want int, version string, mute bool, found []core.Instance) (rest []core.Instance, surplus []string, missing int, changed bool) {
 	if version == "" || c.single == version {
 		want = 0
 	}
@@ -120,7 +118,7 @@ func (c *copies) sortOut(now time.Time, steady time.Duration, want int, version 
 	var run []core.Instance
 	for _, in := range found {
 		known := slices.ContainsFunc(c.run, func(k core.Instance) bool { return k.ID == in.ID })
-		switch ours := version != "" && in.DeploymentID == version && in.Running && in.Addr != ""; {
+		switch ours := version != "" && in.DeploymentID == version && in.Running && (mute || in.Addr != ""); {
 		case ours && len(run) < want:
 			run = append(run, in)
 		case ours && known:

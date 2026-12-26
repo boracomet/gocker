@@ -17,6 +17,7 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/events"
 	"github.com/boracomet/gocker/internal/httpx"
+	"github.com/boracomet/gocker/internal/metrics"
 	"github.com/boracomet/gocker/internal/store"
 )
 
@@ -115,6 +116,9 @@ type Service struct {
 	hands chan struct{} // one per repair that may run at the same time
 	hauls chan struct{} // one per version on its way to another machine
 	wg    sync.WaitGroup
+
+	Usage   func() []metrics.AppUsage             // what the apps used at the last look; set both before Run
+	Machine func(server string) core.MachineState // the same for the panel's machine ("") or a server
 
 	saving   sync.Mutex // one change of settings at a time, so that none undoes another
 	domainMu sync.Mutex // the same for the status of domains

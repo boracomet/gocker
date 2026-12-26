@@ -257,7 +257,6 @@ func TestSpreadRefused(t *testing.T) {
 		want    error
 	}{
 		"stored data":       {plain, []core.Volume{{Name: "data", Path: "/data"}}, boss, "srv_far", nil, errSpreadData},
-		"no page":           {func(a *core.App) { a.Web = false }, nil, boss, "srv_far", nil, errSpreadPages},
 		"without Docker":    {func(a *core.App) { a.Driver = core.DriverProcess }, nil, boss, "srv_far", nil, errOnlyContainers},
 		"an unknown server": {plain, nil, boss, "srv_gone", nil, errSpreadServer},
 		"no right":          {plain, nil, &core.Principal{RoleID: core.RoleOwner}, "srv_far", nil, errSpreadRight},

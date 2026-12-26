@@ -16,7 +16,7 @@ import (
 func (s *Service) point(ctx context.Context, appID string, to core.Instance) {
 	s.mu.Lock()
 	l := s.laneLocked(appID)
-	l.target, l.ports = to.Addr, to.Ports
+	l.target, l.ports, l.up = to.Addr, to.Ports, to.ID != ""
 	s.mu.Unlock()
 	s.applyRoutes(ctx)
 }

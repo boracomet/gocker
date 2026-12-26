@@ -702,6 +702,10 @@ func compare(want, have appfile.PanelApp) settings {
 	}
 	see(&l, "cpu", "cpuMilli", want.CPU, have.CPU, func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }, func(v float64) any { return int(math.Round(v * 1000)) })
 	see(&l, "copies", "copies", want.Copies, have.Copies, strconv.Itoa, plain[int])
+	if want.Most != nil && want.Copies != nil && *want.Most == *want.Copies { // the panel keeps it as a fixed number
+		want.Most = new(int)
+	}
+	see(&l, "maxcopies", "copiesMax", want.Most, have.Most, strconv.Itoa, plain[int])
 	see(&l, "noindex", "noIndex", want.NoIndex, have.NoIndex, strconv.FormatBool, plain[bool])
 	l.list("tags", "tags", want.Tags, have.Tags)
 	return l
@@ -1279,7 +1283,7 @@ func (p *planner) newApp(ctx context.Context, x *section, name string, want appf
 		x.add('+', f.word+": "+f.is)
 		switch {
 		case f.word == "compose" && want.Template != nil: // the same
-		case slices.Contains([]string{"name", "repo", "template", "server", "container", "copies", "noindex", "tags"}, f.word): // said already, or it follows
+		case slices.Contains([]string{"name", "repo", "template", "server", "container", "copies", "maxcopies", "noindex", "tags"}, f.word): // said already, or it follows
 		default:
 			maps.Copy(body, f.body)
 		}

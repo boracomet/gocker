@@ -25,8 +25,6 @@ const (
 )
 
 var (
-	errSpreadPages = core.Bad("alsoOn", "copies_not_possible", core.T(
-		"Only an app that visitors open can run on several machines.", "Yalnızca ziyaretçilerin açtığı bir uygulama birkaç makinede çalışabilir."))
 	errSpreadCompose = core.Bad("alsoOn", "copies_not_possible", core.T(
 		"An app with several containers can only run on one machine.", "Birkaç konteynerli bir uygulama yalnızca bir makinede çalışabilir."))
 	errSpreadData = core.Bad("alsoOn", "copies_not_possible", core.T(
@@ -292,7 +290,7 @@ type placed struct {
 	server string
 }
 
-// besides lists the copies of an app that can be reached, in the order in which people see them.
+// besides lists the copies of an app on machines that answer, in the order in which people see them.
 func (s *Service) besides(app core.App) []placed {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -334,7 +332,7 @@ func (a awayRepair) needed() bool {
 
 // compareAway does what compare does for the instances of an app on other machines. home are those on its own, nil when
 // that did not answer: then nobody can tell whether an instance there is the same one, seen through another address.
-func (s *Service) compareAway(l *lane, app core.App, version string, home map[string]bool, away map[string]seenOn) (all []awayRepair, changed bool) {
+func (s *Service) compareAway(l *lane, app core.App, at place, home map[string]bool, away map[string]seenOn) (all []awayRepair, changed bool) {
 	others := app.Others()
 	delete(l.away, app.ServerID) // it moved there
 	for _, server := range slices.Sorted(maps.Keys(away)) {
@@ -360,7 +358,7 @@ func (s *Service) compareAway(l *lane, app core.App, version string, home map[st
 		if listed {
 			want = onEach(app)
 		}
-		rest, surplus, missing, moved := c.sortOut(s.now(), s.tm.steady, want, version, theirs)
+		rest, surplus, missing, moved := c.sortOut(s.now(), s.tm.steady, want, at.id, at.mute(app), theirs)
 		changed = changed || moved
 		a := awayRepair{team: team{server, here.drv, missing}, surplus: surplus}
 		if home != nil {
@@ -606,10 +604,7 @@ func (s *Service) machinesOf(app core.App, to target) []onMachine {
 		return out
 	}
 	for _, server := range append([]string{app.ServerID}, others...) {
-		m := onMachine{ServerID: server, Name: s.whereText(server), Up: len(to.away[server]), Away: to.silent[server]}
-		if server == app.ServerID {
-			m.Up = len(to.home())
-		}
+		m := onMachine{ServerID: server, Name: s.whereText(server), Up: to.up(app, server), Away: to.silent[server]}
 		if m.Away {
 			m.Up = 0
 		}

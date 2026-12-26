@@ -66,6 +66,7 @@ apps:
     memory: 512               # megabytes, 0 = no limit
     cpu: 0.5                  # processor cores, 0 = no limit
     copies: 2
+    maxcopies: 6              # up to so many when they are busy; 0 or left out in a new app = always 2
     domains:
       - shop.example.com
       - host: old.example.com
