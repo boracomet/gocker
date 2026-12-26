@@ -64,6 +64,11 @@ func goneText(app string, stopped bool) (title, body core.Text) {
 		core.T("Gocker has had no figures from the app for a while, so it does not know whether the problem is over. Open the app and see if it runs.", "Gocker bir süredir uygulamadan değer alamıyor; bu yüzden sorunun bitip bitmediğini bilmiyor. Uygulamayı açıp çalıştığından emin olun.")
 }
 
+func sleepText(app string) (title, body core.Text) {
+	return core.Tf("%s sleeps, its warning is closed", "%s uyuyor, uyarısı kapatıldı", app),
+		core.T("There is nothing to measure while nobody visits the app. You get a new warning if the problem comes back when it is awake.", "Uygulamayı kimse ziyaret etmezken ölçülecek bir şey yok. Uyandığında sorun tekrarlarsa yeni bir uyarı alırsınız.")
+}
+
 func resolvedText(r rule, app string, v float64) (title, body core.Text) {
 	names := map[string]core.Text{
 		metricCPU:    core.T("processor use", "işlemci kullanımı"),

@@ -33,6 +33,7 @@ type patchBody struct {
 	MemoryMB    *int      `json:"memoryMb"`
 	CPUMilli    *int      `json:"cpuMilli"`
 	NoIndex     *bool     `json:"noIndex"`
+	SleepAfter  *int      `json:"sleepAfter"`
 	Copies      *int      `json:"copies"`
 	CopiesMax   *int      `json:"copiesMax"`
 	AlsoOn      *[]string `json:"alsoOn"`
@@ -77,6 +78,7 @@ func (b patchBody) apply(a *core.App) {
 	set(&a.MemoryMB, b.MemoryMB)
 	set(&a.CPUMilli, b.CPUMilli)
 	set(&a.NoIndex, b.NoIndex)
+	set(&a.SleepAfter, b.SleepAfter)
 	set(&a.Copies, b.Copies)
 	set(&a.CopiesMax, b.CopiesMax)
 	if a.CopiesMax == a.Copies { // the same as a fixed number
@@ -138,6 +140,7 @@ func changes(old, now core.App) (fields []string, needsDeploy bool) {
 		{"memoryMb", old.MemoryMB != now.MemoryMB, true},
 		{"cpuMilli", old.CPUMilli != now.CPUMilli, true},
 		{"noIndex", old.NoIndex != now.NoIndex, false},
+		{"sleepAfter", old.SleepAfter != now.SleepAfter, false},
 		{"copies", old.Copies != now.Copies, false},
 		{"copiesMax", old.CopiesMax != now.CopiesMax, false},
 		{"alsoOn", old.AlsoOn != now.AlsoOn, false},
@@ -241,6 +244,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 	if err := s.checkSpread(ctx, p, old, &app); err != nil {
 		return app, false, err
 	}
+	if err := s.checkSleep(ctx, old, app); err != nil {
+		return app, false, err
+	}
 	fields, needsDeploy := changes(old, app)
 	if b.EnvironmentID != nil {
 		other, err := s.replace(ctx, p, &app, *b.EnvironmentID)
@@ -279,6 +285,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 		if app.Copies != old.Copies || app.CopiesMax != old.CopiesMax || app.AlsoOn != old.AlsoOn {
 			s.checkSoon()
+		}
+		if app.Asleep() && (app.SleepAfter == 0 || s.restless(app) != nil) {
+			s.wakeSoon(id)
 		}
 		if s.direct(app) != s.direct(old) {
 			s.leadAgain(app)

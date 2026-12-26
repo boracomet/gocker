@@ -5,7 +5,7 @@ import { h, fill, btn, status, dialog, toast, note, form, field, check, card, ch
 import { icon } from './icons.js';
 
 export const appState = (a) => a.unchecked && a.state === 'running' ? status('warn', t('Cannot be checked', 'Kontrol edilemiyor')) : status(...({
-  running: ['ok', t('Running', 'Çalışıyor')], stopped: ['', t('Stopped', 'Durduruldu')], deploying: ['busy', t('Publishing', 'Yayınlanıyor')],
+  running: ['ok', t('Running', 'Çalışıyor')], stopped: ['', t('Stopped', 'Durduruldu')], sleeping: ['', t('Sleeping', 'Uyuyor')], deploying: ['busy', t('Publishing', 'Yayınlanıyor')],
   crashed: ['bad', t('Keeps crashing', 'Sürekli çöküyor')], failed: ['bad', t('Could not start', 'Başlatılamadı')], new: ['', t('Not published yet', 'Henüz yayınlanmadı')],
 }[a.state] || ['', a.state]));
 

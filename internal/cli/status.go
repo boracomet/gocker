@@ -221,7 +221,7 @@ func (s *session) appLines(apps []appView) {
 		count[a.shown()]++
 	}
 	facts := []string{fmt.Sprint(len(apps))}
-	for _, state := range []string{"running", "unchecked", "deploying", "stopped", "crashed", "failed", "new"} {
+	for _, state := range []string{"running", "unchecked", "deploying", "sleeping", "stopped", "crashed", "failed", "new"} {
 		if n := count[state]; n > 0 {
 			name, _ := s.stateName(state)
 			facts = append(facts, fmt.Sprintf("%s: %d", name, n))

@@ -96,6 +96,7 @@ type Proxy struct {
 	grace time.Duration // for running requests when Gocker stops
 	stall time.Duration // see stallTime
 	quiet time.Duration // instead of quietTalk, for tests
+	hold  time.Duration // instead of holdPage and holdRest, for tests
 }
 
 // New builds a proxy without any route. Run opens its ports.
@@ -292,8 +293,19 @@ func (p *Proxy) lead(w *answer, r *http.Request, to *app) {
 			p.o.Shield.Seen(c, w.status)
 		}()
 	}
+	if p.refuses(w, r, to) || p.paused(w, r, to) { // it has answered already
+		return
+	}
+	if to.doze != nil {
+		w.door = false
+		now, leave := p.enter(w, r, to)
+		defer leave()
+		if now == nil {
+			return
+		}
+		to = now
+	}
 	switch {
-	case p.refuses(w, r, to), p.paused(w, r, to): // it has answered already
 	case to.target == "":
 		showPage(w, r, pageStopped(to.name))
 	default:

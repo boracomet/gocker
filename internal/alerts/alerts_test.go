@@ -453,3 +453,14 @@ func TestAppOnAServer(t *testing.T) {
 		}
 	}
 }
+
+func TestAlertOfASleepingAppEnds(t *testing.T) {
+	w := appWorld(t)
+	if err := w.s.st.SetAppAsleep(context.Background(), "a", 1); err != nil {
+		t.Fatal(err)
+	}
+	w.app(t, 5*time.Minute, -1)
+	if kinds(*w.sent) != "alert.firing alert.resolved" || !strings.Contains((*w.sent)[1].Title.EN, "Blog sleeps") {
+		t.Fatalf("%s: %+v", kinds(*w.sent), *w.sent)
+	}
+}

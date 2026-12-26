@@ -108,6 +108,11 @@ type Service struct {
 func New(o Options) *Service {
 	s := &Service{o: o, st: o.Store, now: time.Now, wake: make(chan struct{}, 1), busy: map[string]bool{}, lifeSoon: make(chan struct{}, 1), knock: knock}
 	s.http = client(nil)
+	follow := s.http.CheckRedirect
+	s.http.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		s.pass(r)
+		return follow(r, via)
+	}
 	s.loadStatus()
 	return s
 }
@@ -261,6 +266,7 @@ type result struct {
 	ms        int64
 	certUntil int64
 	public    bool // an address in the internet answered
+	asleep    bool // the app sleeps, so nobody was asked
 	away      bool // nothing answered, and it was not an address of a network of one's own
 }
 
@@ -293,11 +299,7 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 		return r
 	}
 	req.Header.Set("User-Agent", "Gocker-Uptime")
-	if s.o.Pass != nil {
-		if pass := s.o.Pass(req.URL.Hostname(), req.URL.Path); pass != nil {
-			req.AddCookie(pass)
-		}
-	}
+	s.pass(req)
 	res, err := s.http.Do(req)
 	if err != nil {
 		r.why = reason(err, c.Timeout)
@@ -306,6 +308,10 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 	defer res.Body.Close()
 	if res.TLS != nil && len(res.TLS.PeerCertificates) > 0 {
 		r.certUntil = res.TLS.PeerCertificates[0].NotAfter.UnixMilli()
+	}
+	if res.Header.Get("Gocker-Asleep") != "" && len(res.Request.Cookies()) > 0 { // only our own web server knows this pass
+		r.asleep = true
+		return r
 	}
 	if res.StatusCode >= 400 && res.StatusCode != c.Expect && s.o.Refuses != nil && s.o.Refuses(ctx, res.Request.URL.Hostname(), res.Request.URL.Path, res.StatusCode) {
 		return r // the server does what it was told, and more cannot be seen from here
@@ -330,6 +336,17 @@ func (s *Service) ask(ctx context.Context, c check) (r result) {
 		r.why = core.Tf("The page does not contain “%s”.", "Sayfada “%s” yok.", c.Keyword)
 	}
 	return r
+}
+
+// pass shows our own web server who asks, also after it sent us on to another name.
+func (s *Service) pass(req *http.Request) {
+	req.Header.Del("Cookie")
+	if s.o.Pass == nil {
+		return
+	}
+	if pass := s.o.Pass(req.URL.Hostname(), req.URL.Path); pass != nil {
+		req.AddCookie(pass)
+	}
 }
 
 func reason(err error, seconds int) core.Text {
@@ -376,7 +393,10 @@ func (s *Service) settle(ctx context.Context, c check, r result) error {
 		s.prove(ctx)
 	}
 	if r.away && c.Status != statusDown && s.offline(ctx) {
-		return s.hold(ctx, c)
+		return s.hold(ctx, c, noLine)
+	}
+	if r.asleep {
+		return s.hold(ctx, c, sleeps)
 	}
 	return s.note(ctx, c, r)
 }

@@ -30,8 +30,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 
 type view struct {
 	check
-	Error string  `json:"error"`
-	Up    float64 `json:"up"` // percent of all looks of the last 24 hours that worked, -1 when there were none
+	Error  string  `json:"error"`
+	Up     float64 `json:"up"`     // percent of all looks of the last 24 hours that worked, -1 when there were none
+	Asleep bool    `json:"asleep"` // the app sleeps and was not asked the last time
 }
 
 func (s *Service) list(c *gin.Context) {
@@ -63,7 +64,7 @@ func (s *Service) list(c *gin.Context) {
 	}
 	items := make([]view, 0, len(all))
 	for _, x := range all {
-		v := view{x, x.Error.In(p.Locale), -1}
+		v := view{check: x, Error: x.Error.In(p.Locale), Up: -1, Asleep: x.Error.EN == sleeps.EN}
 		if g, ok := good[x.ID]; ok {
 			v.Up = g
 		}
@@ -190,7 +191,7 @@ func (s *Service) create(c *gin.Context) {
 	}
 	s.o.Audit.Record(ctx, httpx.User(c), "check.create", "check", x.ID, map[string]any{"name": x.Name, "url": x.URL})
 	s.poke()
-	httpx.OK(c, gin.H{"item": view{x, "", -1}})
+	httpx.OK(c, gin.H{"item": view{check: x, Up: -1}})
 }
 
 func (s *Service) update(c *gin.Context) {
@@ -262,7 +263,10 @@ func (s *Service) run(c *gin.Context) {
 			return
 		}
 	}
-	httpx.OK(c, gin.H{"ok": r.why.IsZero(), "error": r.why.In(p.Locale), "ms": r.ms})
+	if r.asleep {
+		r.why = sleeps
+	}
+	httpx.OK(c, gin.H{"ok": r.why.IsZero(), "asleep": r.asleep, "error": r.why.In(p.Locale), "ms": r.ms})
 }
 
 var ranges = map[string]struct{ span, step time.Duration }{

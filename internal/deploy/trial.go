@@ -207,7 +207,7 @@ func (s *Service) makeLive(ctx context.Context, d core.Deployment, more ...func(
 			core.DeployLive, d.Artifact, d.InstanceID, d.InstanceAddr, d.FinishedAt, d.ServerID, d.ID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, updated_at=?, server_id=? WHERE id=?`, d.ID, core.StateRunning, core.Now(), d.ServerID, d.AppID)
+		_, err := tx.ExecContext(ctx, `UPDATE apps SET current_id=?, desired=?, asleep_at=0, updated_at=?, server_id=? WHERE id=?`, d.ID, core.StateRunning, core.Now(), d.ServerID, d.AppID)
 		for _, do := range more {
 			err = errors.Join(err, do(tx))
 		}

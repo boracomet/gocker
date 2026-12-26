@@ -29,6 +29,7 @@ type Options struct {
 	Store   *store.Store
 	Drivers *core.Drivers
 	Audit   core.Auditor
+	Awake   core.Awake // wakes an app that sleeps, for as long as somebody uses it
 }
 
 // Service implements httpx.Module.
@@ -111,6 +112,12 @@ func (s *Service) connect(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	done, err := s.o.Awake.Keep(ctx, a.ID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	defer done()
 	addr, err := s.address(ctx, a)
 	if err != nil {
 		httpx.Fail(c, err)

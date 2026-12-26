@@ -317,6 +317,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	keep.Moved = func(ctx context.Context) { front.AuthorityChanged(); apps.Reroute(ctx) }
 	machines.Changed, machines.Where, visits.Aside = apps.Reroute, apps.Where, apps.Aside
 	machines.Shelter, shields.Spread, shields.Elsewhere = shields, machines.Spread, machines.Sheltered
+	tun.Awake = apps.Awake
 	tun.Machines, tun.Where, tun.HereSSH = machines, apps.Where, func(ctx context.Context) int {
 		if ports, _ := security.SSHPorts(ctx); len(ports) > 0 {
 			return ports[0]
@@ -360,10 +361,10 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		},
 	})
 	usage.Export(apps.Export, visits.Export, sites.Export)
-	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally})
-	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st})
-	jobs = tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines})
-	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm()})
+	shells := terminal.New(terminal.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequirePerson(), Servers: machines, Metrics: usage, Tally: apps.Tally, Awake: apps.Awake})
+	roads := reach.New(reach.Options{Store: st, Drivers: drivers, Audit: st, Awake: apps.Awake})
+	jobs = tasks.New(tasks.Options{Store: st, Drivers: drivers, Notify: notes, Audit: st, Lines: apps.Lines, Awake: apps.Awake})
+	inside := files.New(files.Options{Store: st, Drivers: drivers, Audit: st, Confirm: auth.RequireConfirm(), Awake: apps.Awake})
 	disks := files.NewMachines(files.MachineOptions{Store: st, Servers: machines, Audit: st, Confirm: auth.RequirePerson(), Session: auth.SessionOnly, Still: people.Still, DataDir: cfg.DataDir})
 	forward := drain.New(drain.Options{Store: st, Audit: st, Notify: notes, Confirm: auth.RequireConfirm(), Follow: apps.Follow})
 	var replace func(*update.Next, error) // set below, before anything runs

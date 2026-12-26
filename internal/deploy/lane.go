@@ -41,6 +41,9 @@ type lane struct {
 
 	away map[string]*copies // those on other machines, by server
 	runs []*once            // commands that people run beside the live version
+
+	doze   *core.Doze // nil until somebody needs it, then always the same
+	waking *waking    // the app is being woken, or that failed a moment ago
 }
 
 // job is one deployment in memory.
@@ -377,7 +380,14 @@ func (s *Service) work(l *lane) {
 		l.waiting, l.running = nil, j
 		s.mu.Unlock()
 
+		asleep, err := s.Awake(j.ctx, j.d.AppID) // a new version takes over from one that runs
+		if err != nil {
+			slog.Warn("app that sleeps not woken for its new version", "app", j.d.AppID, "err", err)
+		}
 		d, drv := s.run(l, j, free)
+		if asleep != nil {
+			asleep()
+		}
 		free()
 		j.cancel(nil)
 		again := d.Status == core.DeployQueued

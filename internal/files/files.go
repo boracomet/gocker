@@ -2,6 +2,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -26,6 +27,7 @@ type Options struct {
 	Drivers *core.Drivers
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
+	Awake   core.Awake // wakes an app that sleeps, for as long as somebody uses it
 }
 
 // Service implements httpx.Module.
@@ -77,6 +79,11 @@ func (s *Service) target(c *gin.Context) (t target, ok bool) {
 		if t.drv, ok = drv.(core.Filer); !ok {
 			return errNoContainer
 		}
+		done, err := s.o.Awake.Keep(ctx, t.app.ID)
+		if err != nil {
+			return err
+		}
+		context.AfterFunc(ctx, done) // the request ends with the last byte of a file
 		if t.app.Driver == core.DriverCompose {
 			if t.app.OnMachine() && !httpx.User(c).Can(core.CapHostRun) { // the files of the machine may be in there
 				return core.ErrForbidden

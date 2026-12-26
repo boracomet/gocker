@@ -38,7 +38,8 @@ type Options struct {
 	Drivers *core.Drivers
 	Audit   core.Auditor
 	Confirm gin.HandlerFunc
-	Servers Servers // nil = there are none
+	Servers Servers    // nil = there are none
+	Awake   core.Awake // wakes an app that sleeps, for as long as somebody uses it
 
 	// For the greeting. What is nil is not told.
 	Metrics Metrics
@@ -197,6 +198,11 @@ func (s *Service) ticket(c *gin.Context) {
 		if in.Service != "" && (a.Driver != core.DriverCompose || !compose.ServiceName.MatchString(in.Service)) {
 			return core.ErrNotFound
 		}
+		done, err := s.o.Awake.Keep(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		defer done()
 		_, err = s.instance(ctx, a)
 		t.app = &a
 		return err
@@ -433,6 +439,11 @@ func (s *Service) shell(ctx context.Context, t ticket, spec core.ExecSpec) (int,
 		}
 		return s.machine(ctx, spec)
 	}
+	done, err := s.o.Awake.Keep(ctx, t.app.ID)
+	if err != nil {
+		return -1, err
+	}
+	defer done()
 	id, err := s.instance(ctx, *t.app)
 	if err != nil {
 		return -1, err

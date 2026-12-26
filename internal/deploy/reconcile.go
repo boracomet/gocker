@@ -156,6 +156,7 @@ func (s *Service) reconcile(ctx context.Context) {
 		}
 	}
 	s.weigh(ctx, apps, trials)
+	s.rest(apps)
 }
 
 func (s *Service) generations() map[string]int {
@@ -317,7 +318,7 @@ func (s *Service) compareHome(l *lane, r *repair, at, try place, found []core.In
 	l.up = false
 	switch {
 	case app.CurrentID == "":
-	case app.Desired == core.StateStopped:
+	case app.Desired == core.StateStopped, app.Asleep():
 		l.w = watch{}
 		if live >= 0 && found[live].Running {
 			r.stop = append(r.stop, found[live].ID)

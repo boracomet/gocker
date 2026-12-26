@@ -530,7 +530,15 @@ func (s *Service) welcome(ctx context.Context, o *opening, near net.Conn) {
 		return
 	}
 	defer s.leave(p)
-	far, err := s.dial(ctx, o.door)
+	done, err := func() {}, error(nil)
+	if o.door.kind == doorApp {
+		done, err = s.Awake.Keep(ctx, o.door.appID)
+	}
+	var far net.Conn
+	if err == nil {
+		defer done()
+		far, err = s.dial(ctx, o.door)
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			s.lobby.mu.Lock()

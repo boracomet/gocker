@@ -706,6 +706,7 @@ func compare(want, have appfile.PanelApp) settings {
 		want.Most = new(int)
 	}
 	see(&l, "maxcopies", "copiesMax", want.Most, have.Most, strconv.Itoa, plain[int])
+	see(&l, "sleep", "sleepAfter", want.Sleep, have.Sleep, strconv.Itoa, plain[int])
 	see(&l, "noindex", "noIndex", want.NoIndex, have.NoIndex, strconv.FormatBool, plain[bool])
 	l.list("tags", "tags", want.Tags, have.Tags)
 	return l
@@ -1283,7 +1284,7 @@ func (p *planner) newApp(ctx context.Context, x *section, name string, want appf
 		x.add('+', f.word+": "+f.is)
 		switch {
 		case f.word == "compose" && want.Template != nil: // the same
-		case slices.Contains([]string{"name", "repo", "template", "server", "container", "copies", "maxcopies", "noindex", "tags"}, f.word): // said already, or it follows
+		case slices.Contains([]string{"name", "repo", "template", "server", "container", "copies", "maxcopies", "noindex", "sleep", "tags"}, f.word): // said already, or it follows
 		default:
 			maps.Copy(body, f.body)
 		}

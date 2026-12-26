@@ -89,7 +89,7 @@ checks:
     url: https://shop.example.com
 ```
 
-`build`, `before`, `start`, `port`, `web`, `health`, `dockerfile`, `volumes`, `watch` and `env` mean the same as in `gocker.yaml`. These are there too: `tag` (follow tags such as `v*`), `folder`, `auto` (new code goes live by itself), `server` and `also` (names of servers, `panel` for the panel's machine), `tags`, `noindex`, `container: false` (directly on the machine), `compose` with `file`, `service` and `trusted`, `build-secrets` (the build gets them too) and `shared` (name: the shared variable it comes from). `access` also knows `people` (who opens it with a company account, in place of a password), `from`, `both`, `open` and `limit`.
+`build`, `before`, `start`, `port`, `web`, `health`, `dockerfile`, `volumes`, `watch` and `env` mean the same as in `gocker.yaml`. These are there too: `tag` (follow tags such as `v*`), `folder`, `auto` (new code goes live by itself), `server` and `also` (names of servers, `panel` for the panel's machine), `tags`, `noindex`, `sleep` (minutes without a visitor after which the app sleeps, 0 = never), `container: false` (directly on the machine), `compose` with `file`, `service` and `trusted`, `build-secrets` (the build gets them too) and `shared` (name: the shared variable it comes from). `access` also knows `people` (who opens it with a company account, in place of a password), `from`, `both`, `open` and `limit`.
 
 ## What apply does and does not do
 

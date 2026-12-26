@@ -135,6 +135,20 @@ In a project with several containers you choose the service first.
 
 When a version is replaced, Gocker keeps the end of what it wrote: up to 2 MB of text for each version and 5 MB on the disk for each app. The oldest goes first, and secret values are hidden. With the app its output is deleted too. To keep everything for longer, send it to a log service under **Settings → Logs and numbers**.
 
+## Let an app sleep
+
+An app that is only visited now and then does not have to take memory all day. In its settings, choose a time under **Let it sleep when nobody visits**; 30 minutes suits most apps. When nobody came for that long, Gocker stops the app and the panel shows it as *Sleeping*. Its data stays.
+
+The next visitor wakes it. Gocker holds the request for a few seconds while the app starts. If that takes longer, a browser sees a small page that opens the app by itself as soon as it is ready. A program gets the answer 503 and is told to come back in a few seconds. A request that sends something, such as a form, is passed on once or not at all, never twice.
+
+- Search engines and bots count as visitors too, so an app that is known in the internet may sleep less than you expect.
+- Only visitors through its address wake it. Another app that reaches it directly inside the private network does not, so leave it awake if others need it. Databases and workers cannot sleep.
+- While it sleeps, nothing in it works in the background. Scheduled tasks, the terminal, the file view, `gocker connect` and a new version wake it. Open connections and running tasks keep it awake.
+- Gocker's own checks do not wake it and do not call it down.
+- It cannot sleep with several copies, on several machines, with an open port, or on a server that receives its visitors itself.
+
+Previews of pull requests sleep after 30 minutes from the start. You can change that in the settings of a preview.
+
 ## Next steps
 
 - Give the app [your own domain](domains.md).

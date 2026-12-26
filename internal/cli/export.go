@@ -180,6 +180,9 @@ func (w world) describe(a appRow, d details) appfile.PanelApp {
 	if len(f.Tags) == 0 {
 		f.Tags = nil
 	}
+	if a.Web && a.Copies < 2 && a.AlsoOn == "" { // otherwise it stays awake, and another panel would refuse it
+		f.Sleep = said(a.SleepAfter)
+	}
 	if project, environment := w.place(a.EnvironmentID); project != "" {
 		f.Project, f.Environment = &project, &environment
 	}

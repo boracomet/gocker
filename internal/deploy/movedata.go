@@ -537,6 +537,11 @@ func (s *Service) copyDatabase(ctx context.Context, i *movedItem, p *movedPiece,
 	if err := s.fits(ctx, far, app, p); err != nil {
 		return err
 	}
+	done, err := s.Awake(ctx, app.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	app, release, err := s.keepStill(ctx, i)
 	if err != nil {
 		return err

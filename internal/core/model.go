@@ -66,6 +66,8 @@ type App struct {
 	CopiesNow     int     `json:"-"`             // how many the load needed last
 	AlsoOn        Tags    `json:"alsoOn"`        // the servers where it runs besides ServerID, OnPanel for the panel's machine
 	Desired       string  `json:"desired"`       // running or stopped
+	SleepAfter    int     `json:"sleepAfter"`    // minutes without a visitor after which it is stopped until the next one, 0 = never
+	AsleepAt      int64   `json:"asleepAt"`      // since when it sleeps, 0 = it does not; see Asleep
 	CurrentID     string  `json:"currentDeploymentId"`
 	CreatedBy     string  `json:"createdBy"`
 	CreatedAt     int64   `json:"createdAt"`

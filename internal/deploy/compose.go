@@ -81,6 +81,9 @@ func checkPart(app core.App, d *core.Domain) error {
 
 // openPart makes a service reachable that got a name. Most are already.
 func (s *Service) openPart(ctx context.Context, appID string, d core.Domain) {
+	if done, err := s.Awake(ctx, appID); err == nil {
+		defer done()
+	}
 	err := s.change(ctx, appID, func(ctx context.Context, drv core.Driver, app core.App, cur *core.Deployment) error {
 		if app.Desired != core.StateRunning || cur.Artifact == "" {
 			return nil
