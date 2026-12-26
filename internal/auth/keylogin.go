@@ -73,12 +73,12 @@ func (s *Service) postKeyLogin(c *gin.Context) {
 		return
 	}
 	who := p.principal(c.RemoteIP())
-	if err := s.usePasskey(ctx, p, asked(c, in.Ticket), in.Passkey); err != nil {
-		if errors.Is(err, errPasskey) {
-			s.later(ctx, "failed sign-in", func(ctx context.Context) error { s.wrongKey(ctx, who, err); return nil })
-			err = errPasskeyAlone
-		}
-		httpx.Fail(c, err)
+	if wrong := s.usePasskey(ctx, p, asked(c, in.Ticket), in.Passkey); errors.Is(wrong, errPasskey) {
+		s.later(ctx, "failed sign-in", func(ctx context.Context) error { s.wrongKey(ctx, who, wrong); return nil })
+		httpx.Fail(c, errPasskeyAlone)
+		return
+	} else if wrong != nil {
+		httpx.Fail(c, wrong)
 		return
 	}
 	// Only somebody who has the key learns the rest. This is read after the person: a new password in between ends the

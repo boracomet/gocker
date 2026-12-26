@@ -32,7 +32,7 @@ func (p *Proxy) enter(w *answer, r *http.Request, to *app) (now *app, leave func
 		return nil, to.doze.LeaveUnseen
 	}
 	if !to.doze.Asleep() {
-		return to, to.doze.Leave
+		return p.again(r, to), to.doze.Leave // it may have woken up since the table was read
 	}
 	page := (r.Method == http.MethodGet || r.Method == http.MethodHead) && readsPages(r)
 	hold := holdRest

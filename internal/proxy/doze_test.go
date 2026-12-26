@@ -59,6 +59,24 @@ func TestVisitorWakesASleepingApp(t *testing.T) {
 	}
 }
 
+// A visitor who read the table while the app slept goes to where it answers now.
+func TestVisitorWhoComesWhileAnAppWakes(t *testing.T) {
+	p := New(Options{HTTPAddr: "off", HTTPSAddr: "off"})
+	r := route("blog", "", plain("blog.example.com"))
+	r.Doze = core.NewDoze(true, func(context.Context) error { return errors.New("it is awake") })
+	p.Apply([]core.Route{r})
+	req := httptest.NewRequest("GET", "http://blog.example.com/", nil)
+	old := p.find(p.table.Load(), "blog.example.com").at("/").app
+	r.Target = "127.0.0.1:4000"
+	p.Apply([]core.Route{r})
+	r.Doze.SetAsleep(false)
+	now, leave := p.enter(&answer{ResponseWriter: httptest.NewRecorder()}, req, old)
+	leave()
+	if old.target != "" || now == nil || now.target != r.Target {
+		t.Errorf("sent from %+v to %+v", old, now)
+	}
+}
+
 func TestWaitingPageOfAnAppThatWakesSlowly(t *testing.T) {
 	p := New(Options{HTTPAddr: "off", HTTPSAddr: "off"})
 	p.hold = 5 * time.Millisecond

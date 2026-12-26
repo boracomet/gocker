@@ -68,14 +68,15 @@ func (s *Service) Awake(ctx context.Context, appID string) (done func(), err err
 // wake returns when the app can be used, or the reason why not. However many call it, it is started once.
 func (s *Service) wake(ctx context.Context, appID string) error {
 	l := s.lane(appID)
+	// The app first: it is noted as awake while it still starts, and whoever starts it is there until it answers.
+	app, err := s.st.App(ctx, appID)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	w := l.waking
 	s.mu.Unlock()
 	if w == nil || w.failed() {
-		app, err := s.st.App(ctx, appID)
-		if err != nil {
-			return err
-		}
 		if !app.Asleep() {
 			s.doze(appID, false).SetAsleep(false)
 			return nil

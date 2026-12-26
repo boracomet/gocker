@@ -112,6 +112,34 @@ func TestAppThatNobodyVisitsSleeps(t *testing.T) {
 	b.asleep(a.ID)
 }
 
+// Whoever is let in finds the app where it answers, also the one who comes while others are waking it.
+func TestManyVisitorsWhileAnAppWakes(t *testing.T) {
+	b := newBench(t)
+	pass := b.passes()
+	a := b.sleeper(pass)
+	for range 15 {
+		var all sync.WaitGroup
+		for i := range 30 {
+			all.Go(func() {
+				time.Sleep(time.Duration(i) * 100 * time.Microsecond)
+				if err := b.visit(a.ID); err != nil {
+					t.Error(err)
+				} else if b.router.target(a.ID) != b.good {
+					t.Error("let in before the app answers")
+				}
+			})
+		}
+		all.Wait()
+		if t.Failed() {
+			return
+		}
+		b.reconcile(bg)
+		pass(31 * time.Minute)
+		b.reconcile(bg)
+		b.asleep(a.ID)
+	}
+}
+
 func TestWhoUsesAnAppKeepsItAwake(t *testing.T) {
 	b := newBench(t)
 	pass := b.passes()
