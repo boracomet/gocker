@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -245,6 +246,14 @@ func TestRealServer(t *testing.T) {
 	for range 5 {
 		if code, _, _ := visit("http://blog.example.com/nothing-here"); code != 404 {
 			t.Errorf("without the panel's line: %d", code)
+		}
+	}
+	looked := time.Time{}
+	for end := time.Now().Add(150 * time.Second); visits.refused(app.ID) < 30 && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		if time.Since(looked) > 4*time.Second {
+			looked = time.Now()
+			said, err := exec.Command("docker", "exec", "far", "sh", "-c", `f=$(docker ps -q --filter label=dev.gocker.front); docker exec $f sh -c 'date +%s; cd /dev/shm/gocker; echo "eye $(cat eye) last $(cat last)"; ls /config/visits | tail -n 3; wc -c /dev/shm/gocker-visits; cat /dev/shm/gocker-visits | cut -c1-500 | tail -n 3; grep -c gocker-visits /config/gocker.json; ps -o pid,etime,args | cut -c1-60; tail -n 6 /config/visits/$(ls /config/visits | tail -n 1)' 2>&1`).CombinedOutput()
+			t.Logf("%s refused %d, %v\n%s", looked.Format(time.TimeOnly), visits.refused(app.ID), err, said)
 		}
 	}
 	until("what was counted without the panel", func() bool { return visits.refused(app.ID) >= 30 })
