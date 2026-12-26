@@ -202,14 +202,12 @@ func TestDomainsOfAccounts(t *testing.T) {
 	d.want("POST", "/rent/accounts", form{"company": "acme", "names": true, "key": form{"token": "token-of-anna-1", "project": "7"}}, nil, 400, "bad_json")
 	anna := d.dns(annas)
 	is(t, "the domains", strings.Join(anna.Zones, " "), "example.com shop.example.com")
-	bert := d.dns(berts)
-	is(t, "all domains", strings.Join(n.Zones(), " "), "example.com example.org shop.example.com")
-
-	// Also when both were connected in the same millisecond.
-	if _, err := d.st.DB.Exec(`UPDATE rent_accounts SET created_at=1`); err != nil {
+	// Bert is the second one, also when the clock of the machine was put back meanwhile or both come in the same millisecond.
+	if _, err := d.st.DB.Exec(`UPDATE rent_accounts SET created_at=created_at+60000`); err != nil {
 		t.Fatal(err)
 	}
-	n.changed()
+	bert := d.dns(berts)
+	is(t, "all domains", strings.Join(n.Zones(), " "), "example.com example.org shop.example.com")
 
 	// The longest domain wins over all accounts, and the first account where two have the same.
 	for host, want := range map[string]string{

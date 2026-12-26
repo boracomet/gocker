@@ -252,7 +252,7 @@ func (s *Service) openKey(a account) (k key, err error) {
 }
 
 func (s *Service) accounts(ctx context.Context) ([]account, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, servers, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, rowid`)
+	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, company, name, servers, zones, zones_at, everyone, created_at, key_enc FROM rent_accounts ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -571,6 +571,9 @@ func (s *Service) addAccount(ctx context.Context, p *core.Principal, k *kind, na
 		}
 	}
 	a := account{ID: core.NewID("rac"), Company: k.ID, Name: name, Servers: can.servers == nil, Names: can.zones != nil, Zones: filled(can.zones), CreatedAt: core.Now()}
+	if len(all) > 0 { // the order of the accounts decides which one looks after a domain that several have
+		a.CreatedAt = max(a.CreatedAt, all[len(all)-1].CreatedAt+1)
+	}
 	if a.Names {
 		a.zonesAt = s.now().UnixMilli()
 	}
