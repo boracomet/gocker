@@ -344,7 +344,24 @@ CREATE TABLE app_ports ( -- ports of the panel's machine that lead to an app, fo
 
 // migrations run in order; the index + 1 is the version kept in PRAGMA user_version.
 // Never edit one that was released: add another.
-var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04, version05}
+// version06 comes with 0.5. It is not released yet: each part has its own block, so that several can be written side by side.
+const (
+	version06      = version06Sleep + version06Copies + version06Projects + version06Rest
+	version06Sleep = `
+-- apps that sleep while nobody visits them
+`
+	version06Copies = `
+-- copies of workers, and copies by load
+`
+	version06Projects = `
+-- a network and limits for a project
+`
+	version06Rest = `
+-- folders of the machine, numbers of servers that receive visitors themselves, other stores of secrets
+`
+)
+
+var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04, version05, version06}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {
