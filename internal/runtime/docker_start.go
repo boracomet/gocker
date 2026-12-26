@@ -367,6 +367,9 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 	if change != nil {
 		change(panel, &r)
 	}
+	if err := d.checkFolders(ctx, e, s.Folders); err != nil { // the image may have taken minutes to arrive
+		return m, err
+	}
 	id, err = e.create(ctx, "gocker-"+s.App.Slug+"-"+core.NewSecret(5), r)
 	if err != nil {
 		return m, d.startError(err)

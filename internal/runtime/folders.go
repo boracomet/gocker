@@ -63,6 +63,8 @@ func sameFolder(folder string, was, now core.SeenFolder) error {
 		return again("The folder %s was given to the app on another computer.", "%s klasörü uygulamaya başka bir bilgisayarda verilmişti.", folder)
 	case was.Disk != "" && now.Disk != "" && was.Disk != now.Disk:
 		return again("The folder %s was on the storage mounted at %s, and that is not connected now.", "%s klasörü %s konumuna bağlanan depolama alanındaydı ve o şu anda bağlı değil.", folder, was.Disk)
+	case was.Disk != "" && was.Disk != "/" && now.Disk == "": // it may be the empty folder below a storage that is away
+		return errFolderSilent(folder)
 	case was.Real != now.Real:
 		return again("The folder %s is a link and leads somewhere else now.", "%s klasörü bir bağlantı ve artık başka bir yere açılıyor.", folder)
 	}

@@ -54,6 +54,7 @@ Photos, films or a network storage (NAS) often lie on the machine already. Under
 Such a folder is a door from the app to the machine, so only people who look after the whole panel can open one. Everybody who manages the app can reach what is in the folder. Copies and previews of an app, `gocker.yaml`, `gocker export` and saved ready-made apps leave it out, and backups do not hold what is in it. Folders of the system, home folders as a whole, and those of Docker and Gocker are always refused.
 
 - **Mount a network storage on the machine first**, best in `/etc/fstab`. Gocker remembers on which mounted disk or storage the folder was. When that is not there at a start, the app does not start and says why, instead of filling the empty folder below. Gocker does not notice when a different disk is mounted at the same place, or when the storage goes away while the app runs. On Windows it only sees that the folder is there.
+- Do not give an app the right to write in a folder that holds the folder of another app. It could put a link in its place that leads elsewhere.
 - The app needs the right to open the files. Many images run as a user of their own, so look at the owner of the folder.
 - An app that may write there runs once. Several copies on one machine can share a folder that they only read. An app with a folder does not move to another machine; take the folder away first.
 - With Docker before version 25, or on a Linux older than 5.12, "only read" does not cover other disks that are mounted inside the folder. Add those one by one.

@@ -75,8 +75,12 @@ func TestFolderOfTheMachine(t *testing.T) {
 	if _, err := d.StartExisting(bg, in.ID); err != nil {
 		t.Error(err)
 	}
-	now.Disk, now.Host = "", "" // nobody can tell
+	now.Host = "" // nobody can tell
 	if _, err := d.StartExisting(bg, in.ID); err != nil {
+		t.Error(err)
+	}
+	now.Disk = "" // the storage may be away
+	if _, err := d.StartExisting(bg, in.ID); codeOf(err) != "folder_silent" {
 		t.Error(err)
 	}
 	s.App.ServerID = "srv_2"
