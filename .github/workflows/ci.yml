@@ -238,10 +238,14 @@ jobs:
         run: go test -count=1 -timeout 15m -v -run 'TestRealDumps|TestRealMoments' ./internal/backup/
 
   postgres:
-    name: Tests with PostgreSQL
+    name: Tests with PostgreSQL (${{ matrix.part }})
     if: inputs.only == '' || inputs.only == 'postgres'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: # together they take a quarter of an hour
+        part: [deploy, rest]
     services:
       new:
         image: postgres:18-alpine
@@ -263,8 +267,12 @@ jobs:
       - name: Every module with version 18
         env:
           GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5418/postgres
-        run: go test -p 2 -timeout 10m ./internal/... ./cmd/...
+          PART: ${{ matrix.part }}
+        run: |
+          not=; [ "$PART" = deploy ] || not=-v
+          go test -p 2 -timeout 15m $(go list ./internal/... ./cmd/... | grep $not -E 'internal/deploy$')
       - name: The storage client with a real server # Versity Gateway v1.12.0, a folder of buckets that speaks S3
+        if: matrix.part == 'rest'
         env:
           GOCKER_TEST_S3: http://127.0.0.1:7070
           GOCKER_TEST_S3_KEY: gockertest
@@ -276,6 +284,7 @@ jobs:
           for i in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:7070/health && break; sleep 1; done
           go test -count=1 -run TestReal -v ./internal/s3/ || { docker logs s3; exit 1; }
       - name: The database layer with version 14
+        if: matrix.part == 'rest'
         env:
           GOCKER_TEST_DB: postgres://postgres:test@127.0.0.1:5414/postgres
         run: go test -count=1 -timeout 5m ./internal/store/

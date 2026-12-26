@@ -234,7 +234,12 @@ func TestRealServer(t *testing.T) {
 	apps.Reroute(t.Context())
 	until("the end of the limit", func() bool { return page() == 200 })
 	// The panel's connection is no part of that way.
-	v.link.close()
+	v.link.mu.Lock()
+	line := v.link.client
+	v.link.mu.Unlock()
+	if line != nil {
+		_ = line.Close() // it is cut, and the panel comes back by itself
+	}
 	for range 5 {
 		visit("http://blog.example.com/nothing-here")
 	}
