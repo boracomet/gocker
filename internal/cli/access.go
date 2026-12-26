@@ -141,7 +141,7 @@ func (s *session) showAccess(g guardState) {
 		s.note(core.Tf("Visitors come directly to %s. There the browser also asks for a name: %s", "Ziyaretçiler doğrudan %s sunucusuna gelir. Orada tarayıcı bir ad da sorar: %s", word(g.Server), word(g.User)))
 	}
 	if g.Server != "" && g.PerMinute > 0 {
-		s.note(core.Tf("The limit does not work on %s, because visitors come directly to it.", "Sınır %s üzerinde çalışmaz, çünkü ziyaretçiler doğrudan oraya gelir.", word(g.Server)))
+		s.note(core.Tf("On %s the limit takes effect after some seconds, so a few more requests get through at first.", "%s üzerinde sınır birkaç saniye sonra devreye girer, bu yüzden başta birkaç istek daha geçer.", word(g.Server)))
 	}
 }
 

@@ -209,7 +209,9 @@ func reachable(addr string) bool {
 
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
-	res, err := http.Get(url)
+	// A connection that is kept would lead to where the app was before its network changed.
+	c := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	res, err := c.Get(url)
 	if err != nil {
 		return 0, ""
 	}

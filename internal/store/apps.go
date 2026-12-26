@@ -363,6 +363,30 @@ func putVolumes(ctx context.Context, tx *sql.Tx, appID string, vols []core.Volum
 	return nil
 }
 
+// HostFolders returns the folders of the machine that an app has.
+func (s *Store) HostFolders(ctx context.Context, appID string) ([]core.HostFolder, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT folder, path, read_only, server_id, place, disk, host FROM app_folders WHERE app_id=? ORDER BY path`, appID)
+	return collect(rows, err, func(r scanner) (f core.HostFolder, err error) {
+		return f, r.Scan(&f.Folder, &f.Path, &f.ReadOnly, &f.ServerID, &f.Real, &f.Disk, &f.Host)
+	})
+}
+
+// SetHostFolders replaces the folders of the machine that an app has.
+func (s *Store) SetHostFolders(ctx context.Context, appID string, folders []core.HostFolder) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM app_folders WHERE app_id=?`, appID); err != nil {
+			return err
+		}
+		for _, f := range folders {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO app_folders (app_id, path, folder, read_only, server_id, place, disk, host) VALUES (?,?,?,?,?,?,?,?)`,
+				appID, f.Path, f.Folder, f.ReadOnly, f.ServerID, f.Real, f.Disk, f.Host); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func versionScope(deploymentID string) string { return "version_settings:" + deploymentID }
 
 // SetVersionSettings keeps what gocker.yaml said in the code of a version, "" = there is none.

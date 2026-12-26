@@ -105,7 +105,7 @@ gocker access blog --people @example.com
 gocker access blog --from 198.51.100.7
 gocker access blog --limit 300</code></pre></div>
 <p>For company accounts an owner first connects the provider, see <a href="/docs/private-access/#sign-in-with-the-company-account">Sign in with the company account</a>. You then write single people, everybody at <code>@example.com</code>, or a group. The page shows one address for each address of the app; add them to the redirect URIs at the provider, or it will not send people back. Visitors need no account in Gocker. Your app reads who they are from the headers <code>X-Forwarded-User</code> and <code>X-Forwarded-Email</code>. We ask again after 12 hours. A preview of a branch asks for the account too, so its address has to be allowed at the provider as well. Temporary addresses do not work with this, and neither do servers that visitors reach directly.</p>
-<p>The last line allows one visitor 300 requests per minute. This limit does not work on a server that visitors reach directly. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
+<p>The last line allows one visitor 300 requests per minute. A server that visitors reach directly counts every few seconds and begins again with each minute, so a few more requests get through there before the limit takes effect. Pages that other services have to call, such as <code>/hooks/pay</code>, can stay open to everybody.</p>
 <h2 id="a-maintenance-page">A maintenance page</h2>
 <p>While you work on an app, visitors can read a page in your own words. The app keeps running behind it, and addresses you name still get in.</p>
 <div class="code copyable"><pre tabindex="0"><code>gocker maintenance blog --on

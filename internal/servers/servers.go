@@ -82,6 +82,9 @@ type Service struct {
 	// Set it before Run.
 	Shelter core.Shelter
 
+	// Visits keeps the visits those servers counted, nil = nobody wants to know. It needs Shelter. Set it before Run.
+	Visits core.Counter
+
 	// Needed says why a server has to stay in the list, although no app runs there. Set it before Run.
 	Needed func(ctx context.Context, server string) error
 	build  func(server string) builder
@@ -205,7 +208,7 @@ func (s *Service) add(r Row) *server {
 	s.mu.Unlock()
 	v.drv = runtime.NewDocker(runtime.DockerOptions{
 		Dir: filepath.Join(s.o.DataDir, "servers", r.ID), Logins: s.o.Logins,
-		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket,
+		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket, Look: v.link.lookFolder,
 	})
 	v.front = v.drv
 	s.o.Drivers.Set(core.Place(core.DriverDocker, r.ID), v.drv)

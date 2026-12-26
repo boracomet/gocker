@@ -98,6 +98,9 @@ func (s *Service) rehouse(r roomer, app core.App, k stay, gen int) {
 	s.strays[k] = at
 	s.mu.Unlock()
 	if err == nil {
+		if p, ok := s.o.Proxy.(interface{ Forget() }); ok {
+			p.Forget() // a kept connection would lead to where the app was, and a visitor would wait on it
+		}
 		s.checkSoon() // it may answer at another port now
 	}
 }

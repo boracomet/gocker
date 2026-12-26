@@ -100,6 +100,9 @@ func (p *Proxy) Run(ctx context.Context) error {
 	return nil
 }
 
+// Forget ends the connections to apps that nobody uses at the moment. The next visitor gets a new one.
+func (p *Proxy) Forget() { p.transport.CloseIdleConnections() }
+
 func (p *Proxy) listen(ctx context.Context, s *side, serve func(net.Listener) error) {
 	last := ""
 	for {

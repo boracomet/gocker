@@ -305,7 +305,7 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 	case app.Asleep():
 		return stateSleeping, core.T("It sleeps, because nobody visited it for a while. The next visitor wakes it.", "Bir süredir ziyaretçisi olmadığı için uyuyor. Gelecek ilk ziyaretçi onu uyandırır.")
 	case l.w.crashed:
-		return stateCrashed, crashText(l.w.exitCode)
+		return stateCrashed, l.w.text()
 	case !down.IsZero():
 		return stateRunning, join(core.T("We cannot check this app right now.", "Bu uygulama şu anda kontrol edilemiyor."), down)
 	case !l.seen:

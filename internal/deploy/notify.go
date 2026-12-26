@@ -55,10 +55,10 @@ func (s *Service) notifyCertificate(ctx context.Context, host, severity string, 
 	s.o.Notify.Notify(ctx, e)
 }
 
-func (s *Service) notifyCrash(ctx context.Context, app core.App, exitCode int) {
+func (s *Service) notifyCrash(ctx context.Context, app core.App, why core.Text) {
 	s.o.Notify.Notify(ctx, core.Event{
 		Kind: core.EventAppCrashed, Severity: core.SeverityCritical, AppID: app.ID, Link: "/apps/" + app.ID,
 		Title: core.Tf("%s keeps stopping", "%s sürekli kapanıyor", app.Name),
-		Body:  crashText(exitCode),
+		Body:  why,
 	})
 }

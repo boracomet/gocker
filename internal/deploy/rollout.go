@@ -137,7 +137,7 @@ func (r *rollout) do(ctx context.Context) error {
 	} else if why != "" {
 		return r.wait(ctx, why, until)
 	}
-	r.data = r.s.keepsData(ctx, r.drv, r.d.Artifact, r.vols)
+	r.data = r.s.keepsData(ctx, r.drv, r.app.ID, r.d.Artifact, r.vols)
 	if !r.data { // what is live goes on meanwhile, and stays looked after
 		if err := r.first(ctx); err != nil {
 			return err

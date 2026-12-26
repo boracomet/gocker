@@ -64,6 +64,7 @@ type repair struct {
 	moved     *core.Instance // runs somewhere else than the database says
 	news      news
 	exitCode  int
+	why       core.Text    // when a start was tried and failed
 	second    secondRepair // for the version on trial
 	surplus   []string     // copies nobody wants any more
 	copies    int          // how many to start
@@ -442,7 +443,10 @@ func (s *Service) report(ctx context.Context, r *repair) {
 	}
 	if r.news.crashed {
 		slog.Warn("app keeps stopping", "app", r.app.ID, "exit", r.exitCode)
-		s.notifyCrash(ctx, r.app, r.exitCode)
+		if r.why.EN == "" {
+			r.why = crashText(r.exitCode)
+		}
+		s.notifyCrash(ctx, r.app, r.why)
 	}
 }
 
@@ -507,6 +511,8 @@ func (s *Service) mendLive(ctx context.Context, r *repair) {
 	s.mu.Lock()
 	w := &s.laneLocked(r.app.ID).w
 	n := w.die(s.now(), 1, r.exitCode)
+	w.why = folderReason(err)
+	r.why = w.text()
 	s.mu.Unlock()
 	r.news.died, r.news.crashed = true, r.news.crashed || n.crashed
 }

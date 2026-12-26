@@ -101,7 +101,7 @@
 <h2 id="keys-for-programs">Keys for programs</h2>
 <p>Under <b>Settings → Devices and keys</b> you make API keys, for example for <a href="/docs/command-line/">the command line</a>. A key can be limited to a few apps, and to looking, publishing or changing.</p>
 <h2 id="keep-in-mind">Keep in mind</h2>
-<ul><li>Apps on one panel share a private network. Do not run apps of people who must not reach each other on the same panel.</li><li>Whoever may run apps directly on the machine, without a container, has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.</li></ul>
+<ul><li>Apps on one panel share a private network, unless their project <a href="/docs/first-app/#keep-a-project-apart">is kept apart</a>. That separates networks and nothing more: containers of one machine share its kernel, and apps without a container are not kept apart. Do not run apps of people you do not trust on the same machine.</li><li>Whoever may run apps directly on the machine, without a container, has the same power there as Gocker itself. Only owners and administrators can, unless you allow a role to.</li></ul>
     <p class="edit"><a href="https://github.com/boracomet/gocker/blob/main/docs/guide/private-access.md">See this page on GitHub</a></p>
     <nav class="near" aria-label="More pages"><a rel="prev" href="/docs/servers/"><span>Before</span>Several machines</a><a rel="next" href="/docs/security/"><span>Next</span>Security check, firewall and scan</a></nav>
   </article>

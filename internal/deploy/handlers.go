@@ -59,6 +59,11 @@ func (s *Service) getApp(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	folders, err := s.st.HostFolders(ctx, app.ID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	// A read-only token often lies in a script or on a dashboard: it gets no secrets, whoever made it.
 	conn, err := s.connection(ctx, app, v.Level >= core.LevelManage && !p.ReadOnly)
 	if err != nil {
@@ -73,7 +78,7 @@ func (s *Service) getApp(c *gin.Context) {
 	if app.Driver == core.DriverDocker && v.Level >= core.LevelManage {
 		bring = append(bring, movein.Load(app.TemplateID, "label=dev.gocker.app="+app.ID, vols)...)
 	}
-	httpx.OK(c, gin.H{"item": v, "volumes": vols, "connection": conn, "bring": bring, "canTry": s.mayTry(ctx, app) == nil, "you": you})
+	httpx.OK(c, gin.H{"item": v, "volumes": vols, "folders": folders, "connection": conn, "bring": bring, "canTry": s.mayTry(ctx, app) == nil, "you": you})
 }
 
 // connection tells how to reach a ready-made app, e.g. a database. Secrets are left empty unless reveal is set.

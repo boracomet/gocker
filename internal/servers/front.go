@@ -51,7 +51,7 @@ func (s *Service) design(v *server) bool {
 	}
 	own := s.brought(routes)
 	bare := frontConfig(routes, email, nil, own)
-	config, watch := bare, false
+	config, watch, count := bare, false, s.Visits != nil
 	var open []string
 	if s.Shelter != nil && len(bare) > 0 {
 		var apps []string
@@ -62,11 +62,12 @@ func (s *Service) design(v *server) bool {
 		}
 		shut := s.Shelter.Shelter(apps)
 		shut.Lands, open = fitting(shut.Lands)
+		shut.Count = count
 		config, watch = frontConfig(routes, email, &shut, own), shut.Watch
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.shelter.open, v.shelter.watch, v.shelter.places = open, watch, places(routes)
+	v.shelter.open, v.shelter.watch, v.shelter.count, v.shelter.places = open, watch, count, places(routes)
 	if v.want != nil && bytes.Equal(v.want, config) {
 		return false
 	}
@@ -124,13 +125,17 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...tru
 	var plain, secure []object
 	var below []core.RouteHost // paths with an app of their own
 	apart := map[string][]object{}
-	watch := shut != nil && shut.Watch
+	log := shut != nil && (shut.Watch || shut.Count)
+	var d door
+	if log {
+		d = door{log: true, near: shut.Near}
+	}
 	for _, r := range routes {
 		var p, sec []string
 		for _, h := range r.Hosts {
 			if h.Path != "" {
 				below = append(below, h)
-				apart[h.Host+h.Path] = append(stripped(h), guarded(r.Guard, noticed(r, handler(r)), watch)...)
+				apart[h.Host+h.Path] = append(stripped(h), guarded(r.Guard, noticed(r, counted(r, handler(r), log)), d.of(r))...)
 				continue
 			}
 			if h.HTTPS {
@@ -139,7 +144,7 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...tru
 				p = append(p, h.Host)
 			}
 		}
-		handle := guarded(r.Guard, noticed(r, handler(r)), watch)
+		handle := guarded(r.Guard, noticed(r, counted(r, handler(r), log)), d.of(r))
 		if len(p) > 0 {
 			plain = append(plain, object{"match": []object{{"host": p}}, "handle": handle, "terminal": true})
 		}
@@ -185,7 +190,7 @@ func frontConfig(routes []core.Route, email string, shut *core.Shut, with ...tru
 		servers["secure"].(object)["tls_connection_policies"] = []object{{}}
 	}
 	config := object{"apps": apps}
-	if watch {
+	if log {
 		for name, x := range servers {
 			x.(object)["logs"] = object{"default_logger_name": name}
 		}
@@ -301,6 +306,14 @@ func handler(r core.Route) []object {
 		to["health_checks"] = object{"passive": object{"fail_duration": "10s"}}
 	}
 	return append(out, to)
+}
+
+// counted writes into the log that a request got to its app. Whoever is stopped before is no visit, as on this machine.
+func counted(r core.Route, handle []object, log bool) []object {
+	if !log || r.Redirect != nil || r.Inside == "" {
+		return handle
+	}
+	return append([]object{notedAs(noteApp, r.AppID)}, handle...)
 }
 
 // escape keeps Caddy from reading {…} in a text as a placeholder.

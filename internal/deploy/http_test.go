@@ -38,6 +38,7 @@ func newWeb(t *testing.T) *web {
 	gin.SetMode(gin.ReleaseMode)
 	b := newBench(t)
 	b.o.Confirm = func(*gin.Context) {}
+	b.o.Person = b.o.Confirm
 	b.o.PanelNames = func() []string { return []string{"server.local", "Panel.example.com."} }
 	b.o.Template = func(id string) (catalog.Template, bool) {
 		return catalog.Template{

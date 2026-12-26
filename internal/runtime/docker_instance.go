@@ -28,6 +28,7 @@ const (
 	labelFront      = "dev.gocker.front"   // receives the visitors of a server
 	labelService    = "dev.gocker.service" // of a compose app: which part of it this is
 	labelFiles      = "dev.gocker.files"   // and what the files looked like that it sees
+	labelFolders    = "dev.gocker.folders" // of the machine: what they were when the container was made
 	labelPorts      = "dev.gocker.ports"   // those that are published besides the one the app answers at, such as 22/tcp
 
 	helperSandbox = "sandbox" // a copy of an app for a trial: it has storage without a name
@@ -180,7 +181,10 @@ func (d *Docker) Stop(ctx context.Context, id string, grace time.Duration) error
 
 // StartExisting runs a stopped container again. It usually gets another port.
 func (d *Docker) StartExisting(ctx context.Context, id string) (core.Instance, error) {
-	e, _, err := d.owned(ctx, id)
+	e, had, err := d.owned(ctx, id)
+	if err == nil {
+		err = d.checkLabelled(ctx, e, had)
+	}
 	if err != nil {
 		return core.Instance{}, err
 	}

@@ -75,7 +75,8 @@ func TestRealServer(t *testing.T) {
 		PublicIPs: func(context.Context) []string { return nil }})
 	w.s.Changed = apps.Reroute
 	shield := &fakeShield{shut: core.Shut{Watch: true}}
-	w.s.Shelter = shield
+	visits := &fakeVisits{}
+	w.s.Shelter, w.s.Visits = shield, visits
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	wg.Go(func() { w.s.Run(ctx) })
@@ -221,7 +222,31 @@ func TestRealServer(t *testing.T) {
 	rule(true, func() { shield.shut.Lands = nil })
 	until("the open country on the server", func() bool { return page() == 200 })
 	until("the panel to know that all of it is there", func() bool { got := w.s.Sheltered()[0]; return got.On && got.Watching })
+	// The web server there counts every visit once, and stops whoever sends too much.
+	for range 25 {
+		visit("http://blog.example.com/nothing-here")
+	}
+	until("the visits of the app", func() bool { return visits.refused(app.ID) == 25 })
+	must(t, w.st.SetGuard(t.Context(), app.ID, core.Guard{PerMinute: 10}))
+	apps.Reroute(t.Context())
+	until("the limit for one visitor", func() bool { return page() == 429 })
+	must(t, w.st.SetGuard(t.Context(), app.ID, core.Guard{}))
+	apps.Reroute(t.Context())
+	until("the end of the limit", func() bool { return page() == 200 })
 	// The panel's connection is no part of that way.
+	v.link.mu.Lock()
+	line := v.link.client
+	v.link.mu.Unlock()
+	if line != nil {
+		_ = line.Close() // it is cut, and the panel comes back by itself
+	}
+	for range 5 {
+		visit("http://blog.example.com/nothing-here")
+	}
+	until("what was counted without the panel", func() bool { return visits.refused(app.ID) >= 30 })
+	if got := visits.refused(app.ID); got != 30 {
+		t.Errorf("%d visits, 30 came", got)
+	}
 	v.link.close()
 	if code, _, _ := visit("http://blog.example.com/x.txt"); code != 200 {
 		t.Errorf("without the panel: %d", code)
