@@ -205,7 +205,7 @@ func (s *Service) add(r Row) *server {
 	s.mu.Unlock()
 	v.drv = runtime.NewDocker(runtime.DockerOptions{
 		Dir: filepath.Join(s.o.DataDir, "servers", r.ID), Logins: s.o.Logins,
-		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket,
+		Dial: v.link.dialEngine, Panel: s.o.Local.PanelName, Forward: v.link.forward, Socket: v.link.engineSocket, Look: v.link.lookFolder,
 	})
 	v.front = v.drv
 	s.o.Drivers.Set(core.Place(core.DriverDocker, r.ID), v.drv)

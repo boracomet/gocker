@@ -26,7 +26,7 @@ func (s *Service) Spare(ctx context.Context, app core.App) (core.InstanceSpec, e
 		return core.InstanceSpec{}, err
 	}
 	spec, err := s.complete(ctx, core.InstanceSpec{App: app, DeploymentID: cur.ID, Artifact: cur.Artifact, Env: env})
-	spec.Volumes = nil // never the real data, also when the code names it
+	spec.Volumes, spec.Folders = nil, nil // never the real data, also when the code names it
 	return spec, err
 }
 
@@ -291,7 +291,8 @@ func (s *Service) patience(ctx context.Context, appID string) time.Duration {
 	if err != nil || app.Driver == core.DriverCompose { // its storage is described in its own file
 		return s.tm.dataGrace
 	}
-	if vols, err := s.st.Volumes(ctx, appID); err == nil && len(vols) == 0 {
+	folders, ferr := s.st.HostFolders(ctx, appID)
+	if vols, err := s.st.Volumes(ctx, appID); err == nil && len(vols) == 0 && ferr == nil && !writes(folders) {
 		return s.tm.grace
 	}
 	return s.tm.dataGrace
@@ -334,7 +335,7 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 	if err != nil {
 		return core.Instance{}, err
 	}
-	if err := s.alone(ctx, drv, app.ID, s.keepsData(ctx, drv, cur.Artifact, vols), cur.InstanceID); err != nil {
+	if err := s.alone(ctx, drv, app.ID, s.keepsData(ctx, drv, app.ID, cur.Artifact, vols), cur.InstanceID); err != nil {
 		return core.Instance{}, err
 	}
 	inst, err := s.revive(ctx, drv, app, cur, vols)
@@ -344,7 +345,7 @@ func (s *Service) bringUp(ctx context.Context, drv core.Driver, app core.App, cu
 	s.remember(ctx, cur, inst)
 	s.mu.Lock()
 	l := s.laneLocked(app.ID)
-	l.w.instance, l.w.restarts, l.w.up, l.w.since = inst.ID, inst.Restarts, true, s.now()
+	l.w.instance, l.w.restarts, l.w.up, l.w.since, l.w.why = inst.ID, inst.Restarts, true, s.now(), core.Text{}
 	s.mu.Unlock()
 	return inst, nil
 }

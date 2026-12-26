@@ -45,6 +45,22 @@ Every new version starts with a clean copy of your code. What the app wrote befo
 
 Your code lies in `/app`. Keep the data in a folder of its own: an app whose database is `/app/db.sqlite3` should write it to `/data/db.sqlite3` instead, and `/data` is the folder that stays. Backups of an app hold these folders, see [Backups](backups.md).
 
+To put files in there from your browser, open the app and choose **Files**: go to the folder, then **Upload files**, or drop them on the page. You can also make folders and delete what you no longer need. The page says whether a folder stays or is gone with the next version. A file only appears once it has arrived as a whole, and Gocker asks before it replaces one. It belongs to the user the app runs as; when an app starts as root, Gocker takes the owner of the folder. This works for one running container, so not for apps with several copies, and not for very small images without a shell.
+
+## Folders of the machine
+
+Photos, films or a network storage (NAS) often lie on the machine already. Under **Settings → Folders of this machine** an app gets such a folder: where it is on the machine, for example `/mnt/nas/photos`, its place in the app, for example `/photos`, and whether the app may only read it. Only reading is the default. Publish the app again afterwards.
+
+Such a folder is a door from the app to the machine, so only people who look after the whole panel can open one. Everybody who manages the app can reach what is in the folder. Copies and previews of an app, `gocker.yaml`, `gocker export` and saved ready-made apps leave it out, and backups do not hold what is in it. Folders of the system, home folders as a whole, and those of Docker and Gocker are always refused.
+
+- **Mount a network storage on the machine first**, best in `/etc/fstab`. Gocker remembers on which mounted disk or storage the folder was. When that is not there at a start, the app does not start and says why, instead of filling the empty folder below. Gocker does not notice when a different disk is mounted at the same place, or when the storage goes away while the app runs. On Windows it only sees that the folder is there.
+- The app needs the right to open the files. Many images run as a user of their own, so look at the owner of the folder.
+- An app that may write there runs once. Several copies on one machine can share a folder that they only read. An app with a folder does not move to another machine; take the folder away first.
+- With Docker before version 25, or on a Linux older than 5.12, "only read" does not cover other disks that are mounted inside the folder. Add those one by one.
+- On macOS and Windows, Docker Desktop has to share the folder: **Settings → Resources → File sharing**.
+- An app that runs without a container needs none of this. It can open the folders by itself, as far as the account of Gocker may.
+- When Gocker itself runs in a container, it cannot see the folders of the machine and refuses them.
+
 ## Ready-made apps and databases
 
 Pick one, give it a name, done. There are databases such as PostgreSQL, MySQL, MariaDB, MongoDB and Valkey (Redis), and apps such as WordPress, Nextcloud, Immich, Paperless-ngx, n8n, Odoo, Jellyfin and Uptime Kuma. Passwords are made for you, and the data survives updates.

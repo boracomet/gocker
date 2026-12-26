@@ -29,7 +29,9 @@ type (
 		Target        string
 		ReadOnly      bool
 		VolumeOptions *volumeOptions `json:",omitempty"` // engines refuse it next to a folder
+		BindOptions   *bindOptions   `json:",omitempty"`
 	}
+	bindOptions   struct{ Propagation string }
 	volumeOptions struct{ Labels labels }
 	logConfig     struct {
 		Type   string
@@ -134,6 +136,13 @@ func (d *Docker) createRequest(e *engine, panel string, s core.InstanceSpec, img
 		m := mount{Type: "volume", Source: volumeName(s.App.ID, v.Name), Target: v.Path, VolumeOptions: &volumeOptions{volumeLabels(panel, s.App.ID, v.Name)}}
 		r.HostConfig.Mounts = append(r.HostConfig.Mounts, m)
 	}
+	for _, f := range s.Folders { // unlike the short form of Docker, a mount fails when the folder is not there
+		r.HostConfig.Mounts = append(r.HostConfig.Mounts, mount{Type: "bind", Source: f.Real, Target: f.Path, ReadOnly: f.ReadOnly, BindOptions: &bindOptions{"rprivate"}})
+	}
+	if len(s.Folders) > 0 {
+		r.Labels[labelFolders] = folderLabel(s.Folders)
+		r.HostConfig.RestartPolicy = nil // the panel starts it again, and looks at the folders before
+	}
 	return r
 }
 
@@ -207,7 +216,7 @@ func (d *Docker) Prepare(ctx context.Context, s core.InstanceSpec, cmd string, o
 // Sandbox starts a container like those of the app that has no network and none of the app's storage. What the image
 // itself wants to keep goes into volumes without a name, which are deleted with the container.
 func (d *Docker) Sandbox(ctx context.Context, s core.InstanceSpec) (string, func(), error) {
-	s.Volumes = nil
+	s.Volumes, s.Folders = nil, nil
 	if err := checkSpec(s); err != nil {
 		return "", nil, err
 	}
@@ -287,11 +296,18 @@ func (d *Docker) assemble(ctx context.Context, s core.InstanceSpec, change func(
 	if err != nil {
 		return m, err
 	}
+	if err := d.checkFolders(ctx, e, s.Folders); err != nil {
+		return m, err
+	}
 	img, err := d.artifact(ctx, e, panel, s)
 	if err != nil {
 		return m, err
 	}
-	folders := img.dataFolders(s.Volumes)
+	taken := slices.Clone(s.Volumes)
+	for _, f := range s.Folders {
+		taken = append(taken, core.Volume{Path: f.Path})
+	}
+	folders := img.dataFolders(taken)
 	if err := d.networkReady(ctx, e, panel, s); err != nil {
 		return m, d.engineError(err)
 	}
@@ -422,6 +438,8 @@ func (d *Docker) startError(err error) error {
 	switch {
 	case a.Status == http.StatusNotFound && strings.Contains(m, "image"):
 		return errArtifactMissing.With(err)
+	case strings.Contains(m, "bind source path") || strings.Contains(m, "mounts denied") || strings.Contains(m, "is not shared from the host"):
+		return errFolderHidden.With(err)
 	case strings.Contains(m, "executable file not found") || strings.Contains(m, "no such file or directory"):
 		return errCommandMissing.With(err)
 	}

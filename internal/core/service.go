@@ -76,6 +76,7 @@ type InstanceSpec struct {
 	MadeFor      string // the app that Artifact was built for, "" = this one
 	Env          []EnvVar
 	Volumes      []Volume
+	Folders      []HostFolder
 	Files        []ConfigFile
 	Apart        bool // it must not reach the other apps
 

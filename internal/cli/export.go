@@ -79,6 +79,7 @@ type checkRow struct {
 type details struct {
 	vars    []storedVar
 	volumes []core.Volume
+	folders []core.HostFolder // of the machine
 	tasks   []taskRow
 	guard   guardState
 }
@@ -148,9 +149,14 @@ func (s *session) details(ctx context.Context, a appRow) (d details, err error) 
 	if d.vars, err = listOf[storedVar](ctx, s, path+"/env"); err != nil {
 		return d, err
 	}
-	if d.volumes, err = s.volumesOf(ctx, a); err != nil {
+	var one struct {
+		Volumes []core.Volume     `json:"volumes"`
+		Folders []core.HostFolder `json:"folders"`
+	}
+	if _, err = s.panel.get(ctx, path, &one); err != nil {
 		return d, err
 	}
+	d.volumes, d.folders = one.Volumes, one.Folders
 	if d.tasks, err = listOf[taskRow](ctx, s, path+"/tasks"); err != nil {
 		return d, err
 	}
@@ -370,7 +376,7 @@ func (s *session) export(ctx context.Context, in input) error {
 		}
 	}
 	file := appfile.Panel{}
-	var left, open, written []string
+	var left, open, written, doors []string
 	loose := func(where string, vars []storedVar) {
 		for _, v := range vars {
 			if !v.Secret && v.Value != nil && scan.LooksSecret(v.Key, *v.Value) {
@@ -416,6 +422,9 @@ func (s *session) export(ctx context.Context, in input) error {
 			return err
 		}
 		loose(a.Slug, d.vars)
+		for _, x := range d.folders {
+			doors = append(doors, a.Slug+": "+x.Folder)
+		}
 		f := w.describe(a, d)
 		file.Apps[a.Slug] = f
 		for where, text := range commandsOf(f) {
@@ -454,6 +463,10 @@ func (s *session) export(ctx context.Context, in input) error {
 	if len(written) > 0 {
 		s.warn(core.Tf("A password or key seems to stand in these lines of the file. Put it in a secret variable before you share the file:\n  %s",
 			"Dosyanın şu satırlarında bir parola ya da anahtar var gibi görünüyor. Dosyayı paylaşmadan önce onu gizli bir değişkene taşıyın:\n  %s", strings.Join(written, "\n  ")))
+	}
+	if len(doors) > 0 {
+		s.note(core.Tf("Folders of the machine are not in the file. Somebody who looks after the whole panel gives them to an app, under Settings:\n  %s",
+			"Makinenin klasörleri dosyada değil. Onları bir uygulamaya, tüm paneli yöneten biri Ayarlar altında verir:\n  %s", strings.Join(doors, "\n  ")))
 	}
 	if len(left) > 0 {
 		s.note(core.Tf("You may not manage these, so their settings are not in the file:\n  %s", "Bunları yönetme yetkiniz yok, bu yüzden ayarları dosyada değil:\n  %s", strings.Join(left, "\n  ")))

@@ -114,6 +114,11 @@ func (s *Service) Move(ctx context.Context, appID, server, userID string) (*core
 	if err := s.checkPlace(app.Driver, server); err != nil {
 		return nil, err
 	}
+	if folders, err := s.st.HostFolders(ctx, app.ID); err != nil {
+		return nil, err
+	} else if len(folders) > 0 {
+		return nil, errFolderSpread
+	}
 	if t, _, err := s.onTrial(ctx, app.ID); err != nil || t != nil {
 		return nil, cmp.Or(err, error(errMoveTrial))
 	}

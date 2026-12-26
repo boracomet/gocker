@@ -21,6 +21,15 @@ type watch struct {
 	next     time.Time // not started again before this
 	exitCode int
 	crashed  bool
+	why      core.Text // a reason to tell people that is not in the output of the app
+}
+
+// text says why the app is not running.
+func (w *watch) text() core.Text {
+	if w.why.EN != "" {
+		return w.why
+	}
+	return crashText(w.exitCode)
 }
 
 // watching begins with an app that was just started.
@@ -57,7 +66,7 @@ func (w *watch) observe(now time.Time, inst core.Instance, steady time.Duration)
 		}
 		w.up = false
 	case died > 0 || !w.up:
-		w.restarts, w.up, w.since = inst.Restarts, true, now
+		w.restarts, w.up, w.since, w.why = inst.Restarts, true, now, core.Text{}
 	default: // the same run as last time. Only that counts as steady: a long pause between two starts does not.
 		w.restarts = inst.Restarts
 		if w.deaths > 0 && now.Sub(w.since) >= steady {

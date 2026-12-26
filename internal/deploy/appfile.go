@@ -83,8 +83,15 @@ func (s *Service) checkFile(ctx context.Context, app *core.App, vols []core.Volu
 	if err := checkApp(app); err != nil {
 		return err
 	}
-	if !app.FromFile.Has("volumes") {
-		return nil
+	folders, err := s.st.HostFolders(ctx, app.ID)
+	if err == nil {
+		err = foldersFit(*app, folders)
+	}
+	if err == nil {
+		err = besides(folders, vols)
+	}
+	if err != nil || !app.FromFile.Has("volumes") {
+		return err
 	}
 	if err := checkVolumes(vols); err != nil {
 		return err
@@ -116,6 +123,9 @@ func (s *Service) complete(ctx context.Context, spec core.InstanceSpec) (core.In
 		return spec, err
 	}
 	if spec.Volumes, err = f.Apply(&spec.App, spec.Volumes); err != nil {
+		return spec, err
+	}
+	if err := s.addFolders(ctx, &spec); err != nil {
 		return spec, err
 	}
 	spec.Env = f.WithEnv(spec.Env)

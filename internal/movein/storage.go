@@ -77,10 +77,8 @@ func ofSystem(p string) bool {
 	if below(p, "/etc/dokploy/compose") || below(p, "/etc/dokploy/applications") || clock(p) {
 		return false
 	}
-	for _, dir := range []string{"/etc", "/proc", "/sys", "/dev", "/run", "/var/run", "/boot", "/bin", "/sbin", "/lib", "/lib64", "/usr", "/tmp", "/var/log", "/var/lib/docker"} {
-		if below(p, dir) {
-			return true
-		}
+	if core.MachineFolder(p) || below(p, "/tmp") || below(p, "/var/log") {
+		return true
 	}
 	return slices.Contains([]string{"/", "/var", "/var/lib", "/home", "/root", "/opt", "/srv", "/mnt", "/media", "/data", "/data/coolify"}, p)
 }

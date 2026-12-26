@@ -296,7 +296,7 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 	case app.Desired == core.StateStopped:
 		return stateStopped, core.T("Stopped. Its data is kept.", "Durduruldu. Verileri saklanıyor.")
 	case l.w.crashed:
-		return stateCrashed, crashText(l.w.exitCode)
+		return stateCrashed, l.w.text()
 	case !down.IsZero():
 		return stateRunning, join(core.T("We cannot check this app right now.", "Bu uygulama şu anda kontrol edilemiyor."), down)
 	case !l.seen:
