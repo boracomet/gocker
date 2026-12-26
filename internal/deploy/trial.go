@@ -341,7 +341,7 @@ func (s *Service) startTrial(ctx context.Context, drv core.Driver, app core.App,
 	if err != nil {
 		return err
 	}
-	if s.keepsData(ctx, drv, d.Artifact, vols) {
+	if s.keepsData(ctx, drv, app.ID, d.Artifact, vols) {
 		return errTrialData
 	}
 	inst, err := s.find(ctx, drv, d.InstanceID)

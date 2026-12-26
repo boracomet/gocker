@@ -126,6 +126,12 @@ func checkSpec(s core.InstanceSpec) error {
 		}
 		seen["n:"+v.Name], seen["p:"+v.Path] = true, true
 	}
+	for _, f := range s.Folders {
+		if !validMount(f.Path) || seen["p:"+f.Path] || f.Real == "" || f.ServerID != s.App.ServerID {
+			return errBadVolume
+		}
+		seen["p:"+f.Path] = true
+	}
 	for _, f := range s.Files {
 		if !goodConfig(f.Path) || s.App.Driver == core.DriverProcess && f.Path[0] == '/' {
 			return errStartFailed.With(errInvalidSpec)

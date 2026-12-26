@@ -167,7 +167,7 @@ func (s *Service) updateItself(ctx context.Context, app core.App, n *store.Image
 	if err != nil {
 		return err
 	}
-	if s.o.Backup != nil && s.keepsData(ctx, s.o.Drivers.Get(app.Place()), cur.Artifact, vols) {
+	if s.o.Backup != nil && s.keepsData(ctx, s.o.Drivers.Get(app.Place()), app.ID, cur.Artifact, vols) {
 		if err := s.o.Backup(ctx, app.ID); err != nil { // people hear of it from there
 			return err
 		}

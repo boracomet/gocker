@@ -61,6 +61,7 @@ type Options struct {
 	WebClosed  func(context.Context) core.Text                                    // how to open the ports for visitors when a firewall closes them; may be nil
 	Company    Company                                                            // the sign-in provider, for apps that open with an account; may be nil
 	Confirm    gin.HandlerFunc                                                    // the *confirm* rule; without it nothing can be deleted
+	Person     gin.HandlerFunc                                                    // the same, but never for a key; without it no app gets a folder of the machine
 
 	HealthTimeout time.Duration                                            // how long a new version may take to answer, 0 = 90 seconds
 	LookupHost    func(ctx context.Context, host string) ([]string, error) // nil = the system's resolver
@@ -197,6 +198,9 @@ func New(o Options) *Service {
 	if s.o.Confirm == nil {
 		s.o.Confirm = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
 	}
+	if s.o.Person == nil {
+		s.o.Person = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
+	}
 	if m, err := mem.VirtualMemory(); err == nil {
 		s.memTotal = m.Total
 	}
@@ -285,6 +289,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.GET("/apps/:id/env", s.getEnv)
 	api.PUT("/apps/:id/env", s.putEnv)
 	api.PUT("/apps/:id/volumes", s.putVolumes)
+	api.PUT("/apps/:id/folders", httpx.Need(core.CapAll), s.o.Person, s.putFolders)
 	api.GET("/apps/:id/file", s.getAppFile)
 	api.GET("/apps/:id/configs", s.getConfigs)
 	api.PUT("/apps/:id/configs", s.putConfigs)

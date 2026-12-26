@@ -101,6 +101,11 @@ func (s *Service) saveConfigs(ctx context.Context, app core.App, items []configI
 	if err != nil {
 		return nil, err
 	}
+	folders, err := s.st.HostFolders(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	vols = append(vols, asVolumes(folders)...)
 	if len(items) > maxConfigs {
 		return nil, core.Bad("path", "too_many_files", core.Tf("An app can have at most %d files here.", "Bir uygulamanın burada en fazla %d dosyası olabilir.", maxConfigs))
 	}

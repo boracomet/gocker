@@ -15,7 +15,10 @@ type dataKeeper interface {
 
 // keepsData reports whether two copies of a version must never run at the same time. When nobody can tell, the
 // careful answer is yes.
-func (s *Service) keepsData(ctx context.Context, drv core.Driver, artifact string, vols []core.Volume) bool {
+func (s *Service) keepsData(ctx context.Context, drv core.Driver, appID, artifact string, vols []core.Volume) bool {
+	if folders, err := s.st.HostFolders(ctx, appID); err != nil || writes(folders) {
+		return true
+	}
 	k, ok := drv.(dataKeeper)
 	if len(vols) > 0 || !ok || artifact == "" {
 		return len(vols) > 0

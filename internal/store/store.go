@@ -366,6 +366,12 @@ ALTER TABLE projects ADD COLUMN max_apps INTEGER NOT NULL DEFAULT 0;
 `
 	version06Rest = `
 -- folders of the machine, numbers of servers that receive visitors themselves, other stores of secrets
+CREATE TABLE app_folders (
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, path TEXT NOT NULL, -- inside the container
+  folder TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 1,
+  server_id TEXT NOT NULL DEFAULT '', place TEXT NOT NULL, disk TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', -- what it was when it was added
+  PRIMARY KEY (app_id, path)
+) STRICT;
 `
 )
 

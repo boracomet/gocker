@@ -520,6 +520,13 @@ func (s *Service) saveVolumes(ctx context.Context, appID string, now []core.Volu
 	} else if len(now) > 0 && len(app.Others()) > 0 {
 		return false, errDataSpread
 	}
+	folders, err := s.st.HostFolders(ctx, appID)
+	if err == nil {
+		err = besides(folders, now)
+	}
+	if err != nil {
+		return false, err
+	}
 	files, err := s.st.ConfigFiles(ctx, appID)
 	if err != nil {
 		return false, err

@@ -56,6 +56,13 @@ func (s *Service) checkCopies(ctx context.Context, a core.App) error {
 	case a.CopiesMax != 0 && spread:
 		return errLoadSpread
 	}
+	folders, err := s.st.HostFolders(ctx, a.ID)
+	if err == nil {
+		err = foldersFit(a, folders)
+	}
+	if err != nil {
+		return err
+	}
 	vols, err := s.st.Volumes(ctx, a.ID)
 	if err != nil {
 		return err
@@ -70,7 +77,7 @@ func (s *Service) checkCopies(ctx context.Context, a core.App) error {
 	if err != nil {
 		return err
 	}
-	if drv, err := s.driver(ctx, a.Place()); err == nil && s.keepsData(ctx, drv, cur.Artifact, nil) {
+	if drv, err := s.driver(ctx, a.Place()); err == nil && s.keepsData(ctx, drv, a.ID, cur.Artifact, nil) {
 		return either(spread, errSpreadData, errCopiesData)
 	}
 	return nil
@@ -276,7 +283,7 @@ func (s *Service) fillCopies(ctx context.Context, app core.App, t team) error {
 			return nil
 		}
 	}
-	if cur.Artifact == "" || s.keepsData(ctx, t.drv, cur.Artifact, vols) {
+	if cur.Artifact == "" || s.keepsData(ctx, t.drv, app.ID, cur.Artifact, vols) {
 		s.mu.Lock()
 		s.laneLocked(app.ID).copiesOn(app, t.server).single = cur.ID
 		s.mu.Unlock()

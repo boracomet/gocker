@@ -32,7 +32,8 @@ type DockerOptions struct {
 	Dial    func(ctx context.Context) (net.Conn, error)
 	Panel   func() (string, error)
 	Forward func(addr string) string
-	Socket  func() string // of that engine, on its own machine
+	Socket  func() string                                                     // of that engine, on its own machine
+	Look    func(ctx context.Context, folder string) (core.SeenFolder, error) // at a folder there; fs.ErrNotExist when it is missing
 
 	// Store holds a second copy of the panel's name, for a damaged file. It may be nil.
 	Store interface {

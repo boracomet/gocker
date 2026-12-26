@@ -309,7 +309,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 			return jobs.Adopt(ctx, p, a, t)
 		},
 		Newest: docker.Newest, Backup: func(ctx context.Context, app string) error { return copies.BeforeUpdate(ctx, app) },
-		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(), Company: people.Provider,
+		WebClosed: security.WebClosed, Confirm: auth.RequireConfirm(), Person: auth.RequirePerson(), Company: people.Provider,
 	})
 	git.SetDeployer(apps)
 	keep.TryAuthority = front.TryAuthority
