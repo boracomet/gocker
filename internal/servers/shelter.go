@@ -222,8 +222,8 @@ func fork(nets []netip.Prefix, found []object) []object {
 
 // tellScript changes the files. It arrives with its input: "+ <end> <files>" and "- <files>". The third word is all when
 // nothing that is there counts any more. It ends with 3 when the container started again meanwhile. What it leaves
-// running ends bans whose time is over and empties the log once a minute, also while the panel is away.
-const tellScript = `dir=$1 log=$2 size=$3 all=$4
+// running, see broomScript, ends bans whose time is over and empties the log, also while the panel is away.
+const tellScript = `dir=$1 log=$2 size=$3 all=$4 keep=$5
 umask 077
 export TZ=UTC0
 if [ "$all" = all ]; then rm -rf "$dir/shut" "$dir/open"; elif ! [ -d "$dir/shut" ]; then exit 3; fi
@@ -234,13 +234,16 @@ head -c "$size" | while read -r what end names; do
   -) rm -f $end $names || exit 1 ;;
   esac
 done || exit 1
-if ! [ -s broom ] || ! kill -0 "$(cat broom)" 2>/dev/null; then
-  while sleep 60; do
-    touch now && find shut open -type f ! -newer now -exec rm -f {} +
-    if [ -s "$log" ]; then : > "$log"; fi
-  done </dev/null >/dev/null 2>&1 &
-  echo $! > broom
-fi`
+broom=$keep/gocker-broom
+printf "dir='%s' log='%s' keep='%s'\n%s" "$dir" "$log" "$keep" "$6" > "$broom.new" || exit 1
+if cmp -s "$broom.new" "$broom"; then rm -f "$broom.new"; else mv -f "$broom.new" "$broom" || exit 1; fi
+pid=$(cat broom 2>/dev/null)
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+  if ! [ -d /proc/1 ] || grep -q gocker-broom "/proc/$pid/cmdline"; then exit 0; fi
+  if grep -q "$dir" "/proc/$pid/cmdline"; then kill "$pid"; fi # the one of an older Gocker
+fi
+sh "$broom" </dev/null >/dev/null 2>&1 &
+echo $! > broom`
 
 // filesFor is what the folders have to hold, with the end of each.
 func filesFor(out core.Out, also []netip.Prefix, now time.Time) (all map[string]string, left int) {
@@ -306,7 +309,9 @@ type shelterState struct {
 	problem core.Text
 	left    int
 	open    []string // apps whose countries did not fit
-	watch   bool     // the configuration has a log
+	watch   bool     // the shield wants to see it
+	count   bool     // the visits are counted
+	told    bool     // the one who reads there hands on what the shield wants to see
 	places  map[string]place
 	eye     context.CancelFunc
 	seeing  bool
@@ -340,7 +345,7 @@ func (s *Service) tell(ctx context.Context, v *server) {
 	}
 	var err error
 	if text != "" || have == nil {
-		err = v.tellFiles(ctx, text, all)
+		err = v.tellFiles(ctx, text, all, s.broom())
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -384,11 +389,11 @@ func homeOf(a netip.Addr) netip.Prefix {
 	return netip.PrefixFrom(a, 64).Masked()
 }
 
-func (v *server) tellFiles(ctx context.Context, text, all string) error {
+func (v *server) tellFiles(ctx context.Context, text, all, broom string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var said bytes.Buffer
-	code, err := v.front.InFront(ctx, core.ExecSpec{Cmd: []string{"sh", "-c", tellScript, "sh", shelterDir, shelterLog, strconv.Itoa(len(text)), all},
+	code, err := v.front.InFront(ctx, core.ExecSpec{Cmd: []string{"sh", "-c", tellScript, "sh", shelterDir, shelterLog, strconv.Itoa(len(text)), all, shelterKeep, broom},
 		Stdin: strings.NewReader(text), Stdout: io.Discard, Stderr: &limited{w: &said, left: 1 << 10}})
 	switch {
 	case err != nil:
@@ -461,7 +466,10 @@ func (s *Service) Sheltered() []core.Sheltered {
 		if st := &v.shelter; len(v.want) > 0 {
 			x := core.Sheltered{ID: v.row.ID, Name: v.row.Name, Problem: st.problem,
 				On:       v.online && v.applied && !v.bare && bytes.Equal(v.have, v.want) && st.files != nil && st.problem.EN == "",
-				Watching: st.seeing, Blind: st.blind, Left: st.left, Open: append([]string{}, st.open...)}
+				Watching: st.seeing && st.watch, Left: st.left, Open: append([]string{}, st.open...)}
+			if st.watch {
+				x.Blind = st.blind
+			}
 			switch {
 			case x.On:
 			case v.missed > 0 && v.applied && !v.bare:

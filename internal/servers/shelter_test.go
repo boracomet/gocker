@@ -34,6 +34,7 @@ func nets(all ...string) []netip.Prefix {
 
 // fakeFront is a web server whose container is a folder here.
 type fakeFront struct {
+	t   *testing.T
 	dir string
 
 	mu       sync.Mutex
@@ -88,7 +89,10 @@ func (f *fakeFront) InFront(ctx context.Context, s core.ExecSpec) (int, error) {
 		return listener(ctx, s)
 	}
 	args := slices.Clone(s.Cmd[1:])
-	args[3], args[4] = filepath.Join(f.dir, "gocker"), filepath.Join(f.dir, "gocker-seen")
+	args[3], args[4], args[7] = filepath.Join(f.dir, "gocker"), filepath.Join(f.dir, "gocker-visits"), f.dir
+	if _, err := os.Stat(filepath.Join(f.dir, "gocker.json")); err != nil {
+		must(f.t, os.WriteFile(filepath.Join(f.dir, "gocker.json"), nil, 0o600))
+	}
 	c := exec.CommandContext(ctx, s.Cmd[0], args...)
 	c.Stdin, c.Stdout, c.Stderr = s.Stdin, s.Stdout, s.Stderr
 	f.mu.Lock()
@@ -116,10 +120,11 @@ func newFakeFront(t *testing.T) *fakeFront {
 	if runtime.GOOS == "windows" {
 		t.Skip("the web server's container is Linux")
 	}
-	f := &fakeFront{dir: t.TempDir()}
+	f := &fakeFront{t: t, dir: t.TempDir()}
 	t.Cleanup(func() {
 		raw, _ := os.ReadFile(filepath.Join(f.dir, "gocker", "broom"))
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+			_ = exec.Command("pkill", "-P", strconv.Itoa(pid)).Run()
 			if p, err := os.FindProcess(pid); err == nil {
 				_ = p.Kill()
 			}
@@ -433,20 +438,25 @@ func TestShelterHomes(t *testing.T) {
 }
 
 func TestTellScript(t *testing.T) {
-	f := newFakeFront(t)
+	w, f := newWorld(t), newFakeFront(t)
 	v := &server{front: f}
 	ctx := t.Context()
 	past, soon := time.Now().Add(-time.Hour).UTC().Format(touchAt), time.Now().Add(time.Hour).UTC().Format(touchAt)
-	if err := v.tellFiles(ctx, "", ""); !errors.Is(err, errRestarted) {
+	if err := v.tellFiles(ctx, "", "", ""); !errors.Is(err, errRestarted) {
 		t.Errorf("a container that knows nothing yet: %v", err)
 	}
-	must(t, v.tellFiles(ctx, "+ "+forever+" shut/ip-1.2.3.4 open/ip-5.5.5.5\n+ "+soon+" shut/net-2001:db8:1:2\n+ "+past+" shut/ip-9.9.9.9\n", "all"))
-	if got := f.names("shut"); !slices.Equal(got, []string{"ip-1.2.3.4", "ip-9.9.9.9", "net-2001:db8:1:2"}) {
+	must(t, v.tellFiles(ctx, "+ "+forever+" shut/ip-1.2.3.4 open/ip-5.5.5.5\n+ "+soon+" shut/net-2001:db8:1:2\n+ "+past+" shut/ip-9.9.9.9\n", "all", w.s.broom()))
+	for end := time.Now().Add(30 * time.Second); slices.Contains(f.names("shut"), "ip-9.9.9.9"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a ban that is over does not end")
+		}
+	}
+	if got := f.names("shut"); !slices.Equal(got, []string{"ip-1.2.3.4", "net-2001:db8:1:2"}) {
 		t.Errorf("%v", got)
 	}
 	broom, err := os.ReadFile(filepath.Join(f.dir, "gocker", "broom"))
 	must(t, err)
-	must(t, v.tellFiles(ctx, "- shut/ip-1.2.3.4 shut/ip-7.7.7.7\n", ""))
+	must(t, v.tellFiles(ctx, "- shut/ip-1.2.3.4 shut/ip-7.7.7.7\n+ "+past+" shut/ip-9.9.9.9\n", "", w.s.broom()))
 	if got := f.names("shut"); !slices.Equal(got, []string{"ip-9.9.9.9", "net-2001:db8:1:2"}) {
 		t.Errorf("%v", got)
 	}
@@ -454,8 +464,9 @@ func TestTellScript(t *testing.T) {
 		t.Errorf("one of these is enough: %s %s", broom, again)
 	}
 	// What it does every minute, once.
-	sweep := `cd "$1" && log=$2 && ` + tellScript[strings.Index(tellScript, "touch now"):strings.Index(tellScript, "  done </dev/null")]
-	log := filepath.Join(f.dir, "gocker-seen")
+	sweep := `cd "$1" && log=$2 && ` + broomScript[strings.Index(broomScript, "touch now"):strings.Index(broomScript, "  find new")] +
+		broomScript[strings.Index(broomScript, `    if [ -s "$log" ]`):strings.Index(broomScript, "    sleep 60")]
+	log := filepath.Join(f.dir, "gocker-visits")
 	must(t, os.WriteFile(log, []byte("somebody\n"), 0o600))
 	if out, err := exec.Command("sh", "-c", sweep, "sh", filepath.Join(f.dir, "gocker"), log).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
@@ -728,8 +739,8 @@ func TestObserve(t *testing.T) {
 func TestVisitLog(t *testing.T) {
 	config := frontConfig([]core.Route{{AppID: "a", Inside: "in:80", Hosts: []core.RouteHost{{Host: "a.example.com"}}, Guard: &core.Guard{Lock: &core.Lock{Bcrypt: "x"}, Blocked: nets("9.9.9.0/24")}}}, "", &core.Shut{Watch: true})
 	s := string(config)
-	for _, want := range []string{`"logs":{"default_logger_name":"plain"}`, `"include":["http.log.access"]`, `"exclude":["http.log.access"]`, `"filename":"/dev/shm/gocker-seen"`, `"roll":false`,
-		`"request\u003eheaders":{"filter":"delete"}`, `"sampling":{"first":300,"interval":1000000000,"thereafter":1000}`, `{"handler":"log_append","key":"gocker_door","value":"yes"}`,
+	for _, want := range []string{`"logs":{"default_logger_name":"plain"}`, `"include":["http.log.access"]`, `"exclude":["http.log.access"]`, `"filename":"/dev/shm/gocker-visits"`, `"roll":false`,
+		`"request\u003eheaders":{"filter":"delete"}`, `"sampling":{"first":3000,"interval":1000000000,"thereafter":1000}`, `{"handler":"log_append","key":"gocker_door","value":"yes"}`,
 		`"log_skip":true`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%s is missing in %s", want, s)
@@ -739,12 +750,12 @@ func TestVisitLog(t *testing.T) {
 		header map[string]string
 		want   string
 	}{
-		{nil, "map[gocker_door:yes]"},
-		{map[string]string{"Authorization": "Basic eDp5"}, "map[gocker_door:yes gocker_tried:yes]"},
-		{map[string]string{"Authorization": "bAsIC eDp5"}, "map[gocker_door:yes gocker_tried:yes]"},
-		{map[string]string{"Authorization": "Bearer x"}, "map[gocker_door:yes]"},
-		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "navigate"}, "map[gocker_door:yes gocker_tried:yes]"},
-		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "cors"}, "map[gocker_door:yes gocker_page:yes gocker_tried:yes]"},
+		{nil, "map[gocker_door:yes gocker_lock:a]"},
+		{map[string]string{"Authorization": "Basic eDp5"}, "map[gocker_door:yes gocker_lock:a gocker_tried:yes]"},
+		{map[string]string{"Authorization": "bAsIC eDp5"}, "map[gocker_door:yes gocker_lock:a gocker_tried:yes]"},
+		{map[string]string{"Authorization": "Bearer x"}, "map[gocker_door:yes gocker_lock:a]"},
+		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "navigate"}, "map[gocker_door:yes gocker_lock:a gocker_tried:yes]"},
+		{map[string]string{"Authorization": "Basic eDp5", "Sec-Fetch-Mode": "cors"}, "map[gocker_door:yes gocker_lock:a gocker_page:yes gocker_tried:yes]"},
 	} {
 		v := &visitor{host: "a.example.com", addr: "5.5.5.5", header: x.header, notes: map[string]any{}, vars: map[string]string{}}
 		if code := v.walk(routesOf(t, config, "plain")); code != 401 || fmt.Sprint(v.notes) != x.want {

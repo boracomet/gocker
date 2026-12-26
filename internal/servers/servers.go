@@ -82,6 +82,9 @@ type Service struct {
 	// Set it before Run.
 	Shelter core.Shelter
 
+	// Visits keeps the visits those servers counted, nil = nobody wants to know. It needs Shelter. Set it before Run.
+	Visits core.Counter
+
 	// Needed says why a server has to stay in the list, although no app runs there. Set it before Run.
 	Needed func(ctx context.Context, server string) error
 	build  func(server string) builder

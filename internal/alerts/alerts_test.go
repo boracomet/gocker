@@ -446,10 +446,4 @@ func TestAppOnAServer(t *testing.T) {
 	if r.Threshold = 801; w.s.validate(ctx, admin, r) == nil {
 		t.Error("more than eight cores")
 	}
-	w.s.unseen = func(context.Context, core.App) bool { return true }
-	for _, on := range []bool{true, false} { // switching such a rule off still works
-		if err := w.s.validate(ctx, admin, rule{Metric: metricErrors, Threshold: 5, ForSeconds: 60, AppID: "a", Enabled: on}); (err == nil) == on {
-			t.Error("visitors that nobody here sees", on, err)
-		}
-	}
 }

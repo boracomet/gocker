@@ -190,11 +190,14 @@ func (d *Docker) LoadImage(ctx context.Context, artifact string, r io.Reader) er
 // hands requests to the apps over the container network. It goes on working while the panel is away.
 const (
 	frontImage  = "docker.io/library/caddy:2-alpine"
-	frontConfig = "/config/gocker.json"
-	// FrontLog is where the front writes who came, when it is told to. It lies in memory and is emptied every minute.
-	FrontLog = "/dev/shm/gocker-seen"
+	frontConfig = FrontKeep + "/gocker.json"
+	// FrontLog is where the front writes who came, when it is told to. It lies in memory and is emptied every few seconds
+	// by the program FrontBroom, which the panel puts there. A new start of the container starts that one again.
+	FrontLog   = "/dev/shm/gocker-visits"
+	FrontKeep  = "/config"
+	FrontBroom = FrontKeep + "/gocker-broom"
 	// The configuration it was last given is kept; the first time there is none.
-	frontStart = `while sleep 60; do if [ -s ` + FrontLog + ` ]; then : > ` + FrontLog + `; fi; done & exec caddy run --resume`
+	frontStart = `if [ -f ` + FrontBroom + ` ]; then sh ` + FrontBroom + ` </dev/null >/dev/null 2>&1 & fi; exec caddy run --resume`
 	// The length comes along because the end of the input does not reach the command everywhere.
 	frontTake = `umask 077 && head -c "$1" > ` + frontConfig + ` || exit 1
 n=0; until wget -q -O /dev/null http://127.0.0.1:2019/config/ || [ $n = 40 ]; do n=$((n+1)); sleep 0.25; done # it may have started just now

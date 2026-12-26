@@ -225,7 +225,7 @@ export function chart(points, series, o) {
     const p = points.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a));
     const px = x(p.at); cursor.setAttribute('x1', px); cursor.setAttribute('x2', px); cursor.setAttribute('visibility', 'visible');
     tip.hidden = false; tip.style.left = Math.min(88, Math.max(14, px / W * 100)) + '%';
-    fill(tip, o.time(p.at) + ' · ' + series.map((q) => (series.length > 1 ? q.label + ' ' : '') + o.format(q.get(p) || 0)).join(' · '));
+    fill(tip, o.time(p.at) + ' · ' + series.map((q) => (series.length > 1 ? q.label + ' ' : '') + (o.none && (q.get(p) ?? null) === null ? o.none(p) : o.format(q.get(p) || 0))).join(' · '));
   });
   s.addEventListener('pointerleave', () => { tip.hidden = true; cursor.setAttribute('visibility', 'hidden'); });
   // Labels are HTML so the stretched drawing does not distort them.

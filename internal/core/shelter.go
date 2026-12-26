@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/netip"
 	"time"
 )
@@ -23,6 +24,7 @@ type Shut struct {
 	Nets   []netip.Prefix // whole networks that are shut out, sorted, none inside another one
 	Lands  []Lands
 	Watch  bool // somebody wants to know how the visitors behave
+	Count  bool // the visits are counted, and with them what one visitor may do in a minute
 }
 
 // Lands closes apps for some countries, or for all others.
@@ -63,4 +65,32 @@ type Sheltered struct {
 	Blind    Text     `json:"blind"`    // why not
 	Left     int      `json:"left"`     // bans that did not fit
 	Open     []string `json:"open"`     // apps whose countries are too many networks
+}
+
+// Counter keeps the visits that servers with visitors of their own counted themselves.
+type Counter interface {
+	// Bounds are the upper ends, in milliseconds, of the classes answer times are counted in. One more takes the rest.
+	Bounds() []int64
+	// Taken is the end of the last sum of a server that is kept for good, 0 before the first one.
+	Taken(ctx context.Context, server string) int64
+	// Count takes a sum. One that was there already is left out.
+	Count(Tally)
+}
+
+// Tally is what visitors asked of a server from one moment to another, by the clock of that server in unix seconds. It
+// also comes when nobody did, so that a time without visitors differs from one nobody measured.
+type Tally struct {
+	Server   string
+	From, To int64
+	Apps     []string // whose visitors go there
+	Rows     []TallyRow
+}
+
+// TallyRow is one page of an app within one minute.
+type TallyRow struct {
+	App, Path                        string // Path is "" when too many were asked for
+	At                               int64
+	Requests, Refused, Failed, Bytes int64
+	Took                             int64   // milliseconds of all answers together
+	Times                            []int64 // answers by class, see Counter.Bounds
 }

@@ -360,6 +360,16 @@ ALTER TABLE apps ADD COLUMN copies_now INTEGER NOT NULL DEFAULT 0; -- how many t
 `
 	version06Rest = `
 -- folders of the machine, numbers of servers that receive visitors themselves, other stores of secrets
+
+-- visits that servers counted themselves
+CREATE TABLE traffic_taken ( -- up to where the sums of a server are in traffic, by the clock of that server
+  server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE, at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE traffic_gaps ( -- when nobody counted the visitors of an app
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, since INTEGER NOT NULL, until INTEGER NOT NULL,
+  PRIMARY KEY (app_id, since)
+) STRICT;
+CREATE INDEX traffic_gaps_until ON traffic_gaps(until);
 `
 )
 

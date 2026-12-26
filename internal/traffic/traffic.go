@@ -140,12 +140,14 @@ type Service struct {
 	// Aside names the server to which visitors of an app go without passing this machine, "" when there is none.
 	Aside func(ctx context.Context, app core.App) (server string, all bool)
 
-	mu   sync.Mutex
-	apps map[string]*live
+	mu      sync.Mutex
+	apps    map[string]*live
+	servers map[string]*far
+	saving  sync.Mutex // one after the other, so that the mark of a server never goes ahead of its sums
 }
 
 func New(st *store.Store) *Service {
-	return &Service{st: st, now: time.Now, apps: map[string]*live{}}
+	return &Service{st: st, now: time.Now, apps: map[string]*live{}, servers: map[string]*far{}}
 }
 
 // Seen counts one visit. The proxy calls it after every request, so it only touches memory.
@@ -155,11 +157,7 @@ func (s *Service) Seen(v proxy.Visit) {
 	path := plain(v.Path)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l := s.apps[v.AppID]
-	if l == nil {
-		l = &live{waiting: map[int64]*sum{}, versions: map[string]map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
-		s.apps[v.AppID] = l
-	}
+	l := s.of(v.AppID, hour)
 	l.all.add(v)
 	l.took += max(0, v.Took)
 	count(l.waiting, slot, v)
@@ -185,6 +183,16 @@ func (s *Service) Seen(v proxy.Visit) {
 	if p != nil {
 		p.add(v)
 	}
+}
+
+// of finds what is known about an app. s.mu is held.
+func (s *Service) of(appID string, hour int64) *live {
+	l := s.apps[appID]
+	if l == nil {
+		l = &live{waiting: map[int64]*sum{}, versions: map[string]map[int64]*sum{}, paths: map[string]*sum{}, hour: hour}
+		s.apps[appID] = l
+	}
+	return l
 }
 
 func count(slots map[int64]*sum, at int64, v proxy.Visit) {
@@ -285,7 +293,7 @@ func (s *Service) Run(ctx context.Context) {
 		if s.now().Sub(cleaned) >= time.Hour {
 			cleaned = s.now()
 			s.forget(ctx)
-			for _, q := range []string{`DELETE FROM traffic WHERE at < ?`, `DELETE FROM traffic_versions WHERE at < ?`} {
+			for _, q := range []string{`DELETE FROM traffic WHERE at < ?`, `DELETE FROM traffic_versions WHERE at < ?`, `DELETE FROM traffic_gaps WHERE until < ?`} {
 				if _, err := s.st.DB.ExecContext(ctx, q, cleaned.Add(-keep).UnixMilli()); err != nil && ctx.Err() == nil {
 					slog.Warn("old visits not removed", "err", err)
 				}
@@ -295,6 +303,7 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 func (s *Service) flush(ctx context.Context) {
+	s.saveFar(ctx)
 	s.mu.Lock()
 	waiting, versions, owner := map[string]map[int64]*sum{}, map[string]map[int64]*sum{}, map[string]string{}
 	for id, l := range s.apps {
@@ -362,7 +371,7 @@ func (s *Service) saveAll(ctx context.Context, table, key string, waiting map[st
 	var trouble error
 	for id, slots := range waiting {
 		for at, v := range slots {
-			if err := s.save(ctx, table, key, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
+			if err := save(ctx, s.st.DB, table, key, id, at, *v); err != nil && !store.IsForeignKey(err) { // the app may be gone
 				trouble = err
 				continue
 			}
@@ -375,16 +384,22 @@ func (s *Service) saveAll(ctx context.Context, table, key string, waiting map[st
 	return waiting
 }
 
+// database is all of it, or one change to it.
+type database interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // save adds to what a table has for these five minutes. table and key are names from this file.
-func (s *Service) save(ctx context.Context, table, key, id string, at int64, v sum) error {
+func save(ctx context.Context, db database, table, key, id string, at int64, v sum) error {
 	var old string
-	err := s.st.DB.QueryRowContext(ctx, `SELECT times FROM `+table+` WHERE `+key+`=? AND at=?`, id, at).Scan(&old)
+	err := db.QueryRowContext(ctx, `SELECT times FROM `+table+` WHERE `+key+`=? AND at=?`, id, at).Scan(&old)
 	if err == nil {
 		v.Times.merge(parseTimes(old))
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = s.st.DB.ExecContext(ctx, `INSERT INTO `+table+` AS t (`+key+`, at, requests, refused, failed, bytes, times) VALUES (?,?,?,?,?,?,?)
+	_, err = db.ExecContext(ctx, `INSERT INTO `+table+` AS t (`+key+`, at, requests, refused, failed, bytes, times) VALUES (?,?,?,?,?,?,?)
 		ON CONFLICT (`+key+`, at) DO UPDATE SET requests=t.requests+excluded.requests, refused=t.refused+excluded.refused,
 		failed=t.failed+excluded.failed, bytes=t.bytes+excluded.bytes, times=excluded.times`,
 		id, at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.String())
@@ -402,10 +417,11 @@ type point struct {
 	P50      int64 `json:"p50"`
 	P95      int64 `json:"p95"`
 	P99      int64 `json:"p99"`
+	Missing  bool  `json:"missing,omitempty"` // nobody counted then, so a zero says nothing
 }
 
 func (v sum) point(at int64) point {
-	return point{at, v.Requests, v.Refused, v.Failed, v.Bytes, v.Times.at(.5), v.Times.at(.95), v.Times.at(.99)}
+	return point{At: at, Requests: v.Requests, Refused: v.Refused, Failed: v.Failed, Bytes: v.Bytes, P50: v.Times.at(.5), P95: v.Times.at(.95), P99: v.Times.at(.99)}
 }
 
 type pathItem struct {
@@ -479,19 +495,34 @@ func (s *Service) get(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	points := []point{}
-	for at := first; at <= last; at += step {
-		if v := slots[at]; v != nil {
-			points = append(points, v.point(at))
-		} else {
-			points = append(points, point{At: at})
-		}
-	}
-	aside := ""
+	aside, asOf := "", int64(0)
 	if s.Aside != nil {
 		aside, _ = s.Aside(ctx, a)
 	}
-	httpx.OK(c, gin.H{"aside": aside, "stepSeconds": step / 1000, "points": points, "total": all.point(first), "versions": versions, "paths": s.slowest(id)})
+	now := s.now().UnixMilli()
+	gaps, err := s.gaps(ctx, id, first)
+	if err == nil && aside != "" {
+		if asOf, err = s.asOf(ctx, a.ServerID); err == nil && now-asOf > late.Milliseconds() {
+			gaps = append(gaps, gap{max(asOf, a.CreatedAt), now})
+		}
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	points := []point{}
+	for at := first; at <= last; at += step {
+		p := point{At: at}
+		if v := slots[at]; v != nil {
+			p = v.point(at)
+		}
+		end := min(at+step, now)
+		blind := covered(gaps, at, end)
+		p.Missing = blind > 0 && blind*2 >= end-at || p.Requests == 0 && blind >= time.Minute.Milliseconds()
+		points = append(points, p)
+	}
+	httpx.OK(c, gin.H{"aside": aside, "asOf": asOf, "missingSeconds": covered(gaps, first, now) / 1000, "stepSeconds": step / 1000, "points": points,
+		"total": all.point(first), "versions": versions, "paths": s.slowest(id)})
 }
 
 // versions adds up the visits of every version that shared them with another one, the newest first.
