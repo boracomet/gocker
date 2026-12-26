@@ -16,9 +16,9 @@ import (
 )
 
 // countingNginx writes down every request with its body, and answers slowly after its start, as real apps do.
-const countingNginx = `echo 'log_format got "$request_method $request_uri [$request_body]";
-server { listen 80; access_log /dev/stdout got; location / { proxy_pass http://127.0.0.1:81; } }
-server { listen 81; access_log off; return 200 "I am awake"; }' > /etc/nginx/conf.d/default.conf && sleep 2 && exec nginx -g 'daemon off;'`
+const countingNginx = `echo 'log_format got "$request_method $request_uri [$request_body]"; ` +
+	`server { listen 80; access_log /dev/stdout got; location / { proxy_pass http://127.0.0.1:81; } } ` +
+	`server { listen 81; access_log off; return 200 "I am awake"; }' > /etc/nginx/conf.d/default.conf && sleep 2 && exec nginx -g 'daemon off;'`
 
 // realBox is a container as the engine describes it.
 type realBox struct {
