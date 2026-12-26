@@ -45,6 +45,7 @@ const (
 	byPassword = "password"
 	byCode     = "2fa"
 	byPasskey  = "passkey"
+	byKeyAlone = "passkey-alone" // without the password
 	byRecovery = "recovery"
 	bySetup    = "setup"
 	byInvite   = "invite"
@@ -234,6 +235,10 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		ends = now.Add(providedLife).UnixMilli()
 		expires = min(expires, ends)
 	}
+	confirmed := ms
+	if how == byKeyAlone {
+		confirmed = 0 // nobody typed the password, so sensitive steps still ask for it
+	}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if old, err := readCookie(c.Request, sessionCookie); err == nil {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id_hash = ?`, hashToken(old.Value)); err != nil {
@@ -242,7 +247,7 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at, ends_at, ip, user_agent, confirmed_at)
 			SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND disabled = 0 AND password_changed_at = ?`,
-			hashToken(token), ms, ms, expires, ends, ip, agent, ms, p.id, p.changedAt)
+			hashToken(token), ms, ms, expires, ends, ip, agent, confirmed, p.id, p.changedAt)
 		if err := affected(res, err, errLogin); err != nil {
 			return err
 		}

@@ -66,6 +66,8 @@ The page then shows a second address, for example `ssh root@10.77.5.194`.
 
 Turn it on under **Settings → My account**, with your fingerprint, your face, a security key or an authenticator app. Keep the recovery codes in a safe place.
 
+With a fingerprint, a face or a security key you can then sign in without typing your e-mail address or password: choose **Sign in with my fingerprint**. It works at the address of the panel where you added it, and only on https or on localhost. Before important steps Gocker still asks for the password. On the same page you can have the password asked for every time, and that is also how a fingerprint works that you added before version 0.5. After you choose a new password, turn it on again there: Gocker does this in case somebody else added a fingerprint.
+
 Did somebody lose their phone? Run this on the machine:
 
 ```sh

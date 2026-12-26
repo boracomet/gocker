@@ -1,0 +1,137 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/httpx"
+)
+
+// Sign-in with a passkey and nothing else. The device names the key, the key names the account, so nobody types an
+// address and the panel tells strangers nothing about who has one.
+
+// keysAlone reports whether the sign-in page has a reason to offer it under this name of the panel.
+func (s *Service) keysAlone(c *gin.Context) (yes bool, err error) {
+	host := keyHost(c.Request.Host)
+	if host == "" {
+		return false, nil
+	}
+	err = s.store.DB.QueryRowContext(c.Request.Context(), `SELECT EXISTS (SELECT 1 FROM passkeys WHERE host = ? AND alone = 1)`, host).Scan(&yes)
+	return yes, err
+}
+
+func (s *Service) postKeyLoginStart(c *gin.Context) {
+	if _, ok := s.allow(c, guardCheck, ""); !ok {
+		return
+	}
+	host := keyHost(c.Request.Host)
+	if host == "" {
+		httpx.Fail(c, errPasskeyAddress)
+		return
+	}
+	ticket := s.strange.issue(forAlone, person{})
+	httpx.OK(c, struct {
+		Ticket string `json:"ticket"`
+		keyAsk
+	}{ticket, keyAsk{Challenge: challengeOf(ticket), Host: host, IDs: []string{}}})
+}
+
+func (s *Service) postKeyLogin(c *gin.Context) {
+	var in struct {
+		Ticket  string `json:"ticket"`
+		Passkey proof  `json:"passkey"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	good, ok := s.allow(c, guardCode, "")
+	if !ok {
+		return
+	}
+	// One answer for one question, right or wrong: the next try asks anew.
+	if _, ok := s.strange.use(forAlone, in.Ticket); !ok || !s.strange.redeem(in.Ticket) {
+		httpx.Fail(c, errPasskeyLate)
+		return
+	}
+	ctx := c.Request.Context()
+	var userID string
+	err := s.store.DB.QueryRowContext(ctx, `SELECT user_id FROM passkeys WHERE credential_id = ? AND host = ?`, in.Passkey.ID, keyHost(c.Request.Host)).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = errPasskeyAlone
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	p, err := personByID(ctx, s.store.DB, userID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	who := p.principal(c.RemoteIP())
+	if err := s.usePasskey(ctx, p, asked(c, in.Ticket), in.Passkey); err != nil {
+		if errors.Is(err, errPasskey) {
+			s.later(ctx, "failed sign-in", func(ctx context.Context) error { s.wrongKey(ctx, who, err); return nil })
+			err = errPasskeyAlone
+		}
+		httpx.Fail(c, err)
+		return
+	}
+	// Only somebody who has the key learns the rest. This is read after the person: a new password in between ends the
+	// sign-in, and one from before has already taken the right away.
+	var alone bool
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT alone FROM passkeys WHERE credential_id = ? AND user_id = ?`, in.Passkey.ID, p.id).Scan(&alone); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	switch {
+	case p.disabled:
+		s.recordOwn(ctx, who, "auth.login_failed", map[string]any{"reason": "disabled"})
+		err = errDisabled
+	case !alone:
+		err = errPasskeySecond
+	case p.roleID != core.RoleOwner && s.onlyProvider(ctx):
+		err = errOnlyProvider
+	}
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	good()
+	s.signIn(c, p, byKeyAlone)
+}
+
+// patchPasskey decides whether a key also works without the password.
+func (s *Service) patchPasskey(c *gin.Context) {
+	var in struct {
+		Alone bool `json:"alone"`
+	}
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	u, ctx := httpx.User(c), context.WithoutCancel(c.Request.Context())
+	var name string
+	err := s.store.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := s.caller(ctx, tx, u); err != nil {
+			return err
+		}
+		err := tx.QueryRowContext(ctx, `UPDATE passkeys SET alone = ? WHERE id = ? AND user_id = ? RETURNING name`, in.Alone, c.Param("id"), u.UserID).Scan(&name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return core.ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s.recordOwn(ctx, u, "auth.passkey_change", map[string]any{"device": name, "alone": in.Alone})
+	if in.Alone {
+		s.tellKeyAdded(ctx, u.UserID)
+	}
+	httpx.OK(c, nil)
+}

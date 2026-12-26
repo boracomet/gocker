@@ -25,14 +25,15 @@ export async function create(o) {
     challenge: bytes(o.challenge), rp: { id: o.host, name: 'Gocker' },
     user: { id: new TextEncoder().encode(o.user.id), name: o.user.name, displayName: o.user.displayName },
     pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })), excludeCredentials: keys(o.ids),
-    authenticatorSelection: { residentKey: 'discouraged', userVerification: 'required' }, hints: ['client-device'], attestation: 'none', timeout: 120000,
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' }, hints: ['client-device'], attestation: 'none', timeout: 120000,
   } }).catch((e) => { throw explain(e); });
   const publicKey = c.response.getPublicKey?.();
   if (!publicKey) throw new Error(t('Your browser is too old for this. Please update it.', 'Tarayıcınız bunun için çok eski. Lütfen güncelleyin.'));
   return { id: text(c.rawId), clientData: text(c.response.clientDataJSON), authData: text(c.response.getAuthenticatorData()), publicKey: text(publicKey) };
 }
 
-// use asks this device to prove that it has one of the keys. o is {challenge, host, ids} from the server.
+// use asks this device to prove that it has one of the keys. o is {challenge, host, ids} from the server. Without ids
+// the device offers the keys it knows for this address, and so tells who somebody is.
 export async function use(o, signal) {
   const c = await navigator.credentials.get({ signal, publicKey: { challenge: bytes(o.challenge), rpId: o.host, allowCredentials: keys(o.ids), userVerification: 'required', hints: ['client-device'], timeout: 120000 } }).catch((e) => { throw explain(e); });
   return { id: text(c.rawId), clientData: text(c.response.clientDataJSON), authData: text(c.response.authenticatorData), signature: text(c.response.signature) };

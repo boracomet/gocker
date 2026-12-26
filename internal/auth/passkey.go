@@ -18,22 +18,23 @@ import (
 // maxPasskeys is per person.
 const maxPasskeys = 10
 
-// passkey lets somebody pass the second step with their fingerprint, their face or a security key. The secret half
-// never leaves their device. It works only under the name of the panel it was made for.
+// passkey lets somebody sign in with their fingerprint, their face or a security key: after the password, or alone. The
+// secret half never leaves their device, and the device checks who uses it, so alone it is still two things in one. It works only under the name of the panel it was made for.
 type passkey struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"` // the browser it was made with
 	Host       string `json:"host"`
 	CreatedAt  int64  `json:"createdAt"`
 	LastUsedAt int64  `json:"lastUsedAt"`
+	Alone      bool   `json:"alone"` // it works without the password
 
 	credential string // the device's own name for it, base64url
 }
 
 func passkeysOf(ctx context.Context, q querier, userID string) ([]passkey, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, name, host, created_at, last_used_at, credential_id FROM passkeys WHERE user_id = ? ORDER BY created_at, id`, userID)
+	rows, err := q.QueryContext(ctx, `SELECT id, name, host, created_at, last_used_at, alone, credential_id FROM passkeys WHERE user_id = ? ORDER BY created_at, id`, userID)
 	return collect(rows, err, func(r *sql.Rows) (k passkey, err error) {
-		return k, r.Scan(&k.ID, &k.Name, &k.Host, &k.CreatedAt, &k.LastUsedAt, &k.credential)
+		return k, r.Scan(&k.ID, &k.Name, &k.Host, &k.CreatedAt, &k.LastUsedAt, &k.Alone, &k.credential)
 	})
 }
 
@@ -159,7 +160,7 @@ func (s *Service) postPasskey(c *gin.Context) {
 		httpx.Fail(c, errPasskeyNew.With(err))
 		return
 	}
-	k := passkey{ID: core.NewID("pky"), Name: deviceName(c.Request.UserAgent()), Host: keyHost(q.host), CreatedAt: s.now().UnixMilli(), credential: in.Passkey.ID}
+	k := passkey{ID: core.NewID("pky"), Name: deviceName(c.Request.UserAgent()), Host: keyHost(q.host), CreatedAt: s.now().UnixMilli(), Alone: true, credential: in.Passkey.ID}
 	codes := []string{}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := s.caller(ctx, tx, u); err != nil {
@@ -176,7 +177,7 @@ func (s *Service) postPasskey(c *gin.Context) {
 		if len(keys) >= maxPasskeys {
 			return errPasskeyLimit
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, host, name, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO passkeys (id, user_id, credential_id, public_key, sign_count, host, name, created_at, alone) VALUES (?,?,?,?,?,?,?,?,1)`,
 			k.ID, p.id, k.credential, der, count, k.Host, k.Name, k.CreatedAt); store.IsUnique(err) {
 			return errPasskeyTwice
 		} else if err != nil {
@@ -193,11 +194,7 @@ func (s *Service) postPasskey(c *gin.Context) {
 		return
 	}
 	s.recordOwn(ctx, u, "auth.passkey_add", map[string]any{"device": k.Name, "host": k.Host})
-	if len(codes) > 0 {
-		s.tellTwoFactorOn(ctx, u.UserID)
-	} else {
-		s.tellWayAdded(ctx, u.UserID)
-	}
+	s.tellKeyAdded(ctx, u.UserID)
 	httpx.OK(c, gin.H{"item": k, "recoveryCodes": codes})
 }
 
@@ -264,6 +261,12 @@ func (s *Service) tellTwoFactorOn(ctx context.Context, userID string) {
 	s.tellAccount(ctx, userID, core.T("Two-step sign-in is on", "İki adımlı giriş açıldı"),
 		core.T("From now on signing in to your Gocker account needs a second step after the password: your fingerprint or a code from your phone. Keep your recovery codes in a safe place.",
 			"Bundan sonra Gocker hesabınıza girerken paroladan sonra ikinci bir adım istenecek: parmak iziniz ya da telefonunuzdaki kod. Kurtarma kodlarınızı güvenli bir yerde saklayın."))
+}
+
+func (s *Service) tellKeyAdded(ctx context.Context, userID string) {
+	s.tellAccount(ctx, userID, core.T("Sign in with your fingerprint", "Parmak izinizle giriş"),
+		core.T("A fingerprint, a face or a security key was added to your Gocker account. It can sign in without the password. The password alone is no longer enough, so keep your recovery codes in a safe place.\n\nIf this was not you, change your password now and remove it on your account page.",
+			"Gocker hesabınıza bir parmak izi, yüz ya da güvenlik anahtarı eklendi. Onunla parola yazmadan girilebilir. Yalnızca parola artık yetmez; bu yüzden kurtarma kodlarınızı güvenli bir yerde saklayın.\n\nBunu siz yapmadıysanız parolanızı hemen değiştirin ve onu hesap sayfanızdan kaldırın."))
 }
 
 func (s *Service) tellWayAdded(ctx context.Context, userID string) {

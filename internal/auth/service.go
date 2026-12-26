@@ -38,6 +38,7 @@ type Service struct {
 	breach  *breachChecker
 	limit   *limiter
 	tickets *ticketBox
+	strange *ticketBox // for people nobody knows yet, apart from the others: a flood of them pushes out nobody else
 	oidc    *providerClient
 
 	settingsMu sync.Mutex // one change at a time, so memory and database agree
@@ -50,7 +51,7 @@ type Service struct {
 func New(o Options) (*Service, error) {
 	s := &Service{opt: o, store: o.Store, now: time.Now, hasher: newHasher(), breach: newBreachChecker(), jobs: make(chan struct{}, 32)}
 	clock := func() time.Time { return s.now() }
-	s.limit, s.tickets, s.oidc = newLimiter(clock), newTicketBox(clock), newProviderClient(clock)
+	s.limit, s.tickets, s.strange, s.oidc = newLimiter(clock), newTicketBox(clock), newTicketBox(clock), newProviderClient(clock)
 	if s.opt.Version == "" {
 		s.opt.Version = buildVersion()
 	}
@@ -76,6 +77,8 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	open.POST("/auth/password-check", s.postPasswordCheck)
 	open.POST("/auth/login", s.postLogin)
 	open.POST("/auth/login/2fa", s.postLoginTwoFactor)
+	open.POST("/auth/passkey/start", s.postKeyLoginStart)
+	open.POST("/auth/passkey", s.postKeyLogin)
 	open.POST("/auth/forgot", s.postForgot)
 	open.POST("/auth/reset", s.postReset)
 	open.GET("/auth/invite/:token", s.getInvite)
@@ -101,6 +104,7 @@ func (s *Service) Routes(open, api *gin.RouterGroup) {
 	own.GET("/me/passkeys", s.getPasskeys)
 	own.POST("/me/passkeys/start", confirm, s.slowDown, s.postPasskeyStart)
 	own.POST("/me/passkeys", confirm, s.postPasskey)
+	own.PATCH("/me/passkeys/:id", confirm, s.patchPasskey)
 	own.DELETE("/me/passkeys/:id", confirm, s.deletePasskey)
 	own.GET("/me/oidc", s.getLink)
 	own.POST("/me/oidc/start", confirm, s.slowDown, s.postLinkStart)
@@ -158,6 +162,7 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		s.limit.sweep()
 		s.tickets.sweep()
+		s.strange.sweep()
 		select {
 		case <-ctx.Done():
 			s.finishJobs()

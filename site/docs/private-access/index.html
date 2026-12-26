@@ -82,6 +82,7 @@
 <ul><li><b>Only this machine:</b> the safest. From elsewhere you connect over SSH.</li><li><b>The whole internet:</b> with a domain, https and two-step sign-in. A tunnel is safer and just as easy to use.</li></ul>
 <h2 id="two-step-sign-in">Two-step sign-in</h2>
 <p>Turn it on under <b>Settings → My account</b>, with your fingerprint, your face, a security key or an authenticator app. Keep the recovery codes in a safe place.</p>
+<p>With a fingerprint, a face or a security key you can then sign in without typing your e-mail address or password: choose <b>Sign in with my fingerprint</b>. It works at the address of the panel where you added it, and only on https or on localhost. Before important steps Gocker still asks for the password. On the same page you can have the password asked for every time, and that is also how a fingerprint works that you added before version 0.5. After you choose a new password, turn it on again there: Gocker does this in case somebody else added a fingerprint.</p>
 <p>Did somebody lose their phone? Run this on the machine:</p>
 <div class="code copyable"><pre tabindex="0"><code>sudo gocker disable-2fa name<span>@</span>example.com</code></pre></div>
 <h2 id="sign-in-with-the-company-account">Sign in with the company account</h2>

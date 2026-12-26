@@ -18,6 +18,7 @@ const (
 	forSignIn = "sign-in" // between the right password and the second step
 	forNewKey = "new-key" // to add a passkey
 	forProof  = "proof"   // to prove the second step again while signed in
+	forAlone  = "alone"   // to sign in with a passkey and nothing else; nobody is known yet
 )
 
 type ticket struct {

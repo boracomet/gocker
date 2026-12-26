@@ -382,6 +382,9 @@ CREATE TABLE traffic_gaps ( -- when nobody counted the visitors of an app
   PRIMARY KEY (app_id, since)
 ) STRICT;
 CREATE INDEX traffic_gaps_until ON traffic_gaps(until);
+
+-- sign-in without the password
+ALTER TABLE passkeys ADD COLUMN alone INTEGER NOT NULL DEFAULT 0; -- it is enough by itself; those from before 0.5 stay a second step
 `
 )
 

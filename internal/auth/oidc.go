@@ -269,7 +269,12 @@ func (s *Service) getOIDC(c *gin.Context) {
 	if err == nil {
 		name = p.title()
 	}
-	httpx.OK(c, gin.H{"name": name, "only": p.Only})
+	key, err := s.keysAlone(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, gin.H{"name": name, "only": p.Only, "passkey": key})
 }
 
 // journey is what the browser carries in a sealed cookie while somebody is at the provider. So nothing has to be kept

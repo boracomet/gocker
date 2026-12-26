@@ -185,8 +185,10 @@ func TestProviderSessionEnds(t *testing.T) {
 func TestOnlyProvider(t *testing.T) {
 	e, p := newEnv(t), newIDP(t)
 	ada := e.addUser("ada", core.RoleAdmin)
-	before := e.login(ada)
+	before, f := e.login(ada), newFinger(t, nil)
+	e.login(e.addUser("deniz", core.RoleAdmin)).at(webHost).addFinger(f)
 	owner := e.rules(p, obj{"only": true})
+	e.visitor().at(webHost).byKey(f, 403, "only_provider")
 	before.want(401, "unauthorized", "GET", "/me", nil)
 	owner.want(200, "", "GET", "/me", nil)
 	e.visitor().want(403, "only_provider", "POST", "/auth/login", obj{"email": ada.email, "password": goodPassword})

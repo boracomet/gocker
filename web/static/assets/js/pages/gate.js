@@ -124,11 +124,17 @@ async function login(box, { swap, done }) {
   } }, field('email', t('E-mail', 'E-posta'), { type: 'email', autocomplete: 'username' }), field('password', t('Password', 'Parola'), { type: 'password', autocomplete: 'current-password' }));
   fill(box, title(t('Sign in', 'Giriş yapın')), f);
   box.querySelector('input').focus();
-  const { name, only } = await get('/auth/oidc', { quiet: true }).catch(() => ({}));
+  const { name, only, passkey } = await get('/auth/oidc', { quiet: true }).catch(() => ({}));
+  if (passkey && possible()) f.after(h('div', { class: 'gate-or' }, t('or', 'ya da')), btn(t('Sign in with my fingerprint', 'Parmak izimle gir'), async () => {
+    const r = await post('/auth/passkey/start', null, { quiet: true });
+    await post('/auth/passkey', { ticket: r.ticket, passkey: await use(r) }, { quiet: true });
+    done();
+  }, { icon: 'finger' }));
   if (!name) return;
   const go = btn(t('Continue with {0}', '{0} ile devam et', name), async () => { location.assign((await post('/auth/oidc/start', null, { quiet: true })).url); }, { icon: 'key', kind: only ? 'primary' : '' });
   if (!only) return box.append(h('div', { class: 'gate-or' }, t('or', 'ya da')), go);
-  fill(box, title(t('Sign in', 'Giriş yapın'), t('Here you sign in with your company account.', 'Buraya şirket hesabınızla girersiniz.')), h('div', null, go), h('details', { open: !!f.elements.email.value }, h('summary', null, t('I am an owner and use my password', 'Sahibim ve parolamı kullanacağım')), f));
+  const own = [...box.children].slice(1); // the form, and the fingerprint when there is one
+  fill(box, title(t('Sign in', 'Giriş yapın'), t('Here you sign in with your company account.', 'Buraya şirket hesabınızla girersiniz.')), h('div', null, go), h('details', { open: !!f.elements.email.value }, h('summary', null, t('I am an owner and use my password', 'Sahibim ve parolamı kullanacağım')), own));
 }
 
 // oidc is where people land who come back from a sign-in provider. The answer they bring works once, so it is sent once.

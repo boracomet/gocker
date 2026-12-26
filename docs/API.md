@@ -21,13 +21,15 @@ This is the contract between the panel's pages and the modules. Base path `/api/
 | `POST /auth/password-check` *open* | `{password, email, name}` → `{score: 0-4, ok: bool, problems: [Text], tips: [Text]}` |
 | `POST /auth/login` *open* | `{email, password}` → `{user: Me}` or `{twoFactor: true, ticket, app: bool, passkey: Ask \| null, elsewhere: [host]}`. 403 `only_provider` when passwords count for owners only. `app` tells whether codes from an authenticator app work, `elsewhere` lists other addresses this person has passkeys for |
 | `POST /auth/login/2fa` *open* | `{ticket, code}` (6 digits or a recovery code) or `{ticket, passkey: Proof}` → `{user: Me}`; 400 `passkey_refused`, 503 `code_unreadable` when the panel's encryption key has changed (recovery codes still work) |
+| `POST /auth/passkey/start` *open* | → `{ticket, challenge, host, ids: []}` for `navigator.credentials.get`; the ticket works once, for five minutes. 409 `passkey_address` |
+| `POST /auth/passkey` *open* | `{ticket, passkey: Proof}` → `{user: Me}`; 400 `passkey_refused`, 400 `ticket_expired`, 403 `passkey_second_step` when this passkey needs the password, 403 `only_provider`, 403 `account_disabled` |
 | `POST /auth/logout` | → `{}` |
 | `POST /auth/forgot` *open* | `{email}` → `{}` always, also for unknown addresses. 503 `mail_not_configured` |
 | `POST /auth/reset` *open* | `{token, password}` → `{}`; ends every session of that person, deletes their API tokens and disconnects the sign-in provider |
 | `GET /auth/invite/:token` *open* | → `{email, roleName}` |
 | `POST /auth/invite/:token` *open* | `{name, password, locale}` → `{user: Me}` |
 | `POST /auth/confirm` | `{password}` → `{}` |
-| `GET /auth/oidc` *open* | → `{name, only: bool}`; what the button for the sign-in provider says, `""` without one. `only`: just owners may still use their password |
+| `GET /auth/oidc` *open* | → `{name, only: bool, passkey: bool}`; `passkey`: somebody can sign in with a passkey alone at this host name; what the button for the sign-in provider says, `""` without one. `only`: just owners may still use their password |
 | `POST /auth/oidc/start` *open* | → `{url}`, where the browser goes to sign in; also sets a cookie that lives for ten minutes. 404 `no_provider`, 400 `provider_failed` with the reason |
 | `GET /auth/oidc/callback` *open* | the redirect URI. It only sends the browser on to `/#/oidc?…`, whose page then makes the next request |
 | `POST /auth/oidc/finish` *open* | `{code, state, iss, error}` as they came → the same as `POST /auth/login`. 400 `trip_expired`, `provider_refused`, `provider_failed`; 403 `no_account`, `email_not_verified`, `account_disabled`; 409 `other_identity`, `invited_owner`. Whoever is invited or welcomed by the settings gets an account here, and the first group that fits decides the role each time |
@@ -40,7 +42,7 @@ Sessions that began at the provider end after 12 hours. Taking somebody away the
 
 The directory of a company can do that by itself with SCIM 2.0 (RFC 7644) under `/api/v1/scim/v2`, with the key as `Authorization: Bearer …`. It knows `GET /ServiceProviderConfig`, `GET /Users` (also with `filter=userName eq "ada@example.com"`), `GET /Users/:id`, `POST /Users`, and `PUT`, `PATCH` and `DELETE /Users/:id`. `userName`, or else the primary e-mail, has to be an e-mail address. A new account gets the role of its invitation, or else that of the settings. Of later changes only `active` counts, and only when it is sent: false ends the sessions, stops the tokens and drops the open invitations of that person, true opens the account again if the directory had closed it. `DELETE` closes too, nothing is deleted. Owners answer 403. `GET /Groups` is always empty: roles come from the groups at the sign-in.
 
-Passkeys (fingerprint, face, security key) are a second step after the password, by WebAuthn with user verification. A passkey works only at the host name it was made for; browsers refuse addresses made of numbers and, except on localhost, plain http. All binary parts are base64url text without padding. `Ask`: `{challenge, host, ids: [string]}` for `navigator.credentials.get`. `Proof`: `{id, clientData, authData, signature}`; for a new key `{id, clientData, authData, publicKey}` with the public key as SPKI (ES256 or RS256).
+Passkeys (fingerprint, face, security key) work by WebAuthn with user verification: alone in place of password and code (`alone`), or as a second step after the password. A session that began with a passkey alone has not confirmed the password. Every new password turns `alone` off for all passkeys of the person. A passkey works only at the host name it was made for; browsers refuse addresses made of numbers and, except on localhost, plain http. All binary parts are base64url text without padding. `Ask`: `{challenge, host, ids: [string]}` for `navigator.credentials.get`. `Proof`: `{id, clientData, authData, signature}`; for a new key `{id, clientData, authData, publicKey}` with the public key as SPKI (ES256 or RS256).
 
 | Route | Body → answer |
 |---|---|
@@ -51,7 +53,8 @@ Passkeys (fingerprint, face, security key) are a second step after the password,
 | `POST /me/2fa/enable` *confirm* | `{code}` → `{recoveryCodes: [string]}` (10, shown once; empty when another second step was already set up, the old codes stay) |
 | `POST /me/2fa/ask` | → `{ticket, app, passkey, elsewhere}` as in the answer of the sign-in, for `/me/2fa/disable` |
 | `POST /me/2fa/disable` *confirm* | `{code}` or `{ticket, passkey: Proof}` → `{}`; removes the authenticator app, every passkey and the recovery codes |
-| `GET /me/passkeys` | → `{items: [{id, name, host, createdAt, lastUsedAt}]}`; `name` is e.g. "Chrome · macOS" |
+| `GET /me/passkeys` | → `{items: [{id, name, host, createdAt, lastUsedAt, alone}]}`; `name` is e.g. "Chrome · macOS" |
+| `PATCH /me/passkeys/:id` *confirm* | `{alone: bool}` → `{}`; whether it is enough without the password |
 | `POST /me/passkeys/start` *confirm* | → `{ticket, challenge, host, user: {id, name, displayName}, ids}` for `navigator.credentials.create`; the ticket works once, for five minutes. 409 `passkey_address`, 409 `too_many_passkeys` (10) |
 | `POST /me/passkeys` *confirm* | `{ticket, passkey: Proof}` → `{item, recoveryCodes: [string]}`; codes only with the first second step. 409 `passkey_known` |
 | `DELETE /me/passkeys/:id` *confirm* | → `{}`; 409 `last_way` for the only second step |
