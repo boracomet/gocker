@@ -24,10 +24,21 @@ type appView struct {
 	Waiting *waitingState    `json:"waiting"`
 	Trial   *trialState      `json:"trial"`
 
+	Load *struct {
+		Now int `json:"now"`
+	} `json:"load"` // when the number of copies follows the load
 	CopiesUp int       `json:"copiesUp"`
 	Machines []machine `json:"machines"` // when it runs on several, its own first
 
 	Unchecked bool `json:"unchecked"` // its machine does not answer
+}
+
+// copies is how many of it should run now on each of its machines.
+func (a appView) copies() int {
+	if a.Load != nil {
+		return a.Load.Now
+	}
+	return max(a.Copies, 1)
 }
 
 // machine is one of several on which an app runs.

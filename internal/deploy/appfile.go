@@ -89,7 +89,7 @@ func (s *Service) checkFile(ctx context.Context, app *core.App, vols []core.Volu
 	if err := checkVolumes(vols); err != nil {
 		return err
 	}
-	if len(vols) > 0 && app.Copies > 1 {
+	if len(vols) > 0 && app.Several() {
 		return errDataCopies
 	}
 	if len(vols) > 0 && len(app.Others()) > 0 {

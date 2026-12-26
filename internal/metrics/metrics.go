@@ -52,6 +52,7 @@ type AppUsage struct {
 	CPUPercent  float64 // 100 = one core
 	MemoryBytes uint64
 	MemoryLimit uint64 // 0 = none
+	Instances   int    // how many of it were measured
 	NoTraffic   bool   // Rates are not known, because it runs without a container
 	At          int64
 

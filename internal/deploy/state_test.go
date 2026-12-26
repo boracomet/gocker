@@ -56,7 +56,7 @@ func TestStateGoesToASecondPanel(t *testing.T) {
 		return item(out, "item", "id").(string)
 	}
 	shop := made(`{"name":"Shop","source":"git","repoId":"repo_a","port":3000,"rootDir":"web","memoryMb":256,"cpuMilli":500,"environmentId":"` + envs[0] + `","env":[{"key":"LOG_LEVEL","value":"info"}]}`)
-	one.ok("owner", "PATCH", "/apps/"+shop, `{"name":"The shop","tags":["web"],"copies":2,"noIndex":true}`)
+	one.ok("owner", "PATCH", "/apps/"+shop, `{"name":"The shop","tags":["web"],"copies":2,"copiesMax":5,"noIndex":true}`)
 	one.ok("owner", "POST", "/apps/"+shop+"/domains", `{"host":"shop.example.com"}`)
 	one.ok("owner", "PATCH", "/apps/"+shop+"/guard", `{"from":["10.0.0.0/8"],"perMinute":300}`)
 	made(`{"name":"db","source":"template","templateId":"postgres"}`)
@@ -94,7 +94,7 @@ func TestStateGoesToASecondPanel(t *testing.T) {
 // Every setting the API knows is either in the file or left out on purpose. A new one has to be put on one of the lists.
 func TestStateKnowsEverySetting(t *testing.T) {
 	known := strings.Fields(`name branch tagPattern rootDir watch buildMethod dockerfile buildCmd runCmd beforeCmd image port web healthPath
-		autoDeploy memoryMb cpuMilli noIndex copies alsoOn compose tags environmentId
+		autoDeploy memoryMb cpuMilli noIndex copies copiesMax alsoOn compose tags environmentId
 		password people from both blocked open perMinute`)
 	told := strings.Fields(`address server user company world back`) // what the panel only says about itself
 	for _, of := range []reflect.Type{reflect.TypeFor[patchBody](), reflect.TypeFor[guardView]()} {

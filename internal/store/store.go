@@ -352,6 +352,8 @@ const (
 `
 	version06Copies = `
 -- copies of workers, and copies by load
+ALTER TABLE apps ADD COLUMN copies_max INTEGER NOT NULL DEFAULT 0; -- from copies up to so many, as the load needs; 0 = always copies
+ALTER TABLE apps ADD COLUMN copies_now INTEGER NOT NULL DEFAULT 0; -- how many the load needed last
 `
 	version06Projects = `
 -- a network and limits for a project

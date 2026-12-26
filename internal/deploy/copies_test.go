@@ -218,7 +218,7 @@ func TestCopiesNeverShareStoredData(t *testing.T) {
 		vols []core.Volume
 		want error
 	}{
-		"volume":  {nil, []core.Volume{{Name: "data", Path: "/data"}}, errCopiesData},
+		"volume": {nil, []core.Volume{{Name: "data", Path: "/data"}}, errCopiesData},
 	} {
 		app := b.addApp(x.app, nil, x.vols)
 		if _, _, err := b.saveApp(bg, owner, app.ID, patchBody{Copies: &two}); !errors.Is(err, x.want) || err.Error() != x.want.Error() {

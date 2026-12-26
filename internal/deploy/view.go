@@ -47,6 +47,7 @@ type AppView struct {
 	News     *newsView        `json:"news"`    // about the image of an app that comes from a registry
 
 	CopiesUp   int         `json:"copiesUp"`   // how many of its copies work right now
+	Load       *loadView   `json:"load"`       // when their number follows the load, usually nil
 	Machines   []onMachine `json:"machines"`   // when it runs on several, its own first
 	ServerName string      `json:"serverName"` // "" = this machine
 	Unchecked  bool        `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
@@ -160,6 +161,7 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 		}
 		v.State, v.Health = s.condition(a, v.Latest)
 		v.CopiesUp, v.Machines = targets[a.ID].working(a), s.machinesOf(a, targets[a.ID])
+		v.Load = s.loadOf(a)
 		if v.Unchecked && slices.ContainsFunc(v.Machines, func(m onMachine) bool { return m.Up > 0 }) {
 			v.Unchecked = false
 			v.Health = core.T("Its own machine does not answer. Visitors get the copies on the others.", "Kendi makinesi yanıt vermiyor. Ziyaretçilere öteki makinelerdeki kopyalar bakıyor.")

@@ -107,6 +107,9 @@ var tools = []tool{
 						short[f] = v
 					}
 				}
+				if load, ok := a["load"].(map[string]any); ok { // their number follows the load
+					short["copies"] = load["now"]
+				}
 				list = append(list, short)
 			}
 			return map[string]any{"apps": list}, nil
@@ -506,6 +509,9 @@ func (k *caller) which(ctx context.Context, id string, in input) (url.Values, er
 			continue
 		}
 		copies, _ := a["copies"].(float64)
+		if load, ok := a["load"].(map[string]any); ok {
+			copies, _ = load["now"].(float64)
+		}
 		if in.Copy > max(int(copies), 1) {
 			return nil, core.Bad("copy", "no_copy", core.Tf("The app has fewer copies. The last one is number %d.", "Uygulamanın bu kadar kopyası yok. Sonuncusunun numarası %d.", max(int(copies), 1)))
 		}

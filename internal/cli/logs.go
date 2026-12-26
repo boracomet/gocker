@@ -102,14 +102,14 @@ func (s *session) logPart(ctx context.Context, app appView, in input, copyOf int
 			return "", problem("not_there", "%s does not run on %s. It runs on:\n%s", "%s şurada çalışmıyor: %s. Çalıştığı yerler:\n%s", word(app.Name), word(in.options["on"]), strings.Join(names, "\n"))
 		}
 	}
-	if copyOf > max(app.Copies, 1) {
-		return "", problem("no_copy", "%s has fewer copies. The last one is number %d.", "%s uygulamasının bu kadar kopyası yok. Sonuncusunun numarası %d.", word(app.Name), max(app.Copies, 1))
+	if copyOf > app.copies() {
+		return "", problem("no_copy", "%s has fewer copies. The last one is number %d.", "%s uygulamasının bu kadar kopyası yok. Sonuncusunun numarası %d.", word(app.Name), app.copies())
 	}
 	if copyOf > 0 {
 		q.Set("copy", strconv.Itoa(copyOf))
 	}
-	if app.Copies > 1 && !in.has("trial") {
-		s.note(core.Tf("This is copy %d of %d. Another one: --copy 2", "Bu, %d. kopya; toplam %d kopya var. Başkası için: --copy 2", max(copyOf, 1), app.Copies))
+	if app.copies() > 1 && !in.has("trial") {
+		s.note(core.Tf("This is copy %d of %d. Another one: --copy 2", "Bu, %d. kopya; toplam %d kopya var. Başkası için: --copy 2", max(copyOf, 1), app.copies()))
 	}
 	if len(app.Machines) > 1 && !in.has("on") && !in.has("trial") {
 		s.note(core.T("The app runs on several machines. The lines of another one: --on SERVER", "Uygulama birkaç makinede çalışıyor. Bir başkasının satırları için: --on SUNUCU"))

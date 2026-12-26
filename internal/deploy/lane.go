@@ -37,6 +37,7 @@ type lane struct {
 	second  string // where the version on trial answers, "" = nowhere
 	w2      watch  // the same as w for that version
 	copies  copies // more of the live version beside its instance
+	load    *load  // how busy they are, only when their number follows that
 
 	away map[string]*copies // those on other machines, by server
 	runs []*once            // commands that people run beside the live version

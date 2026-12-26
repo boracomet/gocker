@@ -419,3 +419,17 @@ func TestApplyMovesANameWithItsRecord(t *testing.T) {
 		t.Error(b)
 	}
 }
+
+func TestApplyCopiesByLoad(t *testing.T) {
+	f := twoApps(t)
+	f.json("GET /apps", strings.Replace(twoAppsList, `"copies":1`, `"copies":2,"copiesMax":6,"load":{"now":4}`, 1))
+	f.json("PATCH /apps/app_b", `{"item":{}}`)
+	gocker(t, "apply", writeFile(t, "apps: {a: {copies: 2, maxcopies: 6}, b: {copies: 3, maxcopies: 3}}")).want(t, 1, "copies: 1 → 3")
+	gocker(t, "apply", writeFile(t, "apps: {a: {copies: 2, maxcopies: 6}, b: {copies: 1, maxcopies: 5}}"), "--yes").want(t, 0, "maxcopies")
+	if b := f.body("PATCH /apps/app_b"); !strings.Contains(b, `"copiesMax":5`) {
+		t.Error(b)
+	}
+	if got := changesOf(f); len(got) != 1 {
+		t.Errorf("changed: %v", got)
+	}
+}

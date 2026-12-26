@@ -258,7 +258,7 @@ func (s *Service) OpenTrial(ctx context.Context, appID string) (d core.Deploymen
 			s.retire(drv, c.ID)
 		}
 		s.retireAway(app, away)
-		if app.Copies > 1 || len(app.Others()) > 0 {
+		if app.Several() || len(app.Others()) > 0 {
 			defer s.checkSoon()
 		}
 		return nil

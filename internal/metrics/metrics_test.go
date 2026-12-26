@@ -239,7 +239,7 @@ func TestAppsAndAccess(t *testing.T) {
 		"other":  fakeDriver{err: errors.New("down")},
 	})})
 	s.sampleApps(ctx)
-	if u := s.AppUsage(); len(u) != 2 || u[0].MemoryBytes != 200 {
+	if u := s.AppUsage(); len(u) != 2 || u[0].MemoryBytes != 200 || u[0].Instances != 2 {
 		t.Fatalf("%+v", u)
 	}
 

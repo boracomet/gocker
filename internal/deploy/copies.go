@@ -45,12 +45,16 @@ func (s *Service) checkCopies(ctx context.Context, a core.App) error {
 	switch {
 	case a.Copies < 1 || a.Copies > maxCopies:
 		return errCopies
-	case a.Copies == 1 && !spread:
+	case a.CopiesMax != 0 && (a.CopiesMax < a.Copies || a.CopiesMax > maxCopies):
+		return errLoadMost
+	case !a.Several() && !spread:
 		return nil
 	case a.Driver == core.DriverProcess && spread:
 		return errOnlyContainers
 	case a.Driver == core.DriverCompose:
 		return either(spread, errSpreadCompose, errCopiesCompose)
+	case a.CopiesMax != 0 && spread:
+		return errLoadSpread
 	}
 	vols, err := s.st.Volumes(ctx, a.ID)
 	if err != nil {
@@ -84,7 +88,7 @@ func onEach(a core.App) int {
 	if a.Driver == core.DriverCompose || a.CurrentID == "" || a.Desired != core.StateRunning {
 		return 0
 	}
-	return min(a.Copies, maxCopies)
+	return onOne(a)
 }
 
 // besideOf is how many copies should run next to the instance of an app.

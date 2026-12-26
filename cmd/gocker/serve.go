@@ -324,6 +324,18 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		return 0
 	}
 	usage := metrics.New(metrics.Options{Store: st, Drivers: drivers, DataDir: cfg.DataDir})
+	apps.Usage = usage.AppUsage
+	apps.Machine = func(server string) (m core.MachineState) {
+		if server != "" {
+			m, _ = machines.Machine(server) // without an answer nothing is known
+		} else if r, ok := usage.Reading(); ok && time.Since(time.UnixMilli(r.At)) < 2*time.Minute {
+			m.Cores = r.Cores
+			if r.MemOK {
+				m.MemUsed, m.MemTotal = r.MemUsed, r.MemTotal
+			}
+		}
+		return m
+	}
 	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st, Servers: machines.Machines, Unseen: func(ctx context.Context, a core.App) bool {
 		_, all := apps.Aside(ctx, a)
 		return all
