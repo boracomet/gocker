@@ -1,4 +1,5 @@
-// Package vault reads single values from HashiCorp Vault or OpenBao; both answer the same requests.
+// Package vault reads single values from the stores in which companies keep their secrets: HashiCorp Vault and OpenBao,
+// which answer the same requests, and in stores.go those that are a service.
 package vault
 
 import (
@@ -23,16 +24,28 @@ const (
 )
 
 var (
-	ErrDenied  = errors.New("the vault refuses this token")
+	ErrDenied  = errors.New("the vault refuses this token") // or its right is missing: Vault does not say which
+	ErrKey     = errors.New("the vault refuses this key")
+	ErrRights  = errors.New("the key may not read this")
+	ErrBusy    = errors.New("the vault was asked too often")
+	ErrClock   = errors.New("the clock of this machine is wrong")
+	ErrUnfit   = errors.New("not a text")
 	ErrMissing = errors.New("nothing is there")
 	ErrAddress = errors.New("not the address of a vault")
 	ErrPlain   = errors.New("the token would travel unencrypted through the internet")
 	ErrPlace   = errors.New("not a place in a vault")
 )
 
-// Client asks one vault with one token.
+// Client asks one vault with one key. It is for one task: what it gets for the key is not renewed.
 type Client struct {
-	Address, Namespace, Token string
+	Kind                         string // HashiCorp, or one of those in stores.go
+	Address, Namespace           string
+	Region                       string // Amazon
+	ID                           string // what belongs to the key: the access key ID, or the client ID
+	Project, Environment, Tenant string
+	Token                        string // the secret part
+
+	pass string // what the store gave out for the key
 }
 
 var client = &http.Client{
@@ -94,9 +107,9 @@ func Split(place string) (path, field string, err error) {
 	return path, field, nil
 }
 
-// Read returns the fields at a path. The newer kind of store has "data" after its first part, which people leave out
+// readVault returns the fields at a path. The newer kind of store has "data" after its first part, which people leave out
 // as the vault's own program does; the older kind, and a path written in full, is asked for as it stands.
-func (c Client) Read(ctx context.Context, path string) (map[string]string, error) {
+func (c *Client) readVault(ctx context.Context, path string) (map[string]string, error) {
 	first, rest, _ := strings.Cut(path, "/")
 	var newer struct {
 		Data struct {
@@ -155,8 +168,7 @@ type Life struct {
 	Renewable bool
 }
 
-// Look asks about the token itself.
-func (c Client) Look(ctx context.Context) (Life, error) {
+func (c *Client) lookVault(ctx context.Context) (Life, error) {
 	var out struct {
 		Data *struct {
 			TTL       int64 `json:"ttl"`
@@ -173,11 +185,11 @@ func (c Client) Look(ctx context.Context) (Life, error) {
 }
 
 // Renew makes the token last longer.
-func (c Client) Renew(ctx context.Context) error {
+func (c *Client) Renew(ctx context.Context) error {
 	return c.call(ctx, http.MethodPost, "auth/token/renew-self", nil)
 }
 
-func (c Client) call(ctx context.Context, method, path string, out any) error {
+func (c *Client) call(ctx context.Context, method, path string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, askTime)
 	defer cancel()
 	parts := strings.Split(path, "/")

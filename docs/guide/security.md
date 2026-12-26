@@ -79,7 +79,10 @@ The exit code is 1 when something serious was found.
 ## Secrets
 
 - Write passwords and keys under **Variables** and mark them as secret. They are stored encrypted and never shown again.
-- A company can leave its secrets in HashiCorp Vault or OpenBao. Gocker reads them again for every new version.
+- A company can leave its secrets where they are: in HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key Vault, Doppler, Google Secret Manager or Infisical. Connect the store under **Settings → Shared variables**. The form names the steps to a key that may only read, and **Try it** says what is wrong with it. Then give a shared variable the name of a secret there instead of a value.
+- Gocker reads these secrets again for every new version. When the store does not answer, the last value counts and the panel says so.
+- One store can be connected at a time. Key vaults of Azure must have an address that ends in `vault.azure.net`, and the regions of Amazon in China are not supported. An Infisical of your own must be new enough to know version 4 of its secrets API.
+- The five stores besides HashiCorp Vault and OpenBao were built from the public documentation of these companies and tested against stand-ins. Nobody has tried them with a real account yet. Please tell us if something does not fit.
 
 ## Report a security hole
 

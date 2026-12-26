@@ -144,7 +144,14 @@ func (s *Service) putShared(c *gin.Context) {
 		source = all[v.Key].Source
 	}
 	if source != "" {
-		value, err := s.fromVault(ctx, source)
+		vault, err := s.vault(ctx)
+		if err == nil && vault == nil {
+			err = errNoVault
+		}
+		var value string
+		if err == nil {
+			value, err = s.fromVault(ctx, vault, source)
+		}
 		if err != nil {
 			httpx.Fail(c, err)
 			return

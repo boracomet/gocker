@@ -2,13 +2,8 @@ package rent
 
 import (
 	"context"
-	"crypto"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/lazyre"
 )
@@ -104,8 +100,8 @@ var googlePlaces = map[string][2]string{
 }
 
 type google struct {
-	project, email, keyID    string
-	key                      *rsa.PrivateKey
+	project                  string
+	file                     *cloudkey.Google
 	http                     *http.Client
 	login                    string // where a signed letter is changed into a token
 	compute, billing, rights *wire
@@ -115,30 +111,13 @@ type google struct {
 	ends  time.Time
 }
 
-var googleProjectID = lazyre.New(`^[a-z0-9][a-z0-9.:-]*$`)
-
 func openGoogle(k key, base string, c *http.Client) (company, error) {
-	var f struct {
-		Type    string `json:"type"`
-		Project string `json:"project_id"`
-		ID      string `json:"private_key_id"`
-		Key     string `json:"private_key"`
-		Email   string `json:"client_email"`
-	}
 	wrong := core.Bad("key", "bad_key", core.T("This is not the key file of a service account. Copy the whole text of the JSON file that Google Cloud gave you.", "Bu, bir hizmet hesabının anahtar dosyası değil. Google Cloud'un verdiği JSON dosyasının bütün metnini kopyalayın."))
-	if json.Unmarshal([]byte(k["key"]), &f) != nil || f.Type != "service_account" || f.Email == "" || !googleProjectID.MatchString(f.Project) {
+	file, err := cloudkey.ParseGoogle(k["key"])
+	if err != nil {
 		return nil, wrong
 	}
-	block, _ := pem.Decode([]byte(f.Key))
-	if block == nil {
-		return nil, wrong
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	private, ok := parsed.(*rsa.PrivateKey)
-	if err != nil || !ok {
-		return nil, wrong
-	}
-	g := &google{project: f.Project, email: f.Email, keyID: f.ID, key: private, http: c}
+	g := &google{file: file, project: file.Project, http: c}
 	// Every service has an address of its own. A copy of them all stands at one.
 	host := func(service string) string {
 		if base == googleBase {
@@ -169,18 +148,11 @@ func (g *google) sign(r *http.Request, _ []byte) error {
 // enter changes a letter signed with the key into a token that works for an hour.
 func (g *google) enter(ctx context.Context) error {
 	now := time.Now()
-	part := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	letter := part(map[string]string{"alg": "RS256", "typ": "JWT", "kid": g.keyID}) + "." + part(map[string]any{
-		"iss": g.email, "scope": "https://www.googleapis.com/auth/cloud-platform", "aud": "https://oauth2.googleapis.com/token",
-		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-	})
-	sum := sha256.Sum256([]byte(letter))
-	sig, err := rsa.SignPKCS1v15(nil, g.key, crypto.SHA256, sum[:])
+	form, err := g.file.Form("https://www.googleapis.com/auth/cloud-platform", now)
 	if err != nil {
 		return err
 	}
-	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {letter + "." + base64.RawURLEncoding.EncodeToString(sig)}}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, g.login, strings.NewReader(form.Encode()))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, g.login, strings.NewReader(form))
 	if err != nil {
 		return err
 	}

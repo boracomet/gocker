@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
 )
 
@@ -438,7 +439,7 @@ func (b *route53) once(ctx context.Context, method, path string, q url.Values, b
 	if body != "" {
 		r.Header.Set("Content-Type", "text/xml")
 	}
-	awsSign(r, []byte(body), "route53", "us-east-1", b.id, b.secret, time.Now())
+	cloudkey.SignAWS(r, []byte(body), "route53", "us-east-1", b.id, b.secret, time.Now())
 	res, err := b.http.Do(r)
 	if err != nil {
 		return errAway(b.name).With(withoutAddress(err))

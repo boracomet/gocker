@@ -83,7 +83,7 @@ func TestRead(t *testing.T) {
 	say("auth/token/lookup-self", `{"data":{"ttl":3600,"renewable":true}}`)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	c, ctx := Client{Address: srv.URL, Namespace: "admin", Token: "tok"}, context.Background()
+	c, ctx := Client{Kind: HashiCorp, Address: srv.URL, Namespace: "admin", Token: "tok"}, context.Background()
 
 	for path, want := range map[string]string{"secret/blog": "p w", "secret/data/blog": "p w", "team/kv/data/shop": "p w", "old/blog": "older", "db/creds": "made"} {
 		got, err := c.Read(ctx, path)
