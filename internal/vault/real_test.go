@@ -50,7 +50,7 @@ func TestRealVault(t *testing.T) {
 	ask("POST", "sys/mounts/old", m{"type": "kv", "options": m{"version": "1"}})
 	ask("POST", "sys/mounts/team/kv", m{"type": "kv", "options": m{"version": "2"}})
 	for i := 0; ; i++ { // a new store of the newer kind needs a moment
-		if _, err := (Client{Address: addr, Token: root}).Read(ctx, "team/kv/data/shop"); errors.Is(err, ErrMissing) {
+		if _, err := (&Client{Kind: HashiCorp, Address: addr, Token: root}).Read(ctx, "team/kv/data/shop"); errors.Is(err, ErrMissing) {
 			break
 		} else if i > 50 {
 			t.Fatal(err)
@@ -69,7 +69,7 @@ func TestRealVault(t *testing.T) {
 		path "old/blog" { capabilities = ["read"] }`})
 	small := ask("POST", "auth/token/create", m{"policies": []string{"blog"}, "ttl": "1h", "renewable": true}).Auth.Token
 
-	for name, c := range map[string]Client{"root": {Address: addr, Token: root}, "a token for these places only": {Address: addr, Token: small}} {
+	for name, c := range map[string]Client{"root": {Kind: HashiCorp, Address: addr, Token: root}, "a token for these places only": {Kind: HashiCorp, Address: addr, Token: small}} {
 		for path, want := range map[string]string{"secret/blog": "p w", "secret/data/blog": "p w", "team/kv/data/shop": "p w", "old/blog": "older"} {
 			if got, err := c.Read(ctx, path); err != nil || got["password"] != want {
 				t.Errorf("%s, %s: %v %v", name, path, got, err)
@@ -82,7 +82,7 @@ func TestRealVault(t *testing.T) {
 			t.Errorf("%s, a place with nothing: %v", name, err)
 		}
 	}
-	c := Client{Address: addr, Token: root}
+	c := Client{Kind: HashiCorp, Address: addr, Token: root}
 	if got, err := c.Read(ctx, "secret/a b/ç"); err != nil || got["password"] != "p w" {
 		t.Errorf("a name with a space: %v %v", got, err)
 	}

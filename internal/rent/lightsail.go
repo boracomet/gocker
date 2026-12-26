@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
 )
 
@@ -112,7 +113,7 @@ func (l *lightsail) call(ctx context.Context, region, action string, in, out any
 	w.sign = func(r *http.Request, body []byte) error {
 		r.Header.Set("Content-Type", "application/x-amz-json-1.1")
 		r.Header.Set("X-Amz-Target", "Lightsail_20161128."+action)
-		awsSign(r, body, "lightsail", region, l.id, l.secret, time.Now())
+		cloudkey.SignAWS(r, body, "lightsail", region, l.id, l.secret, time.Now())
 		return nil
 	}
 	return w.do(ctx, http.MethodPost, "/", nil, in, out)

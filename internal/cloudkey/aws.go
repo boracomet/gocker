@@ -1,4 +1,5 @@
-package rent
+// Package cloudkey proves to the interfaces of Amazon and Google who is asking.
+package cloudkey
 
 import (
 	"crypto/hmac"
@@ -9,8 +10,8 @@ import (
 	"time"
 )
 
-// awsSign adds the signature with which every API of Amazon wants its requests, version 4 (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
-func awsSign(r *http.Request, body []byte, service, region, id, secret string, now time.Time) {
+// SignAWS adds the signature with which every API of Amazon wants its requests, version 4 (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
+func SignAWS(r *http.Request, body []byte, service, region, id, secret string, now time.Time) {
 	day, at := now.UTC().Format("20060102"), now.UTC().Format("20060102T150405Z")
 	r.Header.Set("X-Amz-Date", at)
 	names, headers := []string{}, ""

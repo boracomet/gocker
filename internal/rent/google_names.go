@@ -2,13 +2,7 @@ package rent
 
 import (
 	"context"
-	"crypto"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
-	"github.com/boracomet/gocker/internal/lazyre"
 )
 
 const (
@@ -31,14 +25,12 @@ const (
 	googleNamesAsked = 100 // so many domains are asked one by one whether the key may change them: 1200 questions a minute are allowed
 )
 
-var googleNamesProject = lazyre.New(`^[a-z0-9][a-z0-9.:-]*$`)
-
 // googleBook is Cloud DNS. All values of one name and kind are one set there. A set is changed by deleting it exactly
 // as it was read and adding it anew in the same request, so a change of somebody else in between is noticed.
 type googleBook struct {
-	project, email, keyID, login string
-	key                          *rsa.PrivateKey
-	wire                         *wire
+	project, login string
+	file           *cloudkey.Google
+	wire           *wire
 
 	mu    sync.Mutex
 	token string
@@ -46,29 +38,14 @@ type googleBook struct {
 }
 
 func googleNames(k key, base string, c *http.Client) (book, error) {
-	var f struct {
-		Type    string `json:"type"`
-		Project string `json:"project_id"`
-		ID      string `json:"private_key_id"`
-		Key     string `json:"private_key"`
-		Email   string `json:"client_email"`
-	}
 	wrong := core.Bad("key", "bad_key", core.T("This is not the key file of a service account. Copy the whole text of the JSON file that Google Cloud gave you.", "Bu, bir hizmet hesabının anahtar dosyası değil. Google Cloud'un verdiği JSON dosyasının bütün metnini kopyalayın."))
-	if json.Unmarshal([]byte(k["key"]), &f) != nil || f.Type != "service_account" || f.Email == "" || !googleNamesProject.MatchString(f.Project) {
+	file, err := cloudkey.ParseGoogle(k["key"])
+	if err != nil {
 		return nil, wrong
 	}
-	block, _ := pem.Decode([]byte(f.Key))
-	if block == nil {
-		return nil, wrong
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	private, ok := parsed.(*rsa.PrivateKey)
-	if err != nil || !ok {
-		return nil, wrong
-	}
-	g := &googleBook{project: f.Project, email: f.Email, keyID: f.ID, key: private, login: base + "/token"}
+	g := &googleBook{file: file, project: file.Project, login: base + "/token"}
 	if base == googleNamesBase {
-		g.login = "https://oauth2.googleapis.com/token"
+		g.login = cloudkey.GoogleToken
 	}
 	g.wire = &wire{name: googleNamesTitle, base: base, http: c, sign: g.sign, words: googleNamesWords, means: g.means}
 	return g, nil
@@ -89,18 +66,11 @@ func (g *googleBook) sign(r *http.Request, _ []byte) error {
 // enter changes a letter signed with the key into a token that works for an hour, and only for DNS.
 func (g *googleBook) enter(ctx context.Context) error {
 	now := time.Now()
-	part := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	letter := part(map[string]string{"alg": "RS256", "typ": "JWT", "kid": g.keyID}) + "." + part(map[string]any{
-		"iss": g.email, "scope": "https://www.googleapis.com/auth/ndev.clouddns.readwrite", "aud": "https://oauth2.googleapis.com/token",
-		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-	})
-	sum := sha256.Sum256([]byte(letter))
-	sig, err := rsa.SignPKCS1v15(nil, g.key, crypto.SHA256, sum[:])
+	form, err := g.file.Form("https://www.googleapis.com/auth/ndev.clouddns.readwrite", now)
 	if err != nil {
 		return err
 	}
-	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {letter + "." + base64.RawURLEncoding.EncodeToString(sig)}}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, g.login, strings.NewReader(form.Encode()))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, g.login, strings.NewReader(form))
 	if err != nil {
 		return err
 	}

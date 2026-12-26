@@ -315,6 +315,7 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/variables/:key", httpx.Need(core.CapSettings), s.deleteShared)
 	api.GET("/vault", httpx.Need(core.CapSettings), s.getVault)
 	api.PUT("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.putVault)
+	api.POST("/vault/try", httpx.Need(core.CapSettings), s.o.Confirm, s.tryVault)
 	api.DELETE("/vault", httpx.Need(core.CapSettings), s.o.Confirm, s.deleteVault)
 	api.POST("/apps/:id/deploy", s.deployApp)
 	api.POST("/apps/:id/rollback", s.rollbackApp)

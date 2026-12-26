@@ -20,6 +20,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
 )
 
@@ -120,7 +121,7 @@ func (x *ec2Replica) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	awsSign(again, body, m[4], m[3], m[1], ec2Good["secret"], at)
+	cloudkey.SignAWS(again, body, m[4], m[3], m[1], ec2Good["secret"], at)
 	right := again.Header.Get("Authorization") == r.Header.Get("Authorization")
 	if m[4] == "pricing" {
 		x.pricing(w, r, m[3], m[1] == ec2Good["id"] && right, body)

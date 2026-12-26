@@ -15,6 +15,7 @@ import { standbyCard } from './standby.js';
 import { startupCard } from './startup.js';
 import { possible, elsewhere, create, use } from '../passkey.js';
 import certs from './certs.js';
+import { vaultCard, place } from './vault.js';
 
 const RELEASES = 'https://github.com/boracomet/gocker/releases';
 
@@ -29,7 +30,7 @@ export default async function settings({ params, signal, refresh }) {
     // where lets people choose between a value of its own and one that stays in the vault.
     const where = (v, own) => {
       if (!vault.connected && !v?.source) return own;
-      const mine = h('div', { class: 'stack' }, own), there = field('source', t('Place in the vault', 'Kasadaki yeri'), { mono: true, value: v?.source || '', autocomplete: 'off', placeholder: 'secret/blog#password', help: t('The path, then # and the name of the field.', 'Yolu, ardından # ve alanın adı.') });
+      const mine = h('div', { class: 'stack' }, own), there = field('source', t('Place in the vault', 'Kasadaki yeri'), { mono: true, value: v?.source || '', autocomplete: 'off', ...place(vault.kind) });
       const show = (at) => { for (const [box, on] of [[mine, at === 'here'], [there, at === 'vault']]) { box.hidden = !on; for (const i of box.querySelectorAll('input')) i.disabled = !on; } };
       const at = v?.source ? 'vault' : 'here';
       show(at);
@@ -51,20 +52,7 @@ export default async function settings({ params, signal, refresh }) {
       h('div', { class: 'list' }, items.map((v) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'mono break' }, v.key), h('div', { class: 'small muted break' }, v.source ? [t('from the vault:', 'kasadan:'), ' ', h('span', { class: 'mono' }, v.source)] : v.secret ? t('hidden', 'gizli') : v.value || t('empty', 'boş')),
         tx(v.problem) && h('div', { class: 'small' }, tx(v.problem), ' ', t('The value read {0} still counts.', '{0} okunan değer hâlâ geçerli.', ago(v.readAt))),
         h('div', { class: 'small muted' }, v.used ? [t('used by', 'kullanan:'), ' ', v.apps.map((a, i) => [i > 0 && ', ', h('a', { href: `#/apps/${a.id}/variables` }, a.name)]), v.used > v.apps.length && ` +${v.used - v.apps.length}`] : t('not used yet', 'henüz kullanılmıyor'))),
-        btn(t('Change', 'Değiştir'), () => edit(v), { kind: 's quiet' }), btn('', () => remove(v), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }))))), vaultCard(vault));
-  }
-
-  // A company may keep its secrets in a vault. Everybody else never needs this card.
-  function vaultCard(v) {
-    const edit = () => dialog(t('Connect a vault', 'Kasa bağla'), (close) => form({ label: t('Connect', 'Bağla'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (f) => { await put('/vault', f); close(); toast(t('Connected', 'Bağlı')); refresh(); } },
-      field('address', t('Address', 'Adres'), { mono: true, required: true, value: v.address, placeholder: 'https://vault.example.com:8200' }),
-      field('token', t('Token', 'Anahtar'), { mono: true, type: 'password', required: !v.connected, autocomplete: 'off', placeholder: v.connected ? t('hidden, type to replace', 'gizli, değiştirmek için yazın') : '', help: t('Give it only the right to read what your apps need.', 'Ona yalnızca uygulamalarınıza gerekenleri okuma izni verin.') }),
-      field('namespace', t('Namespace, if you use them', 'Ad alanı, kullanıyorsanız'), { mono: true, value: v.namespace })));
-    const off = async () => { if (await confirm(t('Disconnect the vault?', 'Kasa bağlantısı kesilsin mi?'), t('Gocker forgets its address and token. Nothing changes in the vault.', 'Gocker adresini ve anahtarını unutur. Kasada hiçbir şey değişmez.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/vault'); refresh(); } };
-    return card(t('Vault', 'Kasa'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('Does your company keep its secrets in HashiCorp Vault or OpenBao? A shared variable can take its value from there. Gocker reads it again for every new version, and keeps the last value in case the vault is away.', "Şirketiniz gizli bilgilerini HashiCorp Vault'ta ya da OpenBao'da mı tutuyor? Ortak bir değişken değerini oradan alabilir. Gocker onu her yeni sürümde yeniden okur, kasaya ulaşılamazsa diye son değeri saklar.")),
-      v.connected && h('div', { class: 'stack-xs' }, tx(v.problem) ? status('bad', tx(v.problem)) : status('ok', t('Connected', 'Bağlı')), h('div', { class: 'small muted break' }, v.address),
-        v.runsOutAt > 0 && !v.renewable && h('div', { class: 'small' }, t('The token runs out on {0}. Put in a new one before that.', 'Anahtarın süresi {0} tarihinde doluyor. Ondan önce yenisini girin.', dateTime(v.runsOutAt)))),
-      h('div', { class: 'row' }, btn(v.connected ? t('Change', 'Değiştir') : t('Connect', 'Bağla'), edit, { icon: v.connected ? '' : 'key' }), v.connected && btn(t('Disconnect', 'Bağlantıyı kes'), off, { kind: 'quiet' }))));
+        btn(t('Change', 'Değiştir'), () => edit(v), { kind: 's quiet' }), btn('', () => remove(v), { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }))))), vaultCard(vault, refresh));
   }
 
   // Sign-ins for places with private images. The password only goes in, never out again.

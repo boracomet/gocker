@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boracomet/gocker/internal/cloudkey"
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/lazyre"
 )
@@ -153,7 +154,7 @@ func (c *ec2API) wire(service, region string) *wire {
 			r.Header.Set("Content-Type", "application/x-amz-json-1.1")
 			r.Header.Set("X-Amz-Target", "AWSPriceListService.GetProducts")
 		}
-		awsSign(r, body, service, region, c.id, c.secret, time.Now())
+		cloudkey.SignAWS(r, body, service, region, c.id, c.secret, time.Now())
 		return nil
 	}}
 }
