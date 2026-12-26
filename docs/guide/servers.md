@@ -68,7 +68,7 @@ A background worker without a page can run several times too. It must be able to
 
 With a number under **Up to, when they are busy**, Gocker itself decides how many copies run between the two numbers.
 
-- It adds a copy when the app uses more than 75% of its processor or memory limit for 2 to 3 minutes. Without a processor limit, the whole processor of the machine counts, so set a limit if one copy should not take it all.
+- It adds a copy when the app uses more than 75% of its processor or memory limit for 2 to 3 minutes. Without a processor limit, one core of the machine counts for each copy. When the app already uses most of the machine's processor, no copy is added, because it would not help.
 - It takes a copy away after 10 quiet minutes, when the others would still stay below 50%. The copy gets no new visitors and has 10 seconds to finish its requests.
 - It changes one copy at a time, and none during a new version, a trial, a move or a backup.
 - When the machine does not have enough free memory for one more copy, none is added and the activity list says so.

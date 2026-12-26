@@ -369,7 +369,7 @@ export default async function app({ params, signal, refresh }) {
   // byLoad says why as many copies run as do, when that follows their load.
   function byLoad() {
     const l = a.load, used = [
-      l.cpu >= 0 && (a.cpuMilli ? t('{0} of the processor limit', 'işlemci sınırının {0} kadarı', percent(l.cpu)) : t('{0} of the machine’s processor', 'makine işlemcisinin {0} kadarı', percent(l.cpu))),
+      l.cpu >= 0 && (a.cpuMilli ? t('{0} of the processor limit', 'işlemci sınırının {0} kadarı', percent(l.cpu)) : t('{0} of a processor core each', 'her biri bir işlemci çekirdeğinin {0} kadarı', percent(l.cpu))),
       l.memory >= 0 && t('{0} of the memory limit', 'bellek sınırının {0} kadarı', percent(l.memory))].filter(Boolean);
     return h('div', { class: 'small muted' }, h('div', null, t('Between {0} and {1}, as the load needs.', 'Yüke göre {0} ile {1} arasında.', a.copies, a.copiesMax), ' ', tx(l.state)),
       running && used.length > 0 && h('div', null, t('In use: {0}', 'Kullanılan: {0}', used.join(', '))), l.changed > 0 && h('div', null, tx(l.why), ' ', ago(l.changed)));

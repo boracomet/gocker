@@ -149,7 +149,11 @@ func (s *Service) up(ctx context.Context, drv core.Driver, app core.App, cur *co
 		return err
 	}
 	s.mu.Lock() // somebody took care of it: earlier crashes no longer count
-	s.laneLocked(app.ID).w = watching(inst, s.now())
+	l := s.laneLocked(app.ID)
+	l.w = watching(inst, s.now())
+	if l.doze != nil {
+		l.doze.SetAsleep(false)
+	}
 	s.mu.Unlock()
 	s.point(ctx, app.ID, inst)
 	t, second, err := s.onTrial(ctx, app.ID)

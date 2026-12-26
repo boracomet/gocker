@@ -166,10 +166,18 @@ func TestLoadAndMemory(t *testing.T) {
 
 func TestLoadWithoutProcessorLimit(t *testing.T) {
 	l := byLoad(t, func(a *core.App) { a.CPUMilli = 0 })
-	l.cpu = 250 // of 400
-	l.want("the machine has more", l.minutes(10), 1)
-	l.cpu = 320
-	l.want("the machine is busy", l.minutes(3), 2)
+	l.cpu = 60
+	l.want("one core is enough", l.minutes(10), 1)
+	l.cpu = 95
+	l.want("a core is full", l.minutes(3), 2)
+	l.cpu = 100 // together
+	l.want("two share it", l.minutes(10), 2)
+	l.cpu = 320 // of 400
+	l.want("the machine is full, another copy would not help", l.minutes(30), 2)
+	l.cpu = 40
+	l.want("one alone would do", l.minutes(12), 1)
+	l.cpu = 95
+	l.want("busy again", l.minutes(3), 2)
 	l.on.Cores = 0
 	l.cpu = 0
 	l.want("an unknown machine", l.minutes(30), 2)

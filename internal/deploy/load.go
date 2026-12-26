@@ -45,6 +45,7 @@ func onOne(a core.App) int {
 type load struct {
 	at          int64     // of the newest figures, in milliseconds
 	cpu, memory float64   // percent of what the copies may use, less than 0 = not known or no limit
+	whole       bool      // they take most of the machine's processor: one more would only share it
 	busy, quiet time.Time // since when, zero = not
 
 	byMemory bool      // the last one was started because of memory
@@ -60,7 +61,7 @@ func (l *load) begin() { l.busy, l.quiet = time.Time{}, time.Time{} }
 // forget is for the moments that say nothing about the usual load.
 func (l *load) forget() {
 	l.begin()
-	l.cpu, l.memory, l.noRoom, l.blind = -1, -1, false, false
+	l.cpu, l.memory, l.noRoom, l.blind, l.whole = -1, -1, false, false, false
 }
 
 // follow takes new figures of n copies and returns the number there should be. on is their machine.
@@ -70,16 +71,16 @@ func (l *load) follow(app core.App, u metrics.AppUsage, n int, on core.MachineSt
 		l.begin()
 	}
 	l.at = u.At
-	// Without a limit all copies together are compared with the whole machine, so fewer of them change nothing.
 	l.cpu, l.memory = -1, -1
 	cpuLeft, memoryLeft := -1.0, -1.0
-	if app.CPUMilli > 0 {
-		one := float64(app.CPUMilli) / 10 // percent of a core, as the figures
-		l.cpu, cpuLeft = u.CPUPercent/float64(n)/one*100, u.CPUPercent/float64(n-1)/one*100
-	} else if on.Cores > 0 {
-		l.cpu = u.CPUPercent / float64(on.Cores)
-		cpuLeft = l.cpu
+	one := float64(app.CPUMilli) / 10 // percent of a core, as the figures
+	if one == 0 && on.Cores > 0 {
+		one = 100 // many programs use no more than one core, however many there are
 	}
+	if one > 0 {
+		l.cpu, cpuLeft = u.CPUPercent/float64(n)/one*100, u.CPUPercent/float64(n-1)/one*100
+	}
+	l.whole = l.cpu > busyShare && on.Cores > 0 && u.CPUPercent/float64(on.Cores) > busyShare
 	if u.MemoryLimit > 0 {
 		l.memory = float64(u.MemoryBytes) / float64(u.MemoryLimit) * 100
 		// Most memory belongs to a copy and not to its work, so the others stay about where they are. Once memory was the
@@ -92,7 +93,7 @@ func (l *load) follow(app core.App, u metrics.AppUsage, n int, on core.MachineSt
 		l.begin() // the memory alone does not tell whether an app is quiet
 		return n
 	}
-	since(&l.busy, l.cpu > busyShare || l.memory > busyShare, at)
+	since(&l.busy, l.cpu > busyShare && !l.whole || l.memory > busyShare, at)
 	since(&l.quiet, n > app.Copies && cpuLeft < quietShare && memoryLeft < quietShare, at)
 	if l.busy.IsZero() || n >= app.CopiesMax {
 		l.noRoom, l.blind = false, false
@@ -231,18 +232,18 @@ func (s *Service) weighOne(ctx context.Context, l *lane, a core.App, u metrics.A
 
 func grownText(a core.App, l *load) core.Text {
 	switch {
-	case l.cpu <= busyShare:
+	case l.cpu <= busyShare || l.whole:
 		return core.Tf("A copy was added, because they used %d%% of their memory limit.", "Bir kopya eklendi, çünkü bellek sınırlarının %%%d kadarını kullanıyorlardı.", int(math.Round(l.memory)))
 	case a.CPUMilli > 0:
 		return core.Tf("A copy was added, because they used %d%% of their processor limit.", "Bir kopya eklendi, çünkü işlemci sınırlarının %%%d kadarını kullanıyorlardı.", int(math.Round(l.cpu)))
 	}
-	return core.Tf("A copy was added, because they used %d%% of the machine's processor.", "Bir kopya eklendi, çünkü makinenin işlemcisinin %%%d kadarını kullanıyorlardı.", int(math.Round(l.cpu)))
+	return core.Tf("A copy was added, because each used %d%% of a processor core.", "Bir kopya eklendi, çünkü her biri bir işlemci çekirdeğinin %%%d kadarını kullanıyordu.", int(math.Round(l.cpu)))
 }
 
 // loadView is what the page shows about the copies of an app that follow its load.
 type loadView struct {
 	Now     int       `json:"now"`     // how many should run at the moment
-	CPU     int       `json:"cpu"`     // percent of the limit, or of the machine's processor without one; -1 = not measured
+	CPU     int       `json:"cpu"`     // percent of the limit, or of one core without one; -1 = not measured
 	Memory  int       `json:"memory"`  // percent of the limit; -1 = not measured or no limit
 	Changed int64     `json:"changed"` // when the number changed last, 0 = not since Gocker started
 	Why     core.Text `json:"why"`     // the reason for that
@@ -281,6 +282,8 @@ func (s *Service) loadOf(a core.App) *loadView {
 		v.State = core.T("They are busy, but this is the largest number you allow.", "Yoğunlar, ama izin verdiğiniz en yüksek sayı bu.")
 	case !w.busy.IsZero():
 		v.State = core.T("They are busy. If that goes on, one more starts.", "Yoğunlar. Böyle sürerse bir kopya daha başlar.")
+	case w.whole && v.Now < a.CopiesMax:
+		v.State = core.T("They already use most of the machine's processor. One more copy would not help, so none is added.", "Makine işlemcisinin çoğunu zaten kullanıyorlar. Bir kopya daha işe yaramaz, bu yüzden eklenmiyor.")
 	case !w.quiet.IsZero():
 		v.State = core.T("They are quiet. If that goes on, one of them is taken away.", "Sakinler. Böyle sürerse biri kaldırılır.")
 	default:

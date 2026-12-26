@@ -179,6 +179,22 @@ func TestSleepingAppStaysAsleepThroughARestart(t *testing.T) {
 	}
 }
 
+func TestSleepingAppStartedByHand(t *testing.T) {
+	b := newBench(t)
+	pass := b.passes()
+	a := b.addApp(func(a *core.App) { a.SleepAfter = 30 }, nil, nil)
+	b.live(a.ID)
+	pass(31 * time.Minute)
+	b.reconcile(bg)
+	b.asleep(a.ID)
+	if err := b.Start(bg, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b.app(a.ID).Asleep() || b.doze(a.ID, true).Asleep() {
+		t.Error("Gocker's own checks would still say that it sleeps")
+	}
+}
+
 func TestAppThatDoesNotWakeUp(t *testing.T) {
 	b := newBench(t)
 	pass := b.passes()
