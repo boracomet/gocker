@@ -150,39 +150,49 @@ func TestRealResting(t *testing.T) {
 	tools := create("Tools", inside(m{"source": "compose", "compose": m{"service": "web", "text": "services:\n  web:\n    image: nginx:alpine\n    command: [\"sh\", \"-c\", \"echo 'this is tools' > /usr/share/nginx/html/index.html && exec nginx -g 'daemon off;'\"]\n"}}))
 	blog := create("Blog", says("blog"))
 	world := []site{shop, stock, tools, blog}
-	opens := func(t *testing.T, from site, host, what string) bool {
-		t.Helper()
-		begun := time.Now()
-		defer func() {
-			if d := time.Since(begun); d > 3*time.Second {
-				t.Logf("%s asked for %s for %v", from.slug, host, d.Round(time.Millisecond))
-			}
-		}()
-		out, _ := docker("exec", only(t, from).id, "wget", "-q", "-T", "2", "-O", "-", "http://"+host+"/")
+	opens := func(box realBox, host, what string) bool {
+		out, _ := docker("exec", box.id, "wget", "-q", "-T", "2", "-O", "-", "http://"+host+"/")
 		return strings.Contains(out, "this is "+what)
 	}
-	// wrong tells who reaches whom against the rules.
+	// wrong tells who reaches whom against the rules. It asks all at once, because a name that nobody has takes seconds.
 	wrong := func(t *testing.T, apart bool) (out []string) {
 		t.Helper()
+		at := map[string]realBox{}
+		for _, s := range world {
+			at[s.id] = only(t, s)
+		}
+		var lock sync.Mutex
+		var all sync.WaitGroup
+		tell := func(format string, args ...any) {
+			lock.Lock()
+			defer lock.Unlock()
+			out = append(out, fmt.Sprintf(format, args...))
+		}
 		for _, from := range world {
 			for _, to := range world {
 				if from.id == to.id {
 					continue
 				}
 				want := !apart || (from.id == blog.id) == (to.id == blog.id)
-				if opens(t, from, to.slug, to.slug) != want {
-					out = append(out, fmt.Sprintf("%s to %s by name should be %v", from.slug, to.slug, want))
-				}
-				for _, ip := range only(t, to).addrs {
-					if !want && opens(t, from, ip, to.slug) {
-						out = append(out, fmt.Sprintf("%s reaches %s at %s", from.slug, to.slug, ip))
+				all.Go(func() {
+					if opens(at[from.id], to.slug, to.slug) != want {
+						tell("%s to %s by name should be %v", from.slug, to.slug, want)
 					}
+				})
+				for _, ip := range at[to.id].addrs {
+					all.Go(func() {
+						if !want && opens(at[from.id], ip, to.slug) {
+							tell("%s reaches %s at %s", from.slug, to.slug, ip)
+						}
+					})
 				}
 			}
 			if code, body := in(t, from).visit(); code != 200 || !strings.Contains(body, "this is "+from.slug) {
-				out = append(out, fmt.Sprintf("a visitor of %s sees %d %s", from.slug, code, body))
+				tell("a visitor of %s sees %d %s", from.slug, code, body)
 			}
 		}
+		all.Wait()
+		slices.Sort(out)
 		return out
 	}
 	become := func(t *testing.T, apart bool, when string) {
@@ -193,13 +203,7 @@ func TestRealResting(t *testing.T) {
 				t.Logf("%s: %s", when, strings.Join(last, "\n"))
 			}
 		}()
-		begun := time.Now()
-		eventually(t, "the project to be as it should "+when, 90*time.Second, func() bool {
-			look := time.Now()
-			last = wrong(t, apart)
-			t.Logf("%s: %d wrong after %v, looking took %v", when, len(last), look.Sub(begun).Round(time.Millisecond), time.Since(look).Round(time.Millisecond))
-			return len(last) == 0
-		})
+		eventually(t, "the project to be as it should "+when, 90*time.Second, func() bool { last = wrong(t, apart); return len(last) == 0 })
 	}
 	turn := func(t *testing.T, apart bool, when string) {
 		t.Helper()
