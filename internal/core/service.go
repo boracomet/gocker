@@ -92,6 +92,7 @@ type Instance struct {
 	ExitCode     int
 	StartedAt    int64
 	Restarts     int               // -1 = not known this time
+	Rooms        []string          // only from Driver.List: the networks of this panel it is in, see RoomOf; nil = not known
 	Ports        map[string]string // further addresses, as far as somebody needs them: by InstanceSpec.Open, of a compose app by "service:port"
 }
 
@@ -302,6 +303,7 @@ type Fronts interface {
 // Bridge lets the apps of one machine reach an app of another one by its short name.
 type Bridge struct {
 	Server string // where the name is needed, "" = this machine
+	Room   string // the apps that may use it: "" = all, else those of a project that is kept apart
 	AppID  string // the app it leads to
 	Slug   string
 	Port   int
@@ -313,6 +315,8 @@ type Bridges interface {
 	Bridge(all []Bridge)
 	// Cross waits for those that an app needs on a server before it starts there.
 	Cross(ctx context.Context, server string, need []Bridge) error
+	// Unhold ends the claim that Cross gave to apps, because others may use their bridges now.
+	Unhold(apps []string)
 }
 
 // Redirect sends the visitors of a host to another address.

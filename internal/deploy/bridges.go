@@ -38,15 +38,16 @@ func runsOn(app core.App, server string) bool {
 	return app.ServerID == server || slices.Contains(app.Others(), server)
 }
 
-// bridges lists those that what is about to start on a server needs.
+// bridges lists those that what is about to start on a server needs. None leads into or out of a project that is kept
+// apart.
 func bridges(spec core.InstanceSpec, server string, apps []core.App) []core.Bridge {
 	var out []core.Bridge
 	if spec.Apart || spec.App.Driver == core.DriverProcess {
 		return nil
 	}
 	for _, a := range apps {
-		if a.ID != spec.App.ID && a.Port != 0 && a.Driver != core.DriverProcess && !runsOn(a, server) && names(spec, a.Slug) {
-			out = append(out, core.Bridge{Server: server, AppID: a.ID, Slug: a.Slug, Port: a.Port})
+		if a.ID != spec.App.ID && a.Room == spec.App.Room && a.Port != 0 && a.Driver != core.DriverProcess && !runsOn(a, server) && names(spec, a.Slug) {
+			out = append(out, core.Bridge{Server: server, Room: a.Room, AppID: a.ID, Slug: a.Slug, Port: a.Port})
 		}
 	}
 	return out

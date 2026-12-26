@@ -433,3 +433,22 @@ func TestApplyCopiesByLoad(t *testing.T) {
 		t.Errorf("changed: %v", got)
 	}
 }
+
+func TestApplyBoundsOfAProject(t *testing.T) {
+	f := statePanel(t)
+	f.json("GET /projects", `{"items":[{"id":"prj_1","name":"Store","level":"manage","apart":true,"limits":{"memoryMb":2048,"cpuMilli":1500,"apps":0},"environments":[{"id":"env_live","name":"Live","level":"manage"}]}]}`)
+	r := gocker(t, "export", "Store")
+	r.want(t, 0, "    apart: true\n", "    limits:\n      memory: 2048\n      cpu: 1.5\n")
+	f.json("PUT /projects/prj_1/apart", `{}`)
+	f.json("PUT /projects/prj_1/limits", `{}`)
+	same := writeFile(t, "projects: {Store: {apart: true, limits: {memory: 2048, cpu: 1.5, apps: 0}}}\n")
+	gocker(t, "apply", same, "--yes").want(t, 0, "already as the file says")
+	file := writeFile(t, "projects: {Store: {apart: false, limits: {memory: 1024, cpu: 1.5, apps: 3}}}\n")
+	gocker(t, "apply", file, "--yes").want(t, 0, "apart: true → false", "limits memory: 2048 → 1024", "limits apps: 0 → 3")
+	if got := changesOf(f); !slices.Equal(got, []string{"PUT /projects/prj_1/apart", "PUT /projects/prj_1/limits"}) {
+		t.Errorf("changed %v", got)
+	}
+	if a, l := f.body("PUT /projects/prj_1/apart"), f.body("PUT /projects/prj_1/limits"); a != `{"apart":false}` || l != `{"apps":3,"memoryMb":1024}` {
+		t.Errorf("%s %s", a, l)
+	}
+}

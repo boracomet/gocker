@@ -12,13 +12,13 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, copies_max, copies_now, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file, environment_id, watch, COALESCE((SELECT e.project_id FROM environments e WHERE e.id = apps.environment_id),''), preview, tag_pattern, sleep_after, asleep_at`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, copies_max, copies_now, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file, environment_id, watch, COALESCE((SELECT e.project_id FROM environments e WHERE e.id = apps.environment_id),''), preview, tag_pattern, sleep_after, asleep_at, COALESCE((SELECT p.id FROM environments e JOIN projects p ON p.id = e.project_id WHERE e.id = apps.environment_id AND p.apart = 1),'')`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
 	var compose, preview string
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.CopiesMax, &a.CopiesNow, &a.AlsoOn, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile, &a.EnvironmentID, &a.Watch, &a.ProjectID, &preview, &a.TagPattern, &a.SleepAfter, &a.AsleepAt)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.CopiesMax, &a.CopiesNow, &a.AlsoOn, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile, &a.EnvironmentID, &a.Watch, &a.ProjectID, &preview, &a.TagPattern, &a.SleepAfter, &a.AsleepAt, &a.Room)
 	if err == nil && preview != "" {
 		err = json.Unmarshal([]byte(preview), &a.Preview)
 	}

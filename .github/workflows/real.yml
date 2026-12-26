@@ -147,7 +147,7 @@ jobs:
       - name: Containers, networks and the network of previews
         env:
           GOCKER_DOCKER_TEST: "1"
-        run: go test -count=1 -timeout 15m -v -run 'TestRealDocker|TestRealApart' ./internal/runtime || { sudo tail -50 /tmp/podman.log; exit 1; }
+        run: go test -count=1 -timeout 15m -v -run 'TestRealDocker|TestRealApart|TestRealRoom' ./internal/runtime || { sudo tail -50 /tmp/podman.log; exit 1; }
 
   vault:
     name: Secrets from ${{ matrix.image }}

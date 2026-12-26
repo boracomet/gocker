@@ -112,6 +112,14 @@ func (s *Service) reconcile(ctx context.Context) {
 		asking.Go(func() { a.found, a.ok = s.look(ctx, name, a.drv) })
 	}
 	asking.Wait()
+	for name, a := range answers {
+		if a.ok {
+			s.house(name, a.drv, apps, a.found, gens)
+			if everywhere {
+				s.tidyRooms(a.drv)
+			}
+		}
+	}
 	var repairs []*repair
 	s.tellSilence(ctx, apps, s.now())
 	changed := s.silence()

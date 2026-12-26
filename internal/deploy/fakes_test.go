@@ -28,6 +28,8 @@ import (
 type fakeDriver struct {
 	mu        sync.Mutex
 	loose     bool // it does not keep apps apart, like Docker Desktop
+	full      bool // it has no address for one more network
+	tidied    int  // how often networks were tidied
 	inst      map[string]*core.Instance
 	specs     map[string]core.InstanceSpec
 	calls     []string
@@ -130,7 +132,7 @@ func (f *fakeDriver) Start(_ context.Context, s core.InstanceSpec) (core.Instanc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.n++
-	i := &core.Instance{ID: fmt.Sprintf("i%d", f.n), AppID: s.App.ID, DeploymentID: s.DeploymentID, Running: true}
+	i := &core.Instance{ID: fmt.Sprintf("i%d", f.n), AppID: s.App.ID, DeploymentID: s.DeploymentID, Running: true, Rooms: []string{core.RoomOf(s.App.Room, s.Apart)}}
 	f.note("start %s", i.ID)
 	if err := f.behave(s, i); err != nil {
 		return core.Instance{}, err
@@ -630,4 +632,44 @@ func (d *fakeDriver) KeepsApart(context.Context) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return !d.loose, nil
+}
+
+var errFull = core.Unavailable("no_network_left", core.T("No addresses.", "Adres yok."))
+
+func (d *fakeDriver) MakeRoom(_ context.Context, room string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.full {
+		return errFull
+	}
+	if d.down {
+		return errDown
+	}
+	d.note("room %s", room)
+	return nil
+}
+
+func (d *fakeDriver) Rehouse(ctx context.Context, s core.InstanceSpec) error {
+	if err := d.before(ctx, "rehouse", s.App.ID); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.full {
+		return errFull
+	}
+	d.note("rehouse %s to %q", s.App.ID, core.RoomOf(s.App.Room, s.Apart))
+	for _, i := range d.inst {
+		if i.AppID == s.App.ID {
+			i.Rooms = []string{core.RoomOf(s.App.Room, s.Apart)}
+		}
+	}
+	return nil
+}
+
+func (d *fakeDriver) TidyRooms(context.Context) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.tidied++
+	return nil
 }

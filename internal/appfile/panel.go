@@ -27,7 +27,16 @@ type Panel struct {
 
 type Project struct {
 	Vars         `yaml:",inline"`
+	Apart        *bool           `yaml:"apart,omitempty"` // a network of its own
+	Limits       *ProjectLimits  `yaml:"limits,omitempty"`
 	Environments map[string]Vars `yaml:"environments,omitzero"`
+}
+
+// ProjectLimits are for all apps of a project together, 0 = none.
+type ProjectLimits struct {
+	Memory *int     `yaml:"memory,omitempty"` // megabytes
+	CPU    *float64 `yaml:"cpu,omitempty"`    // cores
+	Apps   *int     `yaml:"apps,omitempty"`
 }
 
 // Vars are variables. Each name stands in one of the four.

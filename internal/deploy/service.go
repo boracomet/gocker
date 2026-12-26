@@ -134,6 +134,8 @@ type Service struct {
 	quiets   map[string]*quiet          // machines whose apps cannot be looked after, only for reconcile
 	bridged  time.Time                  // the last look at what the bridges are needed for, only for reconcile
 	unsaved  map[string]core.Deployment // ended, but the database could not take it yet
+	trying   map[string]bool            // apps whose version on trial is on its way
+	strays   map[stay]stayed            // apps that are not in the network where they belong
 	unlaid   map[string]bool            // compose apps whose containers may be from a version that never went live
 
 	looks    map[string]look // what the last look at the change requests of an app found
@@ -175,6 +177,8 @@ func New(o Options) *Service {
 		quiets:   map[string]*quiet{},
 		draining: map[string]bool{},
 		unsaved:  map[string]core.Deployment{},
+		strays:   map[stay]stayed{},
+		trying:   map[string]bool{},
 		unlaid:   map[string]bool{},
 		soon:     make(chan struct{}, 1),
 		looks:    map[string]look{},
@@ -298,6 +302,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	api.DELETE("/projects/:id", s.deleteGroup(true))
 	api.GET("/projects/:id/env", s.getGroupEnv(true))
 	api.PUT("/projects/:id/env", s.putGroupEnv(true))
+	api.PUT("/projects/:id/limits", httpx.Need(core.CapSettings), s.putLimits)
+	api.GET("/projects/:id/apart", s.getApart)
+	api.PUT("/projects/:id/apart", s.putApart)
 	api.POST("/projects/:id/environments", s.addEnvironment)
 	api.PATCH("/environments/:id", s.renameGroup(false))
 	api.DELETE("/environments/:id", s.deleteGroup(false))

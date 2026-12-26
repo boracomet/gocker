@@ -613,10 +613,7 @@ func (c *Compose) KeepsApart(ctx context.Context) (bool, error) {
 // join connects the parts that others have to reach with the network all apps share. Compose must not do it: it would
 // give them their short names there too, and "web" of one project would answer for "web" of another.
 func (c *Compose) join(ctx context.Context, e *engine, panel string, s core.InstanceSpec, all []composePart, serve map[string][]int) error {
-	app, network, other := s.App, networkOf(panel, s), networkFor(panel)
-	if !s.Apart {
-		other = apartFrom(panel)
-	}
+	app, network := s.App, networkOf(panel, s)
 	names := map[string][]string{} // by container
 	for _, x := range all {
 		if _, wanted := serve[x.service()]; !wanted {
@@ -632,26 +629,25 @@ func (c *Compose) join(ctx context.Context, e *engine, panel string, s core.Inst
 		}
 	}
 	for _, x := range all {
-		if _, there := x.NetworkSettings.Networks[other]; there {
-			if err := e.call(ctx, http.MethodPost, "/networks/"+other+"/disconnect", nil, map[string]any{"Container": x.ID, "Force": true}, nil); err != nil {
-				return err
-			}
-		}
 		at, there := x.NetworkSettings.Networks[network]
 		want := names[x.ID]
-		if len(want) == 0 && !there || there && len(want) > 0 && !slices.ContainsFunc(want, func(n string) bool { return !slices.Contains(at.Aliases, n) }) {
-			continue
+		if missing := slices.ContainsFunc(want, func(n string) bool { return !slices.Contains(at.Aliases, n) }); there && (missing || len(want) == 0) {
+			if err := e.disconnectFrom(ctx, network, x.ID); err != nil {
+				return err
+			}
+			there = false
 		}
-		if there {
-			if err := e.call(ctx, http.MethodPost, "/networks/"+network+"/disconnect", nil, map[string]any{"Container": x.ID, "Force": true}, nil); err != nil {
+		if len(want) > 0 && !there {
+			if err := e.connectTo(ctx, network, x.ID, want); err != nil {
 				return err
 			}
 		}
-		if len(want) == 0 { // nobody needs it there any more
-			continue
-		}
-		if err := e.call(ctx, http.MethodPost, "/networks/"+network+"/connect", nil, map[string]any{"Container": x.ID, "EndpointConfig": endpoint{Aliases: want}}, nil); err != nil {
-			return err
+		for _, name := range slices.Sorted(maps.Keys(x.NetworkSettings.Networks)) { // last, so that it is never nowhere
+			if _, ours := roomIn(panel, name); ours && name != network {
+				if err := e.disconnectFrom(ctx, name, x.ID); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

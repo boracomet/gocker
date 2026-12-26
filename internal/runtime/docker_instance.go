@@ -56,13 +56,10 @@ func networkFor(panel string) string {
 
 // networkOf names the network for one app: the usual one, or that of the apps which must not reach the others.
 func networkOf(panel string, s core.InstanceSpec) string {
-	if s.Apart {
-		return apartFrom(panel)
-	}
-	return networkFor(panel)
+	return networkIn(panel, core.RoomOf(s.App.Room, s.Apart))
 }
 
-func apartFrom(panel string) string { return networkFor(panel) + "-apart" }
+func apartFrom(panel string) string { return networkIn(panel, core.RoomOf("", true)) }
 
 func (l labels) ours(panel string) bool { return l[labelManaged] == "true" && l[labelPanel] == panel }
 
@@ -374,7 +371,9 @@ func (d *Docker) List(ctx context.Context) ([]core.Instance, error) {
 	}
 	out := make([]core.Instance, 0, len(got))
 	for _, c := range got {
-		out = append(out, d.here(c.instance()))
+		in := d.here(c.instance())
+		in.Rooms = c.rooms(panel)
+		out = append(out, in)
 	}
 	d.keepStats(there)
 	slices.SortFunc(out, func(a, b core.Instance) int { return strings.Compare(a.ID, b.ID) })

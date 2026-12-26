@@ -170,7 +170,7 @@ func (d *Docker) proveFront(ctx context.Context, e *engine, panel, name string) 
 	if err != nil {
 		return err
 	}
-	if err := letFrontIn(ctx, e, panel, c); err != nil {
+	if err := letFrontEverywhere(ctx, e, panel, c); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, proveTime)

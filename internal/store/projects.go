@@ -11,10 +11,10 @@ import (
 
 // Projects returns every project with its environments, by name, the environments in the order they were made.
 func (s *Store) Projects(ctx context.Context) ([]core.Project, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, created_at FROM projects ORDER BY name COLLATE NOCASE, id`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, created_at, apart, max_memory_mb, max_cpu_milli, max_apps FROM projects ORDER BY name COLLATE NOCASE, id`)
 	list, err := collect(rows, err, func(r scanner) (p core.Project, err error) {
 		p.Environments = []core.Environment{}
-		return p, r.Scan(&p.ID, &p.Name, &p.CreatedAt)
+		return p, r.Scan(&p.ID, &p.Name, &p.CreatedAt, &p.Apart, &p.Limits.MemoryMB, &p.Limits.CPUMilli, &p.Limits.Apps)
 	})
 	if err != nil {
 		return nil, err
@@ -84,6 +84,18 @@ func (s *Store) Rename(ctx context.Context, id, name string) error {
 		}
 	}
 	return nil
+}
+
+// SetApart says whether the apps of a project have a network of their own.
+func (s *Store) SetApart(ctx context.Context, id string, apart bool) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE projects SET apart=? WHERE id=?`, apart, id)
+	return err
+}
+
+// SetProjectLimits says how much the apps of a project may use together.
+func (s *Store) SetProjectLimits(ctx context.Context, id string, l core.ProjectLimits) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE projects SET max_memory_mb=?, max_cpu_milli=?, max_apps=? WHERE id=?`, l.MemoryMB, l.CPUMilli, l.Apps, id)
+	return err
 }
 
 // DeleteGroup removes a project or an environment with its variables. It returns false while an app is in it.

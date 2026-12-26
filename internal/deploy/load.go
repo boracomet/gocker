@@ -21,7 +21,7 @@ const (
 	growAfter   = 2 * time.Minute // seen in three figures in a row
 	shrinkAfter = 10 * time.Minute
 	loadFresh   = 3 * time.Minute // older figures, or such a gap between two, say nothing
-	roomAgain   = 24 * time.Hour  // before people are told again that the machine is full
+	fullAgain   = 24 * time.Hour  // before people are told again that the machine is full
 )
 
 var (
@@ -187,7 +187,7 @@ func (s *Service) weighOne(ctx context.Context, l *lane, a core.App, u metrics.A
 			next = n
 		}
 		w.noRoom, w.blind = known && !ok, !known
-		if w.noRoom && s.now().Sub(w.full) >= roomAgain {
+		if w.noRoom && s.now().Sub(w.full) >= fullAgain {
 			w.full, action = s.now(), "app.copies_full"
 		}
 		why = grownText(a, w)

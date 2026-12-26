@@ -57,8 +57,9 @@ type Docker struct {
 
 	helpers map[string]bool // helper containers this program works with right now, by ID
 
-	netLock chan struct{} // holds one token; unlike with a mutex, waiting for it can be given up
-	fronts  chan struct{} // the same, for whoever changes the front
+	netLock chan struct{}        // holds one token; unlike with a mutex, waiting for it can be given up
+	asked   map[string]time.Time // when the network of a room was needed last, by its name; guarded by netLock
+	fronts  chan struct{}        // the same, for whoever changes the front
 	statsMu sync.Mutex
 	stats   map[string]statsEntry
 }
@@ -67,7 +68,7 @@ var _ core.Driver = (*Docker)(nil)
 
 // NewDocker returns the driver. It connects when it is first used and keeps trying after that.
 func NewDocker(o DockerOptions) *Docker {
-	d := &Docker{opts: o, sampleGap: 500 * time.Millisecond, netLock: make(chan struct{}, 1), fronts: make(chan struct{}, 1), stats: map[string]statsEntry{}, helpers: map[string]bool{}}
+	d := &Docker{opts: o, sampleGap: 500 * time.Millisecond, netLock: make(chan struct{}, 1), asked: map[string]time.Time{}, fronts: make(chan struct{}, 1), stats: map[string]statsEntry{}, helpers: map[string]bool{}}
 	d.cli = d.findBuildx
 	return d
 }

@@ -112,6 +112,7 @@ func (s *Service) placeNames(ctx context.Context) (map[string]string, error) {
 type projectView struct {
 	core.Project
 	Level        core.Level        `json:"level"`
+	Used         projectUse        `json:"used"`
 	Environments []environmentView `json:"environments"`
 }
 
@@ -138,9 +139,13 @@ func (s *Service) projectViews(ctx context.Context, p *core.Principal) ([]projec
 	if err != nil {
 		return nil, err
 	}
+	tried, err := s.onTrials(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []projectView{}
 	for _, pr := range list {
-		v := projectView{Project: pr, Level: projectLevel(p, pr.ID), Environments: []environmentView{}}
+		v := projectView{Project: pr, Level: projectLevel(p, pr.ID), Used: use(pr, apps, tried), Environments: []environmentView{}}
 		for _, e := range pr.Environments {
 			ev := environmentView{Environment: e, Level: environmentLevel(p, e), Apps: []groupApp{}}
 			for _, a := range apps {

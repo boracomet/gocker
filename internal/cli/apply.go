@@ -339,6 +339,11 @@ func (p *planner) project(ctx context.Context, name string, want appfile.Project
 			return err
 		}
 	}
+	var was projectRow
+	if at >= 0 {
+		was = p.w.projects[at]
+	}
+	p.bounds(x, name, want, was)
 	for _, e := range names {
 		fresh, vars := at < 0, want.Environments[e]
 		if at >= 0 {
@@ -365,7 +370,38 @@ func (p *planner) project(ctx context.Context, name string, want appfile.Project
 	return nil
 }
 
-// group makes a project or an environment and learns the IDs of what is there now.
+// bounds plans the network of a project and its limits, before its apps come.
+func (p *planner) bounds(x *section, name string, want appfile.Project, was projectRow) {
+	var network, limits settings
+	see(&network, "apart", "apart", want.Apart, &was.Apart, strconv.FormatBool, plain[bool])
+	if l, have := want.Limits, was.limits(); l != nil {
+		see(&limits, "limits memory", "memoryMb", l.Memory, have.Memory, strconv.Itoa, plain[int])
+		see(&limits, "limits cpu", "cpuMilli", l.CPU, have.CPU, showCores, milli)
+		see(&limits, "limits apps", "apps", l.Apps, have.Apps, strconv.Itoa, plain[int])
+	}
+	for _, one := range []struct {
+		path string
+		list settings
+	}{{"/apart", network}, {"/limits", limits}} {
+		body := map[string]any{}
+		for _, f := range one.list {
+			if !f.same {
+				x.change(f.word, f.was, f.is)
+				maps.Copy(body, f.body)
+			}
+		}
+		if len(body) > 0 {
+			x.do(func(ctx context.Context) error {
+				return p.group(ctx, http.MethodPut, "/projects/"+url.PathEscape(p.w.projects[p.w.projectAt(name)].ID)+one.path, body)
+			})
+		}
+	}
+}
+
+func showCores(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+func milli(v float64) any        { return int(math.Round(v * 1000)) }
+
+// group changes a project or an environment and learns the IDs of what is there now.
 func (p *planner) group(ctx context.Context, method, path string, body any) error {
 	if _, err := p.s.panel.call(ctx, method, path, body, nil); err != nil {
 		return err
@@ -700,7 +736,7 @@ func compare(want, have appfile.PanelApp) settings {
 		cpu := math.Round(*want.CPU*1000) / 1000 // the panel counts in thousandths
 		want.CPU = &cpu
 	}
-	see(&l, "cpu", "cpuMilli", want.CPU, have.CPU, func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }, func(v float64) any { return int(math.Round(v * 1000)) })
+	see(&l, "cpu", "cpuMilli", want.CPU, have.CPU, showCores, milli)
 	see(&l, "copies", "copies", want.Copies, have.Copies, strconv.Itoa, plain[int])
 	if want.Most != nil && want.Copies != nil && *want.Most == *want.Copies { // the panel keeps it as a fixed number
 		want.Most = new(int)

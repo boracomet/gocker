@@ -359,6 +359,10 @@ ALTER TABLE apps ADD COLUMN copies_now INTEGER NOT NULL DEFAULT 0; -- how many t
 `
 	version06Projects = `
 -- a network and limits for a project
+ALTER TABLE projects ADD COLUMN apart INTEGER NOT NULL DEFAULT 0; -- its apps have a network of their own
+ALTER TABLE projects ADD COLUMN max_memory_mb INTEGER NOT NULL DEFAULT 0; -- for all its apps together, 0 = no limit
+ALTER TABLE projects ADD COLUMN max_cpu_milli INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN max_apps INTEGER NOT NULL DEFAULT 0;
 `
 	version06Rest = `
 -- folders of the machine, numbers of servers that receive visitors themselves, other stores of secrets

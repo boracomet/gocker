@@ -31,10 +31,17 @@ type appRow struct {
 }
 
 type projectRow struct {
-	ID           string           `json:"id"`
-	Name         string           `json:"name"`
-	Level        core.Level       `json:"level"`
-	Environments []environmentRow `json:"environments"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Level        core.Level         `json:"level"`
+	Apart        bool               `json:"apart"`
+	Limits       core.ProjectLimits `json:"limits"`
+	Environments []environmentRow   `json:"environments"`
+}
+
+// limits are those of the project in the words of the file.
+func (p projectRow) limits() appfile.ProjectLimits {
+	return appfile.ProjectLimits{Memory: said(p.Limits.MemoryMB), CPU: said(float64(p.Limits.CPUMilli) / 1000), Apps: said(p.Limits.Apps)}
 }
 
 type environmentRow struct {
@@ -382,7 +389,7 @@ func (s *session) export(ctx context.Context, in input) error {
 		}
 	}
 	for _, p := range projects {
-		one := appfile.Project{Environments: map[string]appfile.Vars{}}
+		one := appfile.Project{Apart: said(p.Apart), Limits: said(p.limits()), Environments: map[string]appfile.Vars{}}
 		read := func(l core.Level, where, path string) (v appfile.Vars, err error) {
 			if l < core.LevelManage {
 				left = append(left, where)

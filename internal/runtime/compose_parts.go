@@ -238,7 +238,13 @@ func (c *Compose) List(ctx context.Context) ([]core.Instance, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, c.instance(app, found[id], serve))
+		in := c.instance(app, found[id], serve)
+		for _, x := range found[id] {
+			in.Rooms = append(in.Rooms, x.rooms(panel)...)
+		}
+		slices.Sort(in.Rooms)
+		in.Rooms = slices.Compact(in.Rooms)
+		out = append(out, in)
 	}
 	return out, nil
 }
