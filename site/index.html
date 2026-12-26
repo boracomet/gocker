@@ -183,12 +183,12 @@
           <thead><tr><td></td><th scope="col">Gocker</th><th scope="col">Dokploy</th><th scope="col">Coolify</th></tr></thead>
           <tbody>
             <tr><th scope="row">Processor</th><td>0.05%</td><td>0.2%</td><td>6%</td></tr>
-            <tr><th scope="row">Disk</th><td>47 MB</td><td>2.1 GB</td><td>1.8 GB</td></tr>
+            <tr><th scope="row">Disk</th><td>50 MB</td><td>2.1 GB</td><td>1.8 GB</td></tr>
             <tr><th scope="row">Own containers</th><td>0</td><td>3</td><td>6</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="fine">Measured on empty Linux machines in December 2026: Gocker 0.3, Dokploy 0.31.13 and Coolify 4.7.13. Processor means percent of one core. <a href="/docs/benchmark/">How it was measured</a></p>
+      <p class="fine">Measured on empty Linux machines in December 2026: Gocker 0.4, Dokploy 0.31.13 and Coolify 4.7.13. Processor means percent of one core. <a href="/docs/benchmark/">How it was measured</a></p>
     </div>
 
     <figure class="depth" role="img" aria-label="Idle memory: Gocker 45 MB, Dokploy 354 MB, Coolify 649 MB">
@@ -205,7 +205,7 @@
   <section class="cargo" id="ready-made">
     <div class="wrap">
       <h2>You can start without writing code</h2>
-      <p class="lead">Pick a ready-made app and give it a name. Passwords are made for you, and the data survives updates. Your own Docker Compose file or a <code>docker run</code> command works as well.</p>
+      <p class="lead">Pick one of 36 ready-made apps and give it a name. Passwords are made for you, and the data survives updates. Your own Docker Compose file or a <code>docker run</code> command works as well.</p>
     </div>
     <ul class="stack wrap">
       <li>PostgreSQL</li><li>WordPress</li><li>n8n</li><li>MySQL</li><li>Nextcloud</li><li>Valkey (Redis)</li>
@@ -285,11 +285,13 @@
       <li><svg><use href="#i-globe"/></svg><div><b>Domains and certificates</b>Tells you which DNS record to create, gets the free certificate and renews it.</div></li>
       <li><svg><use href="#i-link"/></svg><div><b>Temporary address</b>Gets a random address from Cloudflare while you have no domain. For trying things out and showing them.</div></li>
       <li><svg><use href="#i-archive"/></svg><div><b>Backups</b>The panel, app data and running databases can be backed up every day. Gocker can open the newest backup once a week to test it. PostgreSQL can go back to any second of the last days.</div></li>
-      <li><svg><use href="#i-bell"/></svg><div><b>Warnings</b>Reach you by mail, Telegram, Slack, Discord or webhook before the machine is full.</div></li>
+      <li><svg><use href="#i-bell"/></svg><div><b>Warnings</b>Reach you by mail, Telegram, Slack, Discord, ntfy or webhook before the machine is full.</div></li>
       <li><svg><use href="#i-lock"/></svg><div><b>A password for your site</b>Only people who know the password, or addresses you choose, can open the site. Your code does not change.</div></li>
       <li><svg><use href="#i-file"/></svg><div><b>Maintenance page</b>While you work, visitors see a page in your own words, and you still get in.</div></li>
       <li><svg><use href="#i-shield"/></svg><div><b>Security scan</b>Looks for passwords left in the code, in every version. If you like, it also compares the packages in your code and your images with known holes.</div></li>
-      <li><svg><use href="#i-finger"/></svg><div><b>Two-step sign-in</b>Your fingerprint, your face, a security key or an authenticator app.</div></li>
+      <li><svg><use href="#i-finger"/></svg><div><b>Two-step sign-in</b>After your password you confirm with your fingerprint, your face, a security key or an authenticator app.</div></li>
+      <li><svg><use href="#i-pulse"/></svg><div><b>Public status page</b>Shows your visitors what works, the last 90 days and the outages, if you want one.</div></li>
+      <li><svg><use href="#i-link"/></svg><div><b>News about images</b>Tells you when an app you installed has a newer image. If you like, Gocker makes a backup and updates it by itself.</div></li>
       <li><svg><use href="#i-chart"/></svg><div><b>Visits and site check</b>How many requests came in, how long the answers took, and whether the site opens.</div></li>
       <li><svg><use href="#i-term"/></svg><div><b>A terminal in the browser</b>Connects you from the panel to an app's container, this machine or your servers. Up to four machines side by side.</div></li>
       <li><svg><use href="#i-mail"/></svg><div><b>Mail</b>Your own SMTP account, a queue with retries, and a check of the DNS records.</div></li>
@@ -311,17 +313,23 @@
       <li><svg><use href="#i-db"/></svg><div><b>Connecting to a database</b><code>gocker connect</code> lets DBeaver or psql on your own computer in. No port is opened to the internet.</div></li>
       <li><svg><use href="#i-clock"/></svg><div><b>Scheduled commands</b>Runs a command inside the app at fixed times and keeps the result.</div></li>
       <li><svg><use href="#i-lock"/></svg><div><b>Shared values and a vault</b>Write a value once and use it in several apps. A company can leave it in HashiCorp Vault or OpenBao.</div></li>
-      <li><svg><use href="#i-people"/></svg><div><b>Your company's own sign-in</b>The team signs in with its company account, through OpenID Connect.</div></li>
+      <li><svg><use href="#i-people"/></svg><div><b>Your company's own sign-in</b>The team signs in with its company account, through OpenID Connect. That can also open accounts, give roles by group and guard single apps.</div></li>
       <li><svg><use href="#i-key"/></svg><div><b>Keys with limited rights</b>An API key can be limited to the apps you choose: to look, to publish or to change.</div></li>
       <li><svg><use href="#i-shield"/></svg><div><b>Approval and quiet hours</b>A new version can wait for somebody's approval. Nothing goes live on evenings and holidays you choose.</div></li>
       <li><svg><use href="#i-pulse"/></svg><div><b>Logs and measurements</b>Sends the logs of your apps and the activity list to Loki or syslog. Prometheus and Grafana read the measurements.</div></li>
-      <li><svg><use href="#i-cloud"/></svg><div><b>Cloudflare</b>Sets up DNS records, a permanent tunnel and the certificates of private names through your account.</div></li>
+      <li><svg><use href="#i-cloud"/></svg><div><b>DNS at 22 companies</b>Connect Cloudflare, Hetzner, GoDaddy, Amazon Route 53 or one of 18 others, and names lead to your apps by themselves. Cloudflare can also give you a permanent tunnel.</div></li>
+      <li><svg><use href="#i-cloud"/></svg><div><b>Rent a server from the panel</b>Choose one at Hetzner, DigitalOcean, Amazon or one of eleven other companies and see the price. Gocker orders it through your own account and sets it up. This is new, so begin with a small one.</div></li>
+      <li><svg><use href="#i-lock"/></svg><div><b>One tunnel for all servers</b>Your devices reach the panel and every server through the same private tunnel. A server can also have one of its own.</div></li>
+      <li><svg><use href="#i-globe"/></svg><div><b>One name, several apps</b><code>shop.example.com</code> and <code>shop.example.com/api</code> can lead to two apps. A game server or a database can get a TCP or UDP port of its own.</div></li>
+      <li><svg><use href="#i-shield"/></svg><div><b>Certificates of your own</b>Bring your own certificate and be warned before it ends, or let another authority than Let's Encrypt give them out.</div></li>
+      <li><svg><use href="#i-copy"/></svg><div><b>Several apps in one repository</b>Only the apps whose code changed are published. A version you tried in one app can go live in another without being built again.</div></li>
       <li><svg><use href="#i-archive"/></svg><div><b>SQLite or PostgreSQL</b>The panel's own data sits in one file; one setting puts it into PostgreSQL instead.</div></li>
       <li><svg><use href="#i-shield"/></svg><div><b>Firewall</b>Attackers and password guessers are shut out by themselves, and sites can be closed to countries. On Linux it also closes the ports nobody needs; new rules get a trial of one minute first.</div></li>
       <li><svg><use href="#i-flow"/></svg><div><b>Claude can run it for you</b>Give Claude, or another assistant that speaks MCP, a key of its own: it may only look, work, or have full control. Then say what you want.</div></li>
       <li><svg><use href="#i-link"/></svg><div><b>Updates itself</b>Gocker installs its own new versions, or waits until you press the button. If one does not start, the one from before comes back by itself.</div></li>
       <li><svg><use href="#i-code"/></svg><div><b>Command line</b><code>gocker deploy</code>, <code>logs</code>, <code>rollback</code>, and <code>gocker tui</code> for the whole panel.</div></li>
       <li><svg><use href="#i-file"/></svg><div><b>Settings in the code</b>If you like, commands, port and storage sit in the file <code>gocker.yaml</code> and travel with the code.</div></li>
+      <li><svg><use href="#i-file"/></svg><div><b>The whole panel in one file</b><code>gocker export</code> writes your projects and apps down without their secrets. <code>gocker apply</code> shows what would change and asks first.</div></li>
     </ul>
   </section>
 </div>
