@@ -247,15 +247,10 @@ func TestRealServer(t *testing.T) {
 			t.Errorf("without the panel's line: %d", code)
 		}
 	}
-	t.Cleanup(func() {
-		if t.Failed() {
-			var out bytes.Buffer
-			_, err := v.front.InFront(context.Background(), core.ExecSpec{Stdout: &out, Stderr: &out, Cmd: []string{"sh", "-c",
-				`date; cd ` + shelterDir + `; ls -la . new slow ` + shelterKeep + ` ` + shelterKeep + `/visits; cat eye last; wc -c ` + shelterLog + `; grep -c ` + shelterLog + ` ` + shelterKeep + `/gocker.json; ps; tail -n 40 ` + shelterKeep + `/visits/*`}})
-			t.Logf("%d refused\n%s\n%v", visits.refused(app.ID), &out, err)
-		}
-	})
 	until("what was counted without the panel", func() bool { return visits.refused(app.ID) >= 30 })
+	if got := w.s.Sheltered()[0]; !got.On {
+		t.Errorf("the cut line cost the server its protection: %+v", got)
+	}
 	if got := visits.refused(app.ID); got != 30 {
 		t.Errorf("%d visits, 30 came", got)
 	}

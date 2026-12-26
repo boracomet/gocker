@@ -589,7 +589,7 @@ func TestShelterRefused(t *testing.T) {
 	w, v, f, _ := sheltering(t)
 	f.refuse = func(config string) error {
 		if strings.Contains(config, shelterDir) {
-			return errors.New("unknown module")
+			return fmt.Errorf("%w: unknown module", gruntime.ErrFrontRefused)
 		}
 		return nil
 	}
@@ -606,6 +606,37 @@ func TestShelterRefused(t *testing.T) {
 	w.s.tell(t.Context(), v)
 	if got := w.s.Sheltered(); !got[0].On {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A line that is cut says nothing about the protection, so it must not cost a server its protection.
+func TestShelterStaysWhenTheLineIsCut(t *testing.T) {
+	w, v, f, _ := sheltering(t)
+	cuts := 1
+	f.refuse = func(config string) error {
+		if !strings.Contains(config, shelterDir) {
+			t.Error("the protection was left out")
+		}
+		if cuts--; cuts >= 0 {
+			return errors.New("the connection was cut")
+		}
+		return nil
+	}
+	w.s.publish(t.Context(), v)
+	w.s.tell(t.Context(), v)
+	if got := w.s.Sheltered(); !got[0].On || v.bare {
+		t.Fatalf("after one cut: %+v", got)
+	}
+	cuts = 2
+	w.s.Apply(map[string][]core.Route{"srv_1": shopRoutes[:1]})
+	w.s.publish(t.Context(), v)
+	if v.bare || v.frontErr.EN == "" || v.retryAt.IsZero() {
+		t.Errorf("while it stays cut: bare %v, %+v", v.bare, v.view(0).Front)
+	}
+	v.retryAt = time.Time{}
+	w.s.publish(t.Context(), v)
+	if got := w.s.Sheltered(); !got[0].On || v.frontErr.EN != "" {
+		t.Errorf("when it is back: %+v", got)
 	}
 }
 

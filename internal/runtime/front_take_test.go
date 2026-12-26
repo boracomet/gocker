@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,10 @@ func TestFrontTakesAWholeConfiguration(t *testing.T) {
 		fails          bool
 	}{{"5", "first and more", "first", false}, {"9", "cut", "first", true}, {"9", "", "first", true}, {"6", "second", "second", false}} {
 		err := take(x.size, x.in)
+		var end *exec.ExitError
+		if errors.As(err, &end) && end.ExitCode() == 1 {
+			t.Errorf("%+v looks as if the front had refused it", x)
+		}
 		got, _ := os.ReadFile(file)
 		all, _ := os.ReadDir(dir)
 		if (err != nil) != x.fails || string(got) != x.want || len(all) != 3 {

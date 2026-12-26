@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"html"
 	"log/slog"
 	"maps"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
+	"github.com/boracomet/gocker/internal/runtime"
 )
 
 // A server that receives its visitors itself runs Caddy in a container (https://caddyserver.com). It gets the whole
@@ -90,10 +92,16 @@ func (s *Service) publish(ctx context.Context, v *server) {
 	bare := false
 	if len(want) == 0 {
 		err = v.front.RemoveFront(ctx)
-	} else if err = v.front.Front(ctx, want); err != nil && !bytes.Equal(plain, want) && ctx.Err() == nil {
-		if v.front.Front(ctx, plain) == nil { // the sites are worth more than their protection
-			slog.Warn("a server does not take the protection against attacks", "server", v.name(), "err", err)
-			err, bare = nil, true
+	} else {
+		err = v.front.Front(ctx, want)
+		if err != nil && ctx.Err() == nil && !errors.Is(err, runtime.ErrFrontRefused) {
+			err = v.front.Front(ctx, want) // the connection may have been cut in the middle
+		}
+		if errors.Is(err, runtime.ErrFrontRefused) && !bytes.Equal(plain, want) && ctx.Err() == nil {
+			if v.front.Front(ctx, plain) == nil { // the sites are worth more than their protection
+				slog.Warn("a server does not take the protection against attacks", "server", v.name(), "err", err)
+				err, bare = nil, true
+			}
 		}
 	}
 	v.mu.Lock()

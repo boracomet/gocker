@@ -201,10 +201,14 @@ const (
 	// The length comes along because the end of the input does not reach the command everywhere.
 	// The file is there as a whole or not at all: the broom looks into it, and the connection may end in the middle.
 	frontTake = `umask 077; new=` + frontConfig + `.$$
-head -c "$1" > "$new" && [ "$(wc -c < "$new")" -eq "$1" ] && mv -f "$new" ` + frontConfig + ` || { rm -f "$new"; exit 1; }
-n=0; until wget -q -O /dev/null http://127.0.0.1:2019/config/ || [ $n = 40 ]; do n=$((n+1)); sleep 0.25; done # it may have started just now
+head -c "$1" > "$new" && [ "$(wc -c < "$new")" -eq "$1" ] && mv -f "$new" ` + frontConfig + ` || { rm -f "$new"; exit 75; }
+n=0; until wget -q -O /dev/null http://127.0.0.1:2019/config/; do [ $n -lt 40 ] || exit 75; n=$((n+1)); sleep 0.25; done # it may have started just now
 exec caddy reload --config ` + frontConfig
 )
+
+// ErrFrontRefused is in the error when the front has read its configuration and does not want it. Every other error may
+// be gone the next time, for example when the connection was cut.
+var ErrFrontRefused = errors.New("the front refused its configuration")
 
 var (
 	errFrontPorts = core.Conflict("ports_taken", core.T(
@@ -252,8 +256,12 @@ func (d *Docker) Front(ctx context.Context, config []byte) error {
 	}
 	var said strings.Builder
 	code, err := d.Exec(ctx, c.ID, core.ExecSpec{Cmd: []string{"sh", "-c", frontTake, "sh", strconv.Itoa(len(config))}, Stdin: bytes.NewReader(config), Stdout: &said, Stderr: &said})
-	if err == nil && code != 0 {
-		err = fmt.Errorf("the front refused its configuration: %s", tail(said.String(), 500))
+	switch {
+	case err != nil:
+	case code == 1: // from Caddy; frontTake itself ends with another one
+		err = fmt.Errorf("%w: %s", ErrFrontRefused, tail(said.String(), 500))
+	case code != 0:
+		err = fmt.Errorf("the configuration did not arrive (%d): %s", code, tail(said.String(), 500))
 	}
 	if err != nil {
 		return errFront.With(err)
