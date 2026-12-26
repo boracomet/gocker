@@ -49,6 +49,9 @@ func (s *Service) run(l *lane, j *job, free func()) (core.Deployment, core.Drive
 		r.fail(context.WithoutCancel(j.ctx), err)
 	}
 	s.skipOlder(context.WithoutCancel(j.ctx), r.app, r.d)
+	if r.d.Trial {
+		s.endTry(r.app.ID)
+	}
 	if r.held {
 		s.release(l)
 	}
@@ -119,6 +122,11 @@ func (r *rollout) step(ctx context.Context, status string) error {
 func (r *rollout) do(ctx context.Context) error {
 	if err := r.prepare(ctx); err != nil {
 		return err
+	}
+	if r.d.Trial {
+		if err := r.s.beginTry(ctx, r.app.ID); err != nil {
+			return err
+		}
 	}
 	if err := r.artifact(ctx); err != nil {
 		return err

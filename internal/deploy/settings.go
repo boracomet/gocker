@@ -252,6 +252,9 @@ func (s *Service) saveApp(ctx context.Context, p *core.Principal, id string, b p
 		}
 	}
 	if len(fields) > 0 {
+		if err := s.fitApp(ctx, app); err != nil {
+			return app, false, err
+		}
 		if err := errors.Join(s.st.UpdateApp(ctx, app), s.st.SetAppEnvironment(ctx, id, app.EnvironmentID)); err != nil {
 			return app, false, err
 		}

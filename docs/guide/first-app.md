@@ -126,6 +126,15 @@ Under **Apps → Projects** you can turn on **Keep this project apart**. Its app
 - Docker has a limited number of address ranges for networks. When none is left, the switch stays off, the page says so, and the apps run on where they are.
 - Containers of one machine still share its kernel. This keeps projects from each other's databases, but it does not replace a machine of its own for people you do not trust.
 
+### Limits for a project
+
+Whoever may change the settings of the panel can give a project limits under **Apps → Projects**: so much memory, so much processor and so many apps, for all of its apps together. The page shows what is used and what is allowed.
+
+- What counts is what the settings of the apps allow, not what they use at the moment. Every copy counts, on every machine, and so do stopped apps, previews and a version on trial. While a new version takes over, the old one still runs beside it for a short time; that is not counted.
+- With a limit for memory or processor, every app of the project needs a limit of its own. Whatever would go above the limit of the project is refused, and the message says how much is left.
+- Apps with several containers or without a container do not fit into such a project, because Gocker cannot count what they take.
+- Apps that are there already go on running when you set a lower limit. The page says that the project is above it.
+
 ## Docker Compose, an image or a docker run command
 
 - **A compose file:** paste it or take it from a repository. Projects that already run on the machine can be taken over; their files and data stay where they are.

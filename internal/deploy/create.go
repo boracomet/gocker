@@ -286,6 +286,11 @@ func (s *Service) fromTemplate(ctx context.Context, d *draft, b createBody) erro
 
 // insert gives the app a free slug and saves it.
 func (s *Service) insert(ctx context.Context, d draft) (core.App, error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	if err := s.fit(ctx, d.app, shareOf(d.app, false)); err != nil {
+		return d.app, err
+	}
 	app, base, tries := d.app, slugFor(d.app.Name), 50
 	if d.slug != "" {
 		base, tries = d.slug, 1

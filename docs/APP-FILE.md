@@ -49,6 +49,11 @@ gocker apply panel.yaml --yes      # without the question, for pipelines
 ```yaml
 projects:
   Shop:
+    apart: true               # a network of its own
+    limits:                   # for all its apps together, 0 = no limit
+      memory: 4096            # megabytes
+      cpu: 2                  # processor cores
+      apps: 10
     env:
       REGION: eu
     environments:
@@ -94,6 +99,7 @@ checks:
 
 - What the file does not name stays as it is, and the command tells you what that is. With `--delete` it takes away domains, tasks, variables, storage and checks that are missing in a list the file does have: without a line `domains`, no domain is touched. An app, its data, a project or an environment is never deleted this way.
 - A domain moves from one app to another when both apps are in the file with their domains, and only with `--delete`. Paths of that name that lead to other apps stay. If the move is cut off halfway, they can be lost, and a second run does not bring them back: look at the addresses of those apps then.
+- `limits` of a project can only be changed with a key of somebody who may change the settings of the panel. `gocker export` writes `apart` and `limits` only where they are set.
 - Ports that are open for apps are not in the file. Open them in the panel, where Gocker asks for your password.
 - Secrets that the panel does not have yet are asked for, before anything is changed. In a pipeline nobody can answer, so it stops there and changes nothing. A ready-made app makes up its own passwords.
 - A variable that looks like a password but is not marked as a secret is written as a name only. When you apply the file, it becomes a secret and keeps its value.

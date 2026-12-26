@@ -8,7 +8,7 @@ import { engineBox } from '../engine.js';
 import { envEditor, envFrom, noPort, publicOnly, serviceFields, trustBox, foldersFrom } from '../parts.js';
 import { sender, codeNotes } from '../send.js';
 import { newAddress } from './address.js';
-import { allProjects, environmentField } from './projects.js';
+import { allProjects, environmentField, limitFields } from './projects.js';
 import { listCard } from './recipes.js';
 
 export default async function newapp({ query, signal, refresh }) {
@@ -41,7 +41,13 @@ export default async function newapp({ query, signal, refresh }) {
   const machineField = (value, process) => far.length > 0 && field('serverId', t('Machine', 'Makine'), { value: value ?? query.get('on'), onchange: (e) => { place = e.target.value; showAddress(); }, options: [...(here?.available || process ? [['', t('This machine', 'Bu makine')]] : []), ...far.map((p) => [p.id, p.name])] });
   const at = (v) => v.serverId || '';
   let into = query.get('in') || '', named = true;
-  const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; } }), address.host && web && addressField()];
+  const room = h('div', { class: 'stack' }); // the limits that the chosen project asks for
+  const showRoom = () => { const all = limitFields(projects.find((p) => p.environments.some((e) => e.id === into))); fill(room, all); room.hidden = !all.length; };
+  const limitsOf = () => {
+    const n = (name) => Number(room.querySelector(`[name=${name}]`)?.value) || 0, memoryMb = n('memoryMb'), cpuMilli = n('cpuMilli');
+    return { ...memoryMb && { memoryMb }, ...cpuMilli && { cpuMilli } };
+  };
+  const projectField = (web = true) => [environmentField(projects, into, { onchange: (e) => { into = e.target.value; showRoom(); } }), (showRoom(), room), address.host && web && addressField()];
   const addressField = () => {
     const box = check('named', t('Give it an address under {0}', '{0} altında bir adres ver', address.host), named, t('Everybody who knows the address can then open the app. A database or a worker gets none.', 'Adresi bilen herkes uygulamayı açabilir. Veritabanına ya da arka plan işine adres verilmez.'));
     box.querySelector('input').onchange = (e) => { named = e.target.checked; };
@@ -54,7 +60,7 @@ export default async function newapp({ query, signal, refresh }) {
     showAddress();
     return h('div', null, box, why);
   };
-  const publish = (app) => post('/apps', { ...app, environmentId: into, address: named });
+  const publish = (app) => post('/apps', { ...app, ...limitsOf(), environmentId: into, address: named });
   const created = (r) => go(`/apps/${r.item.id}/versions/${r.deployment.id}`);
 
   function shelf(category) {

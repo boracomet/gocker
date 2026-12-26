@@ -1,7 +1,7 @@
 // Projects: apps that belong together, and the places where they run.
 import { get, post, put, patch, del } from '../api.js';
 import { t, tx } from '../i18n.js';
-import { h, btn, card, head, note, form, field, dialog, confirm, toast, empty } from '../ui.js';
+import { h, btn, card, head, note, form, field, dialog, confirm, toast, empty, meter } from '../ui.js';
 import { can } from '../main.js';
 import { envEditor } from '../parts.js';
 
@@ -61,6 +61,29 @@ async function keepApart(p) {
     h('div', { class: 'dlg-foot' }, btn(t('Cancel', 'Vazgeç'), () => close()), btn(on ? t('Keep it apart', 'Ayrı tut') : t('Share the network', 'Ağı paylaş'), async () => { await put(`/projects/${p.id}/apart`, { apart: on }); close(true); }, { kind: 'primary' }))));
 }
 
+// The limits of a project: what they are, how much is used, and how they are written.
+const bounds = [
+  { key: 'memoryMb', name: () => t('Memory', 'Bellek'), show: (n) => `${n} MB` },
+  { key: 'cpuMilli', name: () => t('Processor', 'İşlemci'), show: (n) => t('{0} cores', '{0} çekirdek', n / 1000) },
+  { key: 'apps', name: () => t('Apps', 'Uygulamalar'), show: (n) => String(n) },
+];
+
+const setLimits = (p) => dialog(t('Limits for {0}', '{0} için sınırlar', p.name), (close) => form({ footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
+  await put(`/projects/${p.id}/limits`, { memoryMb: Number(v.memoryMb) || 0, cpuMilli: Number(v.cpuMilli) || 0, apps: Number(v.apps) || 0 });
+  close(true);
+} }, h('p', { class: 'muted' }, t('For all apps of this project together, with their copies and previews. 0 = no limit.', 'Bu projenin bütün uygulamaları için, kopyaları ve önizlemeleriyle birlikte. 0 = sınırsız.')),
+field('memoryMb', t('Memory (MB)', 'Bellek (MB)'), { type: 'number', min: 0, value: p.limits.memoryMb }),
+field('cpuMilli', t('Processor', 'İşlemci'), { type: 'number', min: 0, step: 100, value: p.limits.cpuMilli, help: t('1000 = one core, 0 = no limit', '1000 = bir çekirdek, 0 = sınırsız') }),
+field('apps', t('Number of apps', 'Uygulama sayısı'), { type: 'number', min: 0, value: p.limits.apps }),
+h('p', { class: 'small muted' }, t('With a limit for memory or processor, every app of the project needs one of its own, and only apps in a single container fit in. Apps that are there already go on running, also above a new limit.', 'Bellek ya da işlemci sınırı varsa projedeki her uygulamanın kendi sınırı olmalı ve yalnızca tek konteynerli uygulamalar eklenebilir. Zaten var olan uygulamalar, yeni sınırın üstünde kalsalar da çalışmaya devam eder.'))));
+
+// limitFields ask for the limits of an app that its project wants to know.
+export function limitFields(p) {
+  const want = p ? bounds.filter((b) => b.key !== 'apps' && p.limits[b.key] > 0) : [], left = (b) => b.show(Math.max(p.limits[b.key] - p.used[b.key], 0));
+  return want.map((b) => field(b.key, b.key === 'cpuMilli' ? t('Processor limit (1000 = one core)', 'İşlemci sınırı (1000 = bir çekirdek)') : t('Memory limit (MB)', 'Bellek sınırı (MB)'),
+    { type: 'number', min: 0, help: t('The project {0} has a limit, so the app needs one too. {1} are left.', '{0} projesinin sınırı var, bu yüzden uygulamanın da olmalı. Kalan: {1}.', p.name, left(b)) }));
+}
+
 export default async function projects({ signal, refresh }) {
   const items = await allProjects(signal), may = can('settings.manage');
   const apart = new Map(await Promise.all(items.filter((p) => p.apart && p.level !== 'none').map(async (p) => [p.id, await get(`/projects/${p.id}/apart`, { signal }).then((r) => r.item, () => null)])));
@@ -83,9 +106,19 @@ export default async function projects({ signal, refresh }) {
       v && [v.waiting.length > 0 && note('warn', v.waiting.map((w) => h('p', null, tx(w)))), hostsNote(v.hosts), looseNote(v.loose)]),
     p.level === 'manage' && btn(p.apart ? t('Turn off', 'Kapat') : t('Turn on', 'Aç'), async () => { if (await keepApart(p)) { toast(t('Saved. The apps follow within a few seconds.', 'Kaydedildi. Uygulamalar birkaç saniye içinde uyar.')); refresh(); } }, { kind: 's', aria: p.apart ? t('No longer keep {0} apart', '{0} artık ayrı tutulmasın', p.name) : t('Keep {0} apart', '{0} ayrı tutulsun', p.name) }));
   };
+  const limits = (p) => {
+    const set = bounds.filter((b) => p.limits[b.key] > 0), over = set.filter((b) => p.used[b.key] > p.limits[b.key]);
+    return (may || set.length > 0) && h('div', null, h('div', { class: 'grow stack-s' }, h('strong', null, t('Limits for the whole project', 'Projenin tamamı için sınırlar')),
+      !set.length && h('div', { class: 'small muted' }, t('None: its apps may take what the machine has.', 'Yok: uygulamaları makinede ne varsa kullanabilir.')),
+      set.map((b) => h('div', { class: 'small' }, t('{0}: {1} of {2}', '{0}: {1} / {2}', b.name(), b.show(p.used[b.key]), b.show(p.limits[b.key])), meter(Math.min(100, p.used[b.key] / p.limits[b.key] * 100), b.name()))),
+      set.some((b) => b.key !== 'apps') && h('div', { class: 'small muted' }, t('This counts what the settings of the apps allow, not what they use at the moment. Every copy counts.', 'Burada sayılan, uygulamaların o anda kullandığı değil, ayarlarının izin verdiği miktardır. Her kopya sayılır.')),
+      over.length > 0 && note('warn', h('p', null, t('The project is above its limit. Its apps go on running, but none can be added or made bigger.', 'Proje sınırının üstünde. Uygulamaları çalışmaya devam eder ama yenisi eklenemez, var olanlar büyütülemez.'))),
+      p.used.bare > 0 && note('warn', h('p', null, t('Apps without a limit of their own: {0}. They go on running and may take more than the project is allowed. Give them a limit in their settings; apps with several containers or without one cannot have one here.', 'Kendi sınırı olmayan uygulama sayısı: {0}. Çalışmaya devam ederler ve projeye izin verilenden fazlasını kullanabilirler. Ayarlarından bir sınır verin; birkaç konteynerli ya da konteynersiz uygulamalara burada sınır verilemez.', p.used.bare)))),
+    may && btn(t('Change', 'Değiştir'), async () => { if (await setLimits(p)) { toast(t('Saved', 'Kaydedildi')); refresh(); } }, { kind: 's', aria: t('Change the limits of {0}', '{0} sınırlarını değiştir', p.name) }));
+  };
   const one = (p) => h('section', { class: 'card flush' }, h('div', { class: 'between' }, h('h2', { class: 'break' }, p.name), p.level === 'manage' && h('div', { class: 'row' },
     tools('/projects/' + p.id, p.name, p.name, true, p.environments.every((e) => !e.used)))),
-  h('div', { class: 'list' }, p.environments.map((e) => place(p, e)), network(p), p.level === 'manage' && h('div', null, btn(t('Add an environment', 'Ortam ekle'), async () => { if (await nameIt(t('Add an environment', 'Ortam ekle'), '', t('Add', 'Ekle'), (name) => post(`/projects/${p.id}/environments`, { name }))) refresh(); }, { icon: 'plus', kind: 's quiet' }))));
+  h('div', { class: 'list' }, p.environments.map((e) => place(p, e)), network(p), limits(p), p.level === 'manage' && h('div', null, btn(t('Add an environment', 'Ortam ekle'), async () => { if (await nameIt(t('Add an environment', 'Ortam ekle'), '', t('Add', 'Ekle'), (name) => post(`/projects/${p.id}/environments`, { name }))) refresh(); }, { icon: 'plus', kind: 's quiet' }))));
 
   const add = may && btn(t('New project', 'Yeni proje'), create, { icon: 'plus', kind: 'primary' });
   return [
