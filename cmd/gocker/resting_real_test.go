@@ -152,6 +152,12 @@ func TestRealResting(t *testing.T) {
 	world := []site{shop, stock, tools, blog}
 	opens := func(t *testing.T, from site, host, what string) bool {
 		t.Helper()
+		begun := time.Now()
+		defer func() {
+			if d := time.Since(begun); d > 3*time.Second {
+				t.Logf("%s asked for %s for %v", from.slug, host, d.Round(time.Millisecond))
+			}
+		}()
 		out, _ := docker("exec", only(t, from).id, "wget", "-q", "-T", "2", "-O", "-", "http://"+host+"/")
 		return strings.Contains(out, "this is "+what)
 	}
@@ -187,7 +193,13 @@ func TestRealResting(t *testing.T) {
 				t.Logf("%s: %s", when, strings.Join(last, "\n"))
 			}
 		}()
-		eventually(t, "the project to be as it should "+when, 90*time.Second, func() bool { last = wrong(t, apart); return len(last) == 0 })
+		begun := time.Now()
+		eventually(t, "the project to be as it should "+when, 90*time.Second, func() bool {
+			look := time.Now()
+			last = wrong(t, apart)
+			t.Logf("%s: %d wrong after %v, looking took %v", when, len(last), look.Sub(begun).Round(time.Millisecond), time.Since(look).Round(time.Millisecond))
+			return len(last) == 0
+		})
 	}
 	turn := func(t *testing.T, apart bool, when string) {
 		t.Helper()
