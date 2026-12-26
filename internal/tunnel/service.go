@@ -57,6 +57,7 @@ type Service struct {
 	// does not, and HereSSH the port of the SSH server of this machine, 0 when there is none. Set them before Run.
 	Machines Machines
 	Where    func(appID string) string
+	Awake    core.Awake // wakes an app that sleeps, for as long as somebody uses it
 	HereSSH  func(ctx context.Context) int
 
 	// Tests replace these.

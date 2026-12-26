@@ -318,3 +318,27 @@ func TestAppThatMovesAway(t *testing.T) {
 		t.Error("it goes on")
 	}
 }
+
+// A connection wakes the app and keeps it awake for as long as it is open.
+func TestConnectionKeepsAnAppAwake(t *testing.T) {
+	w := setup(t)
+	var held atomic.Int32
+	w.s.o.Awake = func(_ context.Context, id string) (func(), error) {
+		if id != "db" {
+			t.Errorf("woke %s", id)
+		}
+		held.Add(1)
+		return func() { held.Add(-1) }, nil
+	}
+	c := w.dial()
+	hear(t, c, "hello")
+	if held.Load() != 1 {
+		t.Error("it could fall asleep now")
+	}
+	_ = c.Close()
+	for end := time.Now().Add(time.Minute); held.Load() != 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("it stays awake for ever")
+		}
+	}
+}

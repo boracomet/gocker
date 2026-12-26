@@ -204,7 +204,7 @@ var tools = []tool{
 		call: onApp(http.MethodPost, "/rollback", func(in input) any { return map[string]any{"deploymentId": in.Deployment} })},
 	{name: "restart_app", title: "Restart an app", breaks: true, about: "Stops an app and starts it again, with the same version.", args: []arg{appArg}, call: onApp(http.MethodPost, "/restart", nil)},
 	{name: "stop_app", title: "Stop an app", breaks: true, about: "Stops an app. Visitors cannot reach it until it is started.", args: []arg{appArg}, call: onApp(http.MethodPost, "/stop", nil)},
-	{name: "start_app", title: "Start an app", about: "Starts a stopped app.", args: []arg{appArg}, call: onApp(http.MethodPost, "/start", nil)},
+	{name: "start_app", title: "Start an app", about: "Starts a stopped app, or wakes one that sleeps. A sleeping app is fine: its next visitor wakes it too.", args: []arg{appArg}, call: onApp(http.MethodPost, "/start", nil)},
 	{name: "list_variables", title: "List variables", looks: true, about: "The variables of an app. Values of secret ones are never returned.", args: []arg{appArg}, call: onApp(http.MethodGet, "/env", nil)},
 	{name: "set_variable", title: "Set a variable", breaks: true, about: "Adds or changes one variable of an app and keeps the others. The app gets it when it is published again.",
 		args: []arg{appArg, {"key", "string", "e.g. NODE_ENV", true, nil}, {"value", "string", "", true, nil}, {"secret", "boolean", "hide the value for good, for passwords and keys; a secret variable stays secret", false, nil}},

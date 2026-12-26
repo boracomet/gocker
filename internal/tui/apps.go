@@ -125,6 +125,8 @@ func (m *model) stateName(state string) string {
 		return m.t("Running", "Çalışıyor")
 	case "unchecked":
 		return m.t("Cannot be checked", "Kontrol edilemiyor")
+	case "sleeping":
+		return m.t("Sleeping", "Uyuyor")
 	case "stopped":
 		return m.t("Stopped", "Durduruldu")
 	case "deploying":

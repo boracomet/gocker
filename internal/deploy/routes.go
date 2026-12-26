@@ -110,7 +110,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		}
 		at[a.ID] = len(routes)
 		routes = append(routes, core.Route{
-			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID),
+			AppID: a.ID, AppName: a.Name, Target: to.addr, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID), Doze: s.mayDoze(a),
 			Hosts: []core.RouteHost{{Host: a.Slug + ".localhost"}},
 		})
 		if all := to.everywhere(a); len(all) > 0 {
@@ -158,7 +158,7 @@ func (s *Service) routes(ctx context.Context) ([]core.Route, map[string][]core.R
 		}
 		if a, ok := parts[d.AppID]; ok && d.Service != "" {
 			key, to := net.JoinHostPort(d.Service, strconv.Itoa(d.Port)), targets[a.ID]
-			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID), Hosts: []core.RouteHost{name}}
+			r := core.Route{AppID: a.ID, AppName: a.Name, NoIndex: a.NoIndex, Guard: guard(a.ID), Notice: notice(a.ID), Doze: s.mayDoze(a), Hosts: []core.RouteHost{name}}
 			if onlyHere || !s.straight(a, d) {
 				r.Target = to.ports[key]
 				routes = append(routes, r)

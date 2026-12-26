@@ -241,6 +241,7 @@ type Route struct {
 	Guard   *Guard   // who may open it, nil = everybody
 	Notice  *Notice  // the owner's maintenance page, nil = none
 
+	Doze     *Doze     // of an app that may sleep, nil for all others
 	Trial    *Trial    // a second version beside Target, usually nil
 	Redirect *Redirect // instead of an app
 

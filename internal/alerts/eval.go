@@ -206,7 +206,7 @@ func (s *Service) unmeasured(ctx context.Context, r rule, st *state, now time.Ti
 		return err
 	}
 	stopped := a.Desired == core.StateStopped
-	if !stopped && now.Sub(st.seen) < appGone {
+	if !stopped && !a.Asleep() && now.Sub(st.seen) < appGone {
 		return nil
 	}
 	if err := s.close(ctx, spot{rule: r.ID}); err != nil {
@@ -214,6 +214,9 @@ func (s *Service) unmeasured(ctx context.Context, r rule, st *state, now time.Ti
 	}
 	e := core.Event{Kind: core.EventAlertResolved, Severity: core.SeverityInfo, AppID: r.AppID, Link: "/apps/" + r.AppID, Key: r.ID}
 	e.Title, e.Body = goneText(a.Name, stopped)
+	if a.Asleep() {
+		e.Title, e.Body = sleepText(a.Name)
+	}
 	s.notify.Notify(context.WithoutCancel(ctx), e)
 	return nil
 }

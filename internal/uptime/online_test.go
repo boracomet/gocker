@@ -241,3 +241,55 @@ func TestLifeLoopEnds(t *testing.T) {
 	cancel(errors.New("over"))
 	<-done
 }
+
+// A sleeping app answers our own checks without being woken. That is neither an outage nor a good answer.
+func TestSleepingAppIsNotDown(t *testing.T) {
+	w := setup(t)
+	var asleep atomic.Bool
+	site := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(rw, r, "/", http.StatusFound)
+		} else if asleep.Load() {
+			rw.Header().Set("Gocker-Asleep", "1")
+			rw.WriteHeader(503)
+		}
+	}))
+	defer site.Close()
+	ours := true
+	var asked []string
+	w.s.o.Pass = func(_, path string) *http.Cookie {
+		if asked = append(asked, path); !ours {
+			return nil
+		}
+		return &http.Cookie{Name: "pass", Value: "x"}
+	}
+	c := check{ID: "c", Name: "Shop", URL: site.URL + "/old", Method: "GET", Every: 60, Timeout: 5, Fails: 1, Enabled: true, Status: statusNew}
+	if _, err := w.s.st.DB.Exec(`INSERT INTO checks (id, name, url, method, every, timeout, expect, keyword, fails, enabled, status, since, failed, error, last_at, last_ms, cert_until, cert_told, created_at) VALUES ('c','Shop',?,'GET',60,5,0,'',1,1,'new',0,0,'{}',0,0,0,0,1)`, c.URL); err != nil {
+		t.Fatal(err)
+	}
+	look := func() check {
+		t.Helper()
+		if err := w.s.look(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if c, err = w.s.one(context.Background(), "c"); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := look(); c.Status != statusUp || strings.Join(asked, " ") != "/old /" {
+		t.Fatalf("awake: %+v, passes for %v", c, asked)
+	}
+	asleep.Store(true)
+	if c := look(); c.Status != statusUp || c.Failed != 0 || c.Error.EN != sleeps.EN || w.notes.kinds() != "" {
+		t.Errorf("asleep: %+v", c)
+	}
+	if got := known(c, w.s.now()); got != statusUp {
+		t.Errorf("the status page says %s", got)
+	}
+	ours = false // the header of a stranger's site says nothing
+	if c := look(); c.Status != statusDown {
+		t.Errorf("a strange site: %+v", c)
+	}
+}

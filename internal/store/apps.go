@@ -12,13 +12,13 @@ import (
 	"github.com/boracomet/gocker/internal/core"
 )
 
-const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file, environment_id, watch, COALESCE((SELECT e.project_id FROM environments e WHERE e.id = apps.environment_id),''), preview, tag_pattern`
+const appCols = `id, slug, name, source, driver, COALESCE(repo_id,''), branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, from_file, environment_id, watch, COALESCE((SELECT e.project_id FROM environments e WHERE e.id = apps.environment_id),''), preview, tag_pattern, sleep_after, asleep_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanApp(r scanner) (a core.App, err error) {
 	var compose, preview string
-	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.AlsoOn, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile, &a.EnvironmentID, &a.Watch, &a.ProjectID, &preview, &a.TagPattern)
+	err = r.Scan(&a.ID, &a.Slug, &a.Name, &a.Source, &a.Driver, &a.RepoID, &a.Branch, &a.RootDir, &a.BuildMethod, &a.Dockerfile, &a.BuildCmd, &a.RunCmd, &a.BeforeCmd, &a.Image, &a.TemplateID, &a.Port, &a.Web, &a.HealthPath, &a.AutoDeploy, &a.MemoryMB, &a.CPUMilli, &a.Tags, &a.NoIndex, &a.Copies, &a.AlsoOn, &a.Desired, &a.CurrentID, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.ServerID, &compose, &a.FromFile, &a.EnvironmentID, &a.Watch, &a.ProjectID, &preview, &a.TagPattern, &a.SleepAfter, &a.AsleepAt)
 	if err == nil && preview != "" {
 		err = json.Unmarshal([]byte(preview), &a.Preview)
 	}
@@ -95,8 +95,8 @@ func (s *Store) App(ctx context.Context, id string) (core.App, error) {
 // CreateApp inserts a, with its variables and volumes. A taken slug gives an error IsUnique recognises.
 func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vols []core.Volume) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, environment_id, preview, watch, tag_pattern) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.AlsoOn, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID, composeJSON(a), a.EnvironmentID, previewJSON(a), a.Watch, a.TagPattern)
+		_, err := tx.ExecContext(ctx, `INSERT INTO apps (id, slug, name, source, driver, repo_id, branch, root_dir, build_method, dockerfile, build_cmd, run_cmd, before_cmd, image, template_id, port, web, health_path, auto_deploy, memory_mb, cpu_milli, tags, noindex, copies, also_on, desired, current_id, created_by, created_at, updated_at, server_id, compose, environment_id, preview, watch, tag_pattern, sleep_after) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.ID, a.Slug, a.Name, a.Source, a.Driver, nullable(a.RepoID), a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.TemplateID, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.AlsoOn, a.Desired, a.CurrentID, a.CreatedBy, a.CreatedAt, a.UpdatedAt, a.ServerID, composeJSON(a), a.EnvironmentID, previewJSON(a), a.Watch, a.TagPattern, a.SleepAfter)
 		if err != nil {
 			return err
 		}
@@ -112,10 +112,10 @@ func (s *Store) CreateApp(ctx context.Context, a core.App, env []core.EnvVar, vo
 	})
 }
 
-// UpdateApp saves the settings a person can change. State columns (desired, current_id) are left alone.
+// UpdateApp saves the settings a person can change. State columns (desired, current_id, asleep_at) are left alone.
 func (s *Store) UpdateApp(ctx context.Context, a core.App) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, before_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, copies=?, also_on=?, watch=?, updated_at=?, compose=?, from_file=?, tag_seen=CASE WHEN tag_pattern=? THEN tag_seen ELSE '' END, tag_pattern=? WHERE id=?`,
-		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.AlsoOn, a.Watch, core.Now(), composeJSON(a), a.FromFile, a.TagPattern, a.TagPattern, a.ID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET name=?, branch=?, root_dir=?, build_method=?, dockerfile=?, build_cmd=?, run_cmd=?, before_cmd=?, image=?, port=?, web=?, health_path=?, auto_deploy=?, memory_mb=?, cpu_milli=?, tags=?, noindex=?, copies=?, also_on=?, watch=?, updated_at=?, compose=?, from_file=?, tag_seen=CASE WHEN tag_pattern=? THEN tag_seen ELSE '' END, tag_pattern=?, sleep_after=? WHERE id=?`,
+		a.Name, a.Branch, a.RootDir, a.BuildMethod, a.Dockerfile, a.BuildCmd, a.RunCmd, a.BeforeCmd, a.Image, a.Port, a.Web, a.HealthPath, a.AutoDeploy, a.MemoryMB, a.CPUMilli, a.Tags, a.NoIndex, max(a.Copies, 1), a.AlsoOn, a.Watch, core.Now(), composeJSON(a), a.FromFile, a.TagPattern, a.TagPattern, a.SleepAfter, a.ID)
 	return err
 }
 
@@ -146,9 +146,15 @@ func (s *Store) SetAppEnvironment(ctx context.Context, id, environmentID string)
 	return err
 }
 
-// SetAppDesired records whether the app should be running.
+// SetAppDesired records whether the app should be running. Either way it does not sleep any more.
 func (s *Store) SetAppDesired(ctx context.Context, id, desired string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET desired=?, updated_at=? WHERE id=?`, desired, core.Now(), id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET desired=?, asleep_at=0, updated_at=? WHERE id=?`, desired, core.Now(), id)
+	return err
+}
+
+// SetAppAsleep records since when an app sleeps, 0 when it was woken.
+func (s *Store) SetAppAsleep(ctx context.Context, id string, at int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE apps SET asleep_at=? WHERE id=?`, at, id)
 	return err
 }
 

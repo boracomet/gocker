@@ -111,6 +111,8 @@ func (s *session) stateName(state string) (name, style string) {
 		return s.text("Running", "Çalışıyor"), green
 	case "unchecked":
 		return s.text("Cannot be checked", "Kontrol edilemiyor"), yellow
+	case "sleeping":
+		return s.text("Sleeping", "Uyuyor"), faint
 	case "stopped":
 		return s.text("Stopped", "Durduruldu"), faint
 	case "deploying":

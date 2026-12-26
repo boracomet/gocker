@@ -71,6 +71,7 @@ type Options struct {
 	Audit   core.Auditor
 	// Lines returns a writer that gives out clean lines without the secrets of an app; Close gives out the last one.
 	Lines func(ctx context.Context, appID string, emit func(line string)) (io.WriteCloser, error)
+	Awake core.Awake // wakes an app that sleeps, for as long as somebody uses it
 }
 
 // Service implements httpx.Module.
@@ -246,7 +247,7 @@ func (s *Service) run(ctx context.Context, t task, id string, byHand bool) {
 	if err == nil && t.unreadable {
 		err = errUnreadable
 	}
-	if err == nil && !byHand {
+	if err == nil && !byHand && !app.Asleep() {
 		s.waitUp(ctx, app)
 	}
 	if err == nil {
@@ -375,6 +376,11 @@ func (s *Service) exec(ctx context.Context, app core.App, t task, out *tail) (in
 	if err != nil {
 		return 0, err
 	}
+	done, err := s.o.Awake.Keep(ctx, app.ID)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
 	id, err := container(ctx, drv, app, t.Service)
 	if err != nil {
 		return 0, err

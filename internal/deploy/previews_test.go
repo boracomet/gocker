@@ -103,7 +103,7 @@ func TestPreviewsFollowTheRequests(t *testing.T) {
 		t.Fatal(numbers(got))
 	}
 	p := got[12]
-	if p.Name != app.Name+" #12" || p.Branch != "work-12" || !p.AutoDeploy || !p.NoIndex || p.CreatedBy != "user_owner" || p.Preview.Title != "Change 12" {
+	if p.Name != app.Name+" #12" || p.Branch != "work-12" || !p.AutoDeploy || !p.NoIndex || p.SleepAfter != core.DefaultSleepAfter || p.CreatedBy != "user_owner" || p.Preview.Title != "Change 12" {
 		t.Errorf("%+v", p)
 	}
 	d := w.live(p.ID)

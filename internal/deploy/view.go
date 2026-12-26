@@ -18,6 +18,7 @@ import (
 const (
 	stateRunning   = "running"
 	stateStopped   = "stopped"
+	stateSleeping  = "sleeping" // until the next visitor
 	stateDeploying = "deploying"
 	stateCrashed   = "crashed"
 	stateFailed    = "failed" // never went live
@@ -49,6 +50,7 @@ type AppView struct {
 	CopiesUp   int         `json:"copiesUp"`   // how many of its copies get visitors right now
 	Machines   []onMachine `json:"machines"`   // when it runs on several, its own first
 	ServerName string      `json:"serverName"` // "" = this machine
+	SleepNote  core.Text   `json:"sleepNote"`  // why an app that shall sleep cannot, empty when it can
 	Unchecked  bool        `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
 }
 
@@ -159,6 +161,9 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			v.Waiting = s.waitingView(p, a, d, releases[a.ID])
 		}
 		v.State, v.Health = s.condition(a, v.Latest)
+		if v.SleepNote, err = s.sleepNote(ctx, a); err != nil {
+			return nil, err
+		}
 		v.CopiesUp, v.Machines = len(targets[a.ID].everywhere(a)), s.machinesOf(a, targets[a.ID])
 		if v.Unchecked && slices.ContainsFunc(v.Machines, func(m onMachine) bool { return m.Up > 0 }) {
 			v.Unchecked = false
@@ -273,7 +278,7 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 	s.mu.Lock()
 	var l lane
 	if at := s.lanes[app.ID]; at != nil {
-		l.running, l.waiting, l.seen, l.w, l.deleted = at.running, at.waiting, at.seen, at.w, at.deleted
+		l.running, l.waiting, l.seen, l.w, l.deleted, l.waking = at.running, at.waiting, at.seen, at.w, at.deleted, at.waking
 	}
 	down := s.down[app.Place()]
 	s.mu.Unlock()
@@ -290,6 +295,10 @@ func (s *Service) condition(app core.App, latest *core.Deployment) (string, core
 		return stateNew, core.T("Not published yet.", "Henüz yayına alınmadı.")
 	case app.Desired == core.StateStopped:
 		return stateStopped, core.T("Stopped. Its data is kept.", "Durduruldu. Verileri saklanıyor.")
+	case l.waking != nil && !l.waking.failed():
+		return stateRunning, core.T("It slept and is waking up now.", "Uyuyordu, şimdi uyanıyor.")
+	case app.Asleep():
+		return stateSleeping, core.T("It sleeps, because nobody visited it for a while. The next visitor wakes it.", "Bir süredir ziyaretçisi olmadığı için uyuyor. Gelecek ilk ziyaretçi onu uyandırır.")
 	case l.w.crashed:
 		return stateCrashed, crashText(l.w.exitCode)
 	case !down.IsZero():
@@ -318,7 +327,7 @@ func (s *Service) Export(ctx context.Context, p *core.Principal, out *prom.Page)
 			return err
 		}
 		now, _ := s.condition(a, latest)
-		for _, state := range []string{stateRunning, stateStopped, stateDeploying, stateCrashed, stateFailed, stateNew} {
+		for _, state := range []string{stateRunning, stateStopped, stateSleeping, stateDeploying, stateCrashed, stateFailed, stateNew} {
 			is := 0.0
 			if state == now {
 				is = 1
@@ -356,7 +365,7 @@ func (s *Service) Tally(ctx context.Context, server string) (all, running, broke
 		}
 		all++
 		switch state, _ := s.condition(a, latest); state {
-		case stateRunning:
+		case stateRunning, stateSleeping: // one that sleeps is there for whoever visits it
 			running++
 		case stateCrashed, stateFailed:
 			broken++

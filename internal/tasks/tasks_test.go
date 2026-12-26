@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -579,4 +580,22 @@ func TestMissedRunsDoNotPileUp(t *testing.T) {
 		err := w.s.st.DB.QueryRow(`SELECT COUNT(*) FROM task_runs WHERE task_id=?`, id).Scan(&n)
 		return err == nil && n == keepRuns
 	})
+}
+
+func TestTaskWakesItsApp(t *testing.T) {
+	w := setup(t)
+	w.begin()
+	id := w.add("x")
+	var woken, done atomic.Int32
+	w.b.list[1].Running = false
+	w.s.o.Awake = func(context.Context, string) (func(), error) {
+		woken.Add(1)
+		w.b.mu.Lock()
+		defer w.b.mu.Unlock()
+		w.b.list[1].Running = true
+		return func() { done.Add(1) }, nil
+	}
+	if r, _ := w.byHand(id); r.Status != runOK || woken.Load() != 1 || done.Load() != 1 {
+		t.Errorf("%+v, woken %d times, let go %d times", r, woken.Load(), done.Load())
+	}
 }

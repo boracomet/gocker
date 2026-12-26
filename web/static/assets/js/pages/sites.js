@@ -8,7 +8,7 @@ import { certTerms } from '../parts.js';
 const every = () => [[30, t('30 seconds', '30 saniye')], [60, t('1 minute', '1 dakika')], [300, t('5 minutes', '5 dakika')], [900, t('15 minutes', '15 dakika')], [3600, t('1 hour', '1 saat')]];
 const ms = (v) => t('{0} ms', '{0} ms', num(v));
 const share = (up) => up < 0 ? '–' : percent(Math.floor(up * 10) / 10); // 99.96 is not 100
-const mood = (c) => !c.enabled ? status('', t('Paused', 'Duraklatıldı')) : c.status === 'down' ? status('bad', t('Not reachable', 'Açılmıyor')) : c.status === 'new' ? status('', t('Being checked', 'Kontrol ediliyor')) : c.failed || c.error ? status('warn', t('Uncertain', 'Belirsiz')) : status('ok', t('Works', 'Çalışıyor'));
+const mood = (c) => !c.enabled ? status('', t('Paused', 'Duraklatıldı')) : c.status === 'down' ? status('bad', t('Not reachable', 'Açılmıyor')) : c.status === 'new' ? status('', t('Being checked', 'Kontrol ediliyor')) : c.asleep ? status('', t('Sleeping', 'Uyuyor')) : c.failed || c.error ? status('warn', t('Uncertain', 'Belirsiz')) : status('ok', t('Works', 'Çalışıyor'));
 const certSoon = (c) => c.certUntil > 0 && c.certUntil - Date.now() < 14 * 864e5;
 
 export default async function sites({ params, signal, refresh }) {
@@ -84,10 +84,10 @@ export default async function sites({ params, signal, refresh }) {
     if (!c) throw Object.assign(new Error(t('This page does not exist.', 'Böyle bir sayfa yok.')), { status: 404 });
     const box = h('div', { class: 'stack-l' }, skeleton());
     const remove = async () => { if (await confirm(t('Delete {0}?', '{0} silinsin mi?', c.name), t('Its history is deleted too.', 'Geçmişi de silinir.'), t('Delete', 'Sil'), { danger: true })) { await del('/checks/' + c.id); location.hash = '#/sites/checks'; } };
-    const now = async () => { const r = await post(`/checks/${c.id}/run`); toast(r.ok ? t('It answered within {0}.', '{0} içinde yanıt verdi.', ms(r.ms)) : r.error, r.ok ? '' : 'bad'); refresh(); };
+    const now = async () => { const r = await post(`/checks/${c.id}/run`); toast(r.ok ? t('It answered within {0}.', '{0} içinde yanıt verdi.', ms(r.ms)) : r.error, r.ok || r.asleep ? '' : 'bad'); refresh(); };
     history('24h');
     return [head(c.name, null, [btn(t('Check now', 'Şimdi kontrol et'), now, { icon: 'restart' }), btn(t('Change', 'Değiştir'), () => edit(c, refresh)), btn('', remove, { icon: 'trash', kind: 'quiet icon', aria: t('Delete', 'Sil') })], ['#/sites/checks', t('Checks', 'Kontroller')]),
-      h('div', { class: 'card' }, h('div', { class: 'between' }, h('a', { href: c.url, target: '_blank', rel: 'noopener', class: 'break' }, c.url), mood(c)), c.error && c.enabled && note(c.status === 'down' ? 'bad' : 'warn', c.error), c.since > 0 && h('p', { class: 'small muted' }, t('since {0}', '{0} tarihinden beri', dateTime(c.since)), c.lastAt > 0 && ' · ' + t('last look {0}', 'son kontrol {0}', ago(c.lastAt))), c.certUntil > 0 && h('p', { class: 'small ' + (certSoon(c) ? '' : 'muted') }, t('Certificate valid until {0}', 'Sertifikanın son günü: {0}', dateTime(c.certUntil)))), box];
+      h('div', { class: 'card' }, h('div', { class: 'between' }, h('a', { href: c.url, target: '_blank', rel: 'noopener', class: 'break' }, c.url), mood(c)), c.error && c.enabled && note(c.status === 'down' ? 'bad' : c.asleep ? 'info' : 'warn', c.error), c.since > 0 && h('p', { class: 'small muted' }, t('since {0}', '{0} tarihinden beri', dateTime(c.since)), c.lastAt > 0 && ' · ' + t('last look {0}', 'son kontrol {0}', ago(c.lastAt))), c.certUntil > 0 && h('p', { class: 'small ' + (certSoon(c) ? '' : 'muted') }, t('Certificate valid until {0}', 'Sertifikanın son günü: {0}', dateTime(c.certUntil)))), box];
 
     async function history(range) {
       const r = await get(`/checks/${c.id}/history?range=${range}`, { signal }).catch((e) => { if (e.name !== 'AbortError') toast(e.message, 'bad'); });

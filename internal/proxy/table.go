@@ -41,6 +41,7 @@ type app struct {
 	version string // the deployment, known only while two versions run side by side
 	trial   *trial // the second one, usually nil
 
+	doze   *core.Doze   // of an app that may sleep, usually nil
 	guard  *core.Guard  // who may open it, nil = everybody
 	notice *core.Notice // the owner's maintenance page, nil = none
 
@@ -57,7 +58,7 @@ func (p *Proxy) build(routes []core.Route) *table {
 	var branches []branch
 	for _, r := range routes {
 		a := p.version(r, r.Target, r.Also...)
-		a.guard, a.notice = r.Guard, r.Notice
+		a.guard, a.notice, a.doze = r.Guard, r.Notice, r.Doze
 		if t := r.Trial; t != nil && t.Target != "" && t.Key != "" && a.target != "" {
 			second := p.version(r, t.Target)
 			remembers(a.forward)

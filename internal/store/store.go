@@ -349,6 +349,8 @@ const (
 	version06      = version06Sleep + version06Copies + version06Projects + version06Rest
 	version06Sleep = `
 -- apps that sleep while nobody visits them
+ALTER TABLE apps ADD COLUMN sleep_after INTEGER NOT NULL DEFAULT 0; -- minutes without a visitor, 0 = it never sleeps
+ALTER TABLE apps ADD COLUMN asleep_at INTEGER NOT NULL DEFAULT 0; -- 0 = it is awake
 `
 	version06Copies = `
 -- copies of workers, and copies by load

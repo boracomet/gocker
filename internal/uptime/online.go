@@ -121,8 +121,10 @@ func (s *Service) backLocked(ctx context.Context) {
 
 var noLine = core.T("The panel's machine has no internet at the moment, so this cannot be checked.", "Panelin makinesinde şu anda internet yok, bu yüzden bu adres kontrol edilemiyor.")
 
-// hold writes down that a look says nothing about the address: it counts neither as an answer nor as a failure.
-func (s *Service) hold(ctx context.Context, c check) error {
-	_, err := s.st.DB.ExecContext(ctx, `UPDATE checks SET last_at=?, error=? WHERE id=? AND url=? AND enabled=1`, s.now().UnixMilli(), noLine.JSON(), c.ID, c.URL)
+var sleeps = core.T("The app sleeps, because nobody visited it for a while. Gocker does not wake it only to check it.", "Bir süredir ziyaretçisi olmadığı için uygulama uyuyor. Gocker onu yalnızca kontrol etmek için uyandırmaz.")
+
+// hold writes down why a look says nothing about the address: it counts neither as an answer nor as a failure.
+func (s *Service) hold(ctx context.Context, c check, why core.Text) error {
+	_, err := s.st.DB.ExecContext(ctx, `UPDATE checks SET last_at=?, error=? WHERE id=? AND url=? AND enabled=1`, s.now().UnixMilli(), why.JSON(), c.ID, c.URL)
 	return err
 }

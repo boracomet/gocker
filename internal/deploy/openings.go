@@ -238,6 +238,9 @@ func (s *Service) addOpening(c *gin.Context) {
 	}
 	s.o.Audit.Record(ctx, p, "port.open", "app", app.ID, map[string]any{"name": app.Name, "port": o.Port, "proto": o.Proto, "inside": insidePort(app, o), "from": strings.Join(o.From, ", ")})
 	s.applyRoutes(ctx)
+	if app.Asleep() { // whoever uses the port could not wake it
+		s.wakeSoon(app.ID)
+	}
 	if o.Service != "" {
 		s.spawn(func() { s.openPart(s.base, app.ID, core.Domain{Service: o.Service, Port: o.Inside}) })
 	}

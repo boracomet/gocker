@@ -212,6 +212,9 @@ func (s *Service) openPreview(ctx context.Context, from core.App, by string, c c
 	a, name := &d.app, []rune(from.Name)
 	a.Name = string(name[:min(len(name), maxName-len(suffix))]) + suffix
 	a.Branch, a.TagPattern, a.AutoDeploy, a.Desired, a.CreatedBy = c.Branch, "", true, core.StateRunning, by
+	if a.SleepAfter == 0 && s.restless(*a) == nil { // few are looked at for long, and a visit is all it takes
+		a.SleepAfter = core.DefaultSleepAfter
+	}
 	a.Preview = core.Preview{Of: from.ID, Number: c.Number, Title: c.Title, URL: c.URL}
 	if err := checkApp(a); err != nil {
 		return err
@@ -499,7 +502,7 @@ func (s *Service) likeness(ctx context.Context, from core.App) (d draft, err err
 	}
 	a, now := &d.app, core.Now()
 	a.ID, a.CurrentID, a.CreatedAt, a.UpdatedAt = core.NewID("app"), "", now, now
-	a.Copies, a.AlsoOn = 1, ""
+	a.Copies, a.AlsoOn, a.AsleepAt = 1, "", 0
 	a.NoIndex = true // two sites with the same pages confuse search engines
 	return d, nil
 }

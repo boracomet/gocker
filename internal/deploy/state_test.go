@@ -60,11 +60,15 @@ func TestStateGoesToASecondPanel(t *testing.T) {
 	one.ok("owner", "POST", "/apps/"+shop+"/domains", `{"host":"shop.example.com"}`)
 	one.ok("owner", "PATCH", "/apps/"+shop+"/guard", `{"from":["10.0.0.0/8"],"perMinute":300}`)
 	made(`{"name":"db","source":"template","templateId":"postgres"}`)
-	made(`{"name":"files","source":"image","image":"nginx:1.29","port":80,"volumes":[{"name":"data","path":"/data"}]}`)
+	files := made(`{"name":"files","source":"image","image":"nginx:1.29","port":80,"volumes":[{"name":"data","path":"/data"}]}`)
+	one.ok("owner", "PATCH", "/apps/"+files, `{"sleepAfter":60}`)
 
 	text, errs, err := one.gocker("export")
 	if err != nil {
 		t.Fatalf("export: %v %s", err, errs)
+	}
+	if !strings.Contains(text, "sleep: 60") {
+		t.Errorf("the time after which an app sleeps is missing:\n%s", text)
 	}
 	file := filepath.Join(t.TempDir(), "panel.yaml")
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
@@ -94,7 +98,7 @@ func TestStateGoesToASecondPanel(t *testing.T) {
 // Every setting the API knows is either in the file or left out on purpose. A new one has to be put on one of the lists.
 func TestStateKnowsEverySetting(t *testing.T) {
 	known := strings.Fields(`name branch tagPattern rootDir watch buildMethod dockerfile buildCmd runCmd beforeCmd image port web healthPath
-		autoDeploy memoryMb cpuMilli noIndex copies alsoOn compose tags environmentId
+		autoDeploy memoryMb cpuMilli noIndex sleepAfter copies alsoOn compose tags environmentId
 		password people from both blocked open perMinute`)
 	told := strings.Fields(`address server user company world back`) // what the panel only says about itself
 	for _, of := range []reflect.Type{reflect.TypeFor[patchBody](), reflect.TypeFor[guardView]()} {

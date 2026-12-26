@@ -20,6 +20,8 @@ type page struct {
 	home   bool      // or rather the first page of the site
 	form   *passForm // ask for the password
 	owners bool      // the owner's own words may take the place of these
+	soon   bool      // it is worth asking again in a few seconds
+	reload bool      // the page does that by itself
 	riddle string    // for the browser to solve, see proveJS
 }
 
@@ -93,7 +95,8 @@ var pageHTML = template.Must(template.New("page").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
+{{if .Reload}}<meta http-equiv="refresh" content="2">
+{{end}}<meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <style>
 :root{--bg:#f6f8fa;--card:#fff;--line:#e2e8ee;--text:#17212b;--soft:#566573;--main:#0b6e99;--bad:#b3261e}
@@ -130,7 +133,10 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 	if p.again {
 		h.Set("Retry-After", "30")
 	}
-	if !strings.Contains(strings.ToLower(strings.Join(r.Header.Values("Accept"), ",")), "text/html") {
+	if p.soon {
+		h.Set("Retry-After", "5")
+	}
+	if !readsPages(r) {
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(p.status)
 		_, _ = w.Write([]byte(oneLine(p.title.In(locale), p.what.In(locale))))
@@ -150,7 +156,7 @@ func showPage(w http.ResponseWriter, r *http.Request, p page) {
 	if p.again {
 		again = core.T("Try again", "Tekrar dene").In(locale)
 	}
-	show := map[string]any{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again, "Where": "", "Riddle": p.riddle, "Prove": template.JS(proveJS)}
+	show := map[string]any{"Lang": lang.Tag(locale), "Title": p.title.In(locale), "What": p.what.In(locale), "Todo": p.todo.In(locale), "Again": again, "Where": "", "Reload": p.reload, "Riddle": p.riddle, "Prove": template.JS(proveJS)}
 	if p.home {
 		show["Where"] = "/"
 	}

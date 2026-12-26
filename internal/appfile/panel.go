@@ -71,6 +71,7 @@ type PanelApp struct {
 	Also    []string `yaml:"also,omitzero"`    // other servers it runs on
 	Tags    []string `yaml:"tags,omitzero"`
 	NoIndex *bool    `yaml:"noindex,omitempty"`
+	Sleep   *int     `yaml:"sleep,omitempty"` // minutes without a visitor, 0 = it never sleeps
 
 	Domains []Domain          `yaml:"domains,omitzero"`
 	Access  *Access           `yaml:"access,omitempty"`
