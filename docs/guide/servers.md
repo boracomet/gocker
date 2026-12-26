@@ -62,6 +62,8 @@ When you delete an app without its data, the data stays on the disk. The owner f
 
 Under **How many copies run** an app gets more copies, and with **Run on several machines** they spread over your servers. The copies share the visitors, and when one stops, the others answer.
 
+A background worker without a page can run several times too. It must be able to share its work, as programs that take tasks from a queue do. Otherwise every copy does the same work again.
+
 This is for apps that keep their data elsewhere, such as in a database. All visitors still come in through the panel's machine unless you let them go directly to a server.
 
 ## Let a strong machine build

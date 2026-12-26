@@ -219,7 +219,6 @@ func TestCopiesNeverShareStoredData(t *testing.T) {
 		want error
 	}{
 		"volume":  {nil, []core.Volume{{Name: "data", Path: "/data"}}, errCopiesData},
-		"no page": {func(a *core.App) { a.Web = false }, nil, errCopiesPages},
 	} {
 		app := b.addApp(x.app, nil, x.vols)
 		if _, _, err := b.saveApp(bg, owner, app.ID, patchBody{Copies: &two}); !errors.Is(err, x.want) || err.Error() != x.want.Error() {

@@ -46,7 +46,7 @@ type AppView struct {
 	Waiting  *WaitingView     `json:"waiting"` // a version that is ready but may not go live yet, usually nil
 	News     *newsView        `json:"news"`    // about the image of an app that comes from a registry
 
-	CopiesUp   int         `json:"copiesUp"`   // how many of its copies get visitors right now
+	CopiesUp   int         `json:"copiesUp"`   // how many of its copies work right now
 	Machines   []onMachine `json:"machines"`   // when it runs on several, its own first
 	ServerName string      `json:"serverName"` // "" = this machine
 	Unchecked  bool        `json:"unchecked"`  // the machine it runs on does not answer, so the state is only what we know last
@@ -159,10 +159,13 @@ func (s *Service) views(ctx context.Context, p *core.Principal, apps []core.App)
 			v.Waiting = s.waitingView(p, a, d, releases[a.ID])
 		}
 		v.State, v.Health = s.condition(a, v.Latest)
-		v.CopiesUp, v.Machines = len(targets[a.ID].everywhere(a)), s.machinesOf(a, targets[a.ID])
+		v.CopiesUp, v.Machines = targets[a.ID].working(a), s.machinesOf(a, targets[a.ID])
 		if v.Unchecked && slices.ContainsFunc(v.Machines, func(m onMachine) bool { return m.Up > 0 }) {
 			v.Unchecked = false
 			v.Health = core.T("Its own machine does not answer. Visitors get the copies on the others.", "Kendi makinesi yanıt vermiyor. Ziyaretçilere öteki makinelerdeki kopyalar bakıyor.")
+			if a.Port == 0 {
+				v.Health = core.T("Its own machine does not answer. The copies on the others go on working.", "Kendi makinesi yanıt vermiyor. Öteki makinelerdeki kopyalar çalışmayı sürdürüyor.")
+			}
 		}
 		if a.Web && a.Port > 0 {
 			v.LocalURL = s.o.Router.LocalURL(a.Slug)
@@ -325,7 +328,7 @@ func (s *Service) Export(ctx context.Context, p *core.Principal, out *prom.Page)
 			}
 			out.Gauge("gocker_app_state", "The state of an app is the one with 1.", is, "app", a.Slug, "state", state)
 		}
-		out.Gauge("gocker_app_copies", "How many copies of an app get visitors.", float64(len(targets[a.ID].everywhere(a))), "app", a.Slug)
+		out.Gauge("gocker_app_copies", "How many copies of an app work right now.", float64(targets[a.ID].working(a)), "app", a.Slug)
 		if latest != nil && latest.FinishedAt > 0 {
 			out.Gauge("gocker_app_last_deployment_timestamp_seconds", "When the newest version was finished, whether it went live or not.", float64(latest.FinishedAt)/1000, "app", a.Slug)
 			failed := 0.0
