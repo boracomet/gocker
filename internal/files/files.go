@@ -1,4 +1,4 @@
-// Package files shows the files inside the containers of apps and lets people download them.
+// Package files shows the files inside the containers of apps and lets people download, add and delete them.
 package files
 
 import (
@@ -38,6 +38,9 @@ func (s *Service) Routes(_, api *gin.RouterGroup) {
 	g := api.Group("/apps/:id/files", s.o.Confirm)
 	g.GET("", s.list)
 	g.GET("/content", s.content)
+	g.POST("/content", s.add)
+	g.POST("/folders", s.addFolder)
+	g.DELETE("", s.remove)
 }
 
 var (
@@ -100,6 +103,13 @@ func (s *Service) target(c *gin.Context) (t target, ok bool) {
 		t.kept = []string{}
 		for _, v := range vols {
 			t.kept = append(t.kept, path.Clean(v.Path))
+		}
+		folders, err := s.o.Store.HostFolders(ctx, t.app.ID)
+		if err != nil {
+			return err
+		}
+		for _, f := range folders { // they are not in a version either
+			t.kept = append(t.kept, path.Clean(f.Path))
 		}
 		if t.id, err = core.LiveInstance(ctx, drv, t.app); err == nil && t.id == "" {
 			err = errNotRunning

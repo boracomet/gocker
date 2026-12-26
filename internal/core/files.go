@@ -32,6 +32,15 @@ type Filer interface {
 	ReadFile(ctx context.Context, id, path string) (File, io.ReadCloser, error)
 }
 
+// FileWriter is a Filer that can also change the files of a running instance. kept tells whether the next version has
+// them too. Nothing follows a link out of the folder that was named.
+type FileWriter interface {
+	// PutFile streams size bytes into a new file. Unless they all arrive, nothing is changed.
+	PutFile(ctx context.Context, id, dir, name string, size int64, replace bool, from io.Reader) (kept bool, err error)
+	MakeFolder(ctx context.Context, id, dir, name string) (kept bool, err error)
+	DeleteFile(ctx context.Context, id, path string) error
+}
+
 // Part is one of the containers of an instance.
 type Part struct {
 	ID   string   // for a Filer

@@ -940,6 +940,19 @@ func (c *Compose) Files(ctx context.Context, container, dir string) ([]core.File
 	return c.d.Files(ctx, container, dir)
 }
 
+// PutFile implements core.FileWriter, as MakeFolder and DeleteFile do.
+func (c *Compose) PutFile(ctx context.Context, container, dir, name string, size int64, replace bool, from io.Reader) (bool, error) {
+	return c.d.PutFile(ctx, container, dir, name, size, replace, from)
+}
+
+func (c *Compose) MakeFolder(ctx context.Context, container, dir, name string) (bool, error) {
+	return c.d.MakeFolder(ctx, container, dir, name)
+}
+
+func (c *Compose) DeleteFile(ctx context.Context, container, path string) error {
+	return c.d.DeleteFile(ctx, container, path)
+}
+
 func (c *Compose) one(ctx context.Context, id string) (composePart, error) {
 	app, service, all, err := c.find(ctx, id)
 	if err != nil {
