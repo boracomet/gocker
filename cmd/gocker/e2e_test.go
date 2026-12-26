@@ -138,11 +138,22 @@ const e2ePassword = "correct-horse-battery-staple-42"
 
 // startGocker runs the whole program with its own data folder and signs in the owner.
 func startGocker(t *testing.T) (config.Config, *browser) {
-	cfg := config.Config{DataDir: t.TempDir(), PanelAddr: freeAddr(t), HTTPAddr: freeAddr(t), HTTPSAddr: "off"}
+	cfg := newConfig(t)
+	runGocker(t, cfg)
+	return cfg, signIn(t, cfg)
+}
+
+func newConfig(t *testing.T) config.Config {
+	return config.Config{DataDir: t.TempDir(), PanelAddr: freeAddr(t), HTTPAddr: freeAddr(t), HTTPSAddr: "off"}
+}
+
+// runGocker returns when the panel answers. stop ends it, also when the test forgets to.
+func runGocker(t *testing.T, cfg config.Config) (stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, cfg) }()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-done:
@@ -153,6 +164,7 @@ func startGocker(t *testing.T) (config.Config, *browser) {
 			t.Error("Gocker did not stop within 30 seconds")
 		}
 	})
+	t.Cleanup(stop)
 	eventually(t, "the panel to answer", 20*time.Second, func() bool {
 		select {
 		case err := <-done:
@@ -162,6 +174,11 @@ func startGocker(t *testing.T) (config.Config, *browser) {
 		}
 		return healthcheck(ctx, cfg) == nil
 	})
+	return stop
+}
+
+// signIn signs in the owner of a new panel.
+func signIn(t *testing.T, cfg config.Config) *browser {
 	b := newBrowser(t, cfg.PanelAddr)
 	var setup struct{ Needed bool }
 	b.call("GET", "/setup", nil, &setup, 200)
@@ -172,7 +189,7 @@ func startGocker(t *testing.T) (config.Config, *browser) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := s.SetupToken(ctx)
+	token, _, err := s.SetupToken(t.Context())
 	end()
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +217,7 @@ func startGocker(t *testing.T) (config.Config, *browser) {
 	b.call("POST", "/setup", owner, nil, 200)
 	owner["email"] = "second@example.com"
 	b.call("POST", "/setup", owner, nil, 409)
-	return cfg, b
+	return b
 }
 
 func must(b []byte, err error) []byte {

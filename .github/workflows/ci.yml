@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       only:
-        description: "Only one part: machines, standby, first, wall, older, databases, postgres, windows, or a kind of Mac such as macos-15"
+        description: "Only one part: machines, resting, standby, first, wall, older, databases, postgres, windows, or a kind of Mac such as macos-15"
         default: ""
   workflow_call:
     inputs:
@@ -117,6 +117,23 @@ jobs:
           docker exec -d far sh -c 'GOCKER_HTTP=127.0.0.1:8080 GOCKER_HTTPS=off exec gocker > /gocker.log 2>&1'
           for i in $(seq 60); do docker exec far gocker healthcheck > /dev/null 2>&1 && break; sleep 0.5; done
           GOCKER_MOVE_TEST=far go test -count=1 -timeout 9m -v -run TestRealMove ./cmd/gocker || { docker exec far cat /gocker.log; exit 1; }
+
+  resting:
+    name: Apps that sleep, workers and projects kept apart
+    if: inputs.only == '' || inputs.only == 'resting'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: With real containers, and through a restart of Gocker
+        env:
+          GOCKER_RESTING_TEST: "1"
+        run: go test -count=1 -timeout 17m -v -run TestRealResting ./cmd/gocker
 
   standby:
     name: A standby takes over
