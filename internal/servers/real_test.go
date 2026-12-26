@@ -230,6 +230,8 @@ func TestRealServer(t *testing.T) {
 	must(t, w.st.SetGuard(t.Context(), app.ID, core.Guard{PerMinute: 10}))
 	apps.Reroute(t.Context())
 	until("the limit for one visitor", func() bool { return page() == 429 })
+	// The worst moment: the broom begins anew with each minute, while the configuration and the cut of the line come.
+	time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute - 100*time.Millisecond)))
 	must(t, w.st.SetGuard(t.Context(), app.ID, core.Guard{}))
 	apps.Reroute(t.Context())
 	until("the end of the limit", func() bool { return page() == 200 })
@@ -241,8 +243,18 @@ func TestRealServer(t *testing.T) {
 		_ = line.Close() // it is cut, and the panel comes back by itself
 	}
 	for range 5 {
-		visit("http://blog.example.com/nothing-here")
+		if code, _, _ := visit("http://blog.example.com/nothing-here"); code != 404 {
+			t.Errorf("without the panel's line: %d", code)
+		}
 	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			var out bytes.Buffer
+			_, err := v.front.InFront(context.Background(), core.ExecSpec{Stdout: &out, Stderr: &out, Cmd: []string{"sh", "-c",
+				`date; cd ` + shelterDir + `; ls -la . new slow ` + shelterKeep + ` ` + shelterKeep + `/visits; cat eye last; wc -c ` + shelterLog + `; grep -c ` + shelterLog + ` ` + shelterKeep + `/gocker.json; ps; tail -n 40 ` + shelterKeep + `/visits/*`}})
+			t.Logf("%d refused\n%s\n%v", visits.refused(app.ID), &out, err)
+		}
+	})
 	until("what was counted without the panel", func() bool { return visits.refused(app.ID) >= 30 })
 	if got := visits.refused(app.ID); got != 30 {
 		t.Errorf("%d visits, 30 came", got)

@@ -5,10 +5,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestLookFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("servers have Linux, and the paths of this machine look different")
+	}
 	w, d := newWorld(t), newSSHD(t)
 	v := w.join(d)
 	dir := filepath.Join(t.TempDir(), "it's a $(photo) folder")

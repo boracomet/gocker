@@ -199,7 +199,9 @@ const (
 	// The configuration it was last given is kept; the first time there is none.
 	frontStart = `if [ -f ` + FrontBroom + ` ]; then sh ` + FrontBroom + ` </dev/null >/dev/null 2>&1 & fi; exec caddy run --resume`
 	// The length comes along because the end of the input does not reach the command everywhere.
-	frontTake = `umask 077 && head -c "$1" > ` + frontConfig + ` || exit 1
+	// The file is there as a whole or not at all: the broom looks into it, and the connection may end in the middle.
+	frontTake = `umask 077; new=` + frontConfig + `.$$
+head -c "$1" > "$new" && [ "$(wc -c < "$new")" -eq "$1" ] && mv -f "$new" ` + frontConfig + ` || { rm -f "$new"; exit 1; }
 n=0; until wget -q -O /dev/null http://127.0.0.1:2019/config/ || [ $n = 40 ]; do n=$((n+1)); sleep 0.25; done # it may have started just now
 exec caddy reload --config ` + frontConfig
 )
