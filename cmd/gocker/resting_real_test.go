@@ -134,7 +134,7 @@ func TestRealResting(t *testing.T) {
 	starts := func(t *testing.T, s site, since time.Time) int {
 		t.Helper()
 		return len(strings.Fields(must(t, "events", "--since", fmt.Sprint(since.Unix()), "--until", fmt.Sprint(time.Now().Unix()+1),
-			"--filter", "type=container", "--filter", "event=start", "--filter", "label=dev.gocker.app="+s.id, "--format", "{{.ID}}")))
+			"--filter", "type=container", "--filter", "event=start", "--filter", "label=dev.gocker.app="+s.id, "--format", "{{.Actor.ID}}")))
 	}
 
 	// A project of its own, still open to the others.
@@ -264,16 +264,13 @@ func TestRealResting(t *testing.T) {
 	t.Run("a check of Gocker does not wake an app", func(t *testing.T) {
 		fallAsleep(t, doze)
 		b := in(t, doze).b
-		var x struct{ Item struct{ ID string } }
-		b.call("POST", "/checks", m{"name": "Doze", "url": "http://" + doze.slug + ".localhost:" + cfg.HTTPAddr[strings.LastIndex(cfg.HTTPAddr, ":")+1:] + "/"}, &x, 200)
-		var r struct {
-			OK, Asleep bool
-			Error      string
-		}
-		b.call("POST", "/checks/"+x.Item.ID+"/run", nil, &r, 200)
-		if !r.Asleep {
-			t.Errorf("the check says %+v", r)
-		}
+		_, port, _ := strings.Cut(cfg.HTTPAddr, ":")
+		b.call("POST", "/checks", m{"name": "Doze", "url": "http://" + doze.slug + ".localhost:" + port + "/", "every": 30}, nil, 200)
+		var list struct{ Items []struct{ Asleep bool } }
+		eventually(t, "the check to find it asleep", time.Minute, func() bool {
+			b.call("GET", "/checks", nil, &list, 200)
+			return len(list.Items) == 1 && list.Items[0].Asleep
+		})
 		if only(t, doze).running {
 			t.Error("the check woke it")
 		}
@@ -285,7 +282,7 @@ func TestRealResting(t *testing.T) {
 	runGocker(t, cfg)
 
 	t.Run("it sleeps on after a restart and wakes once for everybody", func(t *testing.T) {
-		for range 3 { // Gocker looks at everything every 15 seconds
+		for range 3 { // Gocker looks at everything every 15 seconds, and the check comes every 30
 			time.Sleep(12 * time.Second)
 			for _, s := range []site{doze, stack} {
 				if state := in(t, s).view().Item.State; state != "sleeping" || slices.ContainsFunc(boxes(t, s), func(b realBox) bool { return b.running }) {
