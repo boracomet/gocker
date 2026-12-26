@@ -316,6 +316,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	keep.Changed = func(ctx context.Context) { front.CertsChanged(); apps.Reroute(ctx) }
 	keep.Moved = func(ctx context.Context) { front.AuthorityChanged(); apps.Reroute(ctx) }
 	machines.Changed, machines.Where, visits.Aside = apps.Reroute, apps.Where, apps.Aside
+	machines.Visits = visits
 	machines.Shelter, shields.Spread, shields.Elsewhere = shields, machines.Spread, machines.Sheltered
 	tun.Awake = apps.Awake
 	tun.Machines, tun.Where, tun.HereSSH = machines, apps.Where, func(ctx context.Context) int {
@@ -337,10 +338,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		}
 		return m
 	}
-	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st, Servers: machines.Machines, Unseen: func(ctx context.Context, a core.App) bool {
-		_, all := apps.Aside(ctx, a)
-		return all
-	}})
+	warn := alerts.New(alerts.Options{Store: st, Metrics: usage, Visits: visits.Recent, Notify: notes, Audit: st, Servers: machines.Machines})
 	checks := security.New(security.Options{Store: st, Drivers: drivers, Access: tun.Mode, Doors: tun.Doors, Audit: st, DataDir: cfg.DataDir, MailReady: mailer.Configured, KeysKept: shields.KeepsKeys, Servers: machines.Far})
 	code := scan.New(scan.Options{Store: st, Source: git, Code: git, Drivers: drivers, Bus: bus, Notify: notes, Audit: st, DataDir: cfg.DataDir})
 	sites = uptime.New(uptime.Options{

@@ -16,7 +16,7 @@ Every tool has limits. These are the ones of Gocker, so that you find them here 
 - All visitors come in through the panel's machine unless you let them go directly to a server. That machine has to stay on, unless [a standby panel](servers.md) takes over.
 - An app with stored data stands still while it moves to another machine. All apps of a computer stand still while its panel moves.
 - On a server that visitors reach directly, only [a part of the protection against attacks](security.md) works.
-- When visitors go directly to a server, Gocker does not see them. For such apps there are no visits, and no warnings about errors or slow answers.
+- When visitors go directly to a server, that server counts them itself and sends the figures to the panel. They arrive up to about a minute later. [How it works](servers.md#when-visitors-go-straight-to-a-server).
 - A panel that is gone cannot tell you so. Under **Sites** you can give it an address of a monitoring service, which Gocker opens every 5 minutes while all is well. That service warns you when the sign stays away.
 - Backups of an app hold its storage folders, and nothing it keeps elsewhere, also not the [folders of the machine](first-app.md#folders-of-the-machine) you gave it.
 - An app with a folder of the machine is started by Gocker and not by Docker, because Gocker looks first whether the right disk is there. So on a server it stays off after a restart until the panel reaches the server.

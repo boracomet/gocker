@@ -50,5 +50,5 @@ func TestAccess(t *testing.T) {
 	gocker(t, "access", "blog", "--people", "devs", "--password").want(t, 2, "not for both")
 
 	f.json("GET /apps/app_blog/guard", strings.Replace(guarded, `"server":"","user":""`, `"server":"Frankfurt","user":"guest"`, 1))
-	gocker(t, "access", "blog").want(t, 0, "Frankfurt", "guest", "The limit does not work on Frankfurt")
+	gocker(t, "access", "blog").want(t, 0, "Frankfurt", "guest", "On Frankfurt the limit takes effect")
 }

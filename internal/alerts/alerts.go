@@ -34,7 +34,6 @@ type Options struct {
 	Metrics *metrics.Service
 	Visits  func(appID string) (failed, slow float64, ok bool) // of the last minutes
 	Servers func() []core.MachineState                         // the other machines of this panel
-	Unseen  func(context.Context, core.App) bool               // no visitor of the app passes this machine
 	Notify  core.Notifier
 	Audit   core.Auditor
 }
@@ -45,7 +44,6 @@ type Service struct {
 	usage   usage
 	visits  func(string) (float64, float64, bool)
 	servers func() []core.MachineState
-	unseen  func(context.Context, core.App) bool
 	notify  core.Notifier
 	audit   core.Auditor
 	now     func() time.Time
@@ -57,12 +55,9 @@ type Service struct {
 
 // New returns the service. Run must be called for rules to be checked.
 func New(o Options) *Service {
-	s := &Service{st: o.Store, usage: o.Metrics, visits: o.Visits, servers: o.Servers, unseen: o.Unseen, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[spot]*state{}}
+	s := &Service{st: o.Store, usage: o.Metrics, visits: o.Visits, servers: o.Servers, notify: o.Notify, audit: o.Audit, now: time.Now, state: map[spot]*state{}}
 	if s.servers == nil {
 		s.servers = func() []core.MachineState { return nil }
-	}
-	if s.unseen == nil {
-		s.unseen = func(context.Context, core.App) bool { return false }
 	}
 	return s
 }
