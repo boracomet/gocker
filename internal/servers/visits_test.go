@@ -29,7 +29,26 @@ type fakeVisits struct {
 
 func (f *fakeVisits) Bounds() []int64                     { return []int64{5, 10, 100} }
 func (f *fakeVisits) Taken(context.Context, string) int64 { return f.taken }
-func (f *fakeVisits) Count(t core.Tally)                  { f.mu.Lock(); defer f.mu.Unlock(); f.all = append(f.all, t) }
+func (f *fakeVisits) Count(t core.Tally) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n := len(f.all); n == 0 || t.To > f.all[n-1].To {
+		f.all = append(f.all, t)
+	}
+}
+
+func (f *fakeVisits) refused(app string) (n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, t := range f.all {
+		for _, r := range t.Rows {
+			if r.App == app {
+				n += r.Refused
+			}
+		}
+	}
+	return n
+}
 
 // brush is one look of the broom at the log. at is now: what it keeps between two looks lies in the folder.
 type brush struct {

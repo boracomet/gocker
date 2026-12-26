@@ -45,6 +45,9 @@ Gocker puts a small web server there, [Caddy](https://caddyserver.com). It goes 
 - If somebody removes it, the panel puts it back within a minute or so.
 - It gets and renews the certificates by itself. Once a day the panel looks at them and tells you before one runs out.
 - It keeps blocked addresses and closed countries out too. [Security](security.md) says what works there and what does not.
+- It counts the visits of each app: how many, how fast, how many went wrong, never who. The page **Visits** and the warnings about errors and slow answers use these figures. They arrive about every 10 seconds while somebody visits, and otherwise once a minute. The page says up to when they are complete.
+- While the panel is away the server goes on counting and keeps the figures for about two days. The panel fetches them when it is back, without the single pages. What is older, and the time in which nobody counted, stands in the curves as a gap and never as zero.
+- When the web server there is restarted, the visits of the last 10 seconds can be lost, or of the last minute while the panel is away. More than 3,000 requests in one second are not all counted.
 
 ## Reach your servers from your phone and laptop
 

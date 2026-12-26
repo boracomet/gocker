@@ -25,7 +25,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/runtime` | the drivers: `docker` (Docker or Podman, through the Engine API), `compose` (several containers, with Docker Compose) and `process` (no containers) |
 | `internal/compose` | understands compose files: their parts, what would reach beyond their own containers, what has to change; also reads a pasted `docker run` command, and refuses an option it does not know instead of leaving it out silently |
 | `internal/engine` | opens or installs Docker Desktop, OrbStack or Docker's own packages on this computer |
-| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, tells it who is shut out (one empty file for each address in the memory of its container, so a ban changes no configuration), reads its log for `internal/shield`, renews it, and makes the names of apps work across machines |
+| `internal/servers` | runs apps on other machines: one SSH connection each, to their Docker; puts a small proxy there when visitors come directly, tells it who is shut out (one empty file for each address in the memory of its container, so a ban changes no configuration), reads its log for `internal/shield`, has a small shell and awk program there add up the visits for `internal/traffic` and count what one visitor sends (`visits.go`), renews it, and makes the names of apps work across machines |
 | `internal/registry` | sign-ins for private images |
 | `internal/build` | recognises the language of a project and writes a Dockerfile for it |
 | `internal/gitsrc` | GitHub accounts (each one a private GitHub App of its owner; access lasts an hour and stays in memory), GitLab, Gitea, Forgejo and GitHub Enterprise with a token, any other Git server with a password or a deploy key; repositories, checkout, webhooks, branch checks; Git submodules (`submodules.go`) and the large files of Git LFS (`lfs.go`); code that people send themselves, kept in the folder `uploads` |
@@ -41,7 +41,7 @@ One Go binary holds everything: the web panel, the API, the reverse proxy, the b
 | `internal/reach` | carries the connection of a program on somebody's own computer to the port of an app, for `gocker connect`; no port is opened for it |
 | `internal/socket` | the WebSockets of the terminal and of `gocker connect`: either side may take nothing for as long as it has to, and the connection ends only when the other side is gone. Use it instead of the library itself, which gives up after five seconds |
 | `internal/metrics`, `internal/alerts` | machine and app usage, alert rules |
-| `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who |
+| `internal/traffic` | visits of every app: how many, how fast, how many went wrong. Numbers only, never who. Sums of servers that count themselves go into the database together with the mark up to where they are there (`far.go`), so each counts once |
 | `internal/uptime` | asks addresses regularly whether they still answer |
 | `internal/drain` | sends logs to a service elsewhere (Loki, JSON over https, syslog) |
 | `internal/terminal`, `internal/files`, `internal/tasks` | a command line, the files and scheduled commands inside an app's container; a command line and the files of this machine and of the servers, for people only, no keys |

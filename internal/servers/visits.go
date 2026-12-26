@@ -276,20 +276,21 @@ func (s *Service) tallies(v *server) *tallies {
 	if s.Visits == nil {
 		return &tallies{done: func(core.Tally) {}}
 	}
+	were := map[string]bool{} // also those that moved away a moment ago
 	return &tallies{classes: len(s.Visits.Bounds()) + 1, done: func(t core.Tally) {
 		here := map[string]bool{}
 		v.mu.Lock()
 		t.Server = v.row.ID
 		for _, r := range v.routes {
 			if r.Redirect == nil && r.AppID != "" && !here[r.AppID] {
-				here[r.AppID] = true
+				here[r.AppID], were[r.AppID] = true, true
 				t.Apps = append(t.Apps, r.AppID)
 			}
 		}
 		v.mu.Unlock()
 		var rows []core.TallyRow
 		for _, r := range t.Rows {
-			if here[r.App] {
+			if were[r.App] {
 				rows = append(rows, r)
 			}
 		}
