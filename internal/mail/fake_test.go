@@ -225,11 +225,11 @@ func newService(t *testing.T, d *smtpd, security string) (*Service, *clock) {
 	s.now, s.roots, s.machine = c.now, d.pool, "server-1"
 	s.queue = waits{3 * time.Second, 3 * time.Second, 3 * time.Second}
 	s.live = s.queue
-	pw := password
-	in := settingsInput{Host: "127.0.0.1", Port: d.port, Security: security, Username: "me@example.com",
+	user, pw := "me@example.com", password
+	in := settingsInput{Host: "127.0.0.1", Port: d.port, Security: security, Username: &user,
 		Password: &pw, FromName: "Gocker Şahin", FromAddress: "panel@example.com"}
 	if security == securityNone {
-		in.Username, pw = "", ""
+		user, pw = "", ""
 	}
 	if _, err := s.save(context.Background(), in); err != nil {
 		t.Fatal(err)

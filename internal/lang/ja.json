@@ -1,4 +1,6 @@
 {
+"Clear saved user name": "保存済みのユーザー名を消去する",
+"You changed the server. Please type the user name again.": "サーバーを変更しました。ユーザー名をもう一度入力してください。",
 "\nDevices outside reach your router first. Its settings page shows its internet address (WAN): that is the address to enter for this machine.\nOn the same page give this machine a fixed local address and forward UDP port {0} to it.\nIf the internet address changes now and then, use a dynamic DNS name; many routers offer one.\nDoes the internet address of the router start with 10, 192.168, 172.16–172.31 or 100.64–100.127? Then your provider shares one address between several customers and forwarding cannot work. Use Tailscale instead, under Other ways.": "\n外の端末は、まずルーターに届きます。ルーターの設定画面にインターネット側アドレス（WAN）が表示されます。これをこのマシンのアドレスとして入力してください。\n同じ画面で、このマシンに固定のローカルアドレスを割り当て、UDPポート{0}をこのマシンに転送してください。\nインターネット側アドレスがときどき変わる場合は、ダイナミックDNSの名前を使ってください。多くのルーターに機能があります。\nルーターのインターネット側アドレスが10、192.168、172.16–172.31、100.64–100.127で始まりますか？その場合は、回線業者が1つのアドレスを複数の契約者で共有しているため、転送は使えません。代わりに「その他の方法」のTailscaleを使ってください。",
 "\nDid you use the second line? Then the address is http://{0}:{1}": "\n2つ目の行を使いましたか？その場合のアドレスは http://{0}:{1} です",
 "\nDo this before you close the window: the settings are shown only once. Keep the file and the QR code as safe as a password.": "\nウィンドウを閉じる前に行ってください。設定が表示されるのは一度だけです。ファイルとQRコードは、パスワードと同じように大切に保管してください。",

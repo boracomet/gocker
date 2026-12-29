@@ -10,6 +10,7 @@ import (
 
 const (
 	settingsKey   = "mail.settings"
+	usernameScope = "settings:mail.settings:usernameEnc"
 	passwordScope = "settings:mail.settings:passwordEnc"
 
 	securityStartTLS = "starttls"
@@ -22,7 +23,8 @@ type config struct {
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
 	Security    string `json:"security"`
-	Username    string `json:"username"`
+	Username    string `json:"-"` // opened for SMTP only
+	UsernameEnc string `json:"usernameEnc,omitempty"`
 	PasswordEnc string `json:"passwordEnc"`
 	FromName    string `json:"fromName"`
 	FromAddress string `json:"fromAddress"`
@@ -30,26 +32,26 @@ type config struct {
 
 func (c *config) ready() bool { return c.Host != "" && c.FromAddress != "" }
 
-// view is what the browser sees: the password never leaves the server.
+// view reports whether credentials are set without revealing either one.
 type view struct {
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
 	Security    string `json:"security"`
-	Username    string `json:"username"`
+	HasUsername bool   `json:"hasUsername"`
 	HasPassword bool   `json:"hasPassword"`
 	FromName    string `json:"fromName"`
 	FromAddress string `json:"fromAddress"`
 }
 
 func (c *config) view() view {
-	return view{c.Host, c.Port, c.Security, c.Username, c.PasswordEnc != "", c.FromName, c.FromAddress}
+	return view{c.Host, c.Port, c.Security, c.UsernameEnc != "", c.PasswordEnc != "", c.FromName, c.FromAddress}
 }
 
 type settingsInput struct {
 	Host        string  `json:"host"`
 	Port        int     `json:"port"`
 	Security    string  `json:"security"`
-	Username    string  `json:"username"`
+	Username    *string `json:"username"` // nil keeps the saved one
 	Password    *string `json:"password"` // nil keeps the saved one
 	FromName    string  `json:"fromName"`
 	FromAddress string  `json:"fromAddress"`
@@ -62,13 +64,22 @@ func (s *Service) save(ctx context.Context, in settingsInput) (config, error) {
 	old := s.cfg.Load()
 	c := config{
 		Host: strings.ToLower(strings.TrimSpace(in.Host)), Port: in.Port, Security: in.Security,
-		Username: strings.TrimSpace(in.Username), PasswordEnc: old.PasswordEnc,
+		Username: old.Username, UsernameEnc: old.UsernameEnc, PasswordEnc: old.PasswordEnc,
 		FromName: strings.TrimSpace(in.FromName), FromAddress: strings.TrimSpace(in.FromAddress),
+	}
+	if in.Username != nil {
+		c.Username = strings.TrimSpace(*in.Username)
 	}
 	if c.Host == "" {
 		c = config{}
-	} else if err := c.check(in.Password, old); err != nil {
+	} else if err := c.check(in, old); err != nil {
 		return c, err
+	}
+	if c.Host != "" && in.Username != nil {
+		c.UsernameEnc = ""
+		if c.Username != "" {
+			c.UsernameEnc = s.store.Box.Seal(usernameScope, c.Username)
+		}
 	}
 	if c.Host != "" && in.Password != nil {
 		c.PasswordEnc = ""
@@ -95,7 +106,7 @@ func (s *Service) save(ctx context.Context, in settingsInput) (config, error) {
 	return c, nil
 }
 
-func (c *config) check(password *string, old *config) error {
+func (c *config) check(in settingsInput, old *config) error {
 	if !validHost(c.Host) {
 		return core.Bad("host", "bad_host", core.T("Write the server name only, for example smtp.example.com.", "Yalnızca sunucu adını yazın, örneğin smtp.example.com."))
 	}
@@ -108,15 +119,18 @@ func (c *config) check(password *string, old *config) error {
 	if ip, err := netip.ParseAddr(c.Host); c.Security == securityNone && err == nil && !privateAddr(ip) {
 		return core.Bad("security", "encryption_required", core.T("Sending without encryption is only allowed to a server on this machine or your private network.", "Şifresiz gönderime yalnızca bu makinedeki ya da özel ağınızdaki bir sunucu için izin verilir."))
 	}
-	if len(c.Username) > 256 || hasControl(c.Username) {
+	if in.Username != nil && (len(c.Username) > 256 || hasControl(c.Username)) {
 		return core.Bad("username", "bad_username", core.T("The user name has characters we cannot use.", "Kullanıcı adında kullanamadığımız karakterler var."))
 	}
-	if password != nil && (len(*password) > 512 || strings.ContainsAny(*password, "\r\n\x00")) {
+	if p := in.Password; p != nil && (len(*p) > 512 || strings.ContainsAny(*p, "\r\n\x00")) {
 		return core.Bad("password", "bad_password", core.T("The password is too long or has a line break in it. Copy it again.", "Parola çok uzun ya da içinde satır sonu var. Yeniden kopyalayın."))
 	}
-	// Otherwise somebody could point the panel at their own server and receive the saved password.
-	if password == nil && old.PasswordEnc != "" && c.Host != old.Host {
+	// Saved credentials must never be forwarded to a different SMTP host.
+	if in.Password == nil && old.PasswordEnc != "" && c.Host != old.Host {
 		return core.Bad("password", "password_again", core.T("You changed the server. Please type the password again.", "Sunucuyu değiştirdiniz. Lütfen parolayı yeniden yazın."))
+	}
+	if in.Username == nil && old.UsernameEnc != "" && c.Host != old.Host {
+		return core.Bad("username", "username_again", core.T("You changed the server. Please type the user name again.", "Sunucuyu değiştirdiniz. Lütfen kullanıcı adını yeniden yazın."))
 	}
 	if len(c.FromName) > 100 || hasControl(c.FromName) {
 		return core.Bad("fromName", "bad_from_name", core.T("Choose a shorter sender name without special line breaks.", "Satır sonu içermeyen, daha kısa bir gönderen adı seçin."))

@@ -89,10 +89,71 @@ func TestSettingsProtectThePassword(t *testing.T) {
 	}
 }
 
-func TestDetailHidesThePassword(t *testing.T) {
-	blob := base64.StdEncoding.EncodeToString([]byte("\x00u\x00" + password))
-	got := detail(&textproto.Error{Code: 535, Msg: "bad " + password + " " + blob}, "u", password)
-	if !strings.HasPrefix(got, "535 bad ***") || strings.Contains(got, password) || strings.Contains(got, blob) {
+func TestSettingsProtectTheUsername(t *testing.T) {
+	const token = "fake-server-api-token"
+	const replacement = "new-smtp-user"
+	ctx := context.Background()
+	st := newStore(t)
+	legacy := map[string]any{
+		"host": "smtp.example.com", "port": 587, "security": "starttls", "fromAddress": "g@example.com",
+		"username": token, "passwordEnc": st.Box.Seal(passwordScope, token),
+	}
+	if err := st.SetSetting(ctx, settingsKey, legacy); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{Store: st, Audit: &audit{}, Confirm: confirmed})
+	mailOnly := &core.Principal{Caps: []core.Cap{core.CapMail}, Locale: "en"}
+	assertView := func(code int, body, present string) {
+		t.Helper()
+		if code != 200 || !strings.Contains(body, `"hasUsername":`+present) ||
+			strings.Contains(body, `"username":`) || strings.Contains(body, `"usernameEnc":`) ||
+			strings.Contains(body, token) || strings.Contains(body, replacement) {
+			t.Fatalf("unexpected settings response: %d %s", code, body)
+		}
+	}
+	assertStored := func(want string) {
+		t.Helper()
+		var raw map[string]json.RawMessage
+		if ok, err := st.Setting(ctx, settingsKey, &raw); !ok || err != nil {
+			t.Fatalf("reading settings: %t %v", ok, err)
+		}
+		if _, exists := raw["username"]; exists {
+			t.Fatal("plaintext username still in settings")
+		}
+		if got := New(Options{Store: st}).cfg.Load().Username; got != want {
+			t.Fatal("SMTP username did not survive restart")
+		}
+	}
+	code, body := request(s, mailOnly, http.MethodGet, "/mail/settings", "")
+	assertView(code, body, "true")
+	assertStored(token)
+
+	put := func(host, credentials string) (int, string) {
+		t.Helper()
+		return request(s, admin, http.MethodPut, "/mail/settings",
+			`{"host":"`+host+`","port":587,"security":"starttls","fromAddress":"g@example.com"`+credentials+`}`)
+	}
+	code, body = put("smtp.example.com", `,"username":null`)
+	assertView(code, body, "true")
+	assertStored(token)
+	if code, body = put("other.example.com", `,"password":"new-password"`); code != 400 || !strings.Contains(body, "username_again") {
+		t.Fatalf("reusing username on another host: %d %s", code, body)
+	}
+	code, body = put("other.example.com", `,"password":"new-password","username":"`+replacement+`"`)
+	assertView(code, body, "true")
+	assertStored(replacement)
+	code, body = put("other.example.com", `,"username":""`)
+	assertView(code, body, "false")
+	assertStored("")
+}
+
+func TestDetailHidesCredentials(t *testing.T) {
+	const username = "fake-smtp-token"
+	encode := base64.StdEncoding.EncodeToString
+	msg := strings.Join([]string{username, encode([]byte(username)), password, encode([]byte(password)),
+		encode([]byte("\x00" + username + "\x00" + password))}, " ")
+	got := detail(&textproto.Error{Code: 535, Msg: msg}, username, password)
+	if got != "535 *** *** *** *** ***" {
 		t.Errorf("detail %q", got)
 	}
 }

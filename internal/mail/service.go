@@ -59,13 +59,38 @@ func New(o Options) *Service {
 	if s.confirm == nil {
 		s.confirm = func(c *gin.Context) { httpx.Fail(c, errConfirm) }
 	}
-	var c config
-	if _, err := s.store.Setting(context.Background(), settingsKey, &c); err != nil {
+	c, err := s.loadSettings(context.Background())
+	if err != nil {
 		slog.Error("mail settings could not be read; mail stays off", "err", err)
 		c = config{}
 	}
 	s.cfg.Store(&c)
 	return s
+}
+
+func (s *Service) loadSettings(ctx context.Context) (config, error) {
+	var saved struct {
+		config
+		LegacyUsername string `json:"username"`
+	}
+	if _, err := s.store.Setting(ctx, settingsKey, &saved); err != nil {
+		return config{}, err
+	}
+	c := saved.config
+	if saved.LegacyUsername != "" {
+		if c.UsernameEnc == "" {
+			c.UsernameEnc = s.store.Box.Seal(usernameScope, saved.LegacyUsername)
+		}
+		// Preserve delivery if the rewrite fails; the next start or save can retry it.
+		if err := s.store.SetSetting(ctx, settingsKey, c); err != nil {
+			slog.Error("mail settings could not be updated to encrypt the saved user name", "err", err)
+		}
+	}
+	var err error
+	if c.UsernameEnc != "" {
+		c.Username, err = s.store.Box.Open(usernameScope, c.UsernameEnc)
+	}
+	return c, err
 }
 
 // Configured reports whether outgoing mail is set up.

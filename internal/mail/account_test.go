@@ -35,7 +35,7 @@ func resave(t *testing.T, s *Service) {
 	t.Helper()
 	c := s.cfg.Load()
 	pw := password
-	if _, err := s.save(context.Background(), settingsInput{Host: c.Host, Port: c.Port, Security: c.Security, Username: c.Username, Password: &pw, FromAddress: c.FromAddress}); err != nil {
+	if _, err := s.save(context.Background(), settingsInput{Host: c.Host, Port: c.Port, Security: c.Security, Password: &pw, FromAddress: c.FromAddress}); err != nil {
 		t.Fatal(err)
 	}
 }

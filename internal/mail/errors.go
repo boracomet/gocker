@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,7 +61,7 @@ func noPasswords(p *textproto.Error) bool {
 }
 
 // detail is the raw answer of a mail server, a certificate check or a name server, shortened and without
-// anything that could hold the password. Every other error only says how a connection failed: that is
+// anything that could hold SMTP credentials. Every other error only says how a connection failed: that is
 // already in the sentence, and the raw words would help somebody to explore an inside network.
 func detail(err error, username, password string) string {
 	raw := ""
@@ -71,16 +72,24 @@ func detail(err error, username, password string) string {
 	} else if t, ok := tlsError(err); ok {
 		raw = t.Error()
 	}
-	d := strings.Join(strings.Fields(raw), " ")
-	if password != "" {
-		for _, secret := range []string{
-			password,
-			base64.StdEncoding.EncodeToString([]byte(password)),
-			base64.StdEncoding.EncodeToString([]byte("\x00" + username + "\x00" + password)),
-		} {
-			d = strings.ReplaceAll(d, secret, "***")
+	if raw != "" {
+		encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+		var secrets []string
+		if username != "" {
+			secrets = append(secrets, username, encode(username))
 		}
+		if password != "" {
+			secrets = append(secrets, password, encode(password), encode("\x00"+username+"\x00"+password))
+		}
+		// Match full credentials before any shorter ones that they contain.
+		slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+		var replacements []string
+		for _, secret := range secrets {
+			replacements = append(replacements, secret, "***")
+		}
+		raw = strings.NewReplacer(replacements...).Replace(raw)
 	}
+	d := strings.Join(strings.Fields(raw), " ")
 	if len(d) > maxDetail {
 		d = strings.ToValidUTF8(d[:maxDetail], "")
 	}

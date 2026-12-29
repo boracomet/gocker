@@ -1,4 +1,6 @@
 {
+"Clear saved user name": "清除已保存的用户名",
+"You changed the server. Please type the user name again.": "您更换了服务器。请重新输入用户名。",
 "\nDevices outside reach your router first. Its settings page shows its internet address (WAN): that is the address to enter for this machine.\nOn the same page give this machine a fixed local address and forward UDP port {0} to it.\nIf the internet address changes now and then, use a dynamic DNS name; many routers offer one.\nDoes the internet address of the router start with 10, 192.168, 172.16–172.31 or 100.64–100.127? Then your provider shares one address between several customers and forwarding cannot work. Use Tailscale instead, under Other ways.": "\n外部设备会先到达您的路由器。它的设置页面显示外网地址（WAN）：这台机器的地址就应填它。\n在同一页面，给这台机器设置固定的内网地址，并将 UDP 端口 {0} 转发给它。\n如果外网地址偶尔会变，请使用动态 DNS 名称；很多路由器都提供。\n路由器的外网地址是否以 10、192.168、172.16–172.31 或 100.64–100.127 开头？那说明运营商让多个客户共用一个地址，端口转发无法生效。请改用“其他方式”中的 Tailscale。",
 "\nDid you use the second line? Then the address is http://{0}:{1}": "\n您用的是第二行吗？那么地址是 http://{0}:{1}",
 "\nDo this before you close the window: the settings are shown only once. Keep the file and the QR code as safe as a password.": "\n请在关闭窗口前完成：设置只显示一次。请像保管密码一样保管该文件和二维码。",

@@ -403,7 +403,7 @@ The page itself is `GET /` under `host`, through the web server for the apps. It
 
 | Route | Body → answer |
 |---|---|
-| `GET /mail/settings` *(mail.manage)*, `PUT` *(`*`)* *confirm* | whoever chooses the mail server also receives every password link, so only owners and admins may change it.  `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`; the password is never returned: `hasPassword: bool`, and `null` keeps it |
+| `GET /mail/settings` *(mail.manage)*, `PUT` *(`*`)* *confirm* | whoever chooses the mail server also receives every password link, so only owners and admins may change it. `PUT` accepts `{host, port, security: "starttls"\|"tls"\|"none", username, password, fromName, fromAddress}`. Both responses replace `username` and `password` with `hasUsername: bool` and `hasPassword: bool`. For either credential, omit it or send `null` to keep it, send a nonempty value to replace it, or send `""` to clear it. A change of host requires replacing or clearing saved credentials. |
 | `GET /mail/presets` *(mail.manage)* | → `{items: [{id, name, host, port, security, help: Text, url}]}` |
 | `POST /mail/test` *(mail.manage)* | `{to}` → `{ok, message: Text, detail}`; sends at once; 429 after 20 per person and hour |
 | `GET /mail/outbox?status=&limit=50` *(mail.manage)* | → `{items: [{id, to, subject, status: "queued"\|"sent"\|"failed", attempts, nextAt, lastError, createdAt, sentAt}], counts: {queued, sent, failed}}`; `subject` is a general sentence for roles without *view* on all apps |
