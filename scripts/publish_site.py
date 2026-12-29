@@ -6,16 +6,20 @@
 
 It asks for an application password (Pursae: Users, Profile, Application Passwords) and keeps it only in its memory.
 The pages stay editable in Pursae Web Builder; what somebody changed there is replaced by the next run.
+Publishing requires directory-relative file opens with symlink protection.
 """
 import argparse
 import base64
+from contextlib import ExitStack, contextmanager
 import getpass
 import html
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import select
+import stat
 import sys
 import time
 import urllib.error
@@ -85,18 +89,62 @@ class Pursae:
             return text
 
 
+@contextmanager
+def site_root():
+    if os.open not in os.supports_dir_fd or not all(
+        hasattr(os, flag) for flag in ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
+    ):
+        raise Stop("Publishing requires an operating system that can open site files without following symlinks.")
+    try:
+        fd = os.open(SITE, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        raise Stop(f"Cannot open the site directory: {e}") from e
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read_site_file(root, path, mode):
+    """Open each path component relative to the directory we already opened."""
+    if path.anchor or not path.parts or ".." in path.parts:
+        raise Stop(f"Invalid site file path: {path}")
+    try:
+        with ExitStack() as opened:
+            parent = root
+            for name in path.parts[:-1]:
+                parent = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                opened.callback(os.close, parent)
+            # A file could become a FIFO after discovery. Do not block before checking its type.
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            opened.callback(os.close, fd)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise Stop(f"Not a regular site file: {path}")
+            with open(fd, mode, closefd=False) as f:
+                return f.read()
+    except OSError as e:
+        raise Stop(f"Cannot read site file {path}: {e}") from e
+
+
 def files():
     kit, pages = [], []
-    for f in sorted(SITE.rglob("*")):
-        if not f.is_file() or f.name.startswith("."):
-            continue
-        name = f.relative_to(SITE).as_posix()
-        if f.suffix == ".html":
-            pages.append({"path": name, "html": f.read_text()})
-        elif f.suffix in TEXT:
-            kit.append({"path": name, "text": f.read_text()})
-        else:
-            kit.append({"path": name, "data": base64.b64encode(f.read_bytes()).decode()})
+    with site_root() as root:
+        for f in sorted(SITE.rglob("*")):
+            if f.name.startswith("."):
+                continue
+            path = f.relative_to(SITE)
+            kind = f.lstat().st_mode
+            if stat.S_ISLNK(kind):
+                raise Stop(f"Symlinks are not allowed in site files: {path}")
+            if not stat.S_ISREG(kind):
+                continue
+            name = path.as_posix()
+            if f.suffix == ".html":
+                pages.append({"path": name, "html": read_site_file(root, path, "r")})
+            elif f.suffix in TEXT:
+                kit.append({"path": name, "text": read_site_file(root, path, "r")})
+            else:
+                kit.append({"path": name, "data": base64.b64encode(read_site_file(root, path, "rb")).decode()})
     return kit, pages
 
 
@@ -151,8 +199,10 @@ def once(p, note):
     note("settings", now)
     change = {k: v for k, v in {"title": TITLE, "description": TAGLINE}.items() if now.get(k) != v}
     if not now.get("site_icon"):
+        with site_root() as root:
+            data = read_site_file(root, pathlib.Path("img/icon.png"), "rb")
         icon = p.tool("upload_media", filename="gocker-icon.png", title="Gocker", alt_text="The Gocker gopher on its whale",
-                      data_base64=base64.b64encode((SITE / "img" / "icon.png").read_bytes()).decode())
+                      data_base64=base64.b64encode(data).decode())
         note("icon", icon)
         if isinstance(icon, dict) and icon.get("id"):
             change["site_icon"] = icon["id"]
