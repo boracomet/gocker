@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -116,6 +117,23 @@ func TestRealStartup(t *testing.T) {
 	program, lasting := v.Program, v.Data
 	if lasting == "" {
 		lasting = data
+	}
+
+	if runtime.GOOS != "linux" && !ownService() {
+		b.call("PUT", "/startup", m{"on": true}, &v, 200)
+		eventually(t, "the panel to report that relocation was refused", 30*time.Second, func() bool {
+			res, err := b.c.Get(b.base + "/startup")
+			if err != nil {
+				return false
+			}
+			defer res.Body.Close()
+			return res.StatusCode == 200 && json.NewDecoder(res.Body).Decode(&v) == nil &&
+				strings.Contains(v.Problem.EN, "cannot verify the running executable")
+		})
+		if serviceThere() || exists(program) || !exists(filepath.Join(data, config.DatabaseFile)) {
+			t.Fatal("refusing relocation must leave the program and data in place and not install a service")
+		}
+		return
 	}
 
 	if service.Platform() == "linux-systemd" { // a service that cannot start: everything goes back to where it was

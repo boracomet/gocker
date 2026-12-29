@@ -12,20 +12,24 @@ import (
 
 // Passing reports whether a path lies in a folder that the system empties by itself.
 func Passing(path string) bool {
+	return within(path, passingFolders())
+}
+
+func passingFolders() []string {
 	folders := []string{os.TempDir()}
 	if runtime.GOOS == "windows" {
 		folders = append(folders, filepath.Join(os.Getenv("SystemRoot"), "Temp"))
 	} else {
 		folders = append(folders, "/tmp", "/var/tmp", "/private/tmp", "/private/var/folders", "/dev/shm", "/run")
 	}
-	return within(path, folders)
+	return folders
 }
 
 // Untidy is Passing for a program. People also clear the folders in which a download arrives, and macOS asks before a
 // program in the background may look into them. What runs for the whole machine may lie in nobody's home: whoever can
 // write there would become its administrator, and Fedora does not even start it.
 func Untidy(path, home string, whole bool) bool {
-	var folders []string
+	folders := passingFolders()
 	if home != "" {
 		folders = append(folders, filepath.Join(home, "Downloads"), filepath.Join(home, "Desktop"))
 	}
@@ -35,20 +39,33 @@ func Untidy(path, home string, whole bool) bool {
 			folders = append(folders, "/root", "/home", "/Users", "/usr/home")
 		}
 	}
-	return Passing(path) || within(path, folders)
+	if whole {
+		// Replacing a directory entry with a symlink must not make a temporary path look permanent.
+		for _, f := range folders {
+			if f != "" && (containsPath(f, path) || containsPath(resolved(f), path)) {
+				return true
+			}
+		}
+	}
+	return within(path, folders)
 }
 
 func within(path string, folders []string) bool {
 	at := resolved(path)
 	for _, f := range folders {
-		if f == "" || f == string(filepath.Separator) { // a service may have no home, or / as one
-			continue
-		}
-		if rel, err := filepath.Rel(resolved(f), at); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if f != "" && containsPath(resolved(f), at) {
 			return true
 		}
 	}
 	return false
+}
+
+func containsPath(folder, path string) bool {
+	if folder == "" || folder == filepath.VolumeName(folder)+string(filepath.Separator) {
+		return false // a service may have no home, or a volume root as one
+	}
+	rel, err := filepath.Rel(folder, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // resolved follows links as far as the path exists.

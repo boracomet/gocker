@@ -108,6 +108,11 @@ func lingers() bool {
 
 // startupState looks how Gocker runs here and what the panel can do about it.
 func startupState(cfg config.Config) startup.State {
+	exe, _ := os.Executable()
+	return startupStateFor(cfg, exe)
+}
+
+func startupStateFor(cfg config.Config, exe string) startup.State {
 	st := startup.State{SignIn: ownService()}
 	if runtime.GOOS == "linux" && ownService() {
 		if st.SignIn = !lingers(); st.SignIn {
@@ -159,7 +164,7 @@ func startupState(cfg config.Config) startup.State {
 		st.Command = installCommand(cfg)
 		return st
 	}
-	if exe, err := os.Executable(); err == nil {
+	if exe != "" {
 		st.Program = lasting(exe)
 	}
 	if gservice.Passing(cfg.DataDir) {
@@ -183,7 +188,11 @@ func startupState(cfg config.Config) startup.State {
 // lasting is where the program of a service has to go, "" when it can stay where it is.
 func lasting(exe string) string {
 	home, _ := os.UserHomeDir()
-	if to := gservice.ProgramPlace(home, !ownService()); gservice.Untidy(exe, home, !ownService()) && !sameFolder(exe, to) {
+	whole := !ownService()
+	to := gservice.ProgramPlace(home, whole)
+	// A system service must not keep a path just because it currently aliases the destination.
+	alreadyThere := filepath.Clean(exe) == to || (!whole && sameFolder(exe, to))
+	if !alreadyThere && gservice.Untidy(exe, home, whole) {
 		return to
 	}
 	return ""
@@ -236,13 +245,20 @@ const (
 // settle makes a panel that has just ended a service of this machine and waits until it answers there. The lock of the
 // data folder must be free. When settle fails everything is as before, and the answer is why.
 func settle(ctx context.Context, cfg config.Config) (problem error) {
-	st := startupState(cfg)
-	if !st.Possible {
-		return core.Conflict("startup_impossible", st.Why)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
+	}
+	st := startupStateFor(cfg, exe)
+	if !st.Possible {
+		return core.Conflict("startup_impossible", st.Why)
+	}
+	var program []byte
+	if st.Program != "" {
+		program, err = readProgram(exe)
+		if err != nil {
+			return err
+		}
 	}
 	var undo []func() error
 	defer func() {
@@ -298,7 +314,7 @@ func settle(ctx context.Context, cfg config.Config) (problem error) {
 		}
 	}
 	if st.Program != "" {
-		back, err := placeProgram(exe, st.Program)
+		back, err := placeProgram(program, st.Program)
 		if err != nil {
 			return err
 		}
@@ -366,12 +382,25 @@ func whyStayed(err error) core.Text {
 	return core.Tf("Gocker could not move into the background, so it runs as before. The system says: %s", "Gocker arka plana geçemedi, bu yüzden eskisi gibi çalışıyor. Sistemin söylediği: %s", err.Error())
 }
 
-// placeProgram copies this program to where it can stay. A Gocker that lies there already comes back when all fails.
-func placeProgram(exe, to string) (back func() error, err error) {
-	raw, err := os.ReadFile(exe)
-	if err != nil {
-		return nil, err
+// readProgram gets the bytes to install. For a system service the source must be the running image.
+func readProgram(exe string) ([]byte, error) {
+	switch {
+	case runtime.GOOS == "linux":
+		// Open the procfs magic link itself; reading its target pathname would lose the binding.
+		raw, err := os.ReadFile("/proc/self/exe")
+		if err != nil {
+			return nil, fmt.Errorf("cannot read the running executable: %w", err)
+		}
+		return raw, nil
+	case ownService():
+		return os.ReadFile(exe)
+	default:
+		return nil, fmt.Errorf("cannot verify the running executable on %s; install Gocker from its standard installation directory", runtime.GOOS)
 	}
+}
+
+// placeProgram copies this program to where it can stay. A Gocker that lies there already comes back when all fails.
+func placeProgram(raw []byte, to string) (back func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return nil, err
 	}

@@ -168,7 +168,11 @@ func controlService(cfg config.Config, action string) error {
 			return err
 		}
 	}
-	s, err := newService(cfg, "")
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	s, err := newService(cfg, exe)
 	if err != nil {
 		return err
 	}
@@ -205,17 +209,19 @@ func controlService(cfg config.Config, action string) error {
 		if err := otherKind(); err != nil {
 			return err
 		}
-		if exe, err := os.Executable(); err == nil {
-			if to := lasting(exe); to != "" {
-				if _, err := placeProgram(exe, to); err != nil {
-					return err
-				}
-				_ = os.Remove(to + ".before")
-				if s, err = newService(cfg, to); err != nil {
-					return err
-				}
-				fmt.Printf(say("Gocker was copied to %s, where it can stay.\n", "Gocker kalıcı yerine kopyalandı: %s\n"), to)
+		if to := lasting(exe); to != "" {
+			program, err := readProgram(exe)
+			if err != nil {
+				return err
 			}
+			if _, err := placeProgram(program, to); err != nil {
+				return err
+			}
+			_ = os.Remove(to + ".before")
+			if s, err = newService(cfg, to); err != nil {
+				return err
+			}
+			fmt.Printf(say("Gocker was copied to %s, where it can stay.\n", "Gocker kalıcı yerine kopyalandı: %s\n"), to)
 		}
 		always := os.Getenv("AUTOSTART") != "no" // the installer leaves the question to the panel on a personal computer
 		if err := installService(cfg, s, always); err != nil {
