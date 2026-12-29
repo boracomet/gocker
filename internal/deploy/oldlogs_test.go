@@ -70,7 +70,8 @@ func TestOutputOutlivesItsVersion(t *testing.T) {
 	w := newWeb(t)
 	app := w.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2-hunter2", Secret: true}}, nil)
 	first := w.live(app.ID)
-	w.wrote(first.InstanceID, stamped(0, "started", "ERROR with hunter2-hunter2", "bye"))
+	prefix := "ERROR with " + strings.Repeat("x", maxLine-len(noon.Format(time.RFC3339Nano))-1-6-len("ERROR with "))
+	w.wrote(first.InstanceID, stamped(0, "started", prefix+"hunter2-hunter2", "bye"))
 	// The secret is another one when the old version goes.
 	w.must(w.st.SetEnv(bg, app.ID, []core.EnvVar{{Key: "TOKEN", Value: "second-secret", Secret: true}}))
 	second := w.live(app.ID)
@@ -78,12 +79,12 @@ func TestOutputOutlivesItsVersion(t *testing.T) {
 	w.wrote(second.InstanceID, stamped(10, "started", "error with second-secret"))
 
 	lines, more, missing := w.search(app.ID, "")
-	same(t, lines, "1 started", "1 ERROR with "+maskText, "1 bye", "2 started", "2 error with "+maskText)
+	same(t, lines, "1 started", "1 "+prefix+maskText, "1 bye", "2 started", "2 error with "+maskText)
 	if more || missing {
 		t.Errorf("more %v, missing %v", more, missing)
 	}
 	lines, _, _ = w.search(app.ID, "q=error")
-	same(t, lines, "1 ERROR with "+maskText, "2 error with "+maskText)
+	same(t, lines, "1 "+prefix+maskText, "2 error with "+maskText)
 	ms := func(minutes int) int64 { return noon.Add(time.Duration(minutes) * time.Minute).UnixMilli() }
 	lines, _, _ = w.search(app.ID, fmt.Sprintf("from=%d&to=%d", ms(2), ms(10)))
 	same(t, lines, "1 bye", "2 started")
@@ -107,6 +108,16 @@ func TestOutputOutlivesItsVersion(t *testing.T) {
 	}
 	same(t, lines, "1 bye")
 	w.drv.with(func() { w.drv.down = false })
+
+	kept := w.oldOutputs(app.ID)
+	if len(kept) != 1 {
+		t.Fatalf("got %d retained files, want one", len(kept))
+	}
+	var saved []string
+	w.must(w.readKept(app.ID, kept[0], nil, func(line outLine) {
+		saved = append(saved, line.text)
+	}))
+	same(t, saved, "started", prefix+maskText, "bye")
 
 	dir := w.outputDir(app.ID)
 	if _, err := os.Stat(dir); err != nil {

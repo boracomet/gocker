@@ -471,6 +471,36 @@ func TestDockerLogs(t *testing.T) {
 	}
 }
 
+func TestDockerLogsKeepRecordBoundaries(t *testing.T) {
+	f := newFakeEngine(t)
+	d := f.driver("")
+	id := f.add(panelLabels(sharedPanel, nil))
+	const stamp = "2026-12-25T10:00:00Z "
+	const first, last = "boundary-", "test-value"
+	prefix := strings.Repeat("x", (16<<10)-len(stamp)-len(first))
+	f.logs = func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, frame(1, stamp+prefix+first)+
+			frame(2, stamp+"stderr\n")+frame(1, last+"\n")+
+			frame(2, stamp+strings.Repeat("y", maxLine)+"\n"+stamp+"next\n"))
+	}
+	r, err := d.Logs(bg, id, core.LogOptions{Stamped: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var lines []stampedLine
+	readStamped(r, func(line stampedLine) bool { lines = append(lines, line); return true })
+	want := []stampedLine{
+		{time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), "stderr"},
+		{time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), prefix + first + last},
+		{time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), "…"},
+		{time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC), "next"},
+	}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("stamped output did not preserve the expected records (got %d)", len(lines))
+	}
+}
+
 func TestDockerLogsFollowRestarts(t *testing.T) {
 	f := newFakeEngine(t)
 	d := f.driver("")

@@ -166,6 +166,21 @@ func TestLinesAreCleanAndMasked(t *testing.T) {
 	}
 }
 
+func TestCopyTailDropsPartialRecord(t *testing.T) {
+	b := newBench(t)
+	mask := newMask([]core.EnvVar{{Value: "secret-crossing", Secret: true}})
+	l, err := b.openLog("dep_x", "en", mask, false)
+	b.must(err)
+	records := strings.Repeat(strings.Repeat("x", 1023)+"\n", 255)
+	l.copyTail(strings.NewReader(records + strings.Repeat("x", 1020) + "secret-crossing\n"))
+	l.Close()
+	got, err := os.ReadFile(b.logPath("dep_x"))
+	b.must(err)
+	if string(got) != records {
+		t.Fatalf("copied %d bytes, want %d bytes from complete records", len(got), len(records))
+	}
+}
+
 func TestLogFileIsBounded(t *testing.T) {
 	b := newBench(t)
 	l, err := b.openLog("dep_x", "tr", nil, false)

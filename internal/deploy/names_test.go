@@ -420,7 +420,8 @@ func TestFollow(t *testing.T) {
 	b := newBench(t)
 	b.tm.logLook = 5 * time.Millisecond
 	app := b.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2-hunter2", Secret: true}}, nil)
-	b.drv.with(func() { b.drv.logs = "one\ntoken hunter2-hunter2\n" })
+	prefix := strings.Repeat("x", maxLine-6)
+	b.drv.with(func() { b.drv.logs = "one\ntoken hunter2-hunter2\n" + prefix + "hunter2-hunter2\n" })
 	first := b.live(app.ID)
 	ctx, cancel := context.WithCancel(t.Context())
 	lines, ended := make(chan string, 10000), make(chan struct{})
@@ -433,7 +434,7 @@ func TestFollow(t *testing.T) {
 			}
 		})
 	}()
-	for _, want := range []string{"|one", "|token " + maskText} {
+	for _, want := range []string{"|one", "|token " + maskText, "|" + prefix + "••…"} {
 		if got := <-lines; got != want {
 			t.Errorf("%q, want %q", got, want)
 		}

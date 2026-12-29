@@ -195,9 +195,14 @@ func (l *deployLog) Say(t core.Text) {
 
 // copyTail copies the end of another log.
 func (l *deployLog) copyTail(r io.Reader) {
-	_, _ = io.Copy(l, io.LimitReader(r, 256<<10))
+	limited := &io.LimitedReader{R: r, N: 256 << 10}
+	_, _ = io.Copy(l, limited)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if limited.N == 0 {
+		// The byte limit may have left only part of a secret in the last line.
+		l.lines.buf, l.lines.skip = l.lines.buf[:0], false
+	}
 	l.lines.flush()
 }
 

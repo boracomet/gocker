@@ -86,6 +86,7 @@ func (l *dockerLogs) open(tty bool, q url.Values) error {
 	l.body, l.tty = res.Body, tty
 	l.src = bufio.NewReaderSize(res.Body, 32<<10)
 	l.stdout, l.stderr = toLines(&l.out), toLines(&l.out)
+	l.stdout.stamped, l.stderr.stamped = l.stamps, l.stamps
 	return nil
 }
 

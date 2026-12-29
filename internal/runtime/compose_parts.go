@@ -304,7 +304,7 @@ type stampedLine struct {
 // readStamped takes lines apart. One without a time belongs to the line before it.
 func readStamped(r io.Reader, emit func(stampedLine) bool) {
 	in := bufio.NewScanner(r)
-	in.Buffer(nil, 4*maxLine)
+	in.Buffer(nil, maxLine+1) // the runtime record plus its newline
 	var last time.Time
 	for in.Scan() {
 		line := in.Text()

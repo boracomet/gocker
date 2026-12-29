@@ -475,11 +475,12 @@ func TestAppLogsHideSecrets(t *testing.T) {
 	w := newWeb(t)
 	app := w.addApp(nil, []core.EnvVar{{Key: "TOKEN", Value: "hunter2hunter2", Secret: true}}, nil)
 	w.live(app.ID)
-	w.drv.with(func() { w.drv.logs = "one\ntoken=hunter2hunter2\nlast" })
+	prefix := strings.Repeat("x", maxLine-6)
+	w.drv.with(func() { w.drv.logs = "one\ntoken=hunter2hunter2\n" + prefix + "hunter2hunter2\nlast" })
 	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
 	defer cancel()
 	msgs := w.sse(ctx, "viewer", "/apps/"+app.ID+"/logs?tail=10")
-	for _, want := range []string{"one", "token=" + maskText, "last"} {
+	for _, want := range []string{"one", "token=" + maskText, prefix + "••…", "last"} {
 		if got := <-msgs; got != `log {"line":"`+want+`"}` {
 			t.Fatalf("got %s, want %s", got, want)
 		}

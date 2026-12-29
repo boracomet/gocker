@@ -27,8 +27,10 @@ func TestLines(t *testing.T) {
 		{[]string{"10%\r20%\r100%\n"}, []string{"100%"}},
 		{[]string{"bad\xff\x00\x07\ttab\n"}, []string{"bad\uFFFD\ttab"}},
 		{[]string{"\n\n"}, []string{"", ""}},
-		{[]string{long + "y\n", "z\n"}, []string{long, "y", "z"}},
-		{[]string{long, "\n", "z\n"}, []string{long, "", "z"}},
+		{[]string{long + "y\n", "z\n"}, []string{"…", "z"}},
+		{[]string{long, "\n", "z\n"}, []string{long, "z"}},
+		{[]string{long, "y", "tail"}, []string{"…"}},
+		{[]string{strings.Repeat("x\xff", maxLine/2) + "\n"}, []string{"…"}},
 	} {
 		var got []string
 		w := &lineWriter{emit: func(l string) error { got = append(got, l); return nil }}
