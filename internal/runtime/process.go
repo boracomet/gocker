@@ -130,7 +130,7 @@ func (p *Process) Build(ctx context.Context, r core.BuildRequest, log io.Writer)
 	if !idPattern.MatchString(r.App.ID) || r.Number < 1 {
 		return "", errBuildFailed.With(errInvalidSpec)
 	}
-	src, plan, err := build.Find(r.Dir, r.App)
+	src, plan, err := build.Find(ctx, r.Dir, r.App)
 	if err != nil {
 		return "", err
 	}

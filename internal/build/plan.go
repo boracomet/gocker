@@ -3,6 +3,7 @@
 package build
 
 import (
+	"context"
 	"os"
 	"path"
 	"slices"
@@ -60,21 +61,32 @@ var detectors = []func(source) (Plan, bool){
 
 // Detect looks at the files in dir. An unknown project is not an error: Lang is "" and Notes say what to do.
 func Detect(dir string) (Plan, error) {
+	return detectDir(dir, newWorkspaceSearch(context.Background()))
+}
+
+func detectDir(dir string, w *workspaceSearch) (Plan, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Plan{}, err
 	}
 	defer root.Close()
-	return detect(newSource(root)), nil
+	return detect(newSource(root), w)
 }
 
-func detect(s source) Plan {
+func detect(s source, w *workspaceSearch) (Plan, error) {
+	s.workspace = w
 	var p Plan
 	for _, d := range detectors {
+		if !w.spend(0) {
+			return Plan{}, w.err
+		}
 		if found, ok := d(s); ok {
 			p = found
 			break
 		}
+	}
+	if !w.spend(0) {
+		return Plan{}, w.err
 	}
 	p.build, p.run, p.dir = p.BuildCmd, p.RunCmd, s.sub
 	if p.StaticDir == "" && usesSQLite(s, p) {
@@ -85,7 +97,7 @@ func detect(s source) Plan {
 	} else if p.Lang == "" {
 		p.Notes = append(p.Notes, unknownNote(s))
 	}
-	return p
+	return p, w.ctx.Err()
 }
 
 func withDockerfile(p *Plan, text string) {

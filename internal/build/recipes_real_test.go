@@ -273,7 +273,7 @@ func GET(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "go in next wor
 func TestRealRecipes(t *testing.T) {
 	for _, c := range realProjects {
 		t.Run(c.name, func(t *testing.T) {
-			folder, p, err := Find(project(t, c.files), core.App{RootDir: c.root})
+			folder, p, err := Find(t.Context(), project(t, c.files), core.App{RootDir: c.root})
 			if err != nil {
 				t.Fatal(err)
 			}

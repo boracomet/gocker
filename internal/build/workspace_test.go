@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -39,7 +40,7 @@ func TestWorkspace(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := project(t, c.files)
-			folder, p, err := Find(dir, c.app)
+			folder, p, err := Find(t.Context(), dir, c.app)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +61,7 @@ func TestWorkspaceCommands(t *testing.T) {
 		"apps/next/package.json": `{"scripts":{"build":"next build"},"dependencies":{"next":"16"}}`, "apps/next/next.config.js": "output: 'standalone'"})
 	find := func(sub string) Plan {
 		t.Helper()
-		_, p, err := Find(dir, core.App{RootDir: sub})
+		_, p, err := Find(t.Context(), dir, core.App{RootDir: sub})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,10 +120,57 @@ func TestWorkspaceCommands(t *testing.T) {
 func TestWorkspaceFolderName(t *testing.T) {
 	dir := project(t, files{"package.json": `{"workspaces":["apps/*"]}`, "apps/my app/package.json": webPackage})
 	var e *core.Error
-	if _, _, err := Find(dir, core.App{RootDir: "apps/my app"}); !errors.As(err, &e) || e.Code != "workspace_folder_name" {
+	if _, _, err := Find(t.Context(), dir, core.App{RootDir: "apps/my app"}); !errors.As(err, &e) || e.Code != "workspace_folder_name" {
 		t.Errorf("got %v", err)
 	}
-	if _, _, err := Find(dir, core.App{RootDir: "../x"}); !errors.As(err, &e) || e.Code != "bad_root_dir" {
+	if _, _, err := Find(t.Context(), dir, core.App{RootDir: "../x"}); !errors.As(err, &e) || e.Code != "bad_root_dir" {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestWorkspaceMatching(t *testing.T) {
+	for _, c := range []struct {
+		patterns []string
+		folder   string
+		want     bool
+	}{
+		{[]string{"apps/**/web/**"}, "apps/web", true},
+		{[]string{"apps/**/web/**"}, "apps/team/project/web/assets", true},
+		{[]string{"apps/**/web/**"}, "apps/team/project/api", false},
+		{[]string{"**/app[1-3]", "!internal/**", "**"}, "internal/tools/app2", false},
+		{[]string{"**/app[1-3]"}, "public/tools/app2", true},
+		{[]string{"apps/["}, "apps/web", false},
+	} {
+		w := newWorkspaceSearch(t.Context())
+		if got := w.isMember(c.patterns, c.folder); got != c.want || w.err != nil {
+			t.Errorf("patterns %q, folder %q: got %v, %v; want %v", c.patterns, c.folder, got, w.err, c.want)
+		}
+	}
+}
+
+func TestWorkspaceDetectionBudget(t *testing.T) {
+	dir := project(t, files{"package.json": `{"workspaces":["apps/*"]}`,
+		"apps/admin/package.json": "{}", "apps/web/package.json": webPackage})
+	// Limit one detection to enough work to parse the manifest but too little
+	// to finish checking its member suggestions.
+	w := newWorkspaceSearch(t.Context())
+	w.left = 70
+	var e *core.Error
+	if _, err := detectDir(dir, w); !errors.As(err, &e) || e.Code != "workspace_too_complex" {
+		t.Fatalf("got %v; want workspace_too_complex", err)
+	}
+	if p, err := Detect(dir); err != nil || !slices.ContainsFunc(p.Notes, func(n core.Text) bool {
+		return strings.Contains(n.EN, "folder: apps/web.")
+	}) {
+		t.Fatalf("normal budget: got %+v, %v", p, err)
+	}
+}
+
+func TestWorkspaceDetectionCanceled(t *testing.T) {
+	dir := project(t, files{"package.json": `{"workspaces":["apps/*"]}`, "apps/web/package.json": webPackage})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := Find(ctx, dir, core.App{RootDir: "apps/web"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v; want context.Canceled", err)
 	}
 }

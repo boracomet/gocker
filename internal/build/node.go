@@ -45,12 +45,12 @@ func (p packageJSON) script(prefix string) string {
 	return ""
 }
 
-func readPackage(s source) packageJSON { return packageAt(s, ".") }
+func readPackage(s source) packageJSON { return parsePackage(s.read("package.json")) }
 
-func packageAt(s source, dir string) packageJSON {
+func parsePackage(text string) packageJSON {
 	var p packageJSON
 	// A field of an unexpected type must not hide the others, so errors are ignored: what was read is used.
-	_ = json.Unmarshal([]byte(s.read(path.Join(dir, "package.json"))), &p)
+	_ = json.Unmarshal([]byte(text), &p)
 	return p
 }
 
@@ -360,12 +360,14 @@ func detectNode(s source) (Plan, bool) {
 			"SvelteKit needs @sveltejs/adapter-node to run on your own server. Add it to the project and to svelte.config.js.",
 			"SvelteKit'in kendi sunucunuzda çalışması için @sveltejs/adapter-node gerekir. Onu projeye ve svelte.config.js dosyasına ekleyin."))
 	}
-	if note, ok := workspaceNote(s); ok && p.RunCmd == "" && p.StaticDir == "" {
+	if p.RunCmd == "" && p.StaticDir == "" {
+		note, ok := s.workspace.workspaceNote(s)
+		if !ok {
+			note = core.T(
+				"package.json has no start script. Enter the command that starts your app, for example node server.js.",
+				"package.json dosyasında start betiği yok. Uygulamanızı başlatan komutu yazın, örneğin node server.js.")
+		}
 		p.Notes = append(p.Notes, note)
-	} else if p.RunCmd == "" && p.StaticDir == "" {
-		p.Notes = append(p.Notes, core.T(
-			"package.json has no start script. Enter the command that starts your app, for example node server.js.",
-			"package.json dosyasında start betiği yok. Uygulamanızı başlatan komutu yazın, örneğin node server.js."))
 	}
 	if pm.lock == "" {
 		p.Notes = append(p.Notes, core.T(

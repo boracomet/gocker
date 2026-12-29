@@ -73,7 +73,9 @@ func TestPublicGitHubNeedsNoAPI(t *testing.T) {
 	b.s.git = g
 	asGitHub(t, g, addr)
 	b.gh.usedUp()
-	b.s.detect = func(dir, _ string) (Detected, error) { return Detected{Label: read(t, dir, "file.txt")}, nil }
+	b.s.detect = func(_ context.Context, dir, _ string) (Detected, error) {
+		return Detected{Label: read(t, dir, "file.txt")}, nil
+	}
 	ctx, id := context.Background(), b.public("acme/blog")
 	work, bare := filepath.Join(root, "work"), filepath.Join(root, "acme", "blog.git")
 

@@ -77,14 +77,14 @@ func (s *Service) removeLeftovers() {
 }
 
 func (s *Service) look(ctx context.Context, r core.Repo, branch, sub string) (Detected, error) {
-	return s.lookInto(sub, func(dir string, o treeOptions) (treeNotes, error) {
+	return s.lookInto(ctx, sub, func(dir string, o treeOptions) (treeNotes, error) {
 		_, p, err := s.download(ctx, r, branch, "", dir, o, func(string) {})
 		return p.note, err
 	})
 }
 
 // lookInto recognises the project in the folder sub of the code that fetch puts into a temporary folder.
-func (s *Service) lookInto(sub string, fetch func(dir string, o treeOptions) (treeNotes, error)) (d Detected, err error) {
+func (s *Service) lookInto(ctx context.Context, sub string, fetch func(dir string, o treeOptions) (treeNotes, error)) (d Detected, err error) {
 	tmp, err := s.tempFolder()
 	if err != nil {
 		return d, errDiskWrite.With(err)
@@ -105,7 +105,7 @@ func (s *Service) lookInto(sub string, fetch func(dir string, o treeOptions) (tr
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return d, core.Bad("dir", "dir_not_found", core.Tf("There is no folder “%s” in this branch.", "Bu dalda “%s” klasörü yok.", sub))
 	}
-	d, err = s.detect(tmp, sub)
+	d, err = s.detect(ctx, tmp, sub)
 	if err != nil {
 		var known *core.Error
 		if !errors.As(err, &known) {

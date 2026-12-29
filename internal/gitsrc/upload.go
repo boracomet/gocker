@@ -129,7 +129,7 @@ func (s *Service) recognise(ctx context.Context, id, sub string) (*Detected, cor
 	case <-ctx.Done():
 		return nil, core.ErrTooMany.Message
 	}
-	d, err := s.lookInto(sub, func(dir string, o treeOptions) (treeNotes, error) {
+	d, err := s.lookInto(ctx, sub, func(dir string, o treeOptions) (treeNotes, error) {
 		f, _, err := openFile(s.uploadPath(id))
 		if err != nil {
 			return treeNotes{}, errUploadGone.With(err)

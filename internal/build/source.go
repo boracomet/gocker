@@ -57,7 +57,8 @@ func SourceDir(dir, rootDir string) (string, error) {
 
 // source reads a project without ever leaving its folder: os.Root refuses links that point outside.
 type source struct {
-	root *os.Root
+	root      *os.Root
+	workspace *workspaceSearch
 	// top holds the exact file names at the top. A disk that ignores case would also find "Dockerfile" when
 	// the file is called "dockerfile", but the Linux container that builds the project would not.
 	top []string

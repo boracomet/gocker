@@ -596,11 +596,14 @@ func setting(st *store.Store, key string) string {
 	return v
 }
 
-func detect(dir, sub string) (gitsrc.Detected, error) {
+func detect(ctx context.Context, dir, sub string) (gitsrc.Detected, error) {
+	if err := ctx.Err(); err != nil {
+		return gitsrc.Detected{}, err
+	}
 	several := composeIn(dir, sub)
-	_, p, err := build.Find(dir, core.App{RootDir: sub})
+	_, p, err := build.Find(ctx, dir, core.App{RootDir: sub})
 	if err != nil {
-		if several != nil { // that is all it needs
+		if several != nil && ctx.Err() == nil { // that is all it needs
 			return gitsrc.Detected{Compose: several}, nil
 		}
 		return gitsrc.Detected{}, err

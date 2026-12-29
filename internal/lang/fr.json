@@ -5193,6 +5193,7 @@
 "This repository is still being copied. Take it out of the choice first, then delete its copy.": "Ce dépôt est encore en cours de copie. Retirez-le d’abord de la sélection, puis supprimez sa copie.",
 "This repository is too big. Gocker accepts up to 1 GB and 200,000 files. Move large files out of the repository and try again.": "Ce dépôt est trop gros. Gocker accepte jusqu’à 1 Go et 200 000 fichiers. Sortez les gros fichiers du dépôt et réessayez.",
 "This repository lies on another server than its account, so Gocker does not send the token there. Remove the repository and add it again.": "Ce dépôt est sur un autre serveur que son compte, Gocker n’y envoie donc pas le jeton. Retirez le dépôt et ajoutez-le à nouveau.",
+"This repository's workspace takes too much work to check. Simplify the workspace patterns or choose a more specific app folder.": "La vérification de l’espace de travail de ce dépôt demande trop de travail. Simplifiez ses motifs ou choisissez un dossier plus précis pour l’application.",
 "This request did not come from the panel.": "Cette demande ne venait pas du panneau.",
 "This role may do things that your own role may not, so you cannot give, change or remove it.": "Ce rôle permet des choses que le vôtre ne permet pas, vous ne pouvez donc ni le donner, ni le modifier, ni le retirer.",
 "This role no longer exists. Choose another one.": "Ce rôle n’existe plus. Choisissez-en un autre.",

@@ -5193,6 +5193,7 @@
 "This repository is still being copied. Take it out of the choice first, then delete its copy.": "このリポジトリはまだコピー中です。先に選択から外してから、コピーを削除してください。",
 "This repository is too big. Gocker accepts up to 1 GB and 200,000 files. Move large files out of the repository and try again.": "このリポジトリは大きすぎます。Gockerが受け付けるのは1 GB、200,000ファイルまでです。大きなファイルをリポジトリから移して、もう一度お試しください。",
 "This repository lies on another server than its account, so Gocker does not send the token there. Remove the repository and add it again.": "このリポジトリは、アカウントとは別のサーバーにあるため、Gockerはそこにトークンを送りません。リポジトリを削除して、追加し直してください。",
+"This repository's workspace takes too much work to check. Simplify the workspace patterns or choose a more specific app folder.": "このリポジトリのワークスペースを確認するには処理が多すぎます。ワークスペースのパターンを簡単にするか、アプリのフォルダーをより具体的に指定してください。",
 "This request did not come from the panel.": "このリクエストはパネルから送られたものではありません。",
 "This role may do things that your own role may not, so you cannot give, change or remove it.": "この役割には、あなたの役割にない権限があるため、付与、変更、取り消しはできません。",
 "This role no longer exists. Choose another one.": "この役割はもうありません。別の役割を選んでください。",

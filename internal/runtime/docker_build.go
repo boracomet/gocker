@@ -34,7 +34,7 @@ func (d *Docker) Build(ctx context.Context, r core.BuildRequest, log io.Writer) 
 	if err != nil {
 		return "", err
 	}
-	dir, plan, err := build.Find(r.Dir, r.App)
+	dir, plan, err := build.Find(ctx, r.Dir, r.App)
 	if err != nil {
 		return "", err
 	}

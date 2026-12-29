@@ -5193,6 +5193,7 @@
 "This repository is still being copied. Take it out of the choice first, then delete its copy.": "此仓库仍在复制中。请先将其从选择中移除，然后再删除其副本。",
 "This repository is too big. Gocker accepts up to 1 GB and 200,000 files. Move large files out of the repository and try again.": "这个仓库太大了。Gocker 最多接受 1 GB 和 200,000 个文件。请把大文件移出仓库后重试。",
 "This repository lies on another server than its account, so Gocker does not send the token there. Remove the repository and add it again.": "这个仓库与它的账户不在同一台服务器上，因此 Gocker 不会把令牌发送到那里。请移除仓库后重新添加。",
+"This repository's workspace takes too much work to check. Simplify the workspace patterns or choose a more specific app folder.": "检查此仓库的工作区需要过多处理。请简化工作区匹配规则，或为应用选择更具体的文件夹。",
 "This request did not come from the panel.": "这个请求不是从面板发出的。",
 "This role may do things that your own role may not, so you cannot give, change or remove it.": "这个角色拥有您自己角色没有的权限，所以您不能授予、修改或移除它。",
 "This role no longer exists. Choose another one.": "这个角色已经不存在了。请选择其他角色。",

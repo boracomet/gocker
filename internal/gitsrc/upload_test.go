@@ -299,7 +299,10 @@ func (b *bench) uploadApp(id string) {
 func TestSentCodeBecomesAnApp(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	dir := b.keepUploads()
-	b.s.detect = func(dir, sub string) (Detected, error) {
+	b.s.detect = func(ctx context.Context, dir, sub string) (Detected, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("upload detection did not receive the inspection deadline")
+		}
 		if _, err := os.Stat(filepath.Join(dir, sub, "index.html")); err != nil {
 			return Detected{}, errors.New("internal reason")
 		}

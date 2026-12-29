@@ -70,8 +70,8 @@ func (r *rollout) codeMark(ctx context.Context, dir string) (string, error) {
 	}
 	sees := base // the folder that is handed to the build
 	if r.app.Driver != core.DriverCompose {
-		if sees, _, err = build.Find(dir, r.app); err != nil {
-			return "", nil // the build says it better
+		if sees, _, err = build.Find(ctx, dir, r.app); err != nil {
+			return "", ctx.Err() // the build says it better
 		}
 	}
 	parts := []string{sees}

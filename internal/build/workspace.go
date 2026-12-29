@@ -1,11 +1,11 @@
 package build
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -14,18 +14,22 @@ import (
 // Find recognises an app inside a repository that was checked out into dir. folder is what the build needs:
 // the app's folder or, for a member of a JavaScript workspace, the whole workspace. Its lock file and the
 // packages its members share are above the app's folder.
-func Find(dir string, app core.App) (folder string, p Plan, err error) {
+func Find(ctx context.Context, dir string, app core.App) (folder string, p Plan, err error) {
+	w := newWorkspaceSearch(ctx)
+	if err := ctx.Err(); err != nil {
+		return "", Plan{}, err
+	}
 	if folder, err = SourceDir(dir, app.RootDir); err != nil {
 		return "", Plan{}, err
 	}
-	if p, err = Detect(folder); err != nil || p.Lang != "node" {
+	if p, err = detectDir(folder, w); err != nil || p.Lang != "node" {
 		return folder, p, err
 	}
 	own := app.BuildMethod == core.BuildDockerfile || (p.HasDockerfile && app.BuildCmd == "")
 	if own && app.Driver != core.DriverProcess { // their Dockerfile expects its own folder
 		return folder, p, nil
 	}
-	top, sub, err := workspaceOf(dir, folder)
+	top, sub, err := workspaceOf(dir, folder, w)
 	if err != nil || sub == "" {
 		return folder, p, err
 	}
@@ -41,12 +45,13 @@ func Find(dir string, app core.App) (folder string, p Plan, err error) {
 	defer inner.Close()
 	above, s := newSource(root), newSource(inner)
 	s.above, s.sub = &above, sub
-	return top, detect(s), nil
+	p, err = detect(s, w)
+	return top, p, err
 }
 
 // workspaceOf finds the nearest workspace around folder that names it as a member. sub is the way from there
 // to folder; it is empty when there is none.
-func workspaceOf(dir, folder string) (top, sub string, err error) {
+func workspaceOf(dir, folder string, w *workspaceSearch) (top, sub string, err error) {
 	base, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", "", err
@@ -64,7 +69,11 @@ func workspaceOf(dir, folder string) (top, sub string, err error) {
 	rel = filepath.ToSlash(rel)
 	for at := path.Dir(rel); ; at = path.Dir(at) {
 		sub := strings.TrimPrefix(rel, at+"/")
-		if isMember(workspaceMembers(s, at), sub) {
+		found := w.isMember(w.members(s, at), sub)
+		if w.err != nil {
+			return "", "", w.err
+		}
+		if found {
 			if !safePath.MatchString(sub) {
 				return "", "", core.Bad("rootDir", "workspace_folder_name", core.T(
 					"This app belongs to a workspace, and its folder has a name we cannot use in commands. Rename it with letters, digits, dots, dashes and underscores only.",
@@ -78,12 +87,22 @@ func workspaceOf(dir, folder string) (top, sub string, err error) {
 	}
 }
 
-// workspaceMembers returns the patterns with which a workspace at dir names its members.
-func workspaceMembers(s source, dir string) []string {
+// members returns the patterns with which a workspace at dir names its members.
+func (w *workspaceSearch) members(s source, dir string) []string {
+	if !w.spend(1) {
+		return nil
+	}
 	if text := s.read(path.Join(dir, "pnpm-workspace.yaml")); text != "" { // pnpm looks at nothing else
+		if !w.spend(int64(len(text))) {
+			return nil
+		}
 		return yamlList(text, "packages")
 	}
-	raw := packageAt(s, dir).Workspaces
+	text := s.read(path.Join(dir, "package.json"))
+	if !w.spend(int64(len(text))) {
+		return nil
+	}
+	raw := parsePackage(text).Workspaces
 	var list []string
 	if json.Unmarshal(raw, &list) != nil {
 		var o struct {
@@ -128,11 +147,53 @@ func yamlList(text, key string) []string {
 	return out
 }
 
-func isMember(patterns []string, dir string) bool {
+// The same budget covers manifest parsing, member matching and notes across one detection.
+const workspaceWork = 8 << 20
+
+type workspaceSearch struct {
+	ctx  context.Context
+	left int64
+	err  error
+}
+
+func newWorkspaceSearch(ctx context.Context) *workspaceSearch {
+	return &workspaceSearch{ctx: ctx, left: workspaceWork}
+}
+
+func (w *workspaceSearch) spend(work int64) bool {
+	if w.err == nil {
+		w.err = w.ctx.Err()
+	}
+	if w.err != nil {
+		return false
+	}
+	if work > w.left {
+		w.err = core.Bad("rootDir", "workspace_too_complex", core.T(
+			"This repository's workspace takes too much work to check. Simplify the workspace patterns or choose a more specific app folder.",
+			"Bu deponun çalışma alanını denetlemek çok fazla işlem gerektiriyor. Çalışma alanı desenlerini basitleştirin veya uygulama için daha belirli bir klasör seçin."))
+		return false
+	}
+	w.left -= work
+	return true
+}
+
+func (w *workspaceSearch) isMember(patterns []string, dir string) bool {
+	if len(patterns) == 0 || !w.spend(1+int64(len(dir))) {
+		return false
+	}
+	parts := strings.Split(dir, "/")
+	reachable := make([]bool, len(parts)+1)
 	found := false
 	for _, p := range patterns {
+		if !w.spend(1 + int64(len(p))) {
+			return false
+		}
 		p, not := strings.CutPrefix(p, "!")
-		if p = path.Clean(strings.TrimPrefix(p, "./")); !matchPath(strings.Split(p, "/"), strings.Split(dir, "/")) {
+		p = path.Clean(strings.TrimPrefix(p, "./"))
+		if !w.matchPath(p, parts, reachable) {
+			if w.err != nil {
+				return false
+			}
 			continue
 		}
 		if not {
@@ -144,31 +205,72 @@ func isMember(patterns []string, dir string) bool {
 }
 
 // matchPath compares folder by folder; ** stands for any number of them.
-func matchPath(pattern, dir []string) bool {
-	if len(pattern) == 0 || len(dir) == 0 {
-		return len(dir) == 0 && !slices.ContainsFunc(pattern, func(p string) bool { return p != "**" })
+// reachable[j] says whether the pattern so far matches the first j folders.
+func (w *workspaceSearch) matchPath(pattern string, dir []string, reachable []bool) bool {
+	clear(reachable)
+	reachable[0] = true
+	for part := range strings.SplitSeq(pattern, "/") {
+		if !w.spend(int64(len(reachable))) {
+			return false
+		}
+		if part == "**" {
+			for j := 1; j < len(reachable); j++ {
+				reachable[j] = reachable[j] || reachable[j-1]
+			}
+			continue
+		}
+		any := false
+		for j := len(dir); j > 0; j-- {
+			reachable[j] = false
+			if reachable[j-1] {
+				// path.Match can retry a glob chunk at each byte of the name.
+				if !w.spend(int64(len(part)+1) * int64(len(dir[j-1])+1)) {
+					return false
+				}
+				reachable[j], _ = path.Match(part, dir[j-1])
+				any = any || reachable[j]
+			}
+		}
+		if !any {
+			return false
+		}
+		reachable[0] = false
 	}
-	if pattern[0] == "**" {
-		return matchPath(pattern[1:], dir) || matchPath(pattern, dir[1:])
-	}
-	ok, _ := path.Match(pattern[0], dir[0])
-	return ok && matchPath(pattern[1:], dir[1:])
+	return reachable[len(dir)]
 }
 
 // workspaceNote names the members that can be started, for somebody who chose the top of a workspace.
-func workspaceNote(s source) (core.Text, bool) {
-	members := workspaceMembers(s, ".")
+func (w *workspaceSearch) workspaceNote(s source) (core.Text, bool) {
+	members := w.members(s, ".")
 	if len(members) == 0 {
 		return core.Text{}, false
 	}
 	var found []string
 	_, dirs := s.list(".")
 	for _, d := range dirs {
+		if !w.spend(1) {
+			return core.Text{}, false
+		}
 		_, below := s.list(d)
 		for _, dir := range append([]string{d}, prefixed(d, below)...) {
-			if len(found) < 6 && isMember(members, dir) && packageAt(s, dir).Scripts["start"] != "" {
-				found = append(found, dir)
+			if w.isMember(members, dir) {
+				text := s.read(path.Join(dir, "package.json"))
+				if !w.spend(int64(len(text))) {
+					return core.Text{}, false
+				}
+				if parsePackage(text).Scripts["start"] != "" {
+					found = append(found, dir)
+				}
 			}
+			if w.err != nil {
+				return core.Text{}, false
+			}
+			if len(found) == 6 {
+				break
+			}
+		}
+		if len(found) == 6 {
+			break
 		}
 	}
 	if len(found) == 0 {

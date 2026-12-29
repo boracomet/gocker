@@ -13,7 +13,7 @@ import (
 func TestAccessLevels(t *testing.T) {
 	b := newBench(t)
 	id := b.connect()
-	b.s.detect = func(string, string) (Detected, error) { return Detected{}, nil }
+	b.s.detect = func(context.Context, string, string) (Detected, error) { return Detected{}, nil }
 	b.gh.tarball = archive(t, file{name: "r/a", body: "x"})
 	routes := []struct {
 		method, path, body string
@@ -192,7 +192,10 @@ func TestInspect(t *testing.T) {
 	id := b.connect()
 	b.wantFail("GET", "/repos/"+id+"/inspect", "", 503, "inspect_unavailable")
 	seen := ""
-	b.s.detect = func(dir, sub string) (Detected, error) {
+	b.s.detect = func(ctx context.Context, dir, sub string) (Detected, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("repository detection did not receive the inspection deadline")
+		}
 		seen = dir
 		dir = filepath.Join(dir, filepath.FromSlash(sub))
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
