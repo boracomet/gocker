@@ -32,6 +32,7 @@ var (
 	errOnlyWay      = core.Conflict("no_password", core.T("This is your only way in, so it stays connected.", "Buraya girebildiğiniz tek yol bu, bu yüzden bağlı kalır."))
 	errNotSame      = core.Bad("", "other_identity", core.T("At the provider you are signed in as somebody else. Sign in there with the account that belongs to you here.", "Sağlayıcıda başka biri olarak giriş yapmışsınız. Orada, buradaki hesabınıza ait olan hesapla girin."))
 	errHasPassword  = core.Conflict("has_password", core.T("You have a password here. Please type it to continue.", "Burada bir parolanız var. Devam etmek için lütfen onu yazın."))
+	errGroupOverage = &core.Error{Status: 403, Code: "groups_omitted", Message: core.T("The sign-in provider left out your groups because there are too many. Ask your administrator to have it send only the groups for this panel.", "Giriş sağlayıcısı, çok fazla grubunuz olduğu için gruplarınızı göndermedi. Yöneticinizden sağlayıcının yalnızca bu panelle ilgili grupları göndermesini isteyin.")}
 )
 
 type groupRole struct {
@@ -285,8 +286,11 @@ func safeRole(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 // giveRole gives somebody the role of their group at the provider. Whoever leaves every group goes back to the role of a
 // new account, but only when a group had given the one they have: a role chosen by hand stays.
 func (s *Service) giveRole(ctx context.Context, tx *sql.Tx, a *arrival, set providerSettings, who identity) error {
-	if len(set.Groups) == 0 || a.roleID == core.RoleOwner || who.manyGroups {
+	if len(set.Groups) == 0 || a.roleID == core.RoleOwner {
 		return nil
+	}
+	if who.manyGroups {
+		return errGroupOverage
 	}
 	var given string
 	if err := tx.QueryRowContext(ctx, `SELECT role_id FROM user_identities WHERE issuer = ? AND subject = ?`, who.issuer, who.subject).Scan(&given); err != nil {

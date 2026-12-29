@@ -86,12 +86,16 @@ func TestProviderRoles(t *testing.T) {
 	}
 	in("1", "new@elsewhere.test", []string{"devs", "/ops"}) // the first line of the table counts, and a group is welcome from anywhere
 	is("new@elsewhere.test", core.RoleAdmin)
-	in("1", "new@elsewhere.test", "devs")
-	is("new@elsewhere.test", core.RoleDeveloper)
-	// Too many groups for the token say nothing about this person.
-	if r := e.visitor().through(p, "1", "new@elsewhere.test", func(obj) { p.claims["_claim_names"] = obj{"groups": "src1"} }); r.code != 200 {
-		t.Fatal(r.raw)
+	// An incomplete group claim cannot authorize another session with the stored role.
+	overage := func(obj) { p.claims["_claim_names"] = obj{"groups": "src1"} }
+	v := e.visitor()
+	if r := v.through(p, "1", "new@elsewhere.test", overage); r.code != 403 || r.errorCode() != "groups_omitted" {
+		t.Fatalf("incomplete groups: %d %s", r.code, r.raw)
 	}
+	v.want(401, "unauthorized", "GET", "/me", nil)
+	is("new@elsewhere.test", core.RoleAdmin)
+
+	in("1", "new@elsewhere.test", "devs")
 	is("new@elsewhere.test", core.RoleDeveloper)
 	in("1", "new@elsewhere.test", nil)
 	is("new@elsewhere.test", core.RoleViewer)
@@ -104,6 +108,9 @@ func TestProviderRoles(t *testing.T) {
 	// Owners stand outside of it, and none is made.
 	in("3", "boss@example.com", []string{"devs"})
 	is("boss@example.com", core.RoleOwner)
+	if r := e.visitor().through(p, "3", "boss@example.com", overage); r.code != 200 {
+		t.Fatalf("owner with incomplete groups: %s", r.raw)
+	}
 	for body, code := range map[string]obj{
 		"only_owner":   {"groups": []obj{{"group": "x", "role": core.RoleOwner}}},
 		"unknown_role": {"role": "role_gone"},

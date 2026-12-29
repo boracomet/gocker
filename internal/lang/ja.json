@@ -4549,6 +4549,7 @@
 "The sign-in did not work": "サインインできませんでした",
 "The sign-in provider could not be used: {0}": "ログインプロバイダーを使えませんでした：{0}",
 "The sign-in provider gives this role. Choose another one there first, under Settings.": "サインインプロバイダーがこのロールを付与しています。先にそちらの Settings で別のロールを選んでください。",
+"The sign-in provider left out your groups because there are too many. Ask your administrator to have it send only the groups for this panel.": "グループが多すぎるため、サインインプロバイダーはグループ情報を省略しました。このパネルに関係するグループだけを送信するよう、管理者に設定を依頼してください。",
 "The signing key {0} is incomplete or damaged; often its end was lost while copying. Copy the whole record from your mail provider again.": "署名鍵{0}が不完全か、壊れています。コピー中に末尾が欠けることがよくあります。メールサービスからレコード全体をもう一度コピーしてください。",
 "The signing key {0} is too short, so receivers ignore it. Create a new one with 2048 bits at your mail provider.": "署名鍵{0}が短すぎるため、受信側に無視されます。メールサービスで、2048ビットの新しい鍵を作成してください。",
 "The signing secret needs 16 to 200 characters.": "署名用の秘密キーは16〜200文字にしてください。",

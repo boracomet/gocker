@@ -4549,6 +4549,7 @@
 "The sign-in did not work": "El inicio de sesión no funcionó",
 "The sign-in provider could not be used: {0}": "No se pudo usar el proveedor de inicio de sesión: {0}",
 "The sign-in provider gives this role. Choose another one there first, under Settings.": "El proveedor de inicio de sesión da este rol. Elige otro allí primero, en Ajustes.",
+"The sign-in provider left out your groups because there are too many. Ask your administrator to have it send only the groups for this panel.": "El proveedor de inicio de sesión omitió tus grupos porque son demasiados. Pide a tu administrador que configure el proveedor para que solo envíe los grupos de este panel.",
 "The signing key {0} is incomplete or damaged; often its end was lost while copying. Copy the whole record from your mail provider again.": "La clave de firma {0} está incompleta o dañada; a menudo se pierde el final al copiarla. Copia otra vez el registro completo desde tu proveedor de correo.",
 "The signing key {0} is too short, so receivers ignore it. Create a new one with 2048 bits at your mail provider.": "La clave de firma {0} es demasiado corta, así que quien recibe la ignora. Crea una nueva de 2048 bits en tu proveedor de correo.",
 "The signing secret needs 16 to 200 characters.": "El secreto de firma necesita entre 16 y 200 caracteres.",

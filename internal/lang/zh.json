@@ -4549,6 +4549,7 @@
 "The sign-in did not work": "登录失败",
 "The sign-in provider could not be used: {0}": "无法使用登录提供方：{0}",
 "The sign-in provider gives this role. Choose another one there first, under Settings.": "登录提供商分配了此角色。请先在那里的 Settings 下选择另一个角色。",
+"The sign-in provider left out your groups because there are too many. Ask your administrator to have it send only the groups for this panel.": "由于你的群组过多，登录提供方省略了群组信息。请让管理员将提供方配置为仅发送与此面板相关的群组。",
 "The signing key {0} is incomplete or damaged; often its end was lost while copying. Copy the whole record from your mail provider again.": "签名密钥 {0} 不完整或已损坏；常见原因是复制时丢了末尾。请从邮件服务商处重新完整复制记录。",
 "The signing key {0} is too short, so receivers ignore it. Create a new one with 2048 bits at your mail provider.": "签名密钥 {0} 太短，收件方会忽略它。请在邮件服务商处新建一个 2048 位的密钥。",
 "The signing secret needs 16 to 200 characters.": "签名密钥需要 16 到 200 个字符。",

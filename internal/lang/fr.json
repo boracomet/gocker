@@ -4549,6 +4549,7 @@
 "The sign-in did not work": "La connexion n’a pas fonctionné",
 "The sign-in provider could not be used: {0}": "Le fournisseur de connexion n’a pas pu être utilisé : {0}",
 "The sign-in provider gives this role. Choose another one there first, under Settings.": "Le fournisseur de connexion donne ce rôle. Choisissez-en d’abord un autre là-bas, sous Settings.",
+"The sign-in provider left out your groups because there are too many. Ask your administrator to have it send only the groups for this panel.": "Le fournisseur de connexion a omis vos groupes, car ils sont trop nombreux. Demandez à votre administrateur de configurer le fournisseur pour qu’il envoie uniquement les groupes de ce panneau.",
 "The signing key {0} is incomplete or damaged; often its end was lost while copying. Copy the whole record from your mail provider again.": "La clé de signature {0} est incomplète ou abîmée ; souvent la fin s’est perdue à la copie. Copiez à nouveau tout l’enregistrement depuis votre fournisseur d’e-mail.",
 "The signing key {0} is too short, so receivers ignore it. Create a new one with 2048 bits at your mail provider.": "La clé de signature {0} est trop courte, les destinataires l’ignorent donc. Créez-en une de 2048 bits chez votre fournisseur d’e-mail.",
 "The signing secret needs 16 to 200 characters.": "La clé de signature doit avoir de 16 à 200 caractères.",
