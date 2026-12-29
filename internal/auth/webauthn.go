@@ -47,7 +47,8 @@ type proof struct {
 // question is what a proof must be the answer to.
 type question struct {
 	challenge string // base64url
-	host      string // the name of the panel, with its port when it has one
+	host      string // RP ID, without the port
+	origin    string // trusted, serialized browser origin
 }
 
 // keyHost is the name a key belongs to. Browsers never offer a key under another name. "" means that they allow none
@@ -80,9 +81,7 @@ func (p proof) answers(q question, kind string) (clientData []byte, ok bool) {
 		subtle.ConstantTimeCompare([]byte(in.Challenge), []byte(q.challenge)) != 1 {
 		return nil, false
 	}
-	// The port counts too: another program on this machine may have a page under the same name.
-	o, err := url.Parse(in.Origin)
-	return raw, err == nil && strings.EqualFold(o.Host, q.host) && (o.Scheme == "https" || o.Scheme == "http" && keyHost(q.host) == "localhost")
+	return raw, q.host != "" && in.Origin == q.origin
 }
 
 // authData reads what the device itself says. rest is what follows the fixed part.
@@ -91,7 +90,7 @@ func (p proof) authData(q question) (raw []byte, flags byte, count uint32, rest 
 	if err != nil || len(raw) < 37 {
 		return nil, 0, 0, nil, false
 	}
-	name := sha256.Sum256([]byte(keyHost(q.host)))
+	name := sha256.Sum256([]byte(q.host))
 	flags = raw[32]
 	ok = subtle.ConstantTimeCompare(raw[:32], name[:]) == 1 && flags&flagPresent != 0 && flags&flagVerified != 0
 	return raw, flags, binary.BigEndian.Uint32(raw[33:37]), raw[37:], ok

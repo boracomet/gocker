@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 var (
@@ -47,6 +49,29 @@ func (s *Service) PanelURL() string {
 		return s.urlAt(p.panelHost)
 	}
 	return s.localURL()
+}
+
+// PasskeyOrigins are the browser addresses the owner configured for the panel.
+// A proxy that terminates HTTPS uses the configured external port; Cloudflare uses the standard one.
+func (s *Service) PasskeyOrigins(httpsPort string) []string {
+	p := s.policy.Load()
+	httpPort := ""
+	if s.listenPort != "80" {
+		httpPort = ":" + s.listenPort
+	}
+	origins := []string{"http://localhost" + httpPort, "http://" + ownName + httpPort}
+	port := ""
+	if httpsPort != "" && httpsPort != "443" {
+		port = ":" + httpsPort
+	}
+	for _, name := range p.names {
+		if p.mode == modePublic && p.via == core.ViaTunnel && name == p.panelHost {
+			origins = append(origins, "https://"+name)
+		} else if _, err := netip.ParseAddr(name); err != nil {
+			origins = append(origins, "https://"+name+port)
+		}
+	}
+	return origins
 }
 
 // PrivateName is the name the owner gave the panel for private access, and the private address it should lead to.

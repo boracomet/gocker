@@ -3,6 +3,8 @@ package tunnel
 import (
 	"slices"
 	"testing"
+
+	"github.com/boracomet/gocker/internal/core"
 )
 
 func TestRecordIPs(t *testing.T) {
@@ -50,4 +52,30 @@ func TestPrivateName(t *testing.T) {
 	name("panel.example.com", "10.77.0.1", "https://panel.example.com")
 	p.ok("PUT", "/access", accessSettings{Mode: modeTunnel, Allow: []string{"192.168.1.0/24"}, Hosts: []string{"nas"}}, nil)
 	name("", "", "http://10.77.0.1:7878") // no certificate for a name without a domain
+}
+
+func TestPasskeyOrigins(t *testing.T) {
+	p := newPanel(t, "127.0.0.1:9090")
+	check := func(port string, want ...string) {
+		t.Helper()
+		if got := p.s.PasskeyOrigins(port); !slices.Equal(got, want) {
+			t.Errorf("passkey origins = %v, want %v", got, want)
+		}
+	}
+	local := []string{"http://localhost:9090", "http://gocker.localhost:9090"}
+	check("", local...)
+	a := accessSettings{Mode: modePublic, PanelHost: "panel.example.com", Hosts: []string{"192.168.1.10", "private.example.com"}}
+	for _, via := range []string{"", core.ViaTunnel} {
+		a.Via = via
+		policy, err := newPolicy(a, p.s.policy.Load().network)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.s.policy.Store(policy)
+		public := "https://panel.example.com:8443"
+		if via == core.ViaTunnel {
+			public = "https://panel.example.com"
+		}
+		check("8443", append(slices.Clone(local), "https://private.example.com:8443", public)...)
+	}
 }

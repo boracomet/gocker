@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,8 +59,22 @@ func challengeOf(ticket string) string {
 	return webText.EncodeToString(sum[:])
 }
 
-func asked(c *gin.Context, ticket string) question {
-	return question{challenge: challengeOf(ticket), host: c.Request.Host}
+// passkeySite selects a configured origin by its authority. Host never supplies the expected origin.
+func (s *Service) passkeySite(c *gin.Context) (host, origin string) {
+	if s.opt.PasskeyOrigins != nil {
+		for _, origin := range s.opt.PasskeyOrigins() {
+			u, err := url.Parse(origin)
+			if err == nil && strings.EqualFold(u.Host, c.Request.Host) {
+				return keyHost(u.Host), origin
+			}
+		}
+	}
+	return "", ""
+}
+
+func (s *Service) asked(c *gin.Context, ticket string) question {
+	host, origin := s.passkeySite(c)
+	return question{challenge: challengeOf(ticket), host: host, origin: origin}
 }
 
 // ways tells the sign-in page how this person can pass the second step here.
@@ -83,7 +98,7 @@ func (s *Service) waysFor(c *gin.Context, p person, purpose string) (ways, error
 		return ways{}, err
 	}
 	w := ways{Ticket: s.tickets.issue(purpose, p), App: p.appOn}
-	host := keyHost(c.Request.Host)
+	host, _ := s.passkeySite(c)
 	if ids := credentials(keys, host); len(ids) > 0 {
 		w.Passkey = &keyAsk{Challenge: challengeOf(w.Ticket), Host: host, IDs: ids}
 	}
@@ -97,9 +112,12 @@ func (s *Service) waysFor(c *gin.Context, p person, purpose string) (ways, error
 
 // usePasskey accepts the answer of a device to the challenge of this ticket.
 func (s *Service) usePasskey(ctx context.Context, p person, q question, in proof) error {
+	if q.host == "" {
+		return errPasskey
+	}
 	var id string
 	var key []byte
-	err := s.store.DB.QueryRowContext(ctx, `SELECT id, public_key FROM passkeys WHERE user_id = ? AND credential_id = ? AND host = ?`, p.id, in.ID, keyHost(q.host)).Scan(&id, &key)
+	err := s.store.DB.QueryRowContext(ctx, `SELECT id, public_key FROM passkeys WHERE user_id = ? AND credential_id = ? AND host = ?`, p.id, in.ID, q.host).Scan(&id, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errPasskey
 	}
@@ -122,7 +140,8 @@ func (s *Service) getPasskeys(c *gin.Context) {
 
 // postPasskeyStart answers with what navigator.credentials.create needs.
 func (s *Service) postPasskeyStart(c *gin.Context) {
-	u, host := httpx.User(c), keyHost(c.Request.Host)
+	u := httpx.User(c)
+	host, _ := s.passkeySite(c)
 	if host == "" {
 		httpx.Fail(c, errPasskeyAddress)
 		return
@@ -178,13 +197,13 @@ func (s *Service) postPasskey(c *gin.Context) {
 		httpx.Fail(c, errPasskeyLate)
 		return
 	}
-	q := asked(c, in.Ticket)
+	q := s.asked(c, in.Ticket)
 	der, count, err := in.Passkey.newKey(q)
 	if err != nil {
 		httpx.Fail(c, errPasskeyNew.With(err))
 		return
 	}
-	k := passkey{ID: core.NewID("pky"), Name: in.Name, Host: keyHost(q.host), CreatedAt: s.now().UnixMilli(), Alone: true, credential: in.Passkey.ID}
+	k := passkey{ID: core.NewID("pky"), Name: in.Name, Host: q.host, CreatedAt: s.now().UnixMilli(), Alone: true, credential: in.Passkey.ID}
 	codes := []string{}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := s.caller(ctx, tx, u); err != nil {

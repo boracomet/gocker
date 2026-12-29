@@ -160,7 +160,7 @@ func (s *Service) postTwoFactorDisable(c *gin.Context) {
 			if t, ok := s.tickets.use(forProof, in.Ticket); !ok || t.userID != p.id || !s.tickets.redeem(in.Ticket) {
 				return errPasskeyLate
 			}
-			err = s.usePasskey(ctx, p, asked(c, in.Ticket), *in.Passkey)
+			err = s.usePasskey(ctx, p, s.asked(c, in.Ticket), *in.Passkey)
 		} else {
 			_, err = s.useCode(ctx, p, in.Code)
 		}

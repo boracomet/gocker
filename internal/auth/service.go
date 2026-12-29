@@ -20,13 +20,14 @@ import (
 
 // Options is what the service needs. Mail and Notify may be nil.
 type Options struct {
-	Store    *store.Store
-	Mail     core.Mailer
-	Notify   core.Notifier
-	DataDir  string
-	PanelURL func() string
-	Public   func() bool // is the panel open to the internet? nil means no
-	Version  string      // shown on the account page; the build information is used when empty
+	Store          *store.Store
+	Mail           core.Mailer
+	Notify         core.Notifier
+	DataDir        string
+	PanelURL       func() string
+	PasskeyOrigins func() []string // trusted browser origins, from panel configuration
+	Public         func() bool     // is the panel open to the internet? nil means no
+	Version        string          // shown on the account page; the build information is used when empty
 }
 
 // Service implements httpx.Module and httpx.Authenticator.

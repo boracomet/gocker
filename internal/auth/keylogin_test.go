@@ -101,3 +101,24 @@ func TestKeyAloneOfSomebodyWhoMayNotCome(t *testing.T) {
 	e.visitor().at(webHost).byKey(f, 403, "account_disabled")
 	e.visitor().at("127.0.0.1:7878").want(409, "passkey_address", "POST", "/auth/passkey/start", nil)
 }
+
+// Passkeys are offered only at a configured authority, even on the same hostname.
+func TestPasskeyAuthority(t *testing.T) {
+	e := newEnv(t)
+	p := e.addUser("ayse", core.RoleViewer)
+	f := newFinger(t, nil)
+	f.name, f.origin = "localhost", "http://localhost:7878"
+	e.login(p).at("localhost:7878").addFinger(f)
+
+	v := e.visitor().at("localhost:3000")
+	v.want(409, "passkey_address", "POST", "/auth/passkey/start", nil)
+	if _, key, _ := v.firstStep(p); key != nil {
+		t.Fatal("offered a passkey on an undeclared port")
+	}
+	v = e.visitor().at("localhost:7878")
+	start := v.want(200, "", "POST", "/auth/passkey/start", nil)
+	v.want(200, "", "POST", "/auth/passkey", obj{"ticket": start.str("ticket"), "passkey": f.get(start.str("challenge"))})
+	if v.cookie == "" {
+		t.Fatal("no session at the configured authority")
+	}
+}

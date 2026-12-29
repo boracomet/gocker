@@ -138,7 +138,7 @@ func (s *Service) postLoginTwoFactor(c *gin.Context) {
 	p.provided = t.provided
 	how := byPasskey
 	if in.Passkey != nil {
-		err = s.usePasskey(ctx, p, asked(c, in.Ticket), *in.Passkey)
+		err = s.usePasskey(ctx, p, s.asked(c, in.Ticket), *in.Passkey)
 	} else {
 		how, err = s.useCode(ctx, p, in.Code)
 	}

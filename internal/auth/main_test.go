@@ -90,7 +90,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{T: t, clock: &fakeClock{t: time.Now()}, post: &post{}, dir: dir}
-	e.s, err = New(Options{Store: st, Mail: e.post, Notify: e.post, DataDir: dir, PanelURL: func() string { return "http://panel.test/" }})
+	e.s, err = New(Options{Store: st, Mail: e.post, Notify: e.post, DataDir: dir, PanelURL: func() string { return "http://panel.test/" }, PasskeyOrigins: func() []string { return []string{"https://" + webHost, "http://localhost:7878"} }})
 	if err != nil {
 		t.Fatal(err)
 	}

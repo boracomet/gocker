@@ -219,7 +219,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	bus := events.New()
 	mailer := mail.New(mail.Options{Store: st, Audit: st, PanelURL: tun.PanelURL, Confirm: auth.RequireConfirm()})
 	notes := notify.New(notify.Options{Store: st, Mail: mailer, Audit: st, PanelURL: tun.PanelURL})
-	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, Version: version, Public: func() bool { return tun.Mode() == "public" }})
+	people, err := auth.New(auth.Options{Store: st, Mail: mailer, Notify: notes, DataDir: cfg.DataDir, PanelURL: tun.PanelURL, PasskeyOrigins: func() []string { return tun.PasskeyOrigins(cfg.HTTPSPort) }, Version: version, Public: func() bool { return tun.Mode() == "public" }})
 	if err != nil {
 		return nil, err
 	}

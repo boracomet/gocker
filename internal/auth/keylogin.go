@@ -16,7 +16,7 @@ import (
 
 // keysAlone reports whether the sign-in page has a reason to offer it under this name of the panel.
 func (s *Service) keysAlone(c *gin.Context) (yes bool, err error) {
-	host := keyHost(c.Request.Host)
+	host, _ := s.passkeySite(c)
 	if host == "" {
 		return false, nil
 	}
@@ -28,7 +28,7 @@ func (s *Service) postKeyLoginStart(c *gin.Context) {
 	if _, ok := s.allow(c, guardCheck, ""); !ok {
 		return
 	}
-	host := keyHost(c.Request.Host)
+	host, _ := s.passkeySite(c)
 	if host == "" {
 		httpx.Fail(c, errPasskeyAddress)
 		return
@@ -57,9 +57,14 @@ func (s *Service) postKeyLogin(c *gin.Context) {
 		httpx.Fail(c, errPasskeyLate)
 		return
 	}
+	q := s.asked(c, in.Ticket)
+	if q.host == "" {
+		httpx.Fail(c, errPasskeyAlone)
+		return
+	}
 	ctx := c.Request.Context()
 	var userID string
-	err := s.store.DB.QueryRowContext(ctx, `SELECT user_id FROM passkeys WHERE credential_id = ? AND host = ?`, in.Passkey.ID, keyHost(c.Request.Host)).Scan(&userID)
+	err := s.store.DB.QueryRowContext(ctx, `SELECT user_id FROM passkeys WHERE credential_id = ? AND host = ?`, in.Passkey.ID, q.host).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errPasskeyAlone
 	}
@@ -73,7 +78,7 @@ func (s *Service) postKeyLogin(c *gin.Context) {
 		return
 	}
 	who := p.principal(c.RemoteIP())
-	if wrong := s.usePasskey(ctx, p, asked(c, in.Ticket), in.Passkey); errors.Is(wrong, errPasskey) {
+	if wrong := s.usePasskey(ctx, p, q, in.Passkey); errors.Is(wrong, errPasskey) {
 		s.later(ctx, "failed sign-in", func(ctx context.Context) error { s.wrongKey(ctx, who, wrong); return nil })
 		httpx.Fail(c, errPasskeyAlone)
 		return
