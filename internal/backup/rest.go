@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/boracomet/gocker/internal/core"
@@ -79,11 +78,7 @@ func ownTurn(account string, turn int) error {
 	if err != nil {
 		return err
 	}
-	name := filepath.Join(u.HomeDir, ".gocker", "turn")
-	if !exists(name) { // the other panel never got here
-		return nil
-	}
-	return os.WriteFile(name, []byte(strconv.Itoa(turn)+"\n"), 0o600) // the file stays with its owner
+	return writeOwnTurn(u, turn)
 }
 
 // raise makes this panel the newer one in the eyes of the servers, see core.SettingTurn.
