@@ -49,7 +49,13 @@ q() { psql -XAtq -v ON_ERROR_STOP=1 -v db="${GOCKER_DB:-}" -v old="${GOCKER_OLD:
 	mySetup = `set -eu; root="${MYSQL_ROOT_PASSWORD:-${MARIADB_ROOT_PASSWORD:-}}"; export MYSQL_PWD="$root"
 if command -v mariadb >/dev/null 2>&1; then sql=mariadb dump=mariadb-dump more=; else sql=mysql dump=mysqldump more=--set-gtid-purged=OFF; fi
 `
-	myNames = `"$sql" -uroot -N -B -r -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','information_schema','performance_schema','sys') ORDER BY 1"
+	// Base64 keeps each name on one line. The suffix keeps command substitution from trimming name bytes.
+	myNames = `names=$("$sql" -uroot -N -B -r -e "SELECT REPLACE(TO_BASE64(CONVERT(schema_name USING utf8mb4)), CHAR(10), '') FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','information_schema','performance_schema','sys') ORDER BY schema_name")
+decodeName() {
+name=$(printf %s "$1" | base64 -d && printf .) || return 1
+name=${name%.}
+[ -n "$name" ]
+}
 `
 	mongoSetup = `set -eu; umask 077; conf=$(mktemp); trap 'rm -f "$conf"' EXIT
 printf "password: '%s'\n" "$(printf %s "${MONGO_INITDB_ROOT_PASSWORD:-}" | sed "s/'/''/g")" > "$conf"
@@ -62,18 +68,35 @@ const feed = `head -c "$GOCKER_SIZE" | `
 
 var mysql = recipe{
 	dump: func(string) string {
-		return mySetup + `names=$(` + myNames + `)
+		return mySetup + myNames + `
 [ -n "$names" ] || exit ` + strconv.Itoa(exitEmpty) + `
-set -f; IFS='
-'; set -- $names; unset IFS
-exec "$dump" -uroot --single-transaction --quick --routines --events --triggers --hex-blob $more --add-drop-database --databases -- "$@"`
+set --
+while IFS= read -r row; do
+decodeName "$row"
+set -- "$@" "$name"
+done <<EOF
+$names
+EOF
+exec "$dump" -uroot --default-character-set=utf8mb4 --single-transaction --quick --routines --events --triggers --hex-blob $more --add-drop-database --databases -- "$@"`
 	},
 	load: func(string) string { return mySetup + feed + `"$sql" -uroot --binary-mode` },
 	// The user of the app may be another one than where the backup comes from.
 	finish: mySetup + `user="${MYSQL_USER:-${MARIADB_USER:-}}"; [ -n "$user" ] || exit 0
 quote() { printf %s "$1" | sed "s/[\\\\']/\\\\&/g"; }
-` + strings.TrimSpace(myNames) + ` | while IFS= read -r name; do
-printf 'GRANT ALL ON ` + "`%s`" + `.* TO '"'%s'@'%%'"';\n' "$(printf %s "$name" | sed 's/` + "`/``" + `/g; s/[_%]/\\&/g')" "$(quote "$user")"; done | "$sql" -uroot`,
+` + myNames + `grants=$(
+[ -n "$names" ] || exit 0
+while IFS= read -r row; do
+decodeName "$row" || exit 1
+lower=$(printf '%s.' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]') || exit 1
+case "$lower" in mysql.|information_schema.|performance_schema.|sys.) continue;; esac
+target=$(printf '%s.' "$name" | sed 's/` + "`/``" + `/g; s/[\\_%]/\\&/g') || exit 1
+printf 'GRANT ALL ON ` + "`%s`" + `.* TO '"'%s'@'%%'"';\n' "${target%.}" "$(quote "$user")"
+done <<EOF
+$names
+EOF
+)
+[ -n "$grants" ] || exit 0
+printf '%s\n' "$grants" | "$sql" -uroot --default-character-set=utf8mb4 --binary-mode`,
 	own:   `printf %s "${MYSQL_DATABASE:-${MARIADB_DATABASE:-}}"`,
 	clean: mySetup + feed + `"$sql" -uroot "${MYSQL_DATABASE:-${MARIADB_DATABASE:-}}"`,
 	ready: mySetup + `"$sql" -h127.0.0.1 -uroot -N -B -e "SELECT 1"`,

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"os"
@@ -179,6 +180,47 @@ func TestDumpScriptsAreShell(t *testing.T) {
 				t.Errorf("%s, %s: %v %s\n%s", engine, name, err, out, script)
 			}
 		}
+	}
+}
+
+func TestMySQLSchemaNamesStayWhole(t *testing.T) {
+	for _, tool := range []string{"sh", "base64"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s here", tool)
+		}
+	}
+	dir := t.TempDir()
+	// The client returns one encoded name per row. The dump stub exposes argv boundaries.
+	must(t, os.WriteFile(filepath.Join(dir, "mariadb"), []byte(`#!/bin/sh
+case "$*" in *"SELECT "*) printf '%s\n' "$SCHEMA_ROWS";; *) cat;; esac
+`), 0700))
+	must(t, os.WriteFile(filepath.Join(dir, "mariadb-dump"), []byte(`#!/bin/sh
+while [ "$1" != -- ]; do [ "$#" -gt 0 ] || exit 1; shift; done
+shift
+printf '%s\0' "$@"
+`), 0700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MYSQL_USER", "app")
+	const odd = "-cafè\nweek_2\\%`\n"
+	rows := func(names ...string) string {
+		for i, name := range names {
+			names[i] = base64.StdEncoding.EncodeToString([]byte(name))
+		}
+		return strings.Join(names, "\n")
+	}
+	run := func(script string) (string, error) {
+		out, err := exec.Command("sh", "-c", script).CombinedOutput()
+		return string(out), err
+	}
+	t.Setenv("SCHEMA_ROWS", rows("app", odd))
+	if got, err := run(mysql.dump(dumpAll)); err != nil || got != "app\x00"+odd+"\x00" {
+		t.Fatalf("dump arguments: %q, %v", got, err)
+	}
+	// If the query ever returns a protected name, the grant step must still exclude it.
+	t.Setenv("SCHEMA_ROWS", rows("app", "mysql", "Information_Schema", "performance_schema", "SYS", odd))
+	want := "GRANT ALL ON `app`.* TO 'app'@'%';\nGRANT ALL ON `-cafè\nweek\\_2\\\\\\%``\n`.* TO 'app'@'%';\n"
+	if got, err := run(mysql.finish); err != nil || got != want {
+		t.Fatalf("grants: %q, %v", got, err)
 	}
 }
 
