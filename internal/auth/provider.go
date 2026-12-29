@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ const (
 	knowEndpoints   = time.Hour
 	knowFailure     = 10 * time.Second
 	clockSlack      = 2 * time.Minute // clocks of two machines never agree
+	providerMaxAge  = time.Minute     // how recently the provider must have authenticated the person
 	minRSABits      = 2048
 )
 
@@ -243,7 +245,7 @@ func (e endpoints) address(cl oidcClient, t trip) (string, error) {
 		scope += " groups"
 	}
 	if t.again {
-		q.Set("max_age", "60")
+		q.Set("max_age", strconv.FormatInt(int64(providerMaxAge/time.Second), 10))
 	}
 	for k, v := range map[string]string{
 		"response_type": "code", "client_id": cl.id, "redirect_uri": t.Redirect, "scope": scope,

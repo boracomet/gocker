@@ -46,6 +46,7 @@ func TestDirectory(t *testing.T) {
 	if r := ada.through(p, "1", "ada@example.com", nil); r.code != 200 {
 		t.Fatal(r.raw)
 	}
+	ada.confirmAtProvider(p, "1", "ada@example.com")
 	robot := e.visitor()
 	robot.bearer = ada.want(200, "", "POST", "/me/tokens", obj{"name": "ci", "days": 30}).str("token")
 	robot.want(200, "", "GET", "/me", nil)

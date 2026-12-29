@@ -350,6 +350,14 @@ func (s *Service) settle(ctx context.Context, purpose, userID, kept string, in a
 		slog.Warn("sign-in provider", "err", err)
 		return p, who, j, providerProblem("", err)
 	}
+	if purpose == forSure {
+		// max_age requires auth_time. Allow time to finish the trip, but don't count an old SSO session.
+		earliest := time.UnixMilli(j.Expires).Add(-tripLife - providerMaxAge).Truncate(time.Second)
+		age := s.now().Sub(who.at)
+		if who.at.IsZero() || who.at.Before(earliest) || age < -clockSlack || age >= confirmFor {
+			return p, who, j, errTrip
+		}
+	}
 	if p.Trusted && who.unsaid && who.email != "" {
 		who.verified, who.believed = true, true
 	}

@@ -163,22 +163,26 @@ func TestProviderSessionEnds(t *testing.T) {
 	e, p := newEnv(t), newIDP(t)
 	e.useProvider(p)
 	ada, bob := e.addUser("ada", core.RoleViewer), e.addUser("bob", core.RoleViewer)
-	e.exec(`UPDATE users SET totp_on = 1 WHERE id = ?`, bob.id)
+	key, _ := e.enroll(e.login(bob))
+	e.clock.add(totpPeriod * time.Second)
 	v := e.visitor()
 	v.through(p, "1", ada.email, nil)
 	two := e.visitor()
 	r := two.through(p, "2", bob.email, nil)
-	if tk, ok := e.s.tickets.use(forSignIn, r.str("ticket")); !ok || !tk.provided {
-		t.Error("the second step forgets where the first one was")
-	}
+	two.want(200, "", "POST", "/auth/login/2fa", obj{"ticket": r.str("ticket"), "code": e.code(key)})
+	two.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "x"})
+	two.want(200, "", "POST", "/auth/confirm", obj{"password": goodPassword})
+	two.want(200, "", "POST", "/me/tokens", obj{"name": "x"})
 	byHand := e.login(ada)
 	for range 11 {
 		e.clock.add(time.Hour)
 		v.want(200, "", "GET", "/me", nil)
+		two.want(200, "", "GET", "/me", nil)
 		byHand.want(200, "", "GET", "/me", nil)
 	}
 	e.clock.add(time.Hour)
 	v.want(401, "unauthorized", "GET", "/me", nil) // however busy they were
+	two.want(401, "unauthorized", "GET", "/me", nil)
 	byHand.want(200, "", "GET", "/me", nil)
 }
 
@@ -214,8 +218,12 @@ func TestSureWithoutPassword(t *testing.T) {
 	e, p := newEnv(t), newIDP(t)
 	e.rules(p, obj{"domains": []string{"example.com"}})
 	v := e.visitor()
-	v.through(p, "1", "new@example.com", nil)
-	e.clock.add(confirmFor + time.Second)
+	if r := v.through(p, "1", "new@example.com", func(obj) {
+		p.claims["auth_time"] = e.clock.now().Add(-time.Hour).Unix()
+	}); r.code != 200 {
+		t.Fatal(r.raw)
+	}
+	v.want(200, "", "GET", "/me", nil)
 	v.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "x"})
 	v.want(403, "confirm_required", "POST", "/me/password", obj{"password": goodPassword})
 	sure := func(subject string, change func()) reply {
@@ -225,7 +233,7 @@ func TestSureWithoutPassword(t *testing.T) {
 			t.Error("the provider is not asked to look again")
 		}
 		back, now := p.visit(to, subject, "new@example.com"), e.clock.now().Unix()
-		p.claims["iat"], p.claims["exp"] = now, now+300
+		p.claims["iat"], p.claims["exp"], p.claims["auth_time"] = now, now+300, now
 		if change != nil {
 			change()
 		}
@@ -234,8 +242,18 @@ func TestSureWithoutPassword(t *testing.T) {
 	if r := sure("2", nil); r.errorCode() != "other_identity" {
 		t.Errorf("somebody else confirmed it: %s", r.raw)
 	}
-	if r := sure("1", func() { p.claims["auth_time"] = time.Now().Add(-time.Hour).Unix() }); r.errorCode() != "trip_expired" {
-		t.Errorf("an old sign-in counts: %s", r.raw)
+	for _, tc := range []struct {
+		name   string
+		change func()
+	}{
+		{"missing", func() { delete(p.claims, "auth_time") }},
+		{"stale", func() { p.claims["auth_time"] = e.clock.now().Add(-providerMaxAge - time.Second).Unix() }},
+		{"future", func() { p.claims["auth_time"] = e.clock.now().Add(clockSlack + time.Minute).Unix() }},
+	} {
+		if r := sure("1", tc.change); r.errorCode() != "trip_expired" {
+			t.Errorf("%s authentication time counts: %s", tc.name, r.raw)
+		}
+		v.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "x"})
 	}
 	if r := sure("1", nil); r.code != 200 {
 		t.Fatal(r.raw)

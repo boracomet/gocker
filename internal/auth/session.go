@@ -236,8 +236,8 @@ func (s *Service) signIn(c *gin.Context, p person, how string) {
 		expires = min(expires, ends)
 	}
 	confirmed := ms
-	if how == byKeyAlone {
-		confirmed = 0 // nobody typed the password, so sensitive steps still ask for it
+	if how == byKeyAlone || p.provided {
+		confirmed = 0 // sensitive steps need a separate confirmation
 	}
 	err = s.store.Tx(ctx, func(tx *sql.Tx) error {
 		if old, err := readCookie(c.Request, sessionCookie); err == nil {

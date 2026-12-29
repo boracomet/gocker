@@ -137,6 +137,13 @@ func (c *client) through(p *idp, subject, email string, change func(back obj)) r
 	return c.do("POST", "/auth/oidc/finish", back)
 }
 
+func (c *client) confirmAtProvider(p *idp, subject, email string) {
+	c.e.Helper()
+	back := p.visit(c.want(200, "", "POST", "/me/oidc/confirm/start", nil).str("url"), subject, email)
+	p.claims["auth_time"] = c.e.clock.now().Unix()
+	c.want(200, "", "POST", "/me/oidc/confirm", back)
+}
+
 func TestProviderSignIn(t *testing.T) {
 	e, p := newEnv(t), newIDP(t)
 	v := e.visitor()
