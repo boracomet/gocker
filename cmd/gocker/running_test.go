@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 
+	"github.com/boracomet/gocker/internal/cli"
 	"github.com/boracomet/gocker/internal/config"
 )
 
@@ -23,7 +25,7 @@ func TestOnlyTheRunningPanelIsFound(t *testing.T) {
 		}
 	}))
 	defer s.Close()
-	me, gone, err := announce(cfg, s.Listener.Addr().String())
+	me, gone, err := announce(cfg, s.Listener.Addr().String(), cli.LocalEndpoint{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,4 +40,32 @@ func TestOnlyTheRunningPanelIsFound(t *testing.T) {
 	if _, err := os.Stat(cfg.Path(runningFile)); err == nil {
 		t.Error("the file is still there after the end")
 	}
+}
+
+func TestLocalCLISurvivesPanelRestart(t *testing.T) {
+	cfg := newConfig(t)
+	t.Setenv("GOCKER_DATA", cfg.DataDir)
+	t.Setenv("GOCKER_URL", "")
+	t.Setenv("GOCKER_TOKEN", "")
+	t.Setenv("SUDO_UID", "")
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+	t.Setenv("HOME", dir)
+
+	stop := runGocker(t, cfg)
+	signIn(t, cfg)
+	run := func(args ...string) {
+		t.Helper()
+		var output bytes.Buffer
+		ok, err := cli.Run(t.Context(), cli.Env{Args: args, Stderr: &output, Stdout: &output, LocalToken: localToken})
+		if !ok || err != nil {
+			t.Fatalf("gocker %v: %v: %s", args, err, output.String())
+		}
+	}
+	run("login")
+	run("apps")
+	stop()
+	runGocker(t, cfg)
+	run("apps")
 }

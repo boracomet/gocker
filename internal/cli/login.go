@@ -16,9 +16,11 @@ import (
 
 // saved is what stays between commands.
 type saved struct {
-	Address string `json:"address"`
-	Token   string `json:"token"`
-	Locale  string `json:"locale,omitempty"`
+	Address      string `json:"address"`
+	Token        string `json:"token"`
+	Locale       string `json:"locale,omitempty"`
+	LocalFile    string `json:"localFile,omitempty"`
+	ExplicitHTTP bool   `json:"explicitHTTP,omitempty"`
 }
 
 // throughSudo reports whether somebody runs this one command as root.
@@ -110,6 +112,7 @@ func save(v saved) (err error) {
 func (s *session) signedIn() error {
 	address, token := strings.TrimSpace(os.Getenv("GOCKER_URL")), strings.TrimSpace(os.Getenv("GOCKER_TOKEN"))
 	fromEnv := token != ""
+	var localFile string
 	if address == "" || token == "" {
 		v, err := load()
 		if err != nil {
@@ -125,6 +128,10 @@ func (s *session) signedIn() error {
 		case v.Address == "" && address == "":
 			return problem("not_signed_in", "You are not signed in. Run: gocker login <address>\nOn the server itself this is enough: gocker login\nIf you signed in there with sudo, write sudo in front of this command too.", "Giriş yapmadınız. Şunu çalıştırın: gocker login <adres>\nSunucunun kendisinde şu yeterli: gocker login\nOrada sudo ile giriş yaptıysanız bu komutun başına da sudo yazın.")
 		}
+		if v.LocalFile == "" && strings.HasPrefix(v.Address, "http://") && !v.ExplicitHTTP {
+			return errLegacyLogin
+		}
+		localFile = v.LocalFile
 		if address == "" {
 			address = v.Address
 		}
@@ -133,9 +140,13 @@ func (s *session) signedIn() error {
 		}
 	}
 	var err error
-	s.panel, err = s.newPanel(address, token, fromEnv)
+	s.panel, err = s.loginPanel(address, token, localFile, fromEnv)
 	return err
 }
+
+var errLegacyLogin = problem("legacy_login",
+	"Your saved HTTP sign-in needs to be renewed. Run gocker login again.",
+	"Kayıtlı HTTP girişiniz yenilenmeli. Yeniden gocker login çalıştırın.")
 
 func sameAddress(a, b string) bool {
 	x, err1 := parseAddress(a)
@@ -144,11 +155,11 @@ func sameAddress(a, b string) bool {
 }
 
 func (s *session) login(ctx context.Context, in input) error {
-	address, token, err := s.askLogin(ctx, in)
+	address, token, localFile, err := s.askLogin(ctx, in)
 	if err != nil {
 		return err
 	}
-	if s.panel, err = s.newPanel(address, token, false); err != nil {
+	if s.panel, err = s.loginPanel(address, token, localFile, false); err != nil {
 		return err
 	}
 	var me struct {
@@ -170,11 +181,11 @@ func (s *session) login(ctx context.Context, in input) error {
 	if me.User.Email == "" {
 		return errNotGocker
 	}
-	if err := save(saved{s.panel.base, token, me.User.Locale}); err != nil {
+	if err := save(saved{Address: s.panel.address, Token: token, Locale: me.User.Locale, LocalFile: localFile, ExplicitHTTP: localFile == "" && strings.HasPrefix(s.panel.address, "http://")}); err != nil {
 		return err
 	}
 	s.locale = Locale() // from now on the terminal speaks the language of the panel account
-	s.good(core.Tf("Signed in to %s as %s (%s).", "%s adresine %s (%s) olarak giriş yapıldı.", s.panel.base, word(me.User.Name), word(s.roleName(me.User.RoleID, me.User.RoleName))))
+	s.good(core.Tf("Signed in to %s as %s (%s).", "%s adresine %s (%s) olarak giriş yapıldı.", s.panel.address, word(me.User.Name), word(s.roleName(me.User.RoleID, me.User.RoleName))))
 	if s.sudo {
 		s.say(core.T("Try: sudo gocker status\nThis sign-in belongs to the administrator of this machine: write sudo in front of the other commands too.", "Deneyin: sudo gocker status\nBu giriş bu makinenin yöneticisine aittir: diğer komutların başına da sudo yazın."))
 	} else {
@@ -200,45 +211,45 @@ func (s *session) roleName(id, name string) string {
 }
 
 // askLogin collects the address and the key.
-func (s *session) askLogin(ctx context.Context, in input) (address, token string, err error) {
+func (s *session) askLogin(ctx context.Context, in input) (address, token, localFile string, err error) {
 	if len(in.words) == 1 {
 		address = in.words[0]
 		if strings.HasPrefix(address, "gkr_") {
-			return "", "", misused("Do not write your key into the command: it would stay in your terminal's history. Write only the address; we ask for the key.", "Anahtarınızı komuta yazmayın: terminalinizin geçmişinde kalır. Yalnızca adresi yazın, anahtarı biz sorarız.")
+			return "", "", "", misused("Do not write your key into the command: it would stay in your terminal's history. Write only the address; we ask for the key.", "Anahtarınızı komuta yazmayın: terminalinizin geçmişinde kalır. Yalnızca adresi yazın, anahtarı biz sorarız.")
 		}
 	} else if s.LocalToken != nil {
-		if address, token, err = s.LocalToken(ctx); err == nil || ctx.Err() != nil {
-			return address, token, err
+		if localFile, token, err = s.LocalToken(ctx); err == nil && localFile != "" || ctx.Err() != nil {
+			return "", token, localFile, err
 		}
 		var known *core.Error
 		if errors.As(err, &known) && !known.Message.IsZero() { // there is a panel here, and we know what is in the way
-			return "", "", &core.Error{Code: known.Code, Err: err, Message: core.Join("\n", known.Message,
+			return "", "", "", &core.Error{Code: known.Code, Err: err, Message: core.Join("\n", known.Message,
 				core.T("For a panel on another machine: gocker login <address>", "Başka bir makinedeki panel için: gocker login <adres>"))}
 		}
 		if !s.keyboard {
-			return "", "", errNoLocalPanel.With(err)
+			return "", "", "", errNoLocalPanel.With(err)
 		}
 		s.note(core.T("There is no panel on this machine that you can sign in to like this, so we need its address.", "Bu makinede bu şekilde giriş yapabileceğiniz bir panel yok, bu yüzden adresi gerekiyor."))
 	}
 	if address == "" {
 		if !s.keyboard {
-			return "", "", misused("Write the address of the panel.", "Panelin adresini yazın.")
+			return "", "", "", misused("Write the address of the panel.", "Panelin adresini yazın.")
 		}
 		if address, err = s.ask(ctx, core.T("Address of the panel:", "Panelin adresi:")); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 	}
 	if address, err = parseAddress(address); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := s.checkRoad(ctx, address); err != nil { // before anybody types a key for nothing
-		return "", "", err
+		return "", "", "", err
 	}
 	if s.keyboard {
 		s.note(core.T("Create a key in the panel: Settings → Devices and keys → New key.\nTo deploy with it, turn off “May only look, not change”.", "Panelde bir anahtar oluşturun: Ayarlar → Oturumlar ve anahtarlar → Yeni anahtar.\nOnunla yayına almak için “Yalnızca bakabilir, değiştiremez” seçeneğini kapatın."))
 	}
 	token, err = s.secret(ctx, core.T("Key (not shown while you type):", "Anahtar (yazarken görünmez):"), func() (string, error) { return readLine(s.Stdin, 4<<10) })
-	return address, strings.TrimSpace(token), err
+	return address, strings.TrimSpace(token), "", err
 }
 
 var errNoLocalPanel = problem("no_local_panel",

@@ -82,7 +82,7 @@ func people(cfg config.Config) (*auth.Service, func(), error) {
 }
 
 // localToken lets "gocker login" without an address sign in to the panel on this machine.
-func localToken(ctx context.Context) (address, token string, err error) {
+func localToken(ctx context.Context) (file, token string, err error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return "", "", err
@@ -90,9 +90,17 @@ func localToken(ctx context.Context) (address, token string, err error) {
 	if cfg, err = existing(cfg); err != nil {
 		return "", "", err
 	}
-	addr, err := findRunning(ctx, cfg) // before a key exists that somebody else could be sent
-	if err != nil {
+	if _, err := findRunning(ctx, cfg); err != nil {
 		return "", "", err
+	}
+	r, err := readRunning(cfg)
+	if err != nil {
+		return "", "", errNotRunning.With(err)
+	}
+	if r.Local.Pin == "" {
+		return "", "", core.Conflict("old_local_panel", core.T(
+			"Restart the panel with the updated version of Gocker before signing in locally.",
+			"Yerel giriş yapmadan önce paneli güncellenmiş Gocker sürümüyle yeniden başlatın."))
 	}
 	s, done, err := people(cfg)
 	if err != nil {
@@ -101,7 +109,7 @@ func localToken(ctx context.Context) (address, token string, err error) {
 	defer done()
 	host, _ := os.Hostname()
 	token, err = s.LocalToken(ctx, strings.TrimSpace("gocker "+host))
-	return "http://" + addr, token, err
+	return cfg.Path(runningFile), token, err
 }
 
 // localAddr is the address of the panel as seen from this machine.

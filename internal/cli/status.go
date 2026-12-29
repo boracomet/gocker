@@ -103,7 +103,7 @@ func (s *session) status(ctx context.Context, in input) error {
 	if in.has("json") {
 		return s.statusJSON(parts)
 	}
-	s.put(s.out, faint, s.panel.base)
+	s.put(s.out, faint, s.panel.address)
 	s.machineLines(system, parts[1])
 	s.serverLines(servers.Items, parts[4])
 	s.appLines(apps.Items)

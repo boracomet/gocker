@@ -470,9 +470,14 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	if err != nil {
 		return nil, fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)
 	}
-	me, gone, err := announce(cfg, main.Addr().String())
+	defer main.Close()
+	local, endpoint, err := listenLocal()
 	if err != nil {
-		_ = main.Close()
+		return nil, fmt.Errorf("the panel cannot open its local CLI listener: %w", err)
+	}
+	defer local.Close()
+	me, gone, err := announce(cfg, main.Addr().String(), endpoint)
+	if err != nil {
 		return nil, err
 	}
 	defer gone()
@@ -484,7 +489,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	failed := make(chan error, 2)
+	failed := make(chan error, 3)
 	takeover := make(chan *update.Next, 1)
 	replace = func(n *update.Next, err error) {
 		if err != nil {
@@ -503,6 +508,7 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 		wg.Go(func() { f(ctx) })
 	}
 	go func() { failed <- visitors.Serve(main, srv.Serve) }()
+	go func() { failed <- visitors.Serve(local, srv.Serve) }()
 	defer time.AfterFunc(15*time.Second, listen.Rest).Stop() // the proxy has opened its ports by then
 	slog.Info("Gocker is running", "version", version, "panel", "http://"+cfg.PanelAddr, "data", cfg.DataDir)
 	if token, needed, err := people.SetupToken(ctx); err != nil {

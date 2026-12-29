@@ -30,7 +30,7 @@ func (s *session) tui(ctx context.Context, _ input) error {
 		return err
 	}
 	return tui.Run(ctx, tui.Options{
-		Client: screenClient{s.panel}, Address: s.panel.base, Locale: s.locale, Input: s.Stdin, Output: s.Stdout,
+		Client: screenClient{s.panel}, Address: s.panel.address, Locale: s.locale, Input: s.Stdin, Output: s.Stdout,
 		Clean: func(text string, colours bool) string { return s.hide(clean(text, colours)) },
 		Open:  func(address string) error { return s.show(ctx, address) },
 		Speak: remember,

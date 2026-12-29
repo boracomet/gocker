@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -61,16 +64,61 @@ func TestLogin(t *testing.T) {
 	gocker(t, "apps").want(t, 1, "You are not signed in")
 }
 
+func writeLocalEndpoint(t *testing.T, path string, endpoint LocalEndpoint) {
+	t.Helper()
+	b, err := json.Marshal(struct {
+		Local LocalEndpoint `json:"local"`
+	}{endpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoginOnThisMachine(t *testing.T) {
-	f := newFake(t)
+	f := newFakePanel(t, true)
+	remote := newFake(t)
 	home(t)
+	path := filepath.Join(t.TempDir(), "running.json")
+	pin := sha256.Sum256(f.Certificate().Raw)
+	endpoint := LocalEndpoint{Addr: f.Listener.Addr().String(), Pin: hex.EncodeToString(pin[:]), BrowserURL: remote.URL}
 	local := func(s *session) {
-		s.LocalToken = func(context.Context) (string, string, error) { return f.URL, testToken, nil }
+		s.LocalToken = func(context.Context) (string, string, error) { return path, testToken, nil }
 	}
 	none := func(s *session) {
 		s.LocalToken = func(context.Context) (string, string, error) { return "", "", errors.New("open /secret/path: denied") }
 	}
-	runWith(t, local, "login").want(t, 0, "Signed in to "+f.URL)
+
+	wrong := endpoint
+	wrong.Pin = strings.Repeat("0", 64)
+	writeLocalEndpoint(t, path, wrong)
+	runWith(t, local, "login").want(t, 1, "Could not verify the panel")
+	if len(f.requests()) != 0 {
+		t.Fatal("initial login sent HTTP before verifying the listener")
+	}
+
+	writeLocalEndpoint(t, path, endpoint)
+	runWith(t, local, "login").want(t, 0, "Signed in to "+remote.URL)
+	gocker(t, "apps").want(t, 0, "Blog")
+	f.CloseClientConnections()
+
+	writeLocalEndpoint(t, path, wrong)
+	gocker(t, "apps").want(t, 1, "Could not verify the panel")
+	if len(f.requests()) != 2 || len(remote.requests()) != 0 {
+		t.Fatal("saved login sent HTTP before verifying the new connection")
+	}
+	plain := endpoint
+	plain.Addr = remote.Listener.Addr().String()
+	writeLocalEndpoint(t, path, plain)
+	gocker(t, "apps").want(t, 1, "Could not verify the panel")
+	if len(remote.requests()) != 0 {
+		t.Fatal("saved local login fell back to plain HTTP")
+	}
+	writeLocalEndpoint(t, path, endpoint)
+	gocker(t, "apps").want(t, 0, "Blog")
+
 	r := runWith(t, none, "login")
 	r.want(t, 1, "gocker login <address>")
 	if strings.Contains(r.err, "/secret/path") {
@@ -80,8 +128,22 @@ func TestLoginOnThisMachine(t *testing.T) {
 	runWith(t, func(s *session) {
 		none(s)
 		typing(testToken)(s)
-		s.Stdin = strings.NewReader(f.URL + "\n")
-	}, "login").want(t, 0, "Address of the panel:", "Signed in to "+f.URL)
+		s.Stdin = strings.NewReader(remote.URL + "\n")
+	}, "login").want(t, 0, "Address of the panel:", "Signed in to "+remote.URL)
+}
+
+func TestLegacyHTTPLoginRequiresSignIn(t *testing.T) {
+	f := newFake(t)
+	home(t)
+	if err := save(saved{Address: f.URL, Token: testToken}); err != nil {
+		t.Fatal(err)
+	}
+	gocker(t, "apps").want(t, 1, "saved HTTP sign-in needs to be renewed")
+	if len(f.requests()) != 0 {
+		t.Fatal("used an old HTTP sign-in")
+	}
+	runWith(t, stdin(testToken), "login", f.URL).want(t, 0)
+	gocker(t, "apps").want(t, 0, "Blog")
 }
 
 // When there is a panel here and we know what is in the way, that is what people read.

@@ -33,7 +33,9 @@ var tokenShape = lazyre.New(`^gkr_[A-Za-z0-9_-]{16,200}$`)
 
 // panel is one signed-in connection.
 type panel struct {
-	base    string // scheme://host[:port]
+	base    string // API endpoint
+	address string // browser address
+	local   bool   // uses the pinned local endpoint
 	token   string
 	fromEnv bool // the key comes from GOCKER_TOKEN
 	agent   string
@@ -62,7 +64,7 @@ func (s *session) newPanel(address, token string, fromEnv bool) (*panel, error) 
 	if strings.HasPrefix(base, "http://") {
 		t.DialContext, t.Proxy = s.dialPrivate, nil // a proxy would see the key
 	}
-	return &panel{base: base, token: token, fromEnv: fromEnv, agent: "gocker-cli/" + s.Version, http: &http.Client{
+	return &panel{base: base, address: base, token: token, fromEnv: fromEnv, agent: "gocker-cli/" + s.Version, http: &http.Client{
 		Transport:     t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -272,6 +274,8 @@ func (p *panel) unreachable(err error) *core.Error {
 	switch {
 	case errors.As(err, &known):
 		return known
+	case p.local:
+		return errLocalIdentity.With(err)
 	case errors.As(err, &cert):
 		return problem("bad_certificate",
 			"The certificate of %s cannot be trusted, so we did not send your key. Check the address. A new domain can need a few minutes until its certificate is ready.",

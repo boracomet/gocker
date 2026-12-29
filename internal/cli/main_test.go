@@ -29,8 +29,18 @@ type fakePanel struct {
 }
 
 func newFake(t *testing.T) *fakePanel {
+	return newFakePanel(t, false)
+}
+
+func newFakePanel(t *testing.T, secure bool) *fakePanel {
 	f := &fakePanel{t: t, routes: map[string]http.HandlerFunc{}, bodies: map[string]string{}}
-	f.Server = httptest.NewServer(f)
+	if secure {
+		f.Server = httptest.NewUnstartedServer(f)
+		f.Server.Config.ErrorLog = quietLog()
+		f.Server.StartTLS()
+	} else {
+		f.Server = httptest.NewServer(f)
+	}
 	t.Cleanup(f.Close)
 	f.json("GET /me", `{"user":{"id":"usr_1","email":"bora@example.com","name":"Bora","roleId":"owner","roleName":"owner","caps":["*"]},"version":"1.2.3"}`)
 	f.json("GET /apps", `{"items":[

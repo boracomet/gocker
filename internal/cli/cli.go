@@ -24,8 +24,8 @@ type Env struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Version        string
-	// LocalToken makes an API token for the panel on this machine. It fails when there is none.
-	LocalToken func(ctx context.Context) (address, token string, err error)
+	// LocalToken returns the trusted running file and a new key for the panel on this machine.
+	LocalToken func(ctx context.Context) (runningFile, token string, err error)
 }
 
 // ExitError carries the exit code. What went wrong was already printed, so the caller only has to exit.
