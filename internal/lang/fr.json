@@ -4330,6 +4330,7 @@
 "The panel (settings, people, apps list)": "Le panneau (paramètres, personnes, liste des applications)",
 "The panel also answers without encryption": "Le panneau répond aussi sans chiffrement",
 "The panel at {0} does not answer. Is Gocker running? If it is on another server that only answers locally, open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} YOUR-USER@YOUR-SERVER": "Le panneau à {0} ne répond pas. Gocker tourne-t-il ? S’il est sur un autre serveur qui ne répond qu’en local, ouvrez un tunnel dans une autre fenêtre et laissez-la ouverte :\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} VOTRE-UTILISATEUR@VOTRE-SERVEUR",
+"The panel backup needs more free disk space to bring its database up to date. Free some space and try again. Nothing was changed.": "La sauvegarde du panneau a besoin de plus d’espace disque libre pour mettre sa base de données à jour. Libérez de l’espace et réessayez. Rien n’a été modifié.",
 "The panel cannot ask this server at the moment, so nobody knows whether its tunnel runs.": "Le panneau ne peut pas interroger ce serveur pour le moment, personne ne sait donc si son tunnel fonctionne.",
 "The panel cannot reach this server at the moment. Try again when it is back.": "Le panneau ne peut pas joindre ce serveur pour le moment. Réessayez quand il sera de retour.",
 "The panel cannot reach this server.": "Le panneau n’arrive pas à joindre ce serveur.",

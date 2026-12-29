@@ -107,6 +107,9 @@ var (
 	errNewerPanel = core.Conflict("bad_database", core.T(
 		"The database in this backup cannot be opened. It is damaged, or a newer Gocker wrote it; then update Gocker first. Nothing was changed.",
 		"Bu yedekteki veritabanı açılamıyor. Bozulmuş ya da daha yeni bir Gocker ile yazılmış olabilir; öyleyse önce Gocker'ı güncelleyin. Hiçbir şey değiştirilmedi."))
+	errStagedDBSpace = core.Conflict("no_space", core.T(
+		"The panel backup needs more free disk space to bring its database up to date. Free some space and try again. Nothing was changed.",
+		"Panel yedeğinin veritabanını güncellemek için diskte daha fazla boş alan gerekiyor. Yer açıp yeniden deneyin. Hiçbir şey değiştirilmedi."))
 	errNeedsPassphrase = core.Conflict("passphrase_needed", core.T(
 		"This backup does not contain the encryption key, because that panel got it from the GOCKER_SECRET passphrase. Set GOCKER_SECRET to the same passphrase and run this again. Nothing was changed.",
 		"Bu yedek şifreleme anahtarını içermiyor, çünkü o panel anahtarı GOCKER_SECRET parolasından alıyordu. GOCKER_SECRET değerini aynı parola yapıp komutu yeniden çalıştırın. Hiçbir şey değiştirilmedi."))

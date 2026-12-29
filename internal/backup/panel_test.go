@@ -323,6 +323,17 @@ func TestRestorePanelRefuses(t *testing.T) {
 			seal(m, f)
 			return f
 		}},
+		"unexpected trigger": {want: errNewerPanel, change: func(m *manifest, f []entry) []entry {
+			name := filepath.Join(t.TempDir(), dbName)
+			must(t, os.WriteFile(name, f[0].body, 0o600))
+			db, err := openDB(name, "rw")
+			must(t, err)
+			_, err = db.Exec(`CREATE TRIGGER extra AFTER DELETE ON sessions BEGIN SELECT 1; END`)
+			must(t, errors.Join(err, db.Close()))
+			f[0].body = []byte(readFile(t, name))
+			seal(m, f)
+			return f
+		}},
 		"database of a newer Gocker": {want: errNewerPanel, change: func(m *manifest, f []entry) []entry {
 			f[0].body = database(t, `PRAGMA user_version = 100000`)
 			seal(m, f)
@@ -367,6 +378,61 @@ func database(t *testing.T, stmt string) []byte {
 	_, err = db.Exec(stmt)
 	must(t, errors.Join(err, db.Close()))
 	return []byte(readFile(t, name))
+}
+
+func TestPanelValidationGrowth(t *testing.T) {
+	schema, err := os.ReadFile("../store/schema.sql")
+	must(t, err)
+	// Version 1 needs new pages for the tables and indexes of later versions.
+	raw := database(t, string(schema)+`
+		PRAGMA user_version = 1;
+		INSERT INTO backups (id, kind, file, status, created_at)
+		VALUES ('old-run','panel','running.tar.gz','running',1), ('old-done','panel','done.tar.gz','done',1);
+	`)
+	_, panel := panelBackup(t, "")
+	m, files := open(t, panel)
+	files[0].body = raw
+	seal(&m, files)
+	archive := build(t, m, files)
+	for _, room := range []bool{false, true} {
+		dir := t.TempDir()
+		name := filepath.Join(dir, dbName)
+		s := New(Options{DataDir: dir})
+		first := true
+		s.free = func(string) (uint64, error) {
+			if first || room {
+				first = false
+				return reserve + (8 << 20), nil
+			}
+			return reserve, nil
+		}
+		_, err := s.openPanel(t.Context(), bytes.NewReader(archive), dir)
+		if room {
+			must(t, err)
+			db, err := openDB(name, "ro")
+			must(t, err)
+			defer db.Close()
+			var version int
+			must(t, db.QueryRow("PRAGMA user_version").Scan(&version))
+			if version != store.Steps() {
+				t.Fatalf("schema version = %d, want %d", version, store.Steps())
+			}
+			var kept string
+			must(t, db.QueryRow("SELECT group_concat(id) FROM backups").Scan(&kept))
+			if kept != "old-done" {
+				t.Fatalf("backups left after cleanup: %q", kept)
+			}
+		} else {
+			if !errors.Is(err, errStagedDBSpace) {
+				t.Fatalf("with no growth budget got %v, want a disk space error", err)
+			}
+			info, err := os.Stat(name)
+			must(t, err)
+			if info.Size() > int64(len(raw)) {
+				t.Fatalf("the staged database grew from %d to %d bytes", len(raw), info.Size())
+			}
+		}
+	}
 }
 
 func TestSwapTakesEverythingBack(t *testing.T) {

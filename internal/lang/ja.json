@@ -4330,6 +4330,7 @@
 "The panel (settings, people, apps list)": "パネル（設定、メンバー、アプリ一覧）",
 "The panel also answers without encryption": "パネルは暗号化なしでも応答します",
 "The panel at {0} does not answer. Is Gocker running? If it is on another server that only answers locally, open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} YOUR-USER@YOUR-SERVER": "{0}のパネルが応答しません。Gockerは動いていますか？ローカルにしか応答しない別のサーバーにある場合は、別のウィンドウでトンネルを開いたままにしてください：\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} YOUR-USER@YOUR-SERVER",
+"The panel backup needs more free disk space to bring its database up to date. Free some space and try again. Nothing was changed.": "パネルのバックアップのデータベースを更新するには、ディスクの空き容量がさらに必要です。空き容量を確保してから、もう一度お試しください。変更は行われていません。",
 "The panel cannot ask this server at the moment, so nobody knows whether its tunnel runs.": "現在パネルはこのサーバーに問い合わせられないため、トンネルが動いているかどうか分かりません。",
 "The panel cannot reach this server at the moment. Try again when it is back.": "現在パネルはこのサーバーに接続できません。戻ってからもう一度試してください。",
 "The panel cannot reach this server.": "パネルがこのサーバーに接続できません。",

@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/boracomet/gocker/internal/core"
 	"github.com/boracomet/gocker/internal/secret"
 	"github.com/boracomet/gocker/internal/store"
@@ -124,7 +127,11 @@ func (s *Service) openPanel(ctx context.Context, f io.Reader, tmp string) (*mani
 	if err := checkKey(m, tmp, os.Getenv("GOCKER_SECRET")); err != nil {
 		return nil, err
 	}
-	if err := checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
+	if err := s.checkDatabase(ctx, filepath.Join(tmp, dbName)); err != nil {
+		var e *sqlite.Error
+		if errors.As(err, &e) && e.Code()&0xff == sqlite3.SQLITE_FULL {
+			return nil, errStagedDBSpace.With(err)
+		}
 		return nil, errNewerPanel.With(err)
 	}
 	return m, nil
@@ -239,34 +246,108 @@ func checkKey(m *manifest, dir, passphrase string) error {
 }
 
 // checkDatabase finds out whether this Gocker can work with the database, and brings it up to date.
-func checkDatabase(ctx context.Context, name string) error {
+func (s *Service) checkDatabase(ctx context.Context, name string) error {
 	db, err := openDB(name, "ro")
 	if err != nil {
 		return err
 	}
-	var version int
-	err = db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version)
-	if err == nil && version < 1 {
-		err = errors.New("not a database of Gocker")
-	}
+	version, err := store.CheckBackupSchema(ctx, db)
 	if err == nil {
 		err = quickCheck(ctx, db)
 	}
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}
-	st, err := store.Open(name, nil) // no secret is read here
+
+	info, err := os.Stat(name)
 	if err != nil {
 		return err
 	}
-	_, err = st.DB.ExecContext(ctx, onlyToday) // an older Gocker left more of it in its backups
-	if err := errors.Join(err, st.Close()); err != nil {
+	// Measure after unpacking: only the space above the reserve can be used for growth.
+	// Keep an extra block of headroom for filesystem allocation rounding.
+	size := uint64(info.Size())
+	budget := size
+	const allocation = 64 << 10
+	if free, err := s.free(filepath.Dir(name)); err != nil {
+		logIf("free space unknown", err, "folder", filepath.Dir(name))
+	} else if free > reserve+allocation {
+		budget += min(free-reserve-allocation, ^uint64(0)-size)
+	}
+	if err := updateStagedDatabase(ctx, name, version, size, budget); err != nil {
 		return err
 	}
-	if _, err := os.Stat(name + "-wal"); !errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(err, errors.New("the database could not be closed"))
+	f, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		return err
 	}
-	return nil
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func updateStagedDatabase(ctx context.Context, name string, version int, size, budget uint64) (err error) {
+	db, err := openDB(name, "rw")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+
+	// This copy is discarded on any failure. Keep journals and temporary files off
+	// disk so the main database's page limit bounds validation's filesystem growth.
+	var journal string
+	if err := conn.QueryRowContext(ctx, "PRAGMA journal_mode = OFF").Scan(&journal); err != nil {
+		return err
+	}
+	if journal != "off" {
+		return errors.New("cannot disable journaling for the staged database")
+	}
+	var temp int
+	if _, err := conn.ExecContext(ctx, "PRAGMA temp_store = MEMORY"); err != nil {
+		return err
+	}
+	if err := conn.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&temp); err != nil {
+		return err
+	}
+	if temp != 2 {
+		return errors.New("cannot keep staged database temporary data in memory")
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		return err
+	}
+
+	var pageSize, pages, limit uint64
+	if err := conn.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+		return err
+	}
+	if err := conn.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages); err != nil {
+		return err
+	}
+	if pageSize == 0 || pages > size/pageSize {
+		return errors.New("the staged database exceeds its file size")
+	}
+	maxPages := min(budget/pageSize, 0xfffffffe)
+	if err := conn.QueryRowContext(ctx, fmt.Sprintf("PRAGMA max_page_count = %d", maxPages)).Scan(&limit); err != nil {
+		return err
+	}
+	if limit > maxPages || limit < pages {
+		return errors.New("cannot limit staged database growth")
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // a failed transaction is never used again
+	if err := store.MigrateBackup(ctx, tx, version); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, onlyToday); err != nil { // older backups left more of it in place
+		return err
+	}
+	return tx.Commit()
 }
 
 // swap moves the old files aside and the new ones in. When one step fails all are taken back. fill is not nil when the

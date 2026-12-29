@@ -506,21 +506,25 @@ func (s *Store) migrate(ctx context.Context) error {
 			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&now); err != nil || now != v {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
-				return err
-			}
-			if v == 0 {
-				if err := seedRoles(ctx, tx); err != nil {
-					return err
-				}
-			}
-			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", v+1))
-			return err
+			return migrateSQLiteStep(ctx, tx, v)
 		})
 		if err != nil {
 			return fmt.Errorf("migration %d: %w", v+1, err)
 		}
 	}
+}
+
+func migrateSQLiteStep(ctx context.Context, tx *sql.Tx, v int) error {
+	if _, err := tx.ExecContext(ctx, migrations[v]); err != nil {
+		return err
+	}
+	if v == 0 {
+		if err := seedRoles(ctx, tx); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", v+1))
+	return err
 }
 
 func errNewer(v int) error {

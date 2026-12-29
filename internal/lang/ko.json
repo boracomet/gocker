@@ -4330,6 +4330,7 @@
 "The panel (settings, people, apps list)": "패널 (설정, 사용자, 앱 목록)",
 "The panel also answers without encryption": "패널이 암호화 없이도 응답해요",
 "The panel at {0} does not answer. Is Gocker running? If it is on another server that only answers locally, open a tunnel in another window and keep it open:\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} YOUR-USER@YOUR-SERVER": "{0}의 패널이 응답하지 않아요. Gocker가 실행 중인가요? 로컬에서만 응답하는 다른 서버에 있다면, 다른 창에서 터널을 열고 그대로 두세요:\n\n  ssh -o ExitOnForwardFailure=yes -L {1}:127.0.0.1:{2} YOUR-USER@YOUR-SERVER",
+"The panel backup needs more free disk space to bring its database up to date. Free some space and try again. Nothing was changed.": "패널 백업의 데이터베이스를 업데이트하려면 디스크 여유 공간이 더 필요합니다. 공간을 확보한 뒤 다시 시도하세요. 변경된 사항은 없습니다.",
 "The panel cannot ask this server at the moment, so nobody knows whether its tunnel runs.": "패널이 지금 이 서버에 물어볼 수 없어서 터널이 실행 중인지 알 수 없어요.",
 "The panel cannot reach this server at the moment. Try again when it is back.": "패널이 지금 이 서버에 연결할 수 없어요. 서버가 돌아오면 다시 시도하세요.",
 "The panel cannot reach this server.": "패널이 이 서버에 연결할 수 없어요.",
