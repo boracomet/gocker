@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,52 +44,132 @@ func makeDataDir(dir string) error {
 	if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return err
 	}
-	if !inProgramData(dir) {
-		return os.MkdirAll(dir, 0o700) // chosen by the owner; this only complains when it is not a folder
-	}
-	return takeOver(dir, self.User.Sid, sd)
+	return takeOver(dir, self.User.Sid, sd, strings.ReplaceAll(rights, "OICI", ""))
 }
 
-func inProgramData(dir string) bool {
-	all := os.Getenv("ProgramData")
-	if all == "" {
-		return false
+// A service may keep its settings in ProgramData while its database lives elsewhere.
+func secureServiceSettings(dir string) (bool, error) {
+	canRead := false
+	for _, name := range []string{ServiceFile, ServiceFile + ".new"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			if err := makeDataDir(dir); err != nil {
+				return false, err
+			}
+			canRead = name == ServiceFile
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
+			return false, err
+		}
 	}
-	rel, err := filepath.Rel(all, dir)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, `..\`)
+	return canRead, nil
 }
 
-// takeOver accepts an existing folder in ProgramData only from ourselves, the system or an administrator: anybody
-// may create one there, with a database whose apps the service would then run. It also closes a folder that an
-// earlier Gocker left open to everybody.
-func takeOver(dir string, self *windows.SID, sd *windows.SECURITY_DESCRIPTOR) error {
-	if st, err := os.Lstat(dir); err != nil {
-		return err
-	} else if !st.IsDir() { // also a junction, which would lead us to somebody else's choice of folder
-		return foreignFolder(dir)
-	}
-	now, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+// An existing folder must belong to a trusted account, wherever it was configured.
+func takeOver(dir string, self *windows.SID, sd *windows.SECURITY_DESCRIPTOR, fileRights string) error {
+	h, err := openPrivateObject(dir, true)
 	if err != nil {
 		return err
 	}
-	if now == nil { // a file system without owners
-		return foreignFolder(dir)
+	defer windows.CloseHandle(h)
+	if err := enforceDACL(h, dir, self, sd); err != nil {
+		return err
+	}
+
+	// Updating the parent only changes inherited ACEs. Replace the ACL on existing files that may
+	// contain credentials or SQLite data, including copies left by a move, restore or interrupted write.
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	fileSD, err := windows.SecurityDescriptorFromString(fileRights)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		name := strings.ToLower(file.Name())
+		if name != ServiceFile && name != ServiceFile+".new" &&
+			name != "secret.key" && !strings.HasPrefix(name, "secret.key.") &&
+			name != DatabaseFile && !strings.HasPrefix(name, DatabaseFile+"-") && !strings.HasPrefix(name, DatabaseFile+".") {
+			continue
+		}
+		path := filepath.Join(dir, file.Name())
+		h, err := openPrivateObject(path, false)
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			continue // SQLite may remove a sidecar as another command closes it
+		}
+		if err != nil {
+			return err
+		}
+		err = enforceDACL(h, path, self, fileSD)
+		windows.CloseHandle(h)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Check and change permissions on the same object, without following junctions or symlinks.
+func openPrivateObject(path string, dir bool) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(name, windows.READ_CONTROL|windows.WRITE_DAC,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, &os.PathError{Op: "open for ACL check", Path: path, Err: err}
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
+		(info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != dir {
+		windows.CloseHandle(h)
+		return 0, foreignFolder(path)
+	}
+	return h, nil
+}
+
+func enforceDACL(h windows.Handle, path string, self *windows.SID, want *windows.SECURITY_DESCRIPTOR) error {
+	now, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read ACL of %s: %w", path, err)
 	}
 	owner, _, err := now.Owner()
 	if err != nil {
 		return err
 	}
-	ours := owner != nil && (owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) ||
-		!privileged() && owner.Equals(self))
-	if !ours {
-		return foreignFolder(dir)
+	if owner == nil || !(owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) ||
+		!privileged() && owner.Equals(self)) {
+		return foreignFolder(path)
 	}
-	if control, _, err := now.Control(); err != nil || control&windows.SE_DACL_PROTECTED != 0 {
-		return err
-	}
-	dacl, _, err := sd.DACL()
+	control, _, err := now.Control()
 	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+	// Avoid rewriting an already private ACL, which on a directory can visit its children.
+	// Compare the ACEs separately from the owner and the DACL control flags.
+	oldACEs, ok := aclEntries(now)
+	newACEs, _ := aclEntries(want)
+	if control&windows.SE_DACL_PROTECTED != 0 && ok && oldACEs == newACEs {
+		return nil
+	}
+	dacl, _, err := want.DACL()
+	if err != nil {
+		return err
+	}
+	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		return fmt.Errorf("set private ACL on %s: %w", path, err)
+	}
+	return nil
+}
+
+func aclEntries(sd *windows.SECURITY_DESCRIPTOR) (string, bool) {
+	_, dacl, _ := strings.Cut(sd.String(), "D:")
+	_, entries, ok := strings.Cut(dacl, "(")
+	return entries, ok
 }

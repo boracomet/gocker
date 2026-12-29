@@ -23,6 +23,9 @@ func readServiceFile() error {
 	if err != nil {
 		return nil // Load reports it, unless GOCKER_DATA is set
 	}
+	if ready, err := secureServiceSettings(dir); err != nil || !ready {
+		return err
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, ServiceFile))
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 		return nil

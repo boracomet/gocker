@@ -95,3 +95,84 @@ func TestForeignFolderIsRefused(t *testing.T) {
 		t.Fatalf("a folder of an ordinary account: %v", err)
 	}
 }
+
+func allowOtherReaders(t *testing.T, path, flags string) {
+	t.Helper()
+	self, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;" + flags + ";FA;;;SY)(A;" + flags +
+		";FA;;;BA)(A;" + flags + ";FA;;;" + self.User.Sid.String() + ")(A;" + flags + ";FR;;;WD)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExistingDataDirDropsOtherReaders(t *testing.T) {
+	clear(t)
+	parent := t.TempDir()
+	t.Setenv("ProgramData", parent)
+	for _, dir := range []string{filepath.Join(parent, "Gocker"), t.TempDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		allowOtherReaders(t, dir, "OICI")
+		for _, name := range []string{"secret.key", DatabaseFile, DatabaseFile + "-wal", ServiceFile + ".new"} {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			allowOtherReaders(t, path, "") // protected explicit ACEs survive parent changes
+		}
+
+		if err := (Config{DataDir: dir}).MakeDataDir(); err != nil {
+			t.Fatal(err)
+		}
+		future := filepath.Join(dir, DatabaseFile+"-journal")
+		if err := os.WriteFile(future, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{dir, filepath.Join(dir, "secret.key"), filepath.Join(dir, DatabaseFile),
+			filepath.Join(dir, DatabaseFile+"-wal"), filepath.Join(dir, ServiceFile+".new"), future} {
+			r := rights(t, path)
+			if strings.Contains(r, ";WD)") || strings.Count(r, "(") != 3 {
+				t.Errorf("%s still grants access outside the private ACL: %s", path, r)
+			}
+		}
+	}
+}
+
+func TestLoadSecuresSettingsOutsideConfiguredDataDir(t *testing.T) {
+	clear(t)
+	t.Setenv("AppData", t.TempDir())
+	data := filepath.Join(t.TempDir(), "custom")
+	t.Setenv("GOCKER_DATA", data)
+	dir, err := defaultDataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ServiceFile)
+	if err := os.WriteFile(path, []byte("GOCKER_DB=postgres://user:fixture@db/gocker\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	allowOtherReaders(t, path, "")
+	cfg, err := Load()
+	if err != nil || cfg.DataDir != data || cfg.Database != "postgres://user:fixture@db/gocker" {
+		t.Fatalf("Load: %+v, %v", cfg, err)
+	}
+	if r := rights(t, path); strings.Contains(r, ";WD)") {
+		t.Errorf("settings still grant access outside the private ACL: %s", r)
+	}
+}
