@@ -364,13 +364,15 @@ func (s *Service) postSure(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !who.at.IsZero() && s.now().Sub(who.at) > confirmFor {
+	// The provider must vouch for when the person signed in, even if the browser did not send max_age.
+	now := s.now()
+	if age := now.Sub(who.at); who.at.IsZero() || age > confirmFor || age < -clockSlack {
 		httpx.Fail(c, errTrip)
 		return
 	}
 	res, err := s.store.DB.ExecContext(c.Request.Context(), `UPDATE sessions SET confirmed_at = ?1 WHERE id_hash = ?2 AND user_id =
 		(SELECT i.user_id FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.issuer = ?3 AND i.subject = ?4 AND u.password_hash = '')`,
-		s.now().UnixMilli(), u.SessionID, who.issuer, who.subject)
+		now.UnixMilli(), u.SessionID, who.issuer, who.subject)
 	if err := affected(res, err, errNotSame); err != nil {
 		httpx.Fail(c, err)
 		return

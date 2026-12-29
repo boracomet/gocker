@@ -218,7 +218,7 @@ func TestSureWithoutPassword(t *testing.T) {
 	e.clock.add(confirmFor + time.Second)
 	v.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "x"})
 	v.want(403, "confirm_required", "POST", "/me/password", obj{"password": goodPassword})
-	sure := func(subject string, change func()) reply {
+	sure := func(subject string, provedAt any) reply {
 		t.Helper()
 		to := v.want(200, "", "POST", "/me/oidc/confirm/start", nil).str("url")
 		if !strings.Contains(to, "max_age=") {
@@ -226,18 +226,29 @@ func TestSureWithoutPassword(t *testing.T) {
 		}
 		back, now := p.visit(to, subject, "new@example.com"), e.clock.now().Unix()
 		p.claims["iat"], p.claims["exp"] = now, now+300
-		if change != nil {
-			change()
+		if provedAt != nil {
+			p.claims["auth_time"] = provedAt
 		}
 		return v.do("POST", "/me/oidc/confirm", back)
 	}
-	if r := sure("2", nil); r.errorCode() != "other_identity" {
+	now := e.clock.now()
+	if r := sure("2", now.Unix()); r.errorCode() != "other_identity" {
 		t.Errorf("somebody else confirmed it: %s", r.raw)
 	}
-	if r := sure("1", func() { p.claims["auth_time"] = time.Now().Add(-time.Hour).Unix() }); r.errorCode() != "trip_expired" {
-		t.Errorf("an old sign-in counts: %s", r.raw)
+	for _, tc := range []struct {
+		name     string
+		provedAt any
+	}{
+		{"missing", nil},
+		{"too old", now.Add(-confirmFor - time.Second).Unix()},
+		{"too far in the future", now.Add(clockSlack + time.Second).Unix()},
+	} {
+		if r := sure("1", tc.provedAt); r.errorCode() != "trip_expired" {
+			t.Fatalf("confirmation accepted auth_time that is %s: %s", tc.name, r.raw)
+		}
+		v.want(403, "confirm_required", "POST", "/me/tokens", obj{"name": "x"})
 	}
-	if r := sure("1", nil); r.code != 200 {
+	if r := sure("1", now.Add(clockSlack).Unix()); r.code != 200 {
 		t.Fatal(r.raw)
 	}
 	v.want(200, "", "POST", "/me/password", obj{"password": goodPassword})
