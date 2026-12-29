@@ -118,11 +118,18 @@ type Watch struct {
 func OpenWatch(dataDir, source, version string) (*Watch, error) {
 	w := &Watch{s: New(Options{DataDir: dataDir, Version: version}), source: source, keys: ownKeys(), tick: 2 * time.Second, pause: 20 * time.Second, over: make(chan struct{}), dial: knock}
 	w.s.folder = dataDir // there is none for backups yet, and the room on the disk is looked up there
+	k, err := readWatch(dataDir)
+	w.k = k
+	return w, err
+}
+
+func readWatch(dataDir string) (kept, error) {
+	var k kept
 	raw, err := os.ReadFile(watchPath(dataDir, watchState))
-	if err != nil {
-		return nil, err
+	if err == nil {
+		err = json.Unmarshal(raw, &k)
 	}
-	return w, json.Unmarshal(raw, &w.k)
+	return k, err
 }
 
 // Run waits until this Gocker becomes the panel, or is let go. Then the caller starts anew.

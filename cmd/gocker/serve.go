@@ -505,14 +505,27 @@ func panel(ctx context.Context, cfg config.Config, guard *update.Guard, stayed c
 	go func() { failed <- visitors.Serve(main, srv.Serve) }()
 	defer time.AfterFunc(15*time.Second, listen.Rest).Stop() // the proxy has opened its ports by then
 	slog.Info("Gocker is running", "version", version, "panel", "http://"+cfg.PanelAddr, "data", cfg.DataDir)
-	if token, needed, err := people.SetupToken(ctx); err != nil {
-		slog.Error("no setup code", "err", err)
+	token, needed, setupErr := people.SetupToken(ctx)
+	if setupErr != nil {
+		slog.Error("no setup code", "err", setupErr)
 	} else if needed {
 		if out, err := os.Stdout.Stat(); err == nil && out.Mode()&os.ModeCharDevice != 0 {
 			printWelcome(cfg, token)
 		} else { // a log, which others on this machine may read
 			slog.Info("nobody has an account yet; this command shows the address for the first one: gocker setup-token")
 		}
+	}
+
+	cert, tlsErr := copies.StandbyTLS(ctx, token)
+	if tlsErr == nil {
+		var stopTLS func()
+		stopTLS, tlsErr = serveStandbyTLS(cfg.StandbyListen, cert, handler)
+		if tlsErr == nil {
+			defer stopTLS()
+		}
+	}
+	if tlsErr != nil {
+		slog.Error("standby TLS listener could not start", "err", tlsErr)
 	}
 
 	select {

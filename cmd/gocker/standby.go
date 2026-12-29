@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +20,42 @@ import (
 	"github.com/boracomet/gocker/internal/update"
 )
 
+// serveStandbyTLS keeps the peer API on loopback and leaves the browser listener unchanged.
+func serveStandbyTLS(addr string, cert *tls.Config, handler http.Handler) (func(), error) {
+	if cert == nil {
+		return func() {}, nil
+	}
+	if addr == "" {
+		addr = backup.StandbyAddr
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("the standby cannot listen on %s: %w", addr, err)
+	}
+	srv := &http.Server{
+		TLSConfig: cert, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/setup/standby" && !strings.HasPrefix(r.URL.Path, "/api/v1/standby/") {
+				http.NotFound(w, r)
+				return
+			}
+			handler.ServeHTTP(w, r)
+		}),
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := srv.ServeTLS(l, "", ""); !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("standby TLS listener stopped", "err", err)
+		}
+	}()
+	return func() {
+		_ = srv.Close()
+		_ = l.Close()
+		<-done
+	}, nil
+}
+
 // standBy keeps the last copy of a panel on another machine until this Gocker takes its place, is let go, or stops.
 // next is a newer version of Gocker that shall go on with this, because the panel has one.
 func standBy(ctx context.Context, cfg config.Config, guard *update.Guard) (next *update.Next, err error) {
@@ -24,6 +63,15 @@ func standBy(ctx context.Context, cfg config.Config, guard *update.Guard) (next 
 	if err != nil {
 		return nil, err
 	}
+	cert, err := w.StandbyTLS()
+	if err != nil {
+		return nil, err
+	}
+	stopTLS, err := serveStandbyTLS(cfg.StandbyListen, cert, w.Handler())
+	if err != nil {
+		return nil, err
+	}
+	defer stopTLS()
 	l, err := listen.TCP(cfg.PanelAddr)
 	if err != nil {
 		return nil, fmt.Errorf("the panel cannot listen on %s: %w", cfg.PanelAddr, err)

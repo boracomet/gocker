@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,7 +39,7 @@ func (s *street) lead(srv *httptest.Server) {
 }
 
 func (s *street) From(ctx context.Context, server, addr string) (net.Conn, error) {
-	if addr != standbyAddr {
+	if addr != StandbyAddr {
 		if !s.open[addr] {
 			return nil, errors.New("refused")
 		}
@@ -151,7 +152,9 @@ func pair(t *testing.T) (from, to *world, way *street, fromEnds, toEnds *atomic.
 	}
 	from.openDoors()
 	way = &street{open: map[string]bool{"203.0.113.9:443": true}}
-	way.lead(to.srv)
+	config, err := to.s.StandbyTLS(t.Context(), "code")
+	must(t, err)
+	way.lead(standbyTestServer(t, config, to.srv.Config.Handler))
 	fromEnds, toEnds = from.movable(), to.movable()
 	from.s.o.Neighbors, from.s.o.Ports, from.s.o.Direct = way, []string{"80", "443"}, true
 	return from, to, way, fromEnds, toEnds
@@ -175,10 +178,58 @@ func watching(t *testing.T, to *world, way *street) (*Watch, *httptest.Server) {
 	must(t, err)
 	w.tick, w.pause, w.keys, w.s.tm = time.Millisecond, time.Millisecond, nil, quick
 	w.dial = func(context.Context, string, bool) error { return errors.New("silence") }
-	srv := httptest.NewServer(w.Handler())
-	t.Cleanup(srv.Close)
+	config, err := w.StandbyTLS()
+	must(t, err)
+	srv := standbyTestServer(t, config, w.Handler())
 	way.lead(srv)
 	return w, srv
+}
+
+func standbyTestServer(t *testing.T, config *tls.Config, handler http.Handler) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(handler)
+	srv.TLS = config
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestStandbyRejectsUntrustedListener(t *testing.T) {
+	var requests atomic.Int32
+	untrusted := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) })
+	plain := httptest.NewServer(untrusted)
+	defer plain.Close()
+	seed, err := standbyTLSSeed(core.NewSecret(32))
+	must(t, err)
+	config, err := standbyServerTLS(seed)
+	must(t, err)
+	wrongKey := standbyTestServer(t, config, untrusted)
+	way := &street{}
+	s := New(Options{Neighbors: way})
+	secret := core.NewSecret(32)
+	for name, srv := range map[string]*httptest.Server{"plain HTTP": plain, "different TLS key": wrongKey} {
+		t.Run(name, func(t *testing.T) {
+			way.lead(srv)
+			for _, r := range []struct {
+				method, path string
+				data         any
+			}{
+				{http.MethodPost, "/setup/standby", invitation{Token: secret}},
+				{http.MethodPost, "/standby/news", news{Secret: secret}},
+				{http.MethodPost, "/standby/copy", map[string]string{"secret": secret}},
+				{http.MethodPut, "/standby/file/hash", &sending{strings.NewReader("archive"), 7, secret}},
+				{http.MethodPost, "/standby/end", news{Secret: secret}},
+			} {
+				if err := s.askStandby(t.Context(), "server", secret, r.method, r.path, r.data, nil); err == nil {
+					t.Errorf("%s accepted an untrusted listener", r.path)
+				}
+			}
+			if got := requests.Load(); got != 0 {
+				t.Fatalf("untrusted listener received %d HTTP requests", got)
+			}
+		})
+	}
 }
 
 func TestStandby(t *testing.T) {
@@ -189,7 +240,7 @@ func TestStandby(t *testing.T) {
 	for body, code := range map[string]string{
 		strings.Replace(setStandby, ":5}", ":1}", 1):                  "bad_after",
 		strings.Replace(setStandby, `"code"`, `""`, 1):                "bad_setup_code",
-		strings.Replace(setStandby, `"code"`, `"wrong"`, 1):           "no_move",
+		strings.Replace(setStandby, `"code"`, `"wrong"`, 1):           "bad_setup_code",
 		strings.Replace(setStandby, "203.0.113.9", "198.51.100.1", 1): "mirror_away",
 	} {
 		from.refuses("POST", "/backups/standby", body, code)
@@ -376,7 +427,9 @@ func TestStandby(t *testing.T) {
 	}
 
 	// The old panel comes back, hears of it and rests.
-	way.lead(to.srv)
+	config, err := to.s.StandbyTLS(t.Context(), "")
+	must(t, err)
+	way.lead(standbyTestServer(t, config, to.srv.Config.Handler))
 	if _, yes := Resting(from.dir); yes || fromEnds.Load() != 0 {
 		t.Fatal("it rests before it heard of anything")
 	}
@@ -407,7 +460,7 @@ func TestStandbyLetGo(t *testing.T) {
 	} {
 		req, err := http.NewRequest(r.method, srv.URL+"/api/v1/standby"+r.path, strings.NewReader(r.body))
 		must(t, err)
-		res, err := http.DefaultClient.Do(req)
+		res, err := srv.Client().Do(req)
 		must(t, err)
 		var e struct{ Error struct{ Code string } }
 		_ = json.NewDecoder(res.Body).Decode(&e)
@@ -419,7 +472,7 @@ func TestStandbyLetGo(t *testing.T) {
 	if yes, err := TakeOverNow(to.dir); !yes || err == nil {
 		t.Error("without a copy it would take over")
 	}
-	res, err := http.Get(srv.URL + "/#/apps")
+	res, err := srv.Client().Get(srv.URL + "/#/apps")
 	must(t, err)
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusServiceUnavailable {

@@ -193,7 +193,15 @@ The key that Gocker makes itself for reading is a second setting, `panel.takeove
 
 ## A standby panel
 
-Gocker on one of the servers can wait for the panel's machine to fail (`internal/backup/standby.go` on the panel, `watch.go` over there). It has no account and looks after nothing. The panel reaches it through the SSH connection it has anyway, at 127.0.0.1:7878 of that server; no port is opened and there is no third machine.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:64b34ff291ef37b7fe51149e442ed62beb8668804b2a42a4308373c58a75e364 -->
+
+Gocker on one of the servers can wait for the panel's machine to fail (`internal/backup/standby.go` on the panel, `watch.go` over there). It has no account and looks after nothing. The panel reaches the standby API through SSH at `127.0.0.1:7879` on that server. TLS checks the standby's key before the panel sends credentials or backup data. The setup code identifies the peer during enrollment; after enrollment, the shared standby secret identifies it, even after takeover. The browser still uses the panel's usual address.
+
+Upgrade both peers together so the panel can resume sending backups and the standby keeps hearing from it. If SSH forwarding is limited to specific destinations, allow `127.0.0.1:7879` on the standby host. This port only listens on loopback.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Every 15 seconds the panel gives a sign of life. When its log of changes or its list of versions has grown, it also sends a copy: its own backup, the files of compose projects and the code that people sent. Files are named by their SHA-256, so only what is new goes over. The standby opens every copy as if it were to use it, and refuses one that it could not. It keeps the last good one, readable only for its own account, because the encryption key is part of it: whoever is root on that server can read the secrets of the panel. The data of apps is not copied.
 

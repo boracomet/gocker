@@ -23,7 +23,7 @@ var textNotStarted = core.T(
 // takeOver changes the database so that it fits. keys gets the key of the server that this machine was until now: what
 // follows in settleIn makes that one the machine of the panel. After this no app belongs to the panel's machine except
 // those without containers, which settleIn stops.
-func takeOver(do func(string, ...any) error, each func(string, func(id, text string) error) error, m *manifest, a *arrival, keys *[]string) error {
+func takeOver(do func(string, ...any) error, each func(string, func(id, text string) error) error, m *manifest, a *arrival, keys *[]string, tlsSeed []byte) error {
 	var b standby
 	if err := each(`SELECT key, value FROM settings WHERE key='`+settingStandby+`'`, func(_, v string) error { return json.Unmarshal([]byte(v), &b) }); err != nil {
 		return err
@@ -116,7 +116,7 @@ func takeOver(do func(string, ...any) error, each func(string, func(id, text str
 	if err := do(`DELETE FROM settings WHERE key IN (?, ?)`, settingStandby, settingReplaced); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(replaced{Hash: b.Hash, At: core.Now()})
+	raw, err := json.Marshal(replaced{Hash: b.Hash, At: core.Now(), TLSSeed: tlsSeed})
 	if err != nil {
 		return err
 	}

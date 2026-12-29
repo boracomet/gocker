@@ -294,6 +294,17 @@ func (s *Service) land(ctx context.Context, raw []byte, source string, keys []st
 	if err := m.check(kindMove); err != nil {
 		return err
 	}
+	var tlsSeed []byte
+	if m.Move.Standby {
+		k, err := readWatch(s.o.DataDir)
+		if err != nil {
+			return err
+		}
+		tlsSeed, err = standbyTLSSeed(k.Secret)
+		if err != nil {
+			return err
+		}
+	}
 	from := s.arrivalPath(arrivalNew)
 	if _, err := PutPanelBackLocked(filepath.Join(from, panelName), s.o.DataDir, source); err != nil {
 		return err
@@ -320,7 +331,7 @@ func (s *Service) land(ctx context.Context, raw []byte, source string, keys []st
 	if err != nil {
 		return err
 	}
-	return errors.Join(settleIn(ctx, st, &m, keys), st.Close())
+	return errors.Join(settleIn(ctx, st, &m, keys, tlsSeed), st.Close())
 }
 
 // onlyName keeps of docker.json what this panel calls itself. The images it lists lie on the other computer; here one of
@@ -368,7 +379,7 @@ func bareKey(line string) string {
 
 // settleIn makes the database fit this machine. keys are what it shows as a server: when it was one of this panel's
 // servers until now, the apps there are now the ones beside the panel.
-func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) error {
+func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string, tlsSeed []byte) error {
 	var was arrival
 	if there, err := st.Setting(ctx, settingArrival, &was); err != nil {
 		return err
@@ -442,7 +453,7 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 			return err
 		}
 		if m.Move.Standby {
-			if err := takeOver(do, each, m, &a, &keys); err != nil {
+			if err := takeOver(do, each, m, &a, &keys, tlsSeed); err != nil {
 				return err
 			}
 		}

@@ -19,15 +19,16 @@ const DatabaseFile = "gocker.db"
 
 // Config is read from the environment.
 type Config struct {
-	DataDir   string         // GOCKER_DATA
-	PanelAddr string         // GOCKER_ADDR, where the panel listens
-	HTTPAddr  string         // GOCKER_HTTP, where apps answer over http
-	HTTPSAddr string         // GOCKER_HTTPS, where apps answer over https; "off" disables it
-	HTTPSPort string         // GOCKER_HTTPS_PORT, the port visitors use for https when it is not 443
-	Front     []netip.Prefix // GOCKER_FRONT, web servers in front of Gocker, e.g. "127.0.0.1, 10.0.0.0/8"
-	Secret    string         // GOCKER_SECRET, optional passphrase instead of the key file
-	Database  string         // GOCKER_DB, a PostgreSQL address; "" keeps everything in a file in DataDir
-	Dev       bool           // GOCKER_DEV=1 serves web/ from disk and logs requests
+	DataDir       string         // GOCKER_DATA
+	PanelAddr     string         // GOCKER_ADDR, where the panel listens
+	StandbyListen string         // optional peer TLS bind address for isolated instances
+	HTTPAddr      string         // GOCKER_HTTP, where apps answer over http
+	HTTPSAddr     string         // GOCKER_HTTPS, where apps answer over https; "off" disables it
+	HTTPSPort     string         // GOCKER_HTTPS_PORT, the port visitors use for https when it is not 443
+	Front         []netip.Prefix // GOCKER_FRONT, web servers in front of Gocker, e.g. "127.0.0.1, 10.0.0.0/8"
+	Secret        string         // GOCKER_SECRET, optional passphrase instead of the key file
+	Database      string         // GOCKER_DB, a PostgreSQL address; "" keeps everything in a file in DataDir
+	Dev           bool           // GOCKER_DEV=1 serves web/ from disk and logs requests
 }
 
 // Load reads the environment and fills in defaults that work without administrator rights.

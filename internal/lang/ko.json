@@ -1642,7 +1642,7 @@
 "Gocker deletes the key here. The DNS records stay at {0} as they are, but Gocker no longer changes them when an address changes.": "Gocker가 여기에서 키를 삭제해요. {0}의 DNS 레코드는 그대로 남지만, 주소가 바뀌어도 Gocker가 더 이상 바꾸지 않아요.",
 "Gocker did not answer after it had moved into the background, so it runs as before. The log may say why: {0}": "백그라운드로 옮긴 뒤 Gocker가 응답하지 않아서 이전처럼 실행되고 있어요. 이유는 로그에 있을 수 있어요: {0}",
 "Gocker did not use this code: “{0}” would reach files outside the project. Remove it from the repository and try again.": "Gocker가 이 코드를 사용하지 않았어요. “{0}”이(가) 프로젝트 바깥의 파일에 접근해요. 저장소에서 삭제하고 다시 시도하세요.",
-"Gocker does not answer on that server. Install it there and start it; it has to listen at 127.0.0.1:7878, as it does by itself.": "그 서버에서 Gocker가 응답하지 않습니다. 설치하고 시작하세요. 기본값대로 127.0.0.1:7878에서 대기해야 합니다.",
+"Gocker does not answer on that server. Install it there and start it; it has to listen at 127.0.0.1:7879, as it does by itself.": "그 서버에서 Gocker가 응답하지 않습니다. 설치하고 시작하세요. 기본값대로 127.0.0.1:7879에서 대기해야 합니다.",
 "Gocker does not know how to copy this kind of database.": "Gocker는 이런 종류의 데이터베이스를 복사하는 법을 몰라요.",
 "Gocker does not know the option {0}. Take it out of the command and try again.": "Gocker가 {0} 옵션을 몰라요. 명령에서 빼고 다시 시도하세요.",
 "Gocker does not know this kind of Git server.": "Gocker가 모르는 종류의 Git 서버예요.",

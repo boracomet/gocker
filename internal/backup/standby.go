@@ -34,7 +34,7 @@ const (
 	settingReplaced = "panel.replaced" // in the panel that took over: how it knows the one from before
 	standbyScope    = settingStandby + ":secret"
 
-	standbyAddr = "127.0.0.1:7878" // where Gocker listens on the other machine
+	StandbyAddr = "127.0.0.1:7879" // the TLS listener on the other machine
 	minAfter    = 2                // minutes
 	maxAfter    = 24 * 60
 )
@@ -73,8 +73,9 @@ type standby struct {
 
 // replaced is what the new panel remembers about the one before.
 type replaced struct {
-	Hash string `json:"hash"`
-	At   int64  `json:"at"`
+	Hash    string `json:"hash"`
+	At      int64  `json:"at"`
+	TLSSeed []byte `json:"tlsSeed,omitempty"`
 }
 
 // standbyState is what happened since Gocker started. It is guarded by Service.mu.
@@ -169,7 +170,11 @@ var (
 )
 
 // askStandby sends a request to Gocker on the server of the standby and reads the answer into out.
-func (s *Service) askStandby(ctx context.Context, server, method, path string, in, out any) error {
+func (s *Service) askStandby(ctx context.Context, server, credential, method, path string, in, out any) error {
+	tlsConfig, err := standbyClientTLS(credential)
+	if err != nil {
+		return err
+	}
 	var body io.Reader
 	size := int64(-1)
 	head := http.Header{"Content-Type": {"application/json"}, "X-Gocker": {"1"}}
@@ -183,26 +188,32 @@ func (s *Service) askStandby(ctx context.Context, server, method, path string, i
 		}
 		body, size = bytes.NewReader(raw), int64(len(raw))
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+standbyAddr+"/api/v1"+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+StandbyAddr+"/api/v1"+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header, req.ContentLength = head, size
-	client := http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return s.o.Neighbors.From(ctx, server, addr)
-		},
-		DisableKeepAlives: true, ResponseHeaderTimeout: 5 * time.Minute, // the other side tries a copy out before it answers
-	}}
+	client := http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			TLSClientConfig: tlsConfig, TLSHandshakeTimeout: 10 * time.Second,
+			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+				return s.o.Neighbors.From(ctx, server, addr)
+			},
+			DisableKeepAlives: true, ResponseHeaderTimeout: 5 * time.Minute, // the other side tries a copy out before it answers
+		}}
 	res, err := client.Do(req)
 	if err != nil {
+		if path == "/setup/standby" && errors.Is(err, errStandbyIdentity) {
+			return errStandbyCode
+		}
 		var known *core.Error
 		if errors.As(err, &known) { // the way to the server itself
 			return known
 		}
 		return core.Unavailable("standby_silent", core.T(
-			"Gocker does not answer on that server. Install it there and start it; it has to listen at 127.0.0.1:7878, as it does by itself.",
-			"O sunucuda Gocker yanıt vermiyor. Oraya kurup başlatın; kendiliğinden yaptığı gibi 127.0.0.1:7878 adresini dinlemeli.")).With(err)
+			"Gocker does not answer on that server. Install it there and start it; it has to listen at 127.0.0.1:7879, as it does by itself.",
+			"O sunucuda Gocker yanıt vermiyor. Oraya kurup başlatın; kendiliğinden yaptığı gibi 127.0.0.1:7879 adresini dinlemeli.")).With(err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -317,7 +328,7 @@ func (s *Service) postStandby(c *gin.Context) {
 	}
 	hello, err := s.newsOf(ctx, b)
 	if err == nil {
-		err = s.askStandby(ctx, in.Server, http.MethodPost, "/setup/standby", invitation{Token: in.Token, news: hello}, nil)
+		err = s.askStandby(ctx, in.Server, in.Token, http.MethodPost, "/setup/standby", invitation{Token: in.Token, news: hello}, nil)
 	}
 	if err == nil {
 		err = s.st.SetSetting(ctx, settingStandby, b)
@@ -393,7 +404,7 @@ func (s *Service) deleteStandby(c *gin.Context) {
 	}
 	secret, err := s.st.Box.Open(standbyScope, b.Secret)
 	if err == nil {
-		err = s.askStandby(ctx, b.Server, http.MethodPost, "/standby/end", news{Secret: secret}, nil)
+		err = s.askStandby(ctx, b.Server, secret, http.MethodPost, "/standby/end", news{Secret: secret}, nil)
 	}
 	var e *core.Error
 	gone := errors.As(err, &e) && e.Code == errNotMine.Code // it does not stand by any more
@@ -468,7 +479,7 @@ func (s *Service) tellStandby(ctx context.Context) {
 	var a answer
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
-		err = s.askStandby(ctx, b.Server, http.MethodPost, "/standby/news", n, &a)
+		err = s.askStandby(ctx, b.Server, n.Secret, http.MethodPost, "/standby/news", n, &a)
 		cancel()
 	}
 	if ctx.Err() != nil {
@@ -586,7 +597,7 @@ func (s *Service) copyToStandby(ctx context.Context, b standby, secret string, h
 		var out struct {
 			Missing []string `json:"missing"`
 		}
-		if err := s.askStandby(ctx, b.Server, http.MethodPost, "/standby/copy", offer, &out); err != nil {
+		if err := s.askStandby(ctx, b.Server, secret, http.MethodPost, "/standby/copy", offer, &out); err != nil {
 			return err
 		}
 		if len(out.Missing) == 0 {
@@ -614,7 +625,7 @@ func (s *Service) sendFile(ctx context.Context, server, secret, sum string, m ma
 			return err
 		}
 		defer f.Close()
-		return s.askStandby(ctx, server, http.MethodPut, "/standby/file/"+url.PathEscape(sum), &sending{f, v.Size, secret}, nil)
+		return s.askStandby(ctx, server, secret, http.MethodPut, "/standby/file/"+url.PathEscape(sum), &sending{f, v.Size, secret}, nil)
 	}
 	return errors.New("the standby asks for a file that is not part of the copy")
 }

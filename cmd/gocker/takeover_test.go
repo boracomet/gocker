@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/boracomet/gocker/internal/backup"
 	"github.com/boracomet/gocker/internal/config"
 	"github.com/boracomet/gocker/internal/servers"
 )
@@ -27,11 +28,11 @@ import (
 // box is a machine with an SSH server. Its scripts run in a home folder of their own, and nobody gets to a Docker
 // through it. Gocker "at the usual address" is the one at panel.
 type box struct {
-	home, host, panel string
-	port              int
+	home, host, panel, standby string
+	port                       int
 }
 
-func newBox(t *testing.T, panel string) *box {
+func newBox(t *testing.T, panel, standby string) *box {
 	t.Helper()
 	_, private, _ := ed25519.GenerateKey(rand.Reader)
 	signer, err := ssh.NewSignerFromKey(private)
@@ -43,7 +44,7 @@ func newBox(t *testing.T, panel string) *box {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	b := &box{home: t.TempDir(), host: "127.0.0.1", port: l.Addr().(*net.TCPAddr).Port, panel: panel}
+	b := &box{home: t.TempDir(), host: "127.0.0.1", port: l.Addr().(*net.TCPAddr).Port, panel: panel, standby: standby}
 	conf := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 		raw, _ := os.ReadFile(filepath.Join(b.home, ".ssh", "authorized_keys"))
 		if !strings.Contains(string(raw), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))) {
@@ -93,6 +94,8 @@ func (b *box) forward(n ssh.NewChannel) {
 	to := net.JoinHostPort(string(raw[4:4+size]), strconv.Itoa(int(binary.BigEndian.Uint32(raw[4+size:]))))
 	if to == "127.0.0.1:7878" {
 		to = b.panel
+	} else if to == backup.StandbyAddr && b.standby != "" {
+		to = b.standby
 	}
 	far, err := net.Dial("tcp", to)
 	if err != nil {
@@ -144,7 +147,7 @@ func TestStandbyTakesOver(t *testing.T) {
 	t.Cleanup(func() { servers.HostKeyFiles = keys })
 
 	old, b := startGocker(t)
-	next := config.Config{DataDir: t.TempDir(), PanelAddr: freeAddr(t), HTTPAddr: freeAddr(t), HTTPSAddr: "off"}
+	next := config.Config{DataDir: t.TempDir(), PanelAddr: freeAddr(t), StandbyListen: freeAddr(t), HTTPAddr: freeAddr(t), HTTPSAddr: "off"}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, next) }()
@@ -155,7 +158,7 @@ func TestStandbyTakesOver(t *testing.T) {
 		}
 	}()
 	eventually(t, "the second Gocker", 20*time.Second, func() bool { return healthcheck(ctx, next) == nil })
-	there, here := newBox(t, next.PanelAddr), newBox(t, old.PanelAddr)
+	there, here := newBox(t, next.PanelAddr, next.StandbyListen), newBox(t, old.PanelAddr, "")
 
 	letIn := func(at *box, line string) {
 		t.Helper()
