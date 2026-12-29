@@ -47,6 +47,26 @@ func TestReadRun(t *testing.T) {
 	}
 }
 
+func TestReadRunVolumeNameCollisions(t *testing.T) {
+	r, err := ReadRun("docker run -v data-2:/explicit -v DATA:/named -v /data -v /srv/data-4:/bind --mount src=data-3,dst=/nested,readonly --volume data:/last img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.Volume{
+		{Name: "data-2", Path: "/explicit"},
+		{Name: "data", Path: "/named"},
+		{Name: "data-3", Path: "/data"},
+		{Name: "data-3-2", Path: "/nested"},
+		{Name: "data-4", Path: "/last"},
+	}
+	if !slices.Equal(r.Volumes, want) {
+		t.Errorf("volumes = %+v, want %+v", r.Volumes, want)
+	}
+	if !strings.Contains(r.Compose, `volumes: ["data-2:/explicit","data:/named","data-3:/data","/srv/data-4:/bind","data-3-2:/nested:ro","data-4:/last"]`) {
+		t.Errorf("unexpected compose mounts:\n%s", r.Compose)
+	}
+}
+
 // What a plain image app cannot do becomes a compose file that means the same.
 func TestReadRunAsCompose(t *testing.T) {
 	r, err := ReadRun(`docker run -d --cap-add NET_ADMIN --cap-add=SYS_TIME -u 1000:1000 -p 80:80 -p 53:53/udp -e 'PASSWORD=a$b' -e my.key='c$d' -v /srv/x:/x:ro -v keep:/keep:ro img:1 serve --at '$HOME' "a: b"`)

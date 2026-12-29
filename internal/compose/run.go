@@ -72,7 +72,8 @@ func ReadRun(text string) (Run, error) {
 func (r *Run) read(words []string) error {
 	service, more := object{}, false // more: a plain image app cannot do all of it
 	var ports, volumes []any
-	var answers []int // the ports that are not only for UDP
+	volumeNames := map[string]int{} // occupied managed names and their next suffix
+	var answers []int               // the ports that are not only for UDP
 	env := object{}
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 		name, value, given := strings.Cut(words[0], "=")
@@ -170,7 +171,7 @@ func (r *Run) read(words []string) error {
 				from, rest = "", value
 			}
 			to, how, _ := strings.Cut(rest, ":")
-			more = r.store(&volumes, from, to, how == "ro" || strings.HasPrefix(how, "ro,")) || more
+			more = r.store(&volumes, volumeNames, from, to, how == "ro" || strings.HasPrefix(how, "ro,")) || more
 		case name == "--mount":
 			m := map[string]string{}
 			for _, part := range strings.Split(value, ",") {
@@ -185,7 +186,7 @@ func (r *Run) read(words []string) error {
 			}
 			_, a := m["readonly"]
 			_, b := m["ro"]
-			more = r.store(&volumes, from, to, a || b) || more
+			more = r.store(&volumes, volumeNames, from, to, a || b) || more
 		case name == "-m" || name == "--memory":
 			r.MemoryMB = megabytes(value)
 			service["mem_limit"] = value
@@ -229,7 +230,7 @@ func (r *Run) read(words []string) error {
 func (r *Run) note(t core.Text) { r.Notes = append(r.Notes, t) }
 
 // store adds one place that keeps data. It tells whether a plain image app cannot have it like that.
-func (r *Run) store(all *[]any, from, to string, readOnly bool) (more bool) {
+func (r *Run) store(all *[]any, names map[string]int, from, to string, readOnly bool) (more bool) {
 	suffix := ""
 	if readOnly {
 		suffix = ":ro"
@@ -250,9 +251,19 @@ func (r *Run) store(all *[]any, from, to string, readOnly bool) (more bool) {
 	if name == "" {
 		name = "data"
 	}
-	for free, n := name, 2; slices.ContainsFunc(r.Volumes, func(v core.Volume) bool { return v.Name == name }); n++ {
-		name = free + "-" + strconv.Itoa(n)
+	if next := names[name]; next != 0 {
+		base := name
+		// Names are never removed; earlier suffixes cannot become available.
+		for {
+			name = base + "-" + strconv.Itoa(next)
+			next++
+			if names[name] == 0 {
+				names[base] = next
+				break
+			}
+		}
 	}
+	names[name] = 2
 	r.Volumes = append(r.Volumes, core.Volume{Name: name, Path: to})
 	*all = append(*all, name+":"+asIs(to)+suffix)
 	return readOnly
