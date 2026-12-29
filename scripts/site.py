@@ -5,14 +5,16 @@
     python3 scripts/site.py --check  only says whether they are up to date
 
 The texts are the Markdown files in docs/guide, plus docs/APP-FILE.md and docs/BENCHMARK.md. It needs nothing but
-Python, and it stops at a link that leads nowhere.
+Python, and it stops at a link that leads nowhere. Reading images requires directory-relative opens with symlink protection.
 """
 import html
 import json
+import os
 import pathlib
 import re
-import shutil
+import stat
 import sys
+from contextlib import ExitStack
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SITE, GUIDE, IMAGES = ROOT / "site", ROOT / "docs" / "guide", ROOT / "docs" / "img"
@@ -60,7 +62,7 @@ class Page:
             _, head, text = (ROOT / self.source).read_text().split("---\n", 2)
             fields = dict(line.split(": ", 1) for line in head.strip().split("\n"))
             self.title, self.short, self.description = fields["title"], fields["short"], fields["description"]
-        self.text, self.contents, self.images, self.links = text, [], set(), []
+        self.text, self.contents, self.links = text, [], []
         self.path = f"/docs/{name}/" if name else "/docs/"
 
     def link(self, to):
@@ -111,7 +113,7 @@ class Page:
             out.append("<tr>" + "".join((f'<th scope="row">{self.inline(c)}</th>' if i == 0 else f"<td{mark(i)}>{self.inline(c)}</td>") for i, c in enumerate(row)) + "</tr>")
         return "".join(out) + "</tbody></table></div>"
 
-    def body(self):
+    def body(self, images):
         lines, out, i = self.text.strip().split("\n"), [], 0
         starts = lambda s: re.match(r"#{2,4} |```|> |- |\d+\. |\||!\[", s)
         while i < len(lines):
@@ -130,8 +132,9 @@ class Page:
                 i += 1
             elif m := re.match(r"!\[([^\]]*)\]\(([^)]+)\)$", line):
                 file = m[2].rsplit("/", 1)[-1]
-                width, height = size(IMAGES / file)
-                self.images.add(file)
+                if file not in images:
+                    images[file] = read_image(file)
+                _, (width, height) = images[file]
                 out.append(f'<figure><img src="/img/docs/{file}" width="{width}" height="{height}" alt="{html.escape(m[1])}" loading="lazy" decoding="async"></figure>')
                 i += 1
             elif line.startswith("> "):
@@ -162,15 +165,51 @@ class Page:
         return "\n".join(out)
 
 
-def size(file):
-    """The size of a WebP picture, from its head."""
-    b = file.read_bytes()[:30]
-    if b[12:16] == b"VP8X":
-        return 1 + int.from_bytes(b[24:27], "little"), 1 + int.from_bytes(b[27:30], "little")
-    if b[12:16] == b"VP8L":
-        n = int.from_bytes(b[21:25], "little")
-        return 1 + (n & 0x3FFF), 1 + (n >> 14 & 0x3FFF)
-    return int.from_bytes(b[26:28], "little") & 0x3FFF, int.from_bytes(b[28:30], "little") & 0x3FFF
+def read_image(file):
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+\.webp", file):
+        raise ValueError(f"Invalid documentation image name: {file!r}")
+    if os.open not in os.supports_dir_fd or not all(
+            hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK")):
+        raise OSError("This platform cannot open documentation images without following symlinks")
+
+    # Open each directory relative to the last so a symlink cannot redirect even an intermediate component.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as opened:
+        directory = os.open(ROOT, flags)
+        opened.callback(os.close, directory)
+        for part in IMAGES.relative_to(ROOT).parts:
+            directory = os.open(part, flags, dir_fd=directory)
+            opened.callback(os.close, directory)
+        with open(file, "rb", opener=lambda name, mode: os.open(
+                name, mode | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)) as image:
+            if not stat.S_ISREG(os.fstat(image.fileno()).st_mode):
+                raise ValueError(f"Documentation image {file!r} is not a regular file")
+            data = image.read()
+    return data, size(file, data)
+
+
+def size(file, b):
+    """Read the dimensions from a supported WebP container and image header."""
+    def number(start, end):
+        return int.from_bytes(b[start:end], "little")
+
+    if len(b) >= 20 and b[:4] == b"RIFF" and b[8:12] == b"WEBP" and number(4, 8) + 8 == len(b):
+        kind, length = b[12:16], number(16, 20)
+        end = 20 + length + (length & 1)
+        if end <= len(b) and len(b) % 2 == 0:
+            if kind == b"VP8X" and length >= 10 and end + 8 <= len(b):
+                width, height = 1 + number(24, 27), 1 + number(27, 30)
+                if width * height < 2**32:
+                    return width, height
+            if kind == b"VP8L" and length > 5 and b[20] == 0x2F:
+                n = number(21, 25)
+                if n >> 29 == 0:
+                    return 1 + (n & 0x3FFF), 1 + (n >> 14 & 0x3FFF)
+            if kind == b"VP8 " and length > 10 and not b[20] & 1 and b[23:26] == b"\x9d\x01\x2a":
+                width, height = number(26, 28) & 0x3FFF, number(28, 30) & 0x3FFF
+                if width and height:
+                    return width, height
+    raise ValueError(f"Documentation image {file!r} has an invalid or unsupported WebP header")
 
 
 def head(path, title, description, data):
@@ -274,7 +313,8 @@ def build():
     order = [n for _, names in MENU for n in names]
     group = {n: g for g, names in MENU for n in names}
     pages = {n: Page(n) for n in order}
-    bodies = {n: p.body() for n, p in pages.items()}
+    images = {}
+    bodies = {n: p.body(images) for n, p in pages.items()}
     for n, p in pages.items():
         for to, part in p.links:
             assert to in pages, f"{p.source}: there is no page {to}"
@@ -313,7 +353,7 @@ def build():
              {"@context": "https://schema.org", "@graph": [{"@type": "CollectionPage", "name": "Gocker documentation", "url": URL + "/docs/", "inLanguage": "en"}, crumbs(("Gocker", "/"), ("Documentation", "/docs/"))]}),
         top("Documentation", lead, "", SHIP[""], PAINT["Start"]),
         f'<main class="docs-start wrap" id="content">{cards}</main>', FOOT])
-    return files, set().union(*(p.images for p in pages.values()))
+    return files, images
 
 
 files, images = build()
@@ -324,6 +364,6 @@ for f, text in files.items():
     (SITE / f).parent.mkdir(parents=True, exist_ok=True)
     (SITE / f).write_text(text)
 (SITE / "img" / "docs").mkdir(parents=True, exist_ok=True)
-for f in images:
-    shutil.copyfile(IMAGES / f, SITE / "img" / "docs" / f)
+for f, (data, _) in images.items():
+    (SITE / "img" / "docs" / f).write_bytes(data)
 print(f"{len(files)} files, {len(images)} pictures")
