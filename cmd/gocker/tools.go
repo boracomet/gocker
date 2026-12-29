@@ -220,7 +220,7 @@ func writeBackup(ctx context.Context, cfg config.Config, file string) (err error
 		return err
 	}
 	defer st.Close()
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := createBackupFile(file)
 	if err != nil {
 		return err
 	}
