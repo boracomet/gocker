@@ -57,10 +57,9 @@ func (s *Service) arrive(ctx context.Context) {
 		return
 	}
 	if a.Lost && !a.Listed {
-		if _, err := s.scan(ctx); err != nil {
+		if err := s.listPlaces(ctx, &a); err != nil {
 			slog.Warn("the storage was not looked through", "err", err) // tried again for every app, which says so then
 		} else {
-			a.Listed = true
 			logIf("arrival not saved", s.keep(ctx, settingArrival, a))
 		}
 	}

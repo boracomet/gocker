@@ -143,6 +143,55 @@ func TestLostMachine(t *testing.T) {
 	must(t, to.s.try(t.Context(), r))
 }
 
+// The panel comes back from its second storage, and the first one stays connected as it was.
+func TestLostFromTheSecondPlace(t *testing.T) {
+	from := newWorld(t)
+	from.app("app_web", core.StateRunning, map[string]map[string]string{"files": {"a.txt": "photo"}})
+	storage(t, from, "")
+	fake, id := second(t, from, `,"apps":true`)
+	from.make(`{"kind":"app","appId":"app_web"}`)
+	from.make(`{"kind":"panel"}`)
+	from.copies(allSent(4))
+	first, err := from.s.place(t.Context(), "")
+	must(t, err)
+	from.shutdown()
+
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	// It answers at another address now, so the panel cannot know it: then it takes the place of the first one.
+	for _, known := range []bool{true, false} {
+		to := newWorld(t)
+		to.movable()
+		endpoint := srv.URL
+		if known {
+			all, err := from.s.places(t.Context())
+			must(t, err)
+			endpoint = all[1].Endpoint
+		}
+		if _, c, raw, _ := to.call("", "POST", "/setup/lost", `{"token":"code","endpoint":"`+endpoint+`","bucket":"backups","folder":"two","accessKey":"key","secret":"secret","passphrase":"`+storagePass+`"}`, false); c != "" {
+			t.Fatalf("%s %s", c, raw)
+		}
+		to.shutdown()
+		source := storetest.Source(t, filepath.Join(to.dir, dbName))
+		must(t, to.st.Close())
+		must(t, landWith(t.Context(), to.dir, source, []string{"ssh-rsa AAAAother"}))
+		to.st = openStore(t, to.dir, "")
+		to.dep.st = to.st
+		to.boot()
+		to.s.o.Deployer = &putter{fakeDeployer: to.dep}
+		to.s.recoverJobs(t.Context())
+		to.s.arrive(t.Context())
+		if got := to.drv.content("app_web", "files")["a.txt"]; got != "photo" {
+			t.Errorf("known %v: the data is %q", known, got)
+		}
+		all, err := to.s.places(t.Context())
+		must(t, err)
+		if len(all) != 2 || all[1].ID != id || known != (all[0].Endpoint == first.Endpoint) || !known && all[0].Endpoint != srv.URL {
+			t.Errorf("known %v: %+v", known, all)
+		}
+	}
+}
+
 // TestLostIsNotSent makes sure that no file somebody sends can bring the settings of a storage along.
 func TestLostIsNotSent(t *testing.T) {
 	w := newWorld(t)

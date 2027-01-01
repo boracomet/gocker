@@ -62,13 +62,29 @@ export async function known(endpoint, before, look) {
   return hostKey;
 }
 
-const settings = (r, done) => dialog(t('Copies in another place', 'Başka bir yerde kopyalar'), (close) => {
-  const old = r.settings || {}, isNew = !r.on, { pick, where, endpoint, user, secret } = place(old, isNew);
+// at is the address of a place; the first one has no ID.
+const at = (p, more = '') => '/backups/remote' + more + (p.id ? '?place=' + encodeURIComponent(p.id) : '');
+
+// goes asks what is sent to a place. Apps that the page does not know stay as they are.
+function goes(old, apps) {
+  const all = check('every', t('All apps, new ones too', 'Bütün uygulamalar, yeni eklenenler de'), old ? old.apps && !old.only.length : true), top = all.querySelector('input');
+  const list = h('div', { class: 'picks stack-s', role: 'group', 'aria-label': t('Apps', 'Uygulamalar') }, apps.map((a) => check('app_' + a.id, h('span', { class: 'break' }, a.name), !old || old.apps && (!old.only.length || old.only.includes(a.id)))));
+  const show = () => { list.hidden = top.checked || !apps.length; };
+  top.addEventListener('change', show);
+  show();
+  return {
+    el: h('fieldset', { class: 'bare stack-s' }, h('legend', { class: 'legend' }, t('What goes there', 'Oraya ne gitsin')), check('panel', t('The panel', 'Panel'), old?.panel ?? true), all, list),
+    read: (v) => { const only = v.every ? [] : [...(old?.only || []).filter((id) => !apps.some((a) => a.id === id)), ...apps.filter((a) => v['app_' + a.id]).map((a) => a.id)]; return { panel: !!v.panel, apps: !!v.every || only.length > 0, only }; },
+  };
+}
+
+const settings = (r, apps, done) => dialog(t('Copies in another place', 'Başka bir yerde kopyalar'), (close) => {
+  const old = r || {}, isNew = !r, sent = goes(r, apps), { pick, where, endpoint, user, secret } = place(old, isNew);
   const pass = field('passphrase', t('Passphrase', 'Parola'), { type: 'text', autocomplete: 'off', required: isNew, help: isNew ? t('The copies are encrypted with it before they leave this machine. Write it down in another place: without it nobody can open them, not even you.', 'Kopyalar bu makineden çıkmadan önce onunla şifrelenir. Başka bir yere not edin: o olmadan kimse açamaz, siz bile.') : t('Leave it empty to keep it. Older copies keep the old one.', 'Aynı kalsın diye boş bırakın. Eski kopyalar eski parolayla kalır.') });
   return form({ label: t('Connect', 'Bağla'), footClass: 'dlg-foot', cancel: () => close(), onsubmit: async (v) => {
     const hostKey = await known(v.endpoint, old.hostKey, () => post('/backups/remote/look', { endpoint: v.endpoint }));
     if (hostKey === null) return;
-    await put('/backups/remote', { endpoint: v.endpoint, hostKey, region: v.region, bucket: v.bucket, folder: v.folder, accessKey: v.accessKey, secret: v.secret, passphrase: v.passphrase, apps: v.apps, keep: v.keep, try: v.try });
+    await put(isNew ? '/backups/remote?place=new' : at(r), { endpoint: v.endpoint, hostKey, region: v.region, bucket: v.bucket, folder: v.folder, accessKey: v.accessKey, secret: v.secret, passphrase: v.passphrase, ...sent.read(v), keep: v.keep, try: v.try });
     close(); toast(t('Connected. New backups are sent there by themselves.', 'Bağlandı. Yeni yedekler oraya kendiliğinden gönderilir.')); done();
   } },
   h('p', { class: 'muted' }, t('Any storage that speaks S3 works, and any computer with WebDAV, SFTP or FTPS. For S3 create a bucket there and an access key that may read and write it.', 'S3 konuşan her depolama ve WebDAV, SFTP ya da FTPS sunan her bilgisayar olur. S3 için orada bir kova (bucket) ve onu okuyup yazabilen bir erişim anahtarı oluşturun.')),
@@ -76,14 +92,14 @@ const settings = (r, done) => dialog(t('Copies in another place', 'Başka bir ye
   field('folder', t('Folder in it', 'İçindeki klasör'), { value: old.folder, help: t('Needed when several panels use the same place. On another computer it is made in the folder where the account begins.', 'Aynı yeri birden çok panel kullanıyorsa gerekir. Başka bir bilgisayarda, hesabın başladığı klasörün içinde açılır.') }),
   user, secret,
   pass, isNew && h('div', null, btn(t('Make one up', 'Bir tane üret'), () => { input(pass).value = makeUp(); }, { kind: 's' })),
-  check('apps', t('Apps too, not only the panel', 'Yalnızca panel değil, uygulamalar da'), old.apps ?? true),
+  sent.el,
   field('keep', t('Keep the newest there', 'Orada son kaç yedek kalsın'), { type: 'number', min: 1, max: 365, value: old.keep ?? 14 }),
   check('try', t('Open the newest copy once a month', 'En yeni kopyayı ayda bir aç'), old.try, t('Gocker downloads it, opens it with the passphrase and reads it to the end. You only hear from us when that does not work. Some storages charge for downloads.', 'Gocker onu indirir, parolayla açar ve sonuna kadar okur. Yalnızca bu başarısız olursa haber veririz. Bazı depolamalar indirme için ücret alır.')));
 }, { sticky: true });
 
 const look = { waiting: ['busy', t('Waiting', 'Bekliyor')], sending: ['busy', t('Sending', 'Gönderiliyor')], done: ['ok', t('Safe', 'Güvende')], failed: ['bad', t('Not sent', 'Gönderilemedi')] };
 
-const copies = (all, signal, reload) => dialog(t('Copies in the storage', 'Depolamadaki kopyalar'), (close) => {
+const copies = (p, all, reload) => dialog(t('Copies in the storage', 'Depolamadaki kopyalar'), (close) => {
   const act = async (work, text) => { await work(); close(); toast(text); reload(); };
   return h('div', { class: 'stack' }, all.length ? h('div', { class: 'list' }, all.map((c) => h('div', null, h('div', { class: 'grow' }, h('strong', { class: 'break' }, c.kind === 'panel' ? t('Panel', 'Panel') : c.appName), h('div', { class: 'small muted break' }, [dateTime(c.createdAt), c.size && bytes(c.size), c.error].filter(Boolean).join(' · ')), c.tried && h('div', { class: 'small muted break', style: c.tried.bad ? 'color:var(--bad)' : '' }, t('Opened {0}: {1}', 'Açıldı, {0}: {1}', ago(c.tried.at), c.tried.text))),
     status(...(c.status === 'done' && c.tried?.bad ? ['bad', t('Does not work', 'Çalışmıyor')] : look[c.status] || look.waiting)),
@@ -92,22 +108,31 @@ const copies = (all, signal, reload) => dialog(t('Copies in the storage', 'Depol
     c.status !== 'done' && c.here && btn(t('Try again', 'Yeniden dene'), () => act(() => post(`/backups/remote/copies/${c.id}/retry`), t('Started', 'Başladı')), { kind: 's' }),
     btn('', async () => { if (await confirm(t('Delete this copy in the storage?', 'Depolamadaki bu kopya silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) act(() => del('/backups/remote/copies/' + c.id), t('Deleted', 'Silindi')); }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }))))
     : empty(t('Nothing there yet', 'Henüz bir şey yok'), t('The next backup is sent there by itself.', 'Bir sonraki yedek oraya kendiliğinden gönderilir.')),
-  h('div', { class: 'dlg-foot' }, btn(t('Look for copies', 'Kopya ara'), async () => { const r = await post('/backups/remote/scan'); close(); toast(t('Found: {0}', 'Bulunan: {0}', r.found)); reload(); }), btn(t('Close', 'Kapat'), () => close(), { kind: 'primary' })));
+  h('div', { class: 'dlg-foot' }, btn(t('Look for copies', 'Kopya ara'), async () => { const r = await post(at(p, '/scan')); close(); toast(t('Found: {0}', 'Bulunan: {0}', r.found)); reload(); }), btn(t('Close', 'Kapat'), () => close(), { kind: 'primary' })));
 });
 
-export async function remoteCard({ signal, refresh, reload, folder }) {
+// what tells which backups go to a place.
+const what = (p, apps) => [p.panel && t('Panel', 'Panel'), p.apps && (p.only.length ? p.only.map((id) => apps.find((a) => a.id === id)?.name).filter(Boolean).join(', ') : t('All apps', 'Bütün uygulamalar'))].filter(Boolean).join(' · ');
+
+export async function remoteCard({ signal, refresh, reload, folder, apps }) {
   const r = await get('/backups/remote', { signal });
   if (!r.on) {
     return card(t('A copy somewhere else', 'Başka bir yerde kopya'), h('div', { class: 'stack' },
       note('warn', t('These copies are on the same disk. If it breaks they are lost too.', 'Bu kopyalar aynı diskte duruyor. Disk bozulursa onlar da kaybolur.'), h('div', { class: 'small muted break' }, folder)),
       h('p', { class: 'muted' }, t('Connect a storage and every backup is encrypted and sent there by itself. After a disaster a new panel finds them again.', 'Bir depolama bağlayın: her yedek şifrelenip oraya kendiliğinden gönderilir. Bir felaketten sonra yeni bir panel onları yeniden bulur.')),
-      h('div', null, btn(t('Connect a storage', 'Depolama bağla'), () => settings(r, refresh), { kind: 'primary' }))));
+      h('div', null, btn(t('Connect a storage', 'Depolama bağla'), () => settings(null, apps, refresh), { kind: 'primary' }))));
   }
-  const bad = r.copies.filter((c) => c.status !== 'done' && c.error), newest = r.copies.find((c) => c.status === 'done');
-  return card(t('A copy somewhere else', 'Başka bir yerde kopya'), h('div', { class: 'stack' },
-    bad.length > 0 && note('bad', t('Some copies could not be sent. Gocker keeps trying.', 'Bazı kopyalar gönderilemedi. Gocker denemeye devam ediyor.'), h('div', { class: 'small break' }, bad[0].error)),
-    h('p', { class: 'break' }, [r.settings.bucket, r.settings.folder].filter(Boolean).join('/') || r.settings.accessKey, h('span', { class: 'muted' }, ' · ', r.settings.endpoint.replace(/^\w+:\/\//, ''))),
-    h('p', { class: 'small muted' }, newest ? t('Newest copy: {0}. The newest {1} are kept.', 'En yeni kopya: {0}. Son {1} kopya saklanır.', ago(newest.createdAt), r.settings.keep) : t('No copy has been sent yet.', 'Henüz kopya gönderilmedi.')),
-    h('div', { class: 'row wrap' }, btn(t('Show the copies', 'Kopyaları göster'), () => copies(r.copies, signal, () => { reload(); refresh(); })), btn(t('Settings', 'Ayarlar'), () => settings(r, refresh), { kind: 'quiet' }),
-      btn(t('Disconnect', 'Bağlantıyı kes'), async () => { if (await confirm(t('Disconnect this storage?', 'Bu depolamanın bağlantısı kesilsin mi?'), t('The copies there stay. With the same settings and passphrase they are found again.', 'Oradaki kopyalar kalır. Aynı ayarlar ve parolayla yeniden bulunurlar.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del('/backups/remote'); refresh(); } }, { kind: 'quiet' }))));
+  const one = (p) => {
+    const own = r.copies.filter((c) => c.place === p.id), bad = own.filter((c) => c.status !== 'done' && c.error), newest = own.find((c) => c.status === 'done');
+    return h('div', { class: 'stack place' },
+      bad.length > 0 && note('bad', t('Some copies could not be sent. Gocker keeps trying.', 'Bazı kopyalar gönderilemedi. Gocker denemeye devam ediyor.'), h('div', { class: 'small break' }, bad[0].error)),
+      h('div', { class: 'stack-s' },
+        h('p', { class: 'break' }, [p.bucket, p.folder].filter(Boolean).join('/') || p.accessKey, h('span', { class: 'muted' }, ' · ', p.endpoint.replace(/^\w+:\/\//, ''))),
+        h('p', { class: 'small muted break' }, what(p, apps)),
+        h('p', { class: 'small muted' }, newest ? t('Newest copy: {0}. The newest {1} are kept.', 'En yeni kopya: {0}. Son {1} kopya saklanır.', ago(newest.createdAt), p.keep) : t('No copy has been sent yet.', 'Henüz kopya gönderilmedi.'))),
+      h('div', { class: 'row wrap' }, btn(t('Show the copies', 'Kopyaları göster'), () => copies(p, own, () => { reload(); refresh(); })), btn(t('Settings', 'Ayarlar'), () => settings(p, apps, refresh), { kind: 'quiet' }),
+        btn(t('Disconnect', 'Bağlantıyı kes'), async () => { if (await confirm(t('Disconnect this storage?', 'Bu depolamanın bağlantısı kesilsin mi?'), t('The copies there stay. With the same settings and passphrase they are found again.', 'Oradaki kopyalar kalır. Aynı ayarlar ve parolayla yeniden bulunurlar.'), t('Disconnect', 'Bağlantıyı kes'), { danger: true })) { await del(at(p)); refresh(); } }, { kind: 'quiet' })));
+  };
+  return card(t('A copy somewhere else', 'Başka bir yerde kopya'), h('div', { class: 'stack' }, r.places.map(one),
+    h('div', { class: 'place' }, btn(t('Connect another place', 'Bir yer daha bağla'), () => settings(null, apps, refresh), { icon: 'plus' }))));
 }

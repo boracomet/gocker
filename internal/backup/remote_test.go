@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,5 +319,133 @@ func TestOldRemoteCopiesGo(t *testing.T) {
 	}
 	if n := len(w.files()); n != 1 {
 		t.Errorf("%d files stayed here", n)
+	}
+}
+
+// second connects one more storage.
+func second(t *testing.T, w *world, more string) (*s3test.Server, string) {
+	t.Helper()
+	fake := s3test.New("backups", "key", "secret")
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	w.ok("PUT", "/backups/remote?place=new", `{"endpoint":"`+srv.URL+`","bucket":"backups","folder":"two","keep":1,`+storageKeys+more+`}`, nil)
+	all, err := w.s.places(t.Context())
+	must(t, err)
+	return fake, all[len(all)-1].ID
+}
+
+func TestSeveralPlaces(t *testing.T) {
+	w := newWorld(t)
+	var hours atomic.Int64
+	w.s.now = func() time.Time { return time.Now().Add(time.Duration(hours.Load()) * time.Hour) }
+	w.app("app_a", core.StateRunning, map[string]map[string]string{"data": {"a.txt": "one"}})
+	w.app("app_b", core.StateRunning, map[string]map[string]string{"data": {"b.txt": "two"}})
+	one := storage(t, w, "")
+	two, id := second(t, w, `,"apps":true,"only":["app_a","app_gone"],"panel":false`)
+	if id == "" {
+		t.Fatal("the second place took the place of the first")
+	}
+	settings := func(in string) string {
+		r, err := w.s.place(t.Context(), id)
+		must(t, err)
+		return `{"endpoint":"` + r.Endpoint + `","bucket":"backups","accessKey":"key","keep":1,` + in + `}`
+	}
+	first, err := w.s.place(t.Context(), "")
+	must(t, err)
+	for what, c := range map[string][3]string{
+		"nothing goes there":     {id, settings(`"folder":"two","apps":false,"panel":false`), "nothing_chosen"},
+		"only deleted apps":      {id, settings(`"folder":"two","apps":true,"only":["app_gone"]`), "nothing_chosen"},
+		"the same place again":   {"new", `{"endpoint":"` + first.Endpoint + `/","bucket":"backups","folder":"/home/one/","apps":true,"keep":1,` + storageKeys + `}`, "same_place"},
+		"a place nobody added":   {"plc_none", settings(`"folder":"two","apps":true`), "not_found"},
+		"an address with no key": {id, strings.Replace(settings(`"folder":"two","apps":true`), "http://", "http://x.", 1), "bad_secret"},
+	} {
+		if _, code, _, _ := w.call("owner", "PUT", "/backups/remote?place="+c[0], c[1], true); code != c[2] {
+			t.Errorf("%s: %q, want %q", what, code, c[2])
+		}
+	}
+
+	// Each backup goes where it belongs.
+	a := w.make(`{"kind":"app","appId":"app_a"}`)
+	w.make(`{"kind":"app","appId":"app_b"}`)
+	w.make(`{"kind":"panel"}`)
+	w.copies(allSent(4))
+	if len(one.Files()) != 3 || len(two.Files()) != 1 {
+		t.Fatalf("%d and %d files", len(one.Files()), len(two.Files()))
+	}
+	for name := range two.Files() {
+		if !strings.HasPrefix(name, "two/") || !strings.Contains(name, a.ID) {
+			t.Errorf("there lies %s", name)
+		}
+	}
+
+	// A copy comes back from either, and a deleted one is gone only there.
+	before := w.download(a.ID)
+	w.ok("DELETE", "/backups/"+a.ID, "", nil)
+	w.ok("DELETE", "/backups/remote/copies/"+a.ID, "", nil)
+	if len(one.Files()) != 2 || len(two.Files()) != 1 {
+		t.Fatalf("%d and %d files after one was deleted", len(one.Files()), len(two.Files()))
+	}
+	w.ok("POST", "/backups/remote/copies/"+a.ID+"."+id+"/fetch", "", nil)
+	if back := w.fetched(a.ID); back.Status != statusDone || w.download(a.ID) != before || back.Remote != sentDone {
+		t.Fatalf("%+v", back)
+	}
+
+	// While one takes nothing, the other one goes on, and people hear which it is.
+	w.note.take()
+	one.SetDown(true)
+	app, err := w.st.App(t.Context(), "app_a")
+	must(t, err)
+	for range 3 {
+		must(t, w.s.daily(context.Background(), kindApp, app, schedule{Keep: 9, Every: wholeDay}))
+	}
+	w.copies(func(all []copyView) bool {
+		there, waiting := 0, 0
+		for _, c := range all {
+			if c.Place == id && c.Status == sentDone {
+				there++
+			}
+			if c.Place == "" && c.Error != "" {
+				waiting++
+			}
+		}
+		return there == 2 && waiting == 3 // one made by hand, and the newest by itself
+	})
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		hours.Add(7) // the next attempt is due
+		w.s.poke()
+		if said := w.note.take(); len(said) > 0 {
+			if len(said) != 1 || said[0].Title.EN != "The storage "+placeOf(first)+" takes no backups" {
+				t.Errorf("%+v", said)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("nobody heard of it")
+		}
+	}
+	one.SetDown(false)
+	hours.Add(7)
+	w.s.poke()
+	w.copies(func(all []copyView) bool { return allSent(len(all))(all) })
+
+	// Without the first one the other stays, and what is connected next becomes the first again.
+	w.ok("DELETE", "/backups/remote", "", nil)
+	var v struct {
+		On     bool
+		Places []placeView
+		Copies []copyView
+	}
+	w.ok("GET", "/backups/remote", "", &v)
+	if !v.On || len(v.Places) != 1 || v.Places[0].ID != id || *v.Places[0].Panel || len(*v.Places[0].Only) != 1 || len(v.Copies) != 2 {
+		t.Errorf("%+v", v)
+	}
+	if n := len(one.Files()); n == 0 {
+		t.Error("the files of a place that was disconnected are gone")
+	}
+	w.ok("PUT", "/backups/remote?place=new", `{"endpoint":"`+first.Endpoint+`","bucket":"backups","folder":"home/one","apps":true,"keep":2,`+storageKeys+`}`, nil)
+	var found struct{ Found int }
+	w.ok("POST", "/backups/remote/scan", "", &found)
+	if r, on, err := w.s.remote(t.Context()); !on || err != nil || r.Endpoint != first.Endpoint || found.Found != len(one.Files()) {
+		t.Errorf("%+v %v %v, %d found", r, on, err, found.Found)
 	}
 }

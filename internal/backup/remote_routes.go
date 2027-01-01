@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -34,10 +35,28 @@ type remoteView struct {
 	Apps      bool   `json:"apps"`
 	Keep      int    `json:"keep"`
 	Try       bool   `json:"try"`
+
+	Panel *bool     `json:"panel"` // left out: as it was
+	Only  *[]string `json:"only"`  // with apps: these and no others, [] = all; left out: as it was
+}
+
+// placeView is a place as the page shows it.
+type placeView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	remoteView
+}
+
+func (r remote) view(apps map[string]core.App) placeView {
+	panel, only := !r.NoPanel, slices.DeleteFunc(append([]string{}, r.Only...), func(id string) bool { _, there := apps[id]; return !there })
+	some := r.Apps && (len(r.Only) == 0 || len(only) > 0) // or a list of deleted apps would look like all of them
+	return placeView{r.ID, placeOf(r), remoteView{r.Endpoint, r.HostKey, r.Region, r.Bucket, r.Folder, r.AccessKey, some, r.Keep, r.Try, &panel, &only}}
 }
 
 type copyView struct {
 	ID        string `json:"id"`
+	Backup    string `json:"backup"` // its ID on this machine
+	Place     string `json:"place"`
 	Kind      string `json:"kind"`
 	AppName   string `json:"appName"`
 	Size      int64  `json:"size"`
@@ -51,7 +70,12 @@ type copyView struct {
 
 func (s *Service) getRemote(c *gin.Context) {
 	ctx, p := c.Request.Context(), httpx.User(c)
-	r, on, err := s.remote(ctx)
+	places, err := s.places(ctx)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	apps, err := s.apps(ctx)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -72,11 +96,15 @@ func (s *Service) getRemote(c *gin.Context) {
 	}
 	copies := make([]copyView, 0, len(all))
 	for _, v := range all {
-		copies = append(copies, copyView{v.ID, v.Kind, v.AppName, v.Size, v.Status, v.Error.In(p.Locale), v.CreatedAt, v.NextAt, here[v.ID], v.Tried.seen(p)})
+		copies = append(copies, copyView{v.ID, v.backup(), v.Place, v.Kind, v.AppName, v.Size, v.Status, v.Error.In(p.Locale), v.CreatedAt, v.NextAt, here[v.backup()], v.Tried.seen(p)})
 	}
-	out := gin.H{"on": on, "copies": copies}
-	if on {
-		out["settings"] = remoteView{r.Endpoint, r.HostKey, r.Region, r.Bucket, r.Folder, r.AccessKey, r.Apps, r.Keep, r.Try}
+	views := []placeView{}
+	for _, r := range places {
+		views = append(views, r.view(apps))
+	}
+	out := gin.H{"on": len(places) > 0, "copies": copies, "places": views}
+	if len(places) > 0 && places[0].ID == "" { // for programs from before there could be several
+		out["settings"] = views[0].remoteView
 	}
 	httpx.OK(c, out)
 }
@@ -93,14 +121,57 @@ func (s *Service) putRemote(c *gin.Context) {
 	ctx, p := c.Request.Context(), httpx.User(c)
 	s.planning.Lock()
 	defer s.planning.Unlock()
-	old, on, err := s.remote(ctx)
+	places, err := s.places(ctx)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	next := remote{Endpoint: in.Endpoint, HostKey: in.HostKey, Region: in.Region, Bucket: in.Bucket, Folder: in.Folder, AccessKey: in.AccessKey, Apps: in.Apps, Keep: in.Keep, Try: in.Try, Secret: old.Secret, Pass: old.Pass, Salt: old.Salt}
+	id := c.Query("place")
+	if id == "new" {
+		if id = ""; slices.ContainsFunc(places, func(r remote) bool { return r.ID == "" }) {
+			id = core.NewID("plc")
+		}
+	} else if id != "" && !slices.ContainsFunc(places, func(r remote) bool { return r.ID == id }) {
+		httpx.Fail(c, core.ErrNotFound)
+		return
+	}
+	var old remote
+	on := false
+	for _, r := range places {
+		if r.ID == id {
+			old, on = r, true
+		}
+	}
+	if !on && len(places) >= maxPlaces {
+		httpx.Fail(c, errManyPlaces)
+		return
+	}
+	next := remote{ID: id, Only: old.Only, NoPanel: old.NoPanel, Endpoint: in.Endpoint, HostKey: in.HostKey, Region: in.Region, Bucket: in.Bucket, Folder: in.Folder, AccessKey: in.AccessKey, Apps: in.Apps, Keep: in.Keep, Try: in.Try, Secret: old.Secret, Pass: old.Pass, Salt: old.Salt}
+	if in.Panel != nil {
+		next.NoPanel = !*in.Panel
+	}
+	if in.Only != nil {
+		apps, err := s.apps(ctx)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		next.Only = slices.DeleteFunc(uniq(*in.Only), func(id string) bool { _, there := apps[id]; return !there })
+		if len(*in.Only) > 0 && len(next.Only) == 0 { // or a list of deleted apps would mean all of them
+			httpx.Fail(c, errNothingGoes)
+			return
+		}
+	}
+	if next.NoPanel && !next.Apps {
+		httpx.Fail(c, errNothingGoes)
+		return
+	}
 	if err := checkRemote(&next); err != nil {
 		httpx.Fail(c, err)
+		return
+	}
+	if slices.ContainsFunc(places, func(r remote) bool { return r.ID != id && r.same(next) }) {
+		httpx.Fail(c, errSamePlace)
 		return
 	}
 	if in.Secret = strings.TrimSpace(in.Secret); in.Secret != "" {
@@ -124,11 +195,11 @@ func (s *Service) putRemote(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := s.st.SetSetting(ctx, settingRemote, next); err != nil {
+	if err := s.savePlace(ctx, next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	_, err = s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=?`, sentWaiting)
+	_, err = s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=? AND place=?`, sentWaiting, id)
 	logIf("waiting copies not hurried", err)
 	s.audit(ctx, p, "backup.storage", "", map[string]any{"endpoint": next.Endpoint, "bucket": next.Bucket, "new": !on})
 	s.poke()
@@ -177,20 +248,24 @@ func (s *Service) deleteRemote(c *gin.Context) {
 	ctx := c.Request.Context()
 	s.planning.Lock()
 	defer s.planning.Unlock()
-	if err := s.drop(ctx, settingRemote); err != nil {
+	r, err := s.place(ctx, c.Query("place"))
+	if err == nil {
+		err = s.dropPlace(ctx, r.ID)
+	}
+	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	if _, err := s.st.DB.ExecContext(ctx, `DELETE FROM remote_copies`); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	s.audit(ctx, httpx.User(c), "backup.storage_off", "", nil)
+	s.audit(ctx, httpx.User(c), "backup.storage_off", "", map[string]any{"endpoint": r.Endpoint, "bucket": r.Bucket})
 	httpx.OK(c, nil)
 }
 
 func (s *Service) scanRemote(c *gin.Context) {
-	n, err := s.scan(c.Request.Context())
+	n := 0
+	to, err := s.place(c.Request.Context(), c.Query("place"))
+	if err == nil {
+		n, err = s.scan(c.Request.Context(), to)
+	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -213,12 +288,12 @@ func (s *Service) fetchCopy(c *gin.Context) {
 		return
 	}
 	ctx, p := context.WithoutCancel(c.Request.Context()), httpx.User(c)
-	switch old, err := s.record(ctx, v.ID); {
+	switch old, err := s.record(ctx, v.backup()); {
 	case err == nil && old.Status != statusFailed:
 		httpx.Fail(c, errAlreadyHere)
 		return
 	case err == nil:
-		if err := s.forget(ctx, v.ID); err != nil {
+		if err := s.forget(ctx, v.backup()); err != nil {
 			httpx.Fail(c, err)
 			return
 		}
@@ -229,7 +304,7 @@ func (s *Service) fetchCopy(c *gin.Context) {
 		httpx.Fail(c, errBusy)
 		return
 	}
-	r := &record{ID: v.ID, Kind: v.Kind, AppID: v.AppID, File: v.File, Status: statusRunning, From: textFetched, CreatedBy: p.UserID, CreatedAt: v.CreatedAt}
+	r := &record{ID: v.backup(), Kind: v.Kind, AppID: v.AppID, File: v.File, Status: statusRunning, From: textFetched, CreatedBy: p.UserID, CreatedAt: v.CreatedAt}
 	end := s.hold(r.ID)
 	done := func() { end(); <-s.upload }
 	if err := s.insert(ctx, *r); err != nil {
@@ -261,11 +336,8 @@ func (s *Service) tryCopy(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	to, on, err := s.remote(ctx)
-	switch {
-	case err == nil && !on:
-		err = errNoRemote
-	case err == nil && v.Status != sentDone:
+	to, err := s.place(ctx, v.Place)
+	if err == nil && v.Status != sentDone {
 		err = errNotReady
 	}
 	if err != nil {
@@ -278,7 +350,7 @@ func (s *Service) tryCopy(c *gin.Context) {
 		httpx.Fail(c, errBusy)
 		return
 	}
-	end := s.hold(v.ID)
+	end := s.hold(v.backup())
 	done := func() { end(); <-s.upload }
 	if !s.launch(func(ctx context.Context) {
 		defer done()
@@ -314,14 +386,11 @@ func (s *Service) deleteCopy(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if s.held(v.ID) {
+	if s.held(v.backup()) {
 		httpx.Fail(c, errInUse)
 		return
 	}
-	to, on, err := s.remote(ctx)
-	if err == nil && !on {
-		err = errNoRemote
-	}
+	to, err := s.place(ctx, v.Place)
 	if err == nil {
 		b, berr := s.depot(to, s.tm.retry)
 		if err = berr; err == nil {

@@ -291,10 +291,14 @@ func (s *Service) readLost(ctx context.Context, name string, to remote, in wayBa
 	}
 	defer st.Close()
 	old := &Service{st: st}
-	if was, on, err := old.remote(ctx); err != nil {
+	if was, err := old.places(ctx); err != nil {
 		return none(err)
-	} else if on {
-		to.Apps, to.Keep, to.Try = was.Apps, was.Keep, was.Try
+	} else if len(was) > 0 {
+		at := max(slices.IndexFunc(was, func(r remote) bool { return r.same(to) }), 0)
+		if was[at].ID != "" && !was[at].same(to) { // a place it did not know becomes the first one
+			was[at].ID = ""
+		}
+		to.ID, to.Apps, to.Keep, to.Try, to.Only, to.NoPanel = was[at].ID, was[at].Apps, was[at].Keep, was[at].Try, was[at].Only, was[at].NoPanel
 	}
 	to.Secret, to.Pass = box.Seal(settingRemote+":secret", in.Secret), box.Seal(settingRemote+":pass", in.Passphrase)
 	apps, _, _, err := old.ours(ctx)
@@ -333,6 +337,24 @@ func (s *Service) bringBack(ctx context.Context, v sent, r *record) error {
 	return err
 }
 
+// listPlaces finds out what lies in the storage that a lost panel came from, and in its other ones, so that old copies
+// there are deleted in time.
+func (s *Service) listPlaces(ctx context.Context, a *arrival) error {
+	all, err := s.places(ctx)
+	if err != nil {
+		return err
+	}
+	for _, to := range all {
+		if _, err := s.scan(ctx, to); err != nil && to.ID == a.Place {
+			return err
+		} else if err != nil {
+			slog.Warn("backup: another storage could not be looked through", "err", err)
+		}
+	}
+	a.Listed = true
+	return nil
+}
+
 // bringLost gets the copy of an app that came back with a lost panel, unless it is here already.
 func (s *Service) bringLost(ctx context.Context, a *arrival, id string, app core.App) error {
 	switch old, err := s.record(ctx, id); {
@@ -349,12 +371,11 @@ func (s *Service) bringLost(ctx context.Context, a *arrival, id string, app core
 		return err
 	}
 	if !a.Listed {
-		if _, err := s.scan(ctx); err != nil {
+		if err := s.listPlaces(ctx, a); err != nil {
 			return err
 		}
-		a.Listed = true
 	}
-	v, err := s.sentOne(ctx, id)
+	v, err := s.sentOne(ctx, copyID(id, a.Place))
 	if errors.Is(err, core.ErrNotFound) {
 		err = errRemoteGone
 	}
@@ -362,7 +383,7 @@ func (s *Service) bringLost(ctx context.Context, a *arrival, id string, app core
 		return err
 	}
 	defer s.hold(id)()
-	r := &record{ID: v.ID, Kind: v.Kind, AppID: app.ID, File: v.File, Status: statusRunning, From: textFetched, CreatedAt: v.CreatedAt}
+	r := &record{ID: v.backup(), Kind: v.Kind, AppID: app.ID, File: v.File, Status: statusRunning, From: textFetched, CreatedAt: v.CreatedAt}
 	if err := s.insert(ctx, *r); err != nil {
 		return err
 	}

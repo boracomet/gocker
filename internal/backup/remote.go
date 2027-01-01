@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +29,8 @@ import (
 // own, so a slow line never keeps an app stopped. The list of copies outlives the files on this machine.
 
 const (
-	settingRemote = "backup.remote"
+	settingRemote = "backup.remote" // the first place
+	settingPlaces = "backup.places" // a list of the others
 
 	sentWaiting = "waiting"
 	sentDone    = "done"
@@ -36,6 +38,7 @@ const (
 
 	tellAfter  = 4 // attempts, a quarter of an hour
 	maxRemote  = 365
+	maxPlaces  = 10
 	maxScanned = 5000
 )
 
@@ -43,6 +46,7 @@ const (
 // is a folder on another computer: AccessKey is the user there, Secret the password, or for SFTP a private key, and
 // region and bucket are empty.
 type remote struct {
+	ID        string `json:"id,omitempty"` // "" = the first one
 	Endpoint  string `json:"endpoint"`
 	HostKey   string `json:"hostKey,omitempty"` // how that computer proves itself
 	Region    string `json:"region"`
@@ -55,6 +59,22 @@ type remote struct {
 	Apps      bool   `json:"apps"` // not only the panel
 	Keep      int    `json:"keep"`
 	Try       bool   `json:"try"` // read the newest copy there once a month
+
+	Only    []string `json:"only,omitempty"`    // with Apps: these and no others; empty = all, also later ones
+	NoPanel bool     `json:"noPanel,omitempty"` // the panel does not go there
+}
+
+// wants tells whether backups of a target go to this place.
+func (r remote) wants(kind, appID string) bool {
+	if kind == kindPanel {
+		return !r.NoPanel
+	}
+	return r.Apps && (len(r.Only) == 0 || slices.Contains(r.Only, appID))
+}
+
+// same tells whether two entries mean the same folder. Each of them would delete what the other one keeps.
+func (r remote) same(o remote) bool {
+	return strings.EqualFold(r.Endpoint, o.Endpoint) && r.Bucket == o.Bucket && r.Folder == o.Folder && (!r.signsIn() || r.AccessKey == o.AccessKey)
 }
 
 // masters remembers the keys made from passphrases, by salt.
@@ -81,10 +101,77 @@ func (s *Service) remote(ctx context.Context) (r remote, on bool, err error) {
 	return r, on && r.Endpoint != "", err
 }
 
+// places are all storages that are connected, the first one first.
+func (s *Service) places(ctx context.Context) ([]remote, error) {
+	first, on, err := s.remote(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var all []remote
+	if _, err := s.st.Setting(ctx, settingPlaces, &all); err != nil {
+		return nil, err
+	}
+	if on {
+		first.ID = ""
+		all = slices.Insert(all, 0, first)
+	}
+	return all, nil
+}
+
+func (s *Service) place(ctx context.Context, id string) (remote, error) {
+	all, err := s.places(ctx)
+	if err != nil {
+		return remote{}, err
+	}
+	if i := slices.IndexFunc(all, func(r remote) bool { return r.ID == id }); i >= 0 {
+		return all[i], nil
+	}
+	return remote{}, errNoRemote
+}
+
+// savePlace adds a place or replaces the one with its ID.
+func (s *Service) savePlace(ctx context.Context, r remote) error {
+	if r.ID == "" {
+		return s.st.SetSetting(ctx, settingRemote, r)
+	}
+	var all []remote
+	if _, err := s.st.Setting(ctx, settingPlaces, &all); err != nil {
+		return err
+	}
+	return s.st.SetSetting(ctx, settingPlaces, withPlace(all, r))
+}
+
+func withPlace(all []remote, r remote) []remote {
+	if i := slices.IndexFunc(all, func(o remote) bool { return o.ID == r.ID }); i >= 0 {
+		all[i] = r
+		return all
+	}
+	return append(all, r)
+}
+
+// dropPlace forgets a place and the copies in it.
+func (s *Service) dropPlace(ctx context.Context, id string) error {
+	if id == "" {
+		if err := s.drop(ctx, settingRemote); err != nil {
+			return err
+		}
+	} else {
+		var all []remote
+		if _, err := s.st.Setting(ctx, settingPlaces, &all); err != nil {
+			return err
+		}
+		if err := s.st.SetSetting(ctx, settingPlaces, slices.DeleteFunc(all, func(r remote) bool { return r.ID == id })); err != nil {
+			return err
+		}
+	}
+	_, err := s.st.DB.ExecContext(ctx, `DELETE FROM remote_copies WHERE place=?`, id)
+	return err
+}
+
 // connected is for the page: people who cannot change the storage should still know that there is one.
 func (s *Service) connected(ctx context.Context) bool {
-	_, on, err := s.remote(ctx)
-	return on && err == nil
+	all, err := s.places(ctx)
+	return len(all) > 0 && err == nil
 }
 
 func (s *Service) depot(r remote, pause time.Duration) (depot, error) {
@@ -127,9 +214,24 @@ type sent struct {
 	NextAt, CreatedAt              int64
 	Auto                           bool // made by the schedule, so old ones are deleted by themselves
 	Tried                          trial
+	Place                          string // the storage it is in, see remote.ID
 }
 
-const sentCols = `id, kind, app_id, app_name, file, size, status, error, attempts, next_at, created_at, auto, tried`
+// copyID is the key of a row: the same backup can be in several places.
+func copyID(backup, place string) string {
+	if place == "" {
+		return backup
+	}
+	return backup + "." + place
+}
+
+// backup is the ID that the copy has as a backup on this machine.
+func (c sent) backup() string {
+	id, _, _ := strings.Cut(c.ID, ".")
+	return id
+}
+
+const sentCols = `id, kind, app_id, app_name, file, size, status, error, attempts, next_at, created_at, auto, tried, place`
 
 func (s *Service) sent(ctx context.Context, where string, args ...any) ([]sent, error) {
 	rows, err := s.st.DB.QueryContext(ctx, `SELECT `+sentCols+` FROM remote_copies `+where, args...)
@@ -141,7 +243,7 @@ func (s *Service) sent(ctx context.Context, where string, args ...any) ([]sent, 
 	for rows.Next() {
 		var c sent
 		var text, tried string
-		if err := rows.Scan(&c.ID, &c.Kind, &c.AppID, &c.AppName, &c.File, &c.Size, &c.Status, &text, &c.Attempts, &c.NextAt, &c.CreatedAt, &c.Auto, &tried); err != nil {
+		if err := rows.Scan(&c.ID, &c.Kind, &c.AppID, &c.AppName, &c.File, &c.Size, &c.Status, &text, &c.Attempts, &c.NextAt, &c.CreatedAt, &c.Auto, &tried, &c.Place); err != nil {
 			return nil, err
 		}
 		if c.Error, err = core.ReadText(text); err != nil {
@@ -174,8 +276,8 @@ func (s *Service) saveSent(ctx context.Context, c sent) error {
 }
 
 func (s *Service) addSent(ctx context.Context, c sent) error {
-	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO remote_copies (`+sentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING`,
-		c.ID, c.Kind, c.AppID, c.AppName, c.File, c.Size, c.Status, c.Error.JSON(), c.Attempts, c.NextAt, c.CreatedAt, c.Auto, c.Tried.JSON())
+	_, err := s.st.DB.ExecContext(ctx, `INSERT INTO remote_copies (`+sentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING`,
+		c.ID, c.Kind, c.AppID, c.AppName, c.File, c.Size, c.Status, c.Error.JSON(), c.Attempts, c.NextAt, c.CreatedAt, c.Auto, c.Tried.JSON(), c.Place)
 	return err
 }
 
@@ -186,12 +288,16 @@ func (s *Service) dropSent(ctx context.Context, id string) error {
 
 // queue notes a finished backup for the storage. Copies made before a restore stay here: they are for the next hours.
 func (s *Service) queue(ctx context.Context, r record, app core.App) {
-	to, on, err := s.remote(ctx)
-	if err != nil || !on || r.safety() || r.Kind == kindApp && !to.Apps {
+	all, err := s.places(ctx)
+	if err != nil || r.safety() {
 		logIf("storage not looked up", err)
 		return
 	}
-	logIf("copy not planned", s.addSent(ctx, sent{ID: r.ID, Kind: r.Kind, AppID: r.AppID, AppName: app.Name, File: r.File, Status: sentWaiting, CreatedAt: r.CreatedAt, Auto: r.CreatedBy == ""}))
+	for _, to := range all {
+		if to.wants(r.Kind, r.AppID) {
+			logIf("copy not planned", s.addSent(ctx, sent{ID: copyID(r.ID, to.ID), Kind: r.Kind, AppID: r.AppID, AppName: app.Name, File: r.File, Status: sentWaiting, CreatedAt: r.CreatedAt, Auto: r.CreatedBy == "", Place: to.ID}))
+		}
+	}
 	s.poke()
 }
 
@@ -220,12 +326,22 @@ func (s *Service) send(ctx context.Context) {
 
 // sendDue returns how long nothing has to be done.
 func (s *Service) sendDue(ctx context.Context) time.Duration {
-	to, on, err := s.remote(ctx)
-	if err != nil || !on {
+	all, err := s.places(ctx)
+	if err != nil {
 		logIf("storage not looked up", err)
 		return time.Hour
 	}
-	all, err := s.sent(ctx, `WHERE status=? ORDER BY next_at, attempts, created_at`, sentWaiting) // while all wait together, one bad file is not asked for every time
+	rest := time.Hour
+	for _, to := range all { // one that takes nothing must not hold up the others
+		rest = min(rest, s.sendTo(ctx, to))
+	}
+	return rest
+}
+
+// sendTo does the same for one place.
+func (s *Service) sendTo(ctx context.Context, to remote) time.Duration {
+	out := s.outage(to.ID)
+	all, err := s.sent(ctx, `WHERE status=? AND place=? ORDER BY next_at, attempts, created_at`, sentWaiting, to.ID) // while all wait together, one bad file is not asked for every time
 	if err != nil {
 		logIf("waiting copies not read", err)
 		return time.Minute
@@ -237,10 +353,10 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 		if ctx.Err() != nil {
 			return 0
 		}
-		was := s.outage.tries > 0
+		was := out.tries > 0
 		away := s.sendOne(ctx, to, c)
 		if !away {
-			s.outage = outage{}
+			*out = outage{}
 		}
 		if away || was { // the others wait as well, or need not wait any longer
 			return 0
@@ -256,9 +372,28 @@ type outage struct {
 	told  bool
 }
 
+func (s *Service) outage(place string) *outage {
+	if s.outages[place] == nil {
+		if s.outages == nil {
+			s.outages = map[string]*outage{}
+		}
+		s.outages[place] = &outage{}
+	}
+	return s.outages[place]
+}
+
+// takesNothing names the place when there are several.
+func (s *Service) takesNothing(ctx context.Context, to remote) core.Text {
+	if all, err := s.places(ctx); err == nil && len(all) > 1 {
+		return core.Tf("The storage %s takes no backups", "%s depolaması yedekleri almıyor", placeOf(to))
+	}
+	return core.T("The storage takes no backups", "Depolama yedekleri almıyor")
+}
+
 // sendOne sends one copy. It reports whether the storage as a whole is the problem.
 func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
-	defer s.hold(c.ID)()
+	defer s.hold(c.backup())()
+	out := s.outage(to.ID)
 	size, err := s.upload3(ctx, to, c)
 	if ctx.Err() != nil {
 		return false // it goes on after the next start
@@ -269,11 +404,11 @@ func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
 			b.Tidy(ctx, to.key(c.File))
 		}
 		logIf("copy not forgotten", s.dropSent(ctx, c.ID))
-		return s.outage.tries > 0
+		return out.tries > 0
 	case err == nil:
 		c.Status, c.Size, c.Error = sentDone, size, core.Text{}
-		if s.outage.tries > 0 {
-			_, err := s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=?`, sentWaiting)
+		if out.tries > 0 {
+			_, err := s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=0 WHERE status=? AND place=?`, sentWaiting, to.ID)
 			logIf("waiting copies not hurried", err)
 		}
 	default:
@@ -284,21 +419,21 @@ func (s *Service) sendOne(ctx context.Context, to remote, c sent) (away bool) {
 		c.Error = messageOf(err)
 		tries := c.Attempts
 		if away {
-			s.outage.tries++
-			tries = s.outage.tries
+			out.tries++
+			tries = out.tries
 		}
 		c.NextAt = s.now().Add(min(time.Minute<<min(tries-1, 10), 6*time.Hour)).UnixMilli()
 		switch {
-		case away && !s.outage.told && c.Attempts <= tellAfter && max(tries, c.Attempts) >= tellAfter: // with more attempts it was said before
-			s.outage.told = true
+		case away && !out.told && c.Attempts <= tellAfter && max(tries, c.Attempts) >= tellAfter: // with more attempts it was said before
+			out.told = true
 			s.notify(ctx, core.Event{Severity: core.SeverityWarning, Body: join(c.Error, textKeepsTrying),
-				Title: core.T("The storage takes no backups", "Depolama yedekleri almıyor")})
+				Title: s.takesNothing(ctx, to)})
 		case !away && c.Attempts == tellAfter:
 			s.notify(ctx, core.Event{Severity: core.SeverityWarning, AppID: c.AppID, Body: join(c.Error, textKeepsTrying),
 				Title: core.T("A backup could not be sent to the storage", "Bir yedek depolamaya gönderilemedi")})
 		}
 		if away {
-			_, err := s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=?, error=? WHERE status=? AND next_at<?`, c.NextAt, c.Error.JSON(), sentWaiting, c.NextAt)
+			_, err := s.st.DB.ExecContext(ctx, `UPDATE remote_copies SET next_at=?, error=? WHERE status=? AND place=? AND next_at<?`, c.NextAt, c.Error.JSON(), sentWaiting, to.ID, c.NextAt)
 			logIf("waiting copies not put off", err)
 		}
 	}
@@ -321,7 +456,7 @@ func refusesAll(err error) bool {
 }
 
 func (s *Service) upload3(ctx context.Context, to remote, c sent) (int64, error) {
-	r, err := s.record(ctx, c.ID)
+	r, err := s.record(ctx, c.backup())
 	if err != nil {
 		return 0, err
 	}
@@ -379,7 +514,7 @@ func (s *Service) pruneRemote(ctx context.Context, to remote, kind, appID string
 	if kind == kindApp && s.stillEmpty(ctx, appID) {
 		return nil
 	}
-	all, err := s.sent(ctx, `WHERE kind=? AND app_id=? AND auto=1 AND status=? ORDER BY created_at DESC, id DESC`, kind, appID, sentDone)
+	all, err := s.sent(ctx, `WHERE place=? AND kind=? AND app_id=? AND auto=1 AND status=? ORDER BY created_at DESC, id DESC`, to.ID, kind, appID, sentDone)
 	if err != nil {
 		return err
 	}
@@ -524,11 +659,7 @@ func (s *Service) try(ctx context.Context, r remote) error {
 }
 
 // scan looks for copies that this panel does not know, usually because it is a new one after the old machine was lost.
-func (s *Service) scan(ctx context.Context) (found int, err error) {
-	to, on, err := s.remote(ctx)
-	if err != nil || !on {
-		return 0, errors.Join(err, errNoRemote)
-	}
+func (s *Service) scan(ctx context.Context, to remote) (found int, err error) {
 	b, err := s.depot(to, s.tm.retry)
 	if err != nil {
 		return 0, err
@@ -542,7 +673,7 @@ func (s *Service) scan(ctx context.Context) (found int, err error) {
 		return 0, storageError(err)
 	}
 	known := map[string]bool{}
-	rows, err := s.sent(ctx, ``)
+	rows, err := s.sent(ctx, `WHERE place=?`, to.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -555,6 +686,7 @@ func (s *Service) scan(ctx context.Context) (found int, err error) {
 	}
 	for _, o := range all {
 		c, slug, ok := copyIn(o, prefix)
+		c.ID, c.Place = copyID(c.ID, to.ID), to.ID
 		if !ok || known[c.ID] {
 			continue
 		}
@@ -600,9 +732,9 @@ func (s *Service) withCopy(ctx context.Context, to remote, c sent, use func(plai
 
 // fetch brings a copy back into the folder on this machine, where it is an ordinary backup again.
 func (s *Service) fetch(ctx context.Context, c sent, r *record) error {
-	to, on, err := s.remote(ctx)
-	if err != nil || !on {
-		return errors.Join(err, errNoRemote)
+	to, err := s.place(ctx, c.Place)
+	if err != nil {
+		return err
 	}
 	if err := s.need(s.folder, uint64(max(c.Size, 0))); err != nil {
 		return err
@@ -634,7 +766,7 @@ func bindFetchedApp(r *record, m *manifest) {
 
 // openNow reads the copy that was just sent once a month, when somebody wants that.
 func (s *Service) openNow(ctx context.Context, to remote, c sent) {
-	if to.Try && s.trialDue(ctx, "copy:"+cmp.Or(c.AppID, kindPanel), copyEvery) {
+	if to.Try && s.trialDue(ctx, "copy:"+copyID(cmp.Or(c.AppID, kindPanel), to.ID), copyEvery) {
 		s.openCopy(ctx, to, c)
 	}
 }
@@ -678,27 +810,33 @@ func newSalt() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
+// remoteStates tells of each backup how its copies elsewhere are doing.
 func (s *Service) remoteStates(ctx context.Context) (map[string]string, error) {
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT id, status FROM remote_copies`)
+	rows, err := s.sent(ctx, ``)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string]string{}
-	for rows.Next() {
-		var id, status string
-		if err := rows.Scan(&id, &status); err != nil {
-			return nil, err
+	for _, c := range rows { // one good copy is enough to say that there is one
+		if id := c.backup(); out[id] != sentDone {
+			out[id] = c.Status
 		}
-		out[id] = status
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 var (
 	errNoRemote = core.Conflict("no_storage_connected", core.T(
 		"No storage is connected yet.",
 		"Henüz bağlı bir depolama yok."))
+	errSamePlace = core.Bad("folder", "same_place", core.T(
+		"This place is connected already. Choose another bucket or another folder.",
+		"Bu yer zaten bağlı. Başka bir kova ya da başka bir klasör seçin."))
+	errNothingGoes = core.Bad("only", "nothing_chosen", core.T(
+		"Choose what goes there: the panel, apps or both.",
+		"Oraya neyin gideceğini seçin: panel, uygulamalar ya da ikisi."))
+	errManyPlaces = core.Conflict("too_many_places", core.Tf(
+		"Up to %d places can be connected.", "En fazla %d yer bağlanabilir.", maxPlaces))
 	errRemoteGone = &core.Error{Status: 404, Code: "remote_missing", Message: core.T(
 		"This copy is no longer in the storage.",
 		"Bu kopya artık depolamada yok.")}

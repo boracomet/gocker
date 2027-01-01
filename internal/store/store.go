@@ -463,7 +463,12 @@ CREATE TABLE env_set_uses ( -- where: owner is an app, an environment or a proje
   PRIMARY KEY (owner, set_id)
 ) STRICT`
 
-var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04, version05, version06, version07, version08, version09, version10, version11, version12, version13, version14, version15, version16}
+// version17 came with 0.7.26.
+const version17 = `
+ALTER TABLE remote_copies ADD COLUMN place TEXT NOT NULL DEFAULT ''; -- which storage it is in, '' = the first one; the id of a copy in another one is that of the backup, a dot and the place
+`
+
+var migrations = []string{schema, passkeys, githubApps, version03, protection, version03Last, version04, version05, version06, version07, version08, version09, version10, version11, version12, version13, version14, version15, version16, version17}
 
 // Store is the database plus the box that seals secrets in it.
 type Store struct {

@@ -259,8 +259,9 @@ type arrival struct {
 	Old     string `json:"old"`     // the server that the machine which failed is now
 	Told    bool   `json:"told"`    // people know, and names lead here
 
-	Lost   bool `json:"lost"`   // the old machine is gone, and the apps come from a storage
-	Listed bool `json:"listed"` // what lies there is known
+	Lost   bool   `json:"lost"`            // the old machine is gone, and the apps come from a storage
+	Listed bool   `json:"listed"`          // what lies there is known
+	Place  string `json:"place,omitempty"` // the storage that the panel came from, see remote.ID
 }
 
 // Land puts a panel in place that was unpacked and checked. The caller holds the lock of the folder, and nothing uses the
@@ -422,12 +423,22 @@ func settleIn(ctx context.Context, st *store.Store, m *manifest, keys []string) 
 			return err
 		}
 		if a.Lost { // arrive looks into the storage and lists what is really there
-			raw, err := json.Marshal(m.Move.Lost.Storage)
+			to := m.Move.Lost.Storage
+			a.Place = to.ID
+			key, what := settingRemote, any(to)
+			if to.ID != "" {
+				var all []remote
+				if err := each(`SELECT key, value FROM settings WHERE key='`+settingPlaces+`'`, func(_, v string) error { return json.Unmarshal([]byte(v), &all) }); err != nil {
+					return err
+				}
+				key, what = settingPlaces, withPlace(all, to)
+			}
+			raw, err := json.Marshal(what)
 			if err != nil {
 				return err
 			}
 			if err := errors.Join(do(`DELETE FROM remote_copies`),
-				do(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value`, settingRemote, string(raw))); err != nil {
+				do(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value`, key, string(raw))); err != nil {
 				return err
 			}
 		}

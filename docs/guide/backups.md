@@ -53,6 +53,12 @@ Copies are encrypted with a passphrase before they leave your machine.
 
 Write the passphrase down. Without it nobody can open the copies, and neither can we.
 
+### Several places
+
+Press **Connect another place** to send copies to up to ten places, for example to a storage in the cloud and to the network storage at home. Under **What goes there** you choose for each of them whether the panel, all apps or only some of them go there. Each place has its own passphrase and its own number of copies, and while one cannot be reached the others go on.
+
+### When a storage does not answer
+
 When the storage cannot be reached, Gocker tells you once and keeps trying as long as the backup is on your machine.
 
 ## Test them

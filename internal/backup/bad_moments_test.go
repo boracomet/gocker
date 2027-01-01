@@ -160,7 +160,7 @@ func TestOneBadCopyHoldsNobodyUp(t *testing.T) {
 		t.Errorf("told people %d times", n)
 	}
 	// Nor does a restart make it news again.
-	w.s.outage = outage{}
+	w.s.outages = nil
 	for range 24 * 3 {
 		w.s.sendDue(t.Context())
 		now = now.Add(time.Hour)
