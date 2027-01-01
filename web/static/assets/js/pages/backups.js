@@ -1,10 +1,16 @@
 import { get, post, put, del, upload, ensureConfirmed } from '../api.js';
-import { t, bytes, ago, dateTime, percent } from '../i18n.js';
+import { t, bytes, ago, dateTime, clock, dayName, percent } from '../i18n.js';
 import { h, fill, btn, card, head, note, form, field, check, command, dialog, confirm, empty, status, toast } from '../ui.js';
 import { icon } from '../icons.js';
 import { can } from '../main.js';
 import { remoteCard } from './backups-remote.js';
 import { momentsCard } from './backups-moments.js';
+
+const pauses = () => t('An app with stored data pauses for a moment while it is copied, so the copy is consistent. PostgreSQL, MySQL, MariaDB and MongoDB from the catalogue go on working.', 'Verisi olan bir uygulama, kopya tutarlı olsun diye yedeklenirken kısa süre durur. Katalogdaki PostgreSQL, MySQL, MariaDB ve MongoDB çalışmaya devam eder.');
+const full = (hour) => String(hour).padStart(2, '0') + ':00';
+const often = (every) => (every === 24 ? t('Every day', 'Her gün') : every === 1 ? t('Every hour', 'Her saat') : t('Every {0} hours', '{0} saatte bir', every));
+// The times of one day, the long lists cut short.
+const times = (hour, every) => { const all = Array.from({ length: 24 / every }, (_, i) => full((hour % every) + i * every)); return all.length > 4 ? all.slice(0, 3).join(', ') + ' …' : all.join(', '); };
 
 export default async function backups({ signal, refresh }) {
   const b = await get('/backups', { signal });
@@ -24,7 +30,7 @@ export default async function backups({ signal, refresh }) {
       await post('/backups', { panel: on.includes(''), apps: on.filter(Boolean) });
       close(); reload();
     } }, h('div', { class: 'stack-s' }, several && every, h('div', { class: 'stack-s' + (several ? ' picks' : ''), role: 'group', 'aria-label': t('What', 'Neyi') }, boxes.map((b) => b.el))),
-    note('info', t('An app with stored data pauses for a moment while it is copied, so the copy is consistent. PostgreSQL, MySQL, MariaDB and MongoDB from the catalogue go on working.', 'Verisi olan bir uygulama, kopya tutarlı olsun diye yedeklenirken kısa süre durur. Katalogdaki PostgreSQL, MySQL, MariaDB ve MongoDB çalışmaya devam eder.')));
+    note('info', pauses()));
   });
   const download = async (i) => { if (await ensureConfirmed()) h('a', { href: `/api/v1/backups/${i.id}/download`, download: true }).click(); };
 
@@ -68,18 +74,41 @@ export default async function backups({ signal, refresh }) {
   }, { sticky: true });
 
   const list = h('div'), running = (items) => items.some((i) => i.status === 'running');
-  const drawList = (items) => fill(list, items.length ? h('section', { class: 'card flush' }, h('div', { class: 'list' }, items.map((i) => h('div', null, icon('archive'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, i.kind === 'panel' ? t('Panel', 'Panel') : i.appName || i.appId), h('div', { class: 'small muted break' }, [ago(i.createdAt), i.size && bytes(i.size), i.remote === 'done' && t('also in the storage', 'depolamada da var'), i.error].filter(Boolean).join(' · ')), i.tried && h('div', { class: 'small muted break', style: i.tried.bad ? 'color:var(--bad)' : '' }, t('Tried {0}: {1}', 'Denendi, {0}: {1}', ago(i.tried.at), i.tried.text))), status(...(i.status === 'done' && i.tried?.bad ? ['bad', t('Does not work', 'Çalışmıyor')] : st[i.status])),
-      i.status === 'done' && btn(t('Try it', 'Dene'), () => tryOut(i), { kind: 's' }),
-      i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && btn(t('Restore', 'Geri yükle'), () => (i.kind === 'app' ? restore(i) : restorePanel(i)), { kind: 's' }),
-      i.status !== 'running' && btn('', async () => { if (await confirm(t('Delete this backup?', 'Bu yedek silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/backups/' + i.id); reload(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') })))))
-      : h('div', { class: 'card' }, empty(t('No backups yet', 'Henüz yedek yok'), t('Make the first one now, it takes a few seconds.', 'İlkini şimdi alın, birkaç saniye sürer.'))));
+  const row = (i) => h('div', null, icon('archive'), h('div', { class: 'grow' }, h('strong', { class: 'break' }, i.kind === 'panel' ? t('Panel', 'Panel') : i.appName || i.appId), h('div', { class: 'small muted break' }, [clock(i.createdAt), i.size && bytes(i.size), i.remote === 'done' && t('also in the storage', 'depolamada da var'), i.error].filter(Boolean).join(' · ')), i.tried && h('div', { class: 'small muted break', style: i.tried.bad ? 'color:var(--bad)' : '' }, t('Tried {0}: {1}', 'Denendi, {0}: {1}', ago(i.tried.at), i.tried.text))), status(...(i.status === 'done' && i.tried?.bad ? ['bad', t('Does not work', 'Çalışmıyor')] : st[i.status])),
+    i.status === 'done' && btn(t('Try it', 'Dene'), () => tryOut(i), { kind: 's' }),
+    i.status === 'done' && btn(t('Download', 'İndir'), () => download(i), { kind: 's' }), i.status === 'done' && btn(t('Restore', 'Geri yükle'), () => (i.kind === 'app' ? restore(i) : restorePanel(i)), { kind: 's' }),
+    i.status !== 'running' && btn('', async () => { if (await confirm(t('Delete this backup?', 'Bu yedek silinsin mi?'), t('This cannot be undone.', 'Bu geri alınamaz.'), t('Delete', 'Sil'), { danger: true })) { await del('/backups/' + i.id); reload(); } }, { icon: 'trash', kind: 's quiet icon', aria: t('Delete', 'Sil') }));
+  // One group per day. The newest is open, a short list as a whole, and what somebody opened or closed stays that way.
+  const opened = new Map();
+  const drawList = (items) => {
+    if (!items.length) return fill(list, h('div', { class: 'card' }, empty(t('No backups yet', 'Henüz yedek yok'), t('Make the first one now, it takes a few seconds.', 'İlkini şimdi alın, birkaç saniye sürer.'))));
+    const days = new Map();
+    for (const i of items) { const day = new Date(i.createdAt).toDateString(); days.set(day, [...(days.get(day) || []), i]); }
+    fill(list, h('section', { class: 'card flush days' }, [...days].map(([day, own], n) => {
+      const size = own.reduce((sum, i) => sum + i.size, 0), failed = own.filter((i) => i.status === 'failed').length, inside = h('div', { class: 'list' });
+      const show = () => { if (group.open && !inside.firstChild) fill(inside, own.map(row)); };
+      const group = h('details', { open: opened.get(day) ?? (n === 0 || items.length <= 8), ontoggle: () => { opened.set(day, group.open); show(); } },
+        h('summary', null, h('span', null, h('strong', null, dayName(own[0].createdAt)), h('span', { class: 'small muted' }, [own.length === 1 ? t('1 backup', '1 yedek') : t('{0} backups', '{0} yedek', own.length), size > 0 && bytes(size)].filter(Boolean).join(' · ')), failed > 0 && status('bad', t('{0} failed', '{0} başarısız', failed)))), inside);
+      show();
+      return group;
+    })));
+  };
   // Before anybody chose something, every app is ticked and new ones too: nobody thinks of the backup on the day they add a database.
   const fresh = all && !b.planned;
   const saveSchedule = async (v) => {
     const others = b.schedule.apps.filter((id) => !mine.some((a) => a.id === id)), on = mine.filter((a) => v['app_' + a.id]).map((a) => a.id);
-    await put('/backups/schedule', { panel: v.panel ?? b.schedule.panel, hour: all ? Number(v.hour) : b.schedule.hour, keep: all ? v.keep : b.schedule.keep, try: v.try ?? b.schedule.try, all: v.all ?? b.schedule.all, apps: [...others, ...on], skip: mine.map((a) => a.id).filter((id) => !on.includes(id)) });
+    await put('/backups/schedule', { panel: v.panel ?? b.schedule.panel, hour: all ? Number(v.hour) : b.schedule.hour, every: all ? Number(v.every) : b.schedule.every, keep: all ? v.keep : b.schedule.keep, try: v.try ?? b.schedule.try, all: v.all ?? b.schedule.all, apps: [...others, ...on], skip: mine.map((a) => a.id).filter((id) => !on.includes(id)) });
     toast(t('Saved', 'Kaydedildi')); refresh();
   };
+  const every = field('every', t('How often', 'Ne sıklıkla'), { value: b.schedule.every, options: [24, 12, 6, 3, 2, 1].map((n) => [n, often(n)]) }), at = h('div'), rest = h('div', { class: 'stack-s' }), choice = every.querySelector('select');
+  const plan = () => {
+    const n = Number(choice.value);
+    fill(at, field('hour', t('At', 'Saat'), { value: b.schedule.hour % n, options: Array.from({ length: n }, (_, i) => [i, times(i, n)]) }));
+    at.hidden = n === 1;
+    fill(rest, n < 24 && [h('p', { class: 'small muted' }, t('About half of those kept are the newest, the others one for each day before.', 'Saklananların yaklaşık yarısı en yenilerdir, ötekiler önceki her gün için birer tanedir.')), h('p', { class: 'small muted' }, pauses())]);
+  };
+  choice.onchange = plan;
+  plan();
   let timer;
   // Only the list is drawn again, so a half-changed schedule stays as it is.
   async function reload() {
@@ -94,14 +123,14 @@ export default async function backups({ signal, refresh }) {
   if (running(b.items)) timer = setTimeout(reload, 3000);
   return [
     head(t('Backups', 'Yedekler'), t('Copies for the day something goes wrong.', 'Bir şey ters gittiğinde elinizde bir kopya olsun.'), [mine.length > 0 && btn(t('Upload a backup', 'Yedek yükle'), bring), (all || mine.length > 0) && btn(t('Back up now', 'Şimdi yedekle'), now, { kind: 'primary', icon: 'archive' })]),
-    card(t('Every day, by itself', 'Her gün, kendiliğinden'), form({ class: 'narrow', onsubmit: saveSchedule },
-      fresh && h('p', { class: 'muted' }, t('Nothing is backed up every day yet. Choose and save.', 'Henüz hiçbir şey her gün yedeklenmiyor. Seçip kaydedin.')),
-      b.left.length > 0 && note('warn', t('These apps keep data and are in no daily backup: {0}', 'Bu uygulamalar veri saklıyor ama hiçbir günlük yedekte yok: {0}', b.left.map((a) => a.name).join(', '))),
+    card(t('Regularly, by itself', 'Düzenli, kendiliğinden'), form({ class: 'narrow', onsubmit: saveSchedule },
+      fresh && h('p', { class: 'muted' }, t('Nothing is backed up by itself yet. Choose and save.', 'Henüz hiçbir şey kendiliğinden yedeklenmiyor. Seçip kaydedin.')),
+      b.left.length > 0 && note('warn', t('These apps keep data, but are not backed up by themselves: {0}', 'Bu uygulamalar veri saklıyor ama kendiliğinden yedeklenmiyor: {0}', b.left.map((a) => a.name).join(', '))),
       all && check('panel', t('The panel', 'Panel'), b.schedule.panel, t('Settings, people, the list of apps and their variables.', 'Ayarlar, kişiler, uygulama listesi ve değişkenleri.')), mine.map((a) => check('app_' + a.id, a.name, b.schedule.apps.includes(a.id) || fresh)),
       all && check('all', t('New apps too', 'Yeni uygulamalar da'), b.schedule.all || fresh, t('Every app with stored data that you add later is backed up as well.', 'Sonradan eklediğiniz, veri saklayan her uygulama da yedeklenir.')),
-      all && h('div', { class: 'cols' }, field('hour', t('At', 'Saat'), { value: b.schedule.hour, options: Array.from({ length: 24 }, (_, i) => [i, String(i).padStart(2, '0') + ':00']) }), field('keep', t('Keep the newest', 'Son kaç yedek kalsın'), { type: 'number', min: 1, max: 60, value: b.schedule.keep })),
+      all && h('div', { class: 'cols' }, every, at), all && field('keep', t('Keep the newest', 'Son kaç yedek kalsın'), { type: 'number', min: 1, max: 60, value: b.schedule.keep }), all && rest,
       all && check('try', t('Try the backups once a week', 'Yedekleri haftada bir dene'), b.schedule.try, t('Gocker opens the newest one away from everything in use, and a database reads it into a copy that is deleted afterwards. You only hear from us when one does not work.', 'Gocker en yenisini kullanımdaki her şeyden uzakta açar; veritabanı yedeği, sonra silinen bir kopyaya yüklenir. Yalnızca biri çalışmazsa haber veririz.')),
-      !all && h('p', { class: 'small muted' }, t('Every day at {0}:00. The newest {1} are kept.', 'Her gün saat {0}:00. Son {1} yedek saklanır.', String(b.schedule.hour).padStart(2, '0'), b.schedule.keep)))),
+      !all && h('p', { class: 'small muted' }, [often(b.schedule.every), b.schedule.every > 1 && times(b.schedule.hour, b.schedule.every), t('Keep the newest', 'Son kaç yedek kalsın') + ': ' + b.schedule.keep].filter(Boolean).join(' · ')))),
     await momentsCard({ signal, reload }),
     all ? await remoteCard({ signal, refresh, reload, folder: b.folder }) : !b.remote && note('warn', t('These copies are on the same disk. If it breaks they are lost too, so download one now and then and keep it somewhere else.', 'Bu kopyalar aynı diskte duruyor. Disk bozulursa onlar da kaybolur; arada bir indirip başka bir yerde saklayın.'), h('div', { class: 'small muted break' }, b.folder)),
     all && h('p', { class: 'small muted' }, t('A panel backup you download contains the encryption key, so guard it like a password.', 'İndirdiğiniz panel yedeği şifreleme anahtarını da içerir, onu bir parola gibi koruyun.')),

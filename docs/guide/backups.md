@@ -3,7 +3,7 @@ title: Backups
 short: Backups
 description: Daily backups of the panel, app data and running databases, encrypted copies in S3 storage or over WebDAV, SFTP and FTPS, and PostgreSQL back to any second.
 ---
-Open **Backups** in the panel. **Back up now** makes backups at once: of everything, or only of what you tick. They are made one after the other, so only one app pauses at a time. **Every day, by itself** does it from then on.
+Open **Backups** in the panel. **Back up now** makes backups at once: of everything, or only of what you tick. They are made one after the other, so only one app pauses at a time. **Regularly, by itself** does it from then on, once a day or every few hours.
 
 ## What is in a backup
 
@@ -23,9 +23,14 @@ The daily backup takes up to 200 MB of code you sent, the smallest first, and na
 
 Data that an app keeps outside its storage folders is not included. Add storage at that place first, in the app under **Settings → Storage that stays**.
 
-## Every day
+## Regularly
 
-Tick what is copied each day, and leave **New apps too** on: then a database that you add next month is in the backup as well. Apps that keep data and are in no daily backup are named on the page, and the security check counts them.
+Tick what is copied, and leave **New apps too** on: then a database that you add next month is in the backup as well. Apps that keep data and are in no such backup are named on the page, and the security check counts them.
+
+Under **How often** you choose once a day, or every 12, 6, 3, 2 hours or every hour. With several a day, about half of the backups that are kept are the newest, and the others are one for each day before. So 24 backups made every hour cover the last twelve hours and the twelve days before.
+
+- An app pauses for a moment each time its files are copied. Databases from the ready-made apps (PostgreSQL, MySQL, MariaDB and MongoDB) go on working.
+- For a PostgreSQL database, [Back to any moment](#back-to-any-moment) is finer than any schedule and needs no pause.
 
 When the server of an app does not answer at that hour, Gocker tries again for three hours and then tells you.
 

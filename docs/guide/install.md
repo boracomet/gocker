@@ -69,7 +69,8 @@ Later, [a private tunnel](private-access.md) lets your phone and your laptop in 
 
 The program for Linux on ARM64 also runs on an Android phone, without root rights and without Docker. Somebody tried it on a Samsung Galaxy A71 with Android 13, started over `adb`: the panel answered within milliseconds, and Gocker took about 42 MB of memory.
 
-- Android is no complete Linux. There is no Docker, no service that starts Gocker after a restart, and no `/etc/resolv.conf`, so Gocker may not find names on the internet.
+- Android is no complete Linux. There is no Docker, and no service that starts Gocker after a restart.
+- Start it with `GOCKER_DNS=1.1.1.1,9.9.9.9`. Android has no `/etc/resolv.conf`, so without this Gocker finds no names on the internet. If certificates are not accepted, add `SSL_CERT_DIR=/system/etc/security/cacerts`.
 - For apps in containers, put a real Linux on the phone, for example postmarketOS. Nobody has told us yet how that goes.
 - A phone that is always plugged in needs air. Old batteries can swell, so limit charging to about 80% if the phone can do that.
 

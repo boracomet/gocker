@@ -16,6 +16,7 @@ You can run Gocker without changing anything here. Most settings are in the pane
 | `GOCKER_HTTPS_PORT` | `443` | The port visitors use for https, when it is another one |
 | `GOCKER_FRONT` | Empty | Addresses of web servers that pass visitors on to Gocker, such as `127.0.0.1, 10.0.0.0/8` |
 | `GOCKER_SECRET` | A key file in the data folder | A passphrase that protects stored secrets |
+| `GOCKER_DNS` | The system's | Name servers Gocker asks instead, such as `1.1.1.1, 9.9.9.9`. With a port: `1.1.1.1:53`, `[2606:4700:4700::1111]:53` |
 | `GOCKER_ALLOW_PRIVATE_GIT` | Empty | `1` lets Gocker fetch code from a Git server in your own network |
 | `GOCKER_BACKUP_PASSPHRASE` | Empty | For `gocker restore` with an encrypted backup |
 

@@ -134,6 +134,7 @@ func TestInput(t *testing.T) {
 		`{"panel":true,"apps":[],"keep":7}`:                    "bad_hour",
 		`{"panel":true,"apps":[],"hour":24,"keep":7}`:          "bad_hour",
 		`{"panel":true,"apps":[],"hour":3,"keep":0}`:           "bad_keep",
+		`{"panel":true,"apps":[],"hour":3,"every":5,"keep":7}`: "bad_every",
 		`{"panel":true,"apps":[],"hour":3,"keep":61}`:          "bad_keep",
 		`{"panel":true,"apps":["app_none"],"hour":3,"keep":7}`: "no_storage",
 	} {
@@ -154,7 +155,7 @@ func TestInput(t *testing.T) {
 	if p := w.idle().Schedule; !slices.Equal(p.Apps, []string{"app_a"}) {
 		t.Errorf("somebody else took the app out of the schedule: %v", p.Apps)
 	}
-	for _, body := range []string{`{"panel":false,"apps":[],"hour":4,"keep":2}`, `{"panel":true,"apps":[],"hour":5,"keep":2}`, `{"panel":true,"apps":[],"hour":4,"keep":1}`} {
+	for _, body := range []string{`{"panel":false,"apps":[],"hour":4,"keep":2}`, `{"panel":true,"apps":[],"hour":5,"keep":2}`, `{"panel":true,"apps":[],"hour":4,"every":1,"keep":2}`, `{"panel":true,"apps":[],"hour":4,"keep":1}`} {
 		if status, code, _, _ := w.call("keeper", "PUT", "/backups/schedule", body, false); status != http.StatusForbidden || code != "forbidden" {
 			t.Errorf("%s: %d %s", body, status, code)
 		}
@@ -434,7 +435,7 @@ func TestDecide(t *testing.T) {
 		if c.last != "" {
 			last = lastRun{At: at(c.last).UnixMilli(), Slot: at(c.slot).UnixMilli()}
 		}
-		if _, got := decide(at(c.now), c.hour, at(c.since).UnixMilli(), last); got != c.want {
+		if _, got := decide(at(c.now), c.hour, wholeDay, at(c.since).UnixMilli(), last); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
@@ -487,6 +488,101 @@ func TestSchedule(t *testing.T) {
 	}
 	if n := len(w.note.take()); n != 2 {
 		t.Errorf("told people %d times", n)
+	}
+}
+
+func TestDecideSeveralADay(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip("no time zones on this machine")
+	}
+	for _, c := range []struct {
+		day         string
+		hour, every int
+		want        []int // the hours at which it runs when Gocker looks every hour
+	}{
+		{"2026-05-02", 3, 24, []int{3}},
+		{"2026-05-02", 3, 12, []int{3, 15}},
+		{"2026-05-02", 15, 12, []int{3, 15}},
+		{"2026-05-02", 23, 6, []int{5, 11, 17, 23}},
+		{"2026-05-02", 1, 3, []int{1, 4, 7, 10, 13, 16, 19, 22}},
+		{"2026-03-29", 2, 6, []int{3, 8, 14, 20}}, // there is no two o'clock
+		{"2026-10-25", 2, 6, []int{2, 8, 14, 20}}, // there are two of them
+		{"2026-10-25", 0, 2, []int{0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22}},
+	} {
+		from, err := time.ParseInLocation(time.DateOnly, c.day, berlin)
+		must(t, err)
+		last := lastRun{}
+		var got []int
+		for now := from.Add(-24 * time.Hour); now.Before(from.AddDate(0, 0, 1)); now = now.Add(time.Hour) {
+			slot, what := decide(now.Add(time.Second), c.hour, c.every, 1, last)
+			if what != run {
+				continue
+			}
+			last = lastRun{At: now.UnixMilli(), Slot: slot.UnixMilli()}
+			if !now.Before(from) {
+				got = append(got, now.Hour())
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s from %d every %d: %v, want %v", c.day, c.hour, c.every, got, c.want)
+		}
+	}
+	// What was slept through is made up for once, and then it goes on at the usual times.
+	at := func(h, m int) time.Time { return time.Date(2026, 5, 2, h, m, 0, 0, berlin) }
+	last := lastRun{At: at(1, 0).UnixMilli(), Slot: at(1, 0).UnixMilli()}
+	slot, what := decide(at(8, 20), 1, 2, 1, last)
+	if what != run || !slot.Equal(at(7, 0)) {
+		t.Errorf("%v %v", slot, what)
+	}
+	last = lastRun{At: at(8, 20).UnixMilli(), Slot: slot.UnixMilli()}
+	if _, what := decide(at(8, 59), 1, 2, 1, last); what != wait {
+		t.Error("made up for twice")
+	}
+	if _, what := decide(at(9, 0), 1, 2, 1, last); what != run {
+		t.Error("the next usual time was left out")
+	}
+}
+
+func TestEveryFewHours(t *testing.T) {
+	w := newWorld(t)
+	w.app("app_a", core.StateRunning, map[string]map[string]string{"data": {"a": "1"}})
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.Local)
+	w.s.now = func() time.Time { return now }
+	w.ok("PUT", "/backups/schedule", `{"apps":["app_a"],"hour":0,"every":2,"keep":8}`, nil)
+	if p := w.idle().Schedule; p.Every != 2 {
+		t.Fatalf("%+v", p)
+	}
+	w.ok("PUT", "/backups/schedule", `{"apps":["app_a"],"hour":0,"keep":8}`, nil) // a program that knows nothing of it
+	days := func(from, to int) {
+		for day := from; day <= to; day++ {
+			for hour := range 24 {
+				now = time.Date(2026, 5, day, hour, 0, 1, 0, time.Local)
+				w.s.tick(t.Context())
+			}
+		}
+	}
+	days(2, 7)
+	var got []string
+	for _, v := range w.idle().Items {
+		got = append(got, time.UnixMilli(v.CreatedAt).Format("2 15h"))
+	}
+	if want := []string{"7 22h", "7 20h", "7 18h", "7 16h", "6 22h", "5 22h", "4 22h", "3 22h"}; !slices.Equal(got, want) {
+		t.Errorf("kept %v, want %v", got, want)
+	}
+	// Twelve failures a day are one message a day.
+	w.note.take()
+	w.drv.onRead = func(_ context.Context, _ string) (io.ReadCloser, error) { return nil, errPlain }
+	days(8, 9)
+	if n := len(w.note.take()); n != 2 {
+		t.Errorf("told people %d times in two days", n)
+	}
+	w.drv.onRead = nil
+	days(10, 10)
+	w.drv.onRead = func(_ context.Context, _ string) (io.ReadCloser, error) { return nil, errPlain }
+	days(11, 11)
+	if n := len(w.note.take()); n != 1 {
+		t.Errorf("told people %d times after it had worked again", n)
 	}
 }
 

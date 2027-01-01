@@ -41,7 +41,9 @@ func (s *Service) runBackup(ctx context.Context, r *record, app core.App, patien
 	switch {
 	case ctx.Err() != nil: // the next start of Gocker goes on and tells people
 	case err != nil:
-		s.tellFailed(bg, r.Kind, app, messageOf(err), notBack != nil)
+		if notBack != nil || r.CreatedBy != "" || s.news(r.Kind+app.ID) {
+			s.tellFailed(bg, r.Kind, app, messageOf(err), notBack != nil)
+		}
 	case notBack != nil:
 		s.tellNotBack(bg, app)
 	case r.Note.EN == textFilesInstead.EN && r.CreatedBy == "" && !s.saidBefore(bg, *r):

@@ -4,92 +4,79 @@ import (
 	"context"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestParseDNSAddrs(t *testing.T) {
-	got, err := parseDNSAddrs("1.1.1.1, 8.8.8.8:5353, 2606:4700:4700::1111, [2001:4860:4860::8888]:53, ")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	want := []string{"1.1.1.1:53", "8.8.8.8:5353", "[2606:4700:4700::1111]:53", "[2001:4860:4860::8888]:53"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	if _, err := parseDNSAddrs("not-an-ip"); err == nil {
-		t.Fatal("expected error for invalid DNS entry")
-	}
-}
-
-func TestCustomResolverFailover(t *testing.T) {
-	// First server accepts UDP packets and silently drops them.
-	blackhole, err := net.ListenPacket("udp", "127.0.0.1:0")
+// nameServer answers every question for an IPv4 address with 192.0.2.42, or does what mode says.
+func nameServer(t *testing.T, mode string) (addr string, asked *atomic.Int32) {
+	t.Helper()
+	c, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer blackhole.Close()
-
-	// Second server answers A queries with 192.0.2.42 and empty NOERROR for AAAA.
-	responder, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer responder.Close()
-
+	t.Cleanup(func() { c.Close() })
+	asked = new(atomic.Int32)
 	go func() {
-		buf := make([]byte, 512)
+		b := make([]byte, 512)
 		for {
-			n, addr, err := responder.ReadFrom(buf)
+			n, from, err := c.ReadFrom(b)
 			if err != nil {
 				return
 			}
-			if n < 12 {
+			asked.Add(1)
+			end := 12
+			for end < n && b[end] != 0 {
+				end += int(b[end]) + 1
+			}
+			end += 5 // the last label, type and class
+			if mode == "silent" || end > n {
 				continue
 			}
-			// Find end of question section.
-			i := 12
-			for i < n && buf[i] != 0 {
-				i += int(buf[i]) + 1
+			a := append([]byte{}, b[:end]...)
+			a[2], a[3] = 0x81, 0x80
+			copy(a[6:12], make([]byte, 6))
+			switch {
+			case mode == "fails":
+				a[3] |= 2
+			case mode == "refuses":
+				a[3] |= 5
+			case b[end-3] == 1: // type A
+				a[7] = 1
+				a = append(a, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42)
 			}
-			if i+5 > n {
-				continue
-			}
-			qend := i + 5
-			qtype := uint16(buf[i+1])<<8 | uint16(buf[i+2])
-
-			resp := make([]byte, 0, qend+16)
-			resp = append(resp, buf[:qend]...)
-			resp[2] = 0x81            // QR=1, RD=1
-			resp[3] = 0x80            // RA=1, NOERROR
-			resp[4], resp[5] = 0, 1   // QDCOUNT=1
-			resp[6], resp[7] = 0, 0   // ANCOUNT=0
-			resp[8], resp[9] = 0, 0   // NSCOUNT=0
-			resp[10], resp[11] = 0, 0 // ARCOUNT=0
-			if qtype == 1 {           // A record
-				resp[7] = 1
-				resp = append(resp,
-					0xc0, 0x0c, // name pointer to question
-					0x00, 0x01, // type A
-					0x00, 0x01, // class IN
-					0x00, 0x00, 0x00, 0x3c, // TTL 60
-					0x00, 0x04, // RDLENGTH 4
-					192, 0, 2, 42,
-				)
-			}
-			_, _ = responder.WriteTo(resp, addr)
+			_, _ = c.WriteTo(a, from)
 		}
 	}()
+	return c.LocalAddr().String(), asked
+}
 
-	r := customResolver([]string{blackhole.LocalAddr().String(), responder.LocalAddr().String()})
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-
-	ips, err := r.LookupHost(ctx, "example.test")
-	if err != nil {
-		t.Fatalf("expected failover lookup to succeed, got error: %v", err)
-	}
-	if !slices.Contains(ips, "192.0.2.42") {
-		t.Fatalf("expected 192.0.2.42 in %v", ips)
+func TestNextNameServer(t *testing.T) {
+	for _, mode := range []string{"silent", "fails", "refuses"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			bad, asked := nameServer(t, mode)
+			good, _ := nameServer(t, "")
+			r := resolver([]string{bad, good})
+			dial := r.Dial // a machine may be set to ask over TCP, which these servers do not speak
+			r.Dial = func(ctx context.Context, _, addr string) (net.Conn, error) { return dial(ctx, "udp", addr) }
+			ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+			defer stop()
+			look := func() {
+				t.Helper()
+				if ips, err := r.LookupHost(ctx, "example.test."); err != nil || !slices.Contains(ips, "192.0.2.42") {
+					t.Fatalf("%v %v", ips, err)
+				}
+			}
+			look()
+			before := asked.Load()
+			for range 3 {
+				look()
+			}
+			if n := asked.Load() - before; n != 0 {
+				t.Errorf("the bad server was asked %d times more, although the other one answers", n)
+			}
+		})
 	}
 }

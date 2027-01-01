@@ -45,7 +45,7 @@ One small Go program for Linux, macOS, Windows and FreeBSD. No Docker knowledge 
 - **Security scan** after every new version: passwords left in the code and risky Dockerfile lines. One switch also compares the packages in your code and in the images your apps run from with the public list of known holes (osv.dev), and shows the ones you can close today.
 - **Mail**: your SMTP account, a queue with retries, and a check of the DNS records mail needs.
 - **Copies of your repositories**, if you like: Gocker keeps your GitHub code on your machine too, with its whole history, and holds on to what somebody deletes there. An extension, off until you turn it on.
-- **Backups** of the panel, of app data and of databases while they run, every day if you like. Encrypted copies go to any S3 storage, to Nextcloud and others over WebDAV, or to another computer such as a NAS over SFTP or FTPS. Gocker can open the newest one once a week, and tells you when it does not work. A PostgreSQL from the catalogue can also go back to any second of the last days, up to 30.
+- **Backups** of the panel, of app data and of databases while they run, every day or every few hours if you like. Encrypted copies go to any S3 storage, to Nextcloud and others over WebDAV, or to another computer such as a NAS over SFTP or FTPS. Gocker can open the newest one once a week, and tells you when it does not work. A PostgreSQL from the catalogue can also go back to any second of the last days, up to 30.
 - **Nothing holds you here.** An app can be downloaded with its data as a package that any Docker starts without Gocker.
 - **Small or shared database.** Everything sits in one SQLite file; one setting puts it into PostgreSQL instead.
 - **New versions of Gocker** come from the releases on GitHub and install themselves. If one does not start, the one from before comes back.
@@ -247,6 +247,7 @@ An installed Gocker takes a new setting with the command that installed it: `sud
 | `GOCKER_HTTPS_PORT` | `443` | the port visitors use for https, when it is another one |
 | `GOCKER_FRONT` | | addresses of web servers that pass visitors on to Gocker, e.g. `127.0.0.1, 10.0.0.0/8`; only they are believed about who the visitor is |
 | `GOCKER_SECRET` | a key file in the data folder | passphrase that protects stored secrets, for people who start Gocker without `service install` |
+| `GOCKER_DNS` | the system's | name servers Gocker asks instead, e.g. `1.1.1.1, 9.9.9.9`, for machines without `/etc/resolv.conf` |
 | `GOCKER_ALLOW_PRIVATE_GIT` | | `1` lets Gocker fetch code from a Git server in your own network |
 | `GOCKER_BACKUP_PASSPHRASE` | | for `gocker restore` with an encrypted backup |
 

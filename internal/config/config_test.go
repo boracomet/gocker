@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
 func clear(t *testing.T) {
-	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_SECRET", "GOCKER_DEV", "GOCKER_SERVICE"} {
+	for _, k := range []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DNS", "GOCKER_SECRET", "GOCKER_DEV", "GOCKER_SERVICE"} {
 		t.Setenv(k, "")
 	}
 }
@@ -93,5 +94,20 @@ func TestSystemInstall(t *testing.T) {
 	}
 	if c.DataDir != SystemDataDir() || c.HTTPAddr != ":80" || c.HTTPSAddr != ":443" {
 		t.Fatalf("installed for the whole machine: %+v", c)
+	}
+}
+
+func TestDNS(t *testing.T) {
+	t.Setenv("GOCKER_DATA", t.TempDir())
+	t.Setenv("GOCKER_DNS", "1.1.1.1, 8.8.8.8:5353,2606:4700:4700::1111,[2606:4700:4700::1111],[2001:4860:4860::8888]:54, ")
+	c, err := Load()
+	if want := []string{"1.1.1.1:53", "8.8.8.8:5353", "[2606:4700:4700::1111]:53", "[2606:4700:4700::1111]:53", "[2001:4860:4860::8888]:54"}; err != nil || !slices.Equal(c.DNS, want) {
+		t.Errorf("%q %v", c.DNS, err)
+	}
+	for _, bad := range []string{"dns.example.com", "1.1.1.1:0", "1.1.1.1 8.8.8.8"} {
+		t.Setenv("GOCKER_DNS", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
 	}
 }

@@ -51,6 +51,12 @@ export function bytes(n, after = '') {
 }
 export const dateTime = (ms) => new Intl.DateTimeFormat(tag(), { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
 export const clock = (ms) => new Intl.DateTimeFormat(tag(), { hour: '2-digit', minute: '2-digit' }).format(ms);
+// dayName is "Today", "Yesterday" or the date.
+export function dayName(ms) {
+  const start = (v) => new Date(v).setHours(0, 0, 0, 0), back = Math.round((start(ms) - start(Date.now())) / 86400000);
+  const s = back === 0 || back === -1 ? new Intl.RelativeTimeFormat(tag(), { numeric: 'auto' }).format(back, 'day') : new Intl.DateTimeFormat(tag(), { dateStyle: 'full' }).format(ms);
+  return s.charAt(0).toLocaleUpperCase(tag()) + s.slice(1);
+}
 export function ago(ms) {
   if (!ms) return t('never', 'hiç');
   const s = Math.round((ms - Date.now()) / 1000);

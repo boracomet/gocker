@@ -498,7 +498,7 @@ func TestManyCopiesOnOneDayLeaveTheOtherDays(t *testing.T) {
 		"one long day":  {busy[:10], 7, busy[:7]},
 		"nothing":       {nil, 7, nil},
 	} {
-		gone := surplus(c.all, c.keep, self)
+		gone := surplus(c.all, c.keep, minSafety, self)
 		var stay []int64
 		for _, v := range c.all {
 			if !slices.Contains(gone, v) {

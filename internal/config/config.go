@@ -25,6 +25,7 @@ type Config struct {
 	HTTPSAddr string         // GOCKER_HTTPS, where apps answer over https; "off" disables it
 	HTTPSPort string         // GOCKER_HTTPS_PORT, the port visitors use for https when it is not 443
 	Front     []netip.Prefix // GOCKER_FRONT, web servers in front of Gocker, e.g. "127.0.0.1, 10.0.0.0/8"
+	DNS       []string       // GOCKER_DNS, name servers to ask instead of those of the system, e.g. "1.1.1.1, 9.9.9.9"
 	Secret    string         // GOCKER_SECRET, optional passphrase instead of the key file
 	Database  string         // GOCKER_DB, a PostgreSQL address; "" keeps everything in a file in DataDir
 	Dev       bool           // GOCKER_DEV=1 serves web/ from disk and logs requests
@@ -99,6 +100,19 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("GOCKER_FRONT: %q is not an IP address or a range such as 10.0.0.0/8", v)
 		}
 		c.Front = append(c.Front, p)
+	}
+	for v := range strings.SplitSeq(os.Getenv("GOCKER_DNS"), ",") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		p, err := netip.ParseAddrPort(v)
+		if a, aerr := netip.ParseAddr(strings.Trim(v, "[]")); aerr == nil {
+			p, err = netip.AddrPortFrom(a, 53), nil
+		}
+		if err != nil || p.Port() == 0 {
+			return c, fmt.Errorf("GOCKER_DNS: %q is not an IP address such as 1.1.1.1", v)
+		}
+		c.DNS = append(c.DNS, p.String())
 	}
 	return c, nil
 }

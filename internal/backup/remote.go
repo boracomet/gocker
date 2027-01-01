@@ -383,7 +383,11 @@ func (s *Service) pruneRemote(ctx context.Context, to remote, kind, appID string
 	if err != nil {
 		return err
 	}
-	if all = surplus(all, to.Keep, func(c sent) int64 { return c.CreatedAt }); len(all) == 0 {
+	plan, err := s.schedule(ctx)
+	if err != nil {
+		return err
+	}
+	if all = surplus(all, to.Keep, plan.recent(to.Keep), func(c sent) int64 { return c.CreatedAt }); len(all) == 0 {
 		return nil
 	}
 	b, err := s.depot(to, s.tm.retry)

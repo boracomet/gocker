@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -20,15 +21,30 @@ const (
 	moreLooks = 3 // so many hours later an app is tried again whose server did not answer
 )
 
-// schedule says what is copied every day by itself.
+// schedule says what is copied by itself, once a day or every few hours.
 type schedule struct {
 	Panel bool     `json:"panel"`
 	Apps  []string `json:"apps"`
 	All   bool     `json:"all"`            // every other app with stored data too, also one that is added later
 	Skip  []string `json:"skip,omitempty"` // but not these
 	Hour  int      `json:"hour"`           // of the local time
+	Every int      `json:"every"`          // hours from one to the next, see everyHours
 	Keep  int      `json:"keep"`           // newest backups per target that were made by itself
 	Try   bool     `json:"try"`            // open the newest one now and then
+}
+
+// everyHours are the choices. All of them divide a day, so the times are the same on every day.
+var everyHours = []int{1, 2, 3, 6, 12, wholeDay}
+
+const wholeDay = 24
+
+// recent is how many of the kept backups are simply the newest; the others are one for each day before. With several
+// a day, half of them show the last hours and half the days before.
+func (p schedule) recent(keep int) int {
+	if p.Every < wholeDay {
+		return max(minSafety, (keep+1)/2)
+	}
+	return minSafety
 }
 
 // savedSchedule remembers when it was set: turning it on at noon must not stop an app at noon because
@@ -39,10 +55,13 @@ type savedSchedule struct {
 }
 
 func (s *Service) schedule(ctx context.Context) (savedSchedule, error) {
-	v := savedSchedule{schedule: schedule{Hour: 3, Keep: 7, Try: true}}
+	v := savedSchedule{schedule: schedule{Hour: 3, Every: wholeDay, Keep: 7, Try: true}}
 	_, err := s.st.Setting(ctx, settingSchedule, &v)
 	if v.Apps == nil {
 		v.Apps = []string{}
+	}
+	if !slices.Contains(everyHours, v.Every) {
+		v.Every = wholeDay
 	}
 	return v, err
 }
@@ -89,12 +108,14 @@ const (
 
 // decide looks at the newest planned time that has passed. One that the machine slept through is made up for
 // as soon as it is awake, but there is never more than one run per calendar day. A planned time that is
-// skipped for that reason is not made up for later: it would move the schedule to midnight for good.
-func decide(now time.Time, hour int, since int64, last lastRun) (slot time.Time, _ decision) {
+// skipped for that reason is not made up for later: it would move the schedule to midnight for good. With several a
+// day, hour is one of the times, and what was slept through is made up for once.
+func decide(now time.Time, hour, every int, since int64, last lastRun) (slot time.Time, _ decision) {
 	y, m, d := now.Date()
+	hour = now.Hour() - ((now.Hour()-hour)%every+every)%every // below 0 it is on the day before
 	slot = time.Date(y, m, d, hour, 0, 0, 0, now.Location())
-	if slot.After(now) {
-		slot = time.Date(y, m, d-1, hour, 0, 0, 0, now.Location())
+	if slot.After(now) { // an hour that summer time leaves out
+		slot = time.Date(y, m, d, hour-every, 0, 0, 0, now.Location())
 	}
 	ly, lm, ld := time.UnixMilli(last.At).In(now.Location()).Date()
 	today := ly == y && lm == m && ld == d
@@ -104,7 +125,7 @@ func decide(now time.Time, hour int, since int64, last lastRun) (slot time.Time,
 	switch {
 	case slot.UnixMilli() <= since || slot.UnixMilli() <= last.Slot:
 		return slot, wait
-	case today:
+	case today && every == wholeDay:
 		return slot, skip
 	}
 	return slot, run
@@ -134,7 +155,7 @@ func (s *Service) tick(ctx context.Context) {
 		return
 	}
 	now := s.now()
-	slot, what := decide(now, plan.Hour, plan.Since, last)
+	slot, what := decide(now, plan.Hour, plan.Every, plan.Since, last)
 	if what == wait && len(last.Open)+len(last.Later) == 0 {
 		return
 	}
@@ -146,7 +167,12 @@ func (s *Service) tick(ctx context.Context) {
 	apps := plan.chosen(stored)
 	switch {
 	case what == run:
+		before := last
 		last = lastRun{At: now.UnixMilli(), Slot: slot.UnixMilli(), Open: slices.Clone(apps)}
+		if plan.Every < wholeDay { // or nobody would ever hear of an app that does not answer
+			last.Tries = before.Tries
+			maps.DeleteFunc(last.Tries, func(id string, _ int) bool { return !slices.Contains(before.Later, id) })
+		}
 		s.lookAtRest(ctx, stored, apps)
 		if plan.Panel { // last, so the list inside it knows the other backups of this night
 			last.Open = append(last.Open, kindPanel)
@@ -189,7 +215,7 @@ func (s *Service) dailyApp(ctx context.Context, id string, plan schedule, last b
 	case ctx.Err() != nil:
 		return false
 	case err != nil && !last:
-		slog.Warn("backup: the app cannot be reached, so its daily backup is tried again in an hour", "app", id, "err", err)
+		slog.Warn("backup: the app cannot be reached, so its backup is tried again in an hour", "app", id, "err", err)
 		return false
 	case err != nil:
 		s.missed(ctx, app, err)
@@ -233,7 +259,9 @@ func (s *Service) missed(ctx context.Context, app core.App, why error) {
 		_ = s.finish(ctx, r, errors.Join(e, why))
 		logIf("old entries not removed", s.tidy(ctx, kindApp, app.ID), "app", app.ID)
 	}
-	s.tellFailed(ctx, kindApp, app, messageOf(e), false)
+	if s.news(kindApp + app.ID) {
+		s.tellFailed(ctx, kindApp, app, messageOf(e), false)
+	}
 }
 
 // holdsNothing remembers which apps turned out to store nothing, so nobody is warned that they are in no backup.
@@ -307,19 +335,39 @@ func (s *Service) interruptedDaily(ctx context.Context, r record) (again bool) {
 	return s.keep(ctx, settingLastRun, last) == nil
 }
 
+// news tells whether people should hear that the backup of a target failed by itself. With one every hour they would
+// get the same message 24 times a day, and once is enough until it works again or a day has passed.
+func (s *Service) news(target string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if last, yes := s.told[target]; yes && s.now().Sub(last) < 22*time.Hour+30*time.Minute {
+		return false
+	}
+	if s.told == nil {
+		s.told = map[string]time.Time{}
+	}
+	s.told[target] = s.now()
+	return true
+}
+
 // daily makes one backup of the schedule. Old ones are only deleted after a new one worked.
 func (s *Service) daily(ctx context.Context, kind string, app core.App, plan schedule) error {
 	r, end, err := s.begin(ctx, kind, app, "", markDaily)
 	if err != nil {
 		logIf("backup not started", err, "kind", kind, "app", app.ID)
-		s.tellFailed(ctx, kind, app, messageOf(err), false)
+		if s.news(kind + app.ID) {
+			s.tellFailed(ctx, kind, app, messageOf(err), false)
+		}
 		return err
 	}
 	defer end()
 	if err := s.runBackup(ctx, r, app, s.tm.stopLimit); err != nil {
 		return err
 	}
-	logIf("old backups not removed", s.prune(ctx, kind, app.ID, plan.Keep), "kind", kind, "app", app.ID)
+	s.mu.Lock()
+	delete(s.told, kind+app.ID)
+	s.mu.Unlock()
+	logIf("old backups not removed", s.prune(ctx, kind, app.ID, plan), "kind", kind, "app", app.ID)
 	if plan.Try && s.trialDue(ctx, cmp.Or(app.ID, kindPanel), tryEvery) {
 		s.runTrial(ctx, *r, app)
 	}
@@ -380,18 +428,18 @@ func (s *Service) AfterUpdate(ctx context.Context, id, appID, userID string) err
 
 // prune keeps the newest backups that the schedule made of one target. The others were made on somebody's request, or
 // before a restore, and do not count. Like in newest, the order of the rows decides and not the clock.
-func (s *Service) prune(ctx context.Context, kind, appID string, keep int) error {
+func (s *Service) prune(ctx context.Context, kind, appID string, plan schedule) error {
 	all, err := s.records(ctx, `WHERE kind=? AND app_id=? AND status='done' AND created_by='' ORDER BY rowid DESC`, kind, appID)
 	if err != nil {
 		return err
 	}
-	return s.discard(ctx, surplus(all, keep, func(r record) int64 { return r.CreatedAt }))
+	return s.discard(ctx, surplus(all, plan.Keep, plan.recent(plan.Keep), func(r record) int64 { return r.CreatedAt }))
 }
 
 // surplus picks what is too much of a list that begins with the newest, so that keep of them stay. An app can get many
-// versions on one day, each with a copy made before it, and those must not push the days before out. So the newest few
-// come first, then the newest of every other day, and what room is left goes to the newest of the rest.
-func surplus[T any](all []T, keep int, made func(T) int64) (out []T) {
+// versions on one day, each with a copy made before it, and those must not push the days before out. So the newest,
+// as many as recent says, come first, then the newest of every other day, and what room is left goes to the newest of the rest.
+func surplus[T any](all []T, keep, recent int, made func(T) int64) (out []T) {
 	if len(all) <= keep {
 		return nil
 	}
@@ -405,7 +453,7 @@ func surplus[T any](all []T, keep int, made func(T) int64) (out []T) {
 		}
 	}
 	day := func(i int) string { return time.UnixMilli(made(all[i])).Format(time.DateOnly) }
-	take(func(i int) bool { return i < minSafety })
+	take(func(i int) bool { return i < recent })
 	take(func(i int) bool { return day(i) != day(i-1) }) // the first ones have their place already
 	take(func(int) bool { return true })
 	for i, c := range all {

@@ -359,6 +359,7 @@ func (s *Service) putSchedule(c *gin.Context) {
 		All   *bool    `json:"all"`  // left out: as it was
 		Skip  []string `json:"skip"` // with all: not these; left out: as it was, without those in apps
 		Hour  *int     `json:"hour"`
+		Every *int     `json:"every"` // left out: as it was
 		Keep  int      `json:"keep"`
 		Try   *bool    `json:"try"` // left out: as it was
 	}
@@ -387,8 +388,15 @@ func (s *Service) putSchedule(c *gin.Context) {
 	if in.All == nil {
 		in.All = &old.All
 	}
-	// These five concern every app and the panel itself.
-	if !p.Can(core.CapAll) && (*in.All != old.All || in.Panel != old.Panel || *in.Hour != old.Hour || in.Keep != old.Keep || *in.Try != old.Try) {
+	if in.Every == nil {
+		in.Every = &old.Every
+	}
+	if !slices.Contains(everyHours, *in.Every) {
+		httpx.Fail(c, core.Bad("every", "bad_every", core.T("Choose 1, 2, 3, 6, 12 or 24 hours.", "1, 2, 3, 6, 12 ya da 24 saat seçin.")))
+		return
+	}
+	// These six concern every app and the panel itself.
+	if !p.Can(core.CapAll) && (*in.All != old.All || in.Panel != old.Panel || *in.Hour != old.Hour || *in.Every != old.Every || in.Keep != old.Keep || *in.Try != old.Try) {
 		httpx.Fail(c, errNotYourSchedule)
 		return
 	}
@@ -418,15 +426,15 @@ func (s *Service) putSchedule(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, All: *in.All, Skip: skip, Hour: *in.Hour, Keep: in.Keep, Try: *in.Try}, old.Since}
-	if old.empty() || old.Hour != next.Hour {
+	next := savedSchedule{schedule{Panel: in.Panel, Apps: chosen, All: *in.All, Skip: skip, Hour: *in.Hour, Every: *in.Every, Keep: in.Keep, Try: *in.Try}, old.Since}
+	if old.empty() || old.Hour != next.Hour || old.Every != next.Every {
 		next.Since = s.now().UnixMilli()
 	}
 	if err := s.st.SetSetting(ctx, settingSchedule, next); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "all": next.All, "hour": next.Hour, "keep": next.Keep, "try": next.Try})
+	s.audit(ctx, p, "backup.schedule", "", map[string]any{"panel": next.Panel, "apps": len(next.Apps), "all": next.All, "hour": next.Hour, "every": next.Every, "keep": next.Keep, "try": next.Try})
 	httpx.OK(c, next.seenBy(p, apps, stored))
 }
 

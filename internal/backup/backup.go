@@ -73,6 +73,8 @@ type Service struct {
 	inUse     map[string]bool // backups whose files a job is working with
 	restoring string          // the backup that is being put back or tried
 
+	told map[string]time.Time // when people heard that a backup of this target failed, see news
+
 	beside standbyState
 	soon   chan struct{} // the standby should hear from us now
 
