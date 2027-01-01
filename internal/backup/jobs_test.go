@@ -516,6 +516,9 @@ func TestDecideSeveralADay(t *testing.T) {
 		var got []int
 		for now := from.Add(-24 * time.Hour); now.Before(from.AddDate(0, 0, 1)); now = now.Add(time.Hour) {
 			slot, what := decide(now.Add(time.Second), c.hour, c.every, 1, last)
+			if what == skip { // as tick does it
+				last.Slot = slot.UnixMilli()
+			}
 			if what != run {
 				continue
 			}
