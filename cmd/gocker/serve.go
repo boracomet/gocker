@@ -107,6 +107,9 @@ func moveIn(ctx context.Context, cfg config.Config, st *store.Store) error {
 // serve runs the panel until ctx ends, or until a newer version of it takes over.
 func serve(ctx context.Context, cfg config.Config) error {
 	debug.SetGCPercent(50) // a little more work for the processor, clearly less memory
+	if err := configureDNS(); err != nil {
+		return err
+	}
 	if err := cfg.MakeDataDir(); err != nil {
 		return err
 	}

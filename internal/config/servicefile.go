@@ -16,7 +16,7 @@ import (
 // can read its password, and not into the definition of the service.
 const ServiceFile = "service.env"
 
-var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DB", "GOCKER_ALLOW_PRIVATE_GIT", "DOCKER_HOST"}
+var serviceKeys = []string{"GOCKER_DATA", "GOCKER_ADDR", "GOCKER_HTTP", "GOCKER_HTTPS", "GOCKER_HTTPS_PORT", "GOCKER_FRONT", "GOCKER_DB", "GOCKER_ALLOW_PRIVATE_GIT", "GOCKER_DNS", "DOCKER_HOST"}
 
 func readServiceFile() error {
 	dir, err := defaultDataDir()
