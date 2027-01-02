@@ -1,7 +1,7 @@
 // The "new app" wizard: what → which one → a few details, everything else has a sensible answer.
 import { get, post, del } from '../api.js';
 import { t, tx, bytes } from '../i18n.js';
-import { h, fill, btn, card, head, note, form, field, check, choices, confirm, dialog, empty, skeleton, values } from '../ui.js';
+import { h, fill, btn, card, head, note, form, field, check, choices, confirm, dialog, empty, skeleton, values, command as toRun } from '../ui.js';
 import { icon } from '../icons.js';
 import { state, can, go } from '../main.js';
 import { engineBox } from '../engine.js';
@@ -11,7 +11,7 @@ import { sender, codeNotes } from '../send.js';
 import { newAddress } from './address.js';
 import { allProjects, environmentField, limitFields, takesField } from './projects.js';
 import { listCard } from './recipes.js';
-import { logo, seek, site, some, tagsOf } from '../shelf.js';
+import { logo, marks, seek, site, some, tagsOf } from '../shelf.js';
 
 export default async function newapp({ query, signal, refresh }) {
   const [address, drivers, repos, catalog, places, projects] = await Promise.all([newAddress(signal), get('/drivers', { signal }), get('/repos', { signal }), get('/catalog', { signal }), get('/places', { signal }).then((r) => r.items), allProjects(signal)]);
@@ -82,13 +82,14 @@ export default async function newapp({ query, signal, refresh }) {
   const looking = { text: '', tag: '' }, standOut = some(catalog.items.filter((x) => x.top), 6);
   function shelf(category) {
     const many = category === 'app', list = h('div', { class: 'stack-l' }), chips = h('div', { class: 'chips', role: 'group', 'aria-label': t('What is it for?', 'Ne için?') });
-    const tile = (x) => h('div', { class: 'card app-tile' }, h('div', { class: 'row' }, logo(x), h('div', null, h('button', { type: 'button', onclick: () => template(x) }, x.name), site(x))), h('p', { class: 'muted small app-about' }, tx(x.description)),
+    const tile = (x) => h('div', { class: 'card app-tile' }, h('div', { class: 'row' }, logo(x), h('div', null, h('button', { type: 'button', onclick: () => (x.elsewhere ? elsewhere(x) : template(x)) }, x.name), site(x))), marks(x), h('p', { class: 'muted small app-about' }, tx(x.description)),
       h('p', { class: 'app-foot faint small' }, x.from === 'own' ? t('saved here', 'burada kaydedildi') : x.from ? t('from your list', 'listenizden') : x.memoryMb > 0 && t('needs about {0} of memory', 'yaklaşık {0} bellek ister', bytes(x.memoryMb * 1048576))));
     const part = (title, items) => items.length > 0 && h('section', { class: 'stack' }, title && h('h2', null, title), h('div', { class: 'grid' }, items.map(tile)));
     const draw = () => {
       // Databases keep their order: the one for most people comes first.
       const all = catalog.items.filter((x) => x.category === category).sort((x, y) => (many ? x.name.localeCompare(y.name) : 0)), own = all.filter((x) => x.from), { text } = looking;
-      const inTag = () => seek(all.filter((x) => !looking.tag || x.tags.includes(looking.tag)), text);
+      // Within its kind the one the maker recommends comes first.
+      const inTag = () => seek(looking.tag ? all.filter((x) => x.tags.includes(looking.tag)).sort((x, y) => !!y.pick - !!x.pick) : all, text);
       let found = many ? inTag() : all;
       if (!found.length && looking.tag) { looking.tag = ''; found = inTag(); } // what they type is somewhere else
       if (many) fill(chips, [['', t('All', 'Tümü')], ...tagsOf(all)].map(([id, name]) => h('button', { type: 'button', class: 'btn s ' + (id === looking.tag ? 'primary' : 'quiet'), 'aria-pressed': String(id === looking.tag), 'data-tag': id, onclick: () => { looking.tag = id; draw(); chips.querySelector(`[data-tag="${id}"]`).focus(); } }, name)));
@@ -102,10 +103,18 @@ export default async function newapp({ query, signal, refresh }) {
       many && can('settings.manage') && listCard(signal, async () => { catalog.items = (await get('/catalog', { signal })).items; draw(); }));
   }
 
+  // elsewhere tells how to get what needs a whole server of its own.
+  function elsewhere(x) {
+    const e = x.elsewhere;
+    fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card stack' }, h('div', { class: 'row app-head' }, logo(x), h('div', null, h('h2', null, x.name), site(x), marks(x))),
+      h('p', { class: 'muted' }, tx(x.description)), note('info', tx(e.needs)), h('div', { class: 'stack-s' }, h('p', null, t('As root on that server:', 'O sunucuda, root olarak:')), e.commands.map((c) => toRun(c))),
+      h('p', null, h('a', { href: e.guide, target: '_blank', rel: 'noopener noreferrer' }, t('The guide of {0}', '{0} kılavuzu', x.name)))));
+  }
+
   function template(x) {
     const must = x.fields.filter((f) => !f.generated && !f.default), rest = x.fields.filter((f) => f.generated || f.default);
     const draw = (f) => field('v_' + f.key, tx(f.label), { type: f.secret ? 'password' : 'text', autocomplete: 'off', rows: f.lines && 5, value: f.default || '', help: tx(f.help) || (f.generated ? t('Leave it empty: Gocker makes a strong one.', 'Boş bırakın: Gocker güçlü bir değer üretir.') : ''), placeholder: f.generated ? t('made for you', 'sizin için üretilir') : '' });
-    fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('div', { class: 'row app-head' }, logo(x), h('div', null, h('h2', null, x.name), site(x))), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
+    fill(body, back(t('Choose another one', 'Başka birini seç'), () => shelf(x.category)), h('section', { class: 'card' }, h('div', { class: 'row app-head' }, logo(x), h('div', null, h('h2', null, x.name), site(x), marks(x))), form({ class: 'narrow', label: t('Start it', 'Başlat'), names: Object.fromEntries(x.fields.map((f) => [f.key, 'v_' + f.key])), onsubmit: async (v) => {
       const env = x.fields.filter((f) => v['v_' + f.key]).map((f) => ({ key: f.key, value: v['v_' + f.key], secret: f.secret }));
       created(await publish({ name: v.name, source: 'template', templateId: x.id, env, serverId: at(v) }));
     } }, h('p', { class: 'muted' }, tx(x.description)), field('name', t('Name', 'Ad'), { value: x.name, maxlength: 60 }), machine(), projectField(x.category !== 'database'), must.map(draw), rest.length > 0 && h('details', null, h('summary', null, t('More settings', 'Diğer ayarlar')), h('div', { class: 'form' }, rest.map(draw)))), x.from === 'own' && can('settings.manage') && h('p', { class: 'small' }, btn(t('Take it off the list', 'Listeden çıkar'), async () => {

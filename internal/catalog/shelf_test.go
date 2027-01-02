@@ -88,10 +88,10 @@ type items struct{ Items []Template }
 func (p *panel) more() []Template {
 	p.Helper()
 	var got items
-	if code, _ := p.call("GET", "/catalog", "", &got); code != 200 || len(got.Items) < len(All()) {
+	if code, _ := p.call("GET", "/catalog", "", &got); code != 200 || len(got.Items) < len(All())+len(elsewhere) {
 		p.Fatalf("%d with %d apps", code, len(got.Items))
 	}
-	return got.Items[:len(got.Items)-len(All())]
+	return got.Items[:len(got.Items)-len(All())-len(elsewhere)]
 }
 
 func TestSaveAsReadyMade(t *testing.T) {

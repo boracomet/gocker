@@ -113,7 +113,7 @@ legend.legend { padding: 0; margin-bottom: .6rem; }
 .app-tile { position: relative; display: flex; flex-direction: column; gap: .7rem; transition: border-color .12s, box-shadow .12s; } .app-tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
 .app-tile > .row, .app-head { flex-wrap: nowrap; } .app-tile > .row > div, .app-head > div { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.35; } .app-tile > .row button { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 650; text-align: start; overflow-wrap: anywhere; cursor: pointer; } .app-tile > .row button::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); } .app-tile > .row button:focus-visible { outline: none; } .app-tile > .row button:focus-visible::after { outline: 3px solid var(--focus); outline-offset: 2px; }
 .app-tile .app-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; } .app-tile .app-foot { margin-top: auto; } .app-tile a { position: relative; z-index: 1; }
-.app-head { margin-bottom: 1rem; } .app-head h2 { margin: 0; }
+.app-head .tag { margin-top: .35rem; } .app-head { margin-bottom: 1rem; } .stack > .app-head { margin-bottom: 0; } .app-head h2 { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; } @media (max-width: 640px) { .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -1rem; padding: .25rem 1rem; scrollbar-width: none; } .chips .btn { flex: none; } }
 
 /* friendly headline on the first page */

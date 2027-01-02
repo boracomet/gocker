@@ -78,6 +78,52 @@ func mariadbPart(name string) string {
 // several holds the apps that bring their database along.
 var several = []Template{
 	{
+		ID: "pursae", Name: "Pursae", Category: categoryApp, Icon: "globe", Web: true, MemoryMB: 768,
+		Description: core.T(
+			"From the maker of Gocker: WordPress written anew in Go, with the same admin pages, a page builder and a shop built in. It brings its own database. The first page asks for the setup code, which stands on the app's page here. Once a day it tells pursae.com its address, its version and what is installed; you can turn the statistics off in its settings.",
+			"Gocker'ı yapandan: Go ile yeniden yazılmış WordPress; yönetim sayfaları aynı, sayfa oluşturucu ve mağaza içinde. Veritabanı içinde gelir. İlk sayfa kurulum kodunu sorar, kod buradaki uygulama sayfasında yazar. Günde bir kez adresini, sürümünü ve kurulu olanları pursae.com'a bildirir; istatistikleri ayarlarından kapatabilirsiniz."),
+		Fields: []Field{made("setupCode", core.T("Setup code", "Kurulum kodu"),
+			core.T("Only who knows it can set up the website. Leave it empty and we make one. You find it on the app's page afterwards.", "Web sitesini yalnızca bunu bilen kurabilir. Boş bırakın, bir tane üretilir. Sonra uygulamanın sayfasında görebilirsiniz.")), insidePassword()},
+		Service: "pursae", Port: 8080, StartTime: slowStart,
+		Env:        []core.EnvVar{secret("SETUP_TOKEN", "{{setupCode}}"), secret("DB_PASSWORD", "{{dbPassword}}")},
+		Connection: []Connection{hidden(core.T("Setup code", "Kurulum kodu"), "{{env:SETUP_TOKEN}}")},
+		// It knows PostgreSQL 16 and 17, so it does not get the one the others have. Its address is the one it is set up at.
+		Compose: `services:
+  pursae:
+    image: ghcr.io/pursae/pursae:0.9
+    restart: unless-stopped
+    stop_grace_period: 35s
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgres://pursae:${DB_PASSWORD}@db:5432/pursae?sslmode=disable
+      PURSAE_UPLOADS_DIR: /data/uploads
+      PURSAE_SETUP_TOKEN: ${SETUP_TOKEN}
+      PURSAE_TRUST_DEV_KEY: "0"
+    volumes:
+      - data:/data
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pursae
+      POSTGRES_USER: pursae
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pursae -d pursae"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  data:
+  database:
+`,
+	},
+	{
 		ID: "wordpress", Name: "WordPress", Category: categoryApp, Icon: "globe", Web: true, MemoryMB: 768,
 		Description: core.T(
 			"Build a website or blog without writing code. It brings its own database. The first visitor creates the administrator account, so open it right away.",

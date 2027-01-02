@@ -28,6 +28,10 @@ type Template struct {
 	Words       string    `json:"words"` // what people also look for when they mean it
 	Top         bool      `json:"top"`   // stands out at the beginning
 	Logo        bool      `json:"logo"`  // assets/logos/<id>.svg is there
+	Pick        bool      `json:"pick"`  // made by the maker of Gocker too, who recommends it: first among its kind
+	Beta        bool      `json:"beta"`  // its makers say that it is not finished
+
+	Elsewhere *Elsewhere `json:"elsewhere,omitempty"` // set when it cannot run as a container; the page tells how to get it
 
 	Image      string        `json:"-"` // with a version tag, unless its makers offer none that gets their updates
 	Command    string        `json:"-"` // becomes App.RunCmd; "" = the image's own
@@ -46,6 +50,13 @@ type Template struct {
 	Before string        `json:"-"` // becomes App.BeforeCmd
 	Like   string        `json:"-"` // the ID of ours that a saved one goes back to: apps made from it are such apps
 	fixed  []core.EnvVar // go into the app as they are, even when {{ stands in one
+}
+
+// Elsewhere says how to install something that needs a whole server.
+type Elsewhere struct {
+	Needs    core.Text `json:"needs"`
+	Commands []string  `json:"commands"`
+	Guide    string    `json:"guide"`
 }
 
 // Field is a value the person may set. Its key can be used as {{key}} in Env and Connection.

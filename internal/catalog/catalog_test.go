@@ -241,7 +241,7 @@ func TestSimplePageShowsTextAsTyped(t *testing.T) {
 func TestListRoute(t *testing.T) {
 	p := newPanel(t)
 	var body struct{ Items []map[string]any }
-	if code, _ := p.call("GET", "/catalog", "", &body); code != 200 || len(body.Items) != len(All()) {
+	if code, _ := p.call("GET", "/catalog", "", &body); code != 200 || len(body.Items) != len(All())+len(elsewhere) {
 		t.Fatalf("%d with %d items", code, len(body.Items))
 	}
 	keys := func(m map[string]any) []string {
@@ -252,8 +252,8 @@ func TestListRoute(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	for _, item := range body.Items {
-		if got := keys(item); !reflect.DeepEqual(got, []string{"category", "description", "fields", "from", "icon", "id", "logo", "memoryMb", "name", "site", "tags", "top", "web", "words"}) {
+	for _, item := range body.Items[:len(body.Items)-len(elsewhere)] {
+		if got := keys(item); !reflect.DeepEqual(got, []string{"beta", "category", "description", "fields", "from", "icon", "id", "logo", "memoryMb", "name", "pick", "site", "tags", "top", "web", "words"}) {
 			t.Fatalf("keys %v", got)
 		}
 		fields, ok := item["fields"].([]any)
@@ -275,7 +275,7 @@ func TestEveryAppCanBeFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	logos, top := map[string]bool{}, 0
-	for _, tpl := range All() {
+	for _, tpl := range slices.Concat(all, elsewhere) {
 		if _, ok := abouts[tpl.ID]; !ok {
 			t.Errorf("%s: about.go says nothing of it", tpl.ID)
 		}
@@ -321,8 +321,28 @@ func TestEveryAppCanBeFound(t *testing.T) {
 			t.Errorf("no logo %s", name)
 		}
 	}
-	if len(abouts) != len(All()) {
-		t.Errorf("about.go knows %d apps, there are %d", len(abouts), len(All()))
+	if n := len(all) + len(elsewhere); len(abouts) != n {
+		t.Errorf("about.go knows %d apps, there are %d", len(abouts), n)
+	}
+}
+
+// What needs a whole server is shown, but nobody can start it as an app.
+func TestElsewhere(t *testing.T) {
+	for _, tpl := range elsewhere {
+		if _, ok := Get(tpl.ID); ok || tpl.Elsewhere == nil || tpl.Image+tpl.Compose != "" {
+			t.Errorf("%s can be started", tpl.ID)
+		}
+		if e := tpl.Elsewhere; e.Needs.EN == "" || e.Needs.TR == "" || len(e.Commands) == 0 || !strings.HasPrefix(e.Guide, "https://") {
+			t.Errorf("%s: %+v", tpl.ID, e)
+		}
+		if !tpl.Beta || !strings.Contains(tpl.Description.EN, "the maker of Gocker") {
+			t.Errorf("%s does not say what it is", tpl.ID)
+		}
+	}
+	for _, tpl := range all {
+		if tpl.Elsewhere != nil || tpl.Pick != (tpl.ID == "pursae") || tpl.Pick && !strings.Contains(tpl.Description.EN, "the maker of Gocker") {
+			t.Errorf("%s: recommended %v", tpl.ID, tpl.Pick)
+		}
 	}
 }
 

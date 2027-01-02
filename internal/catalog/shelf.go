@@ -141,7 +141,7 @@ func (s *Shelf) show(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, gin.H{"items": slices.Concat(more, all)})
+	httpx.OK(c, gin.H{"items": slices.Concat(more, all, elsewhere)})
 }
 
 // kept returns what does not come with Gocker: first what was saved here, then the list in its own order.

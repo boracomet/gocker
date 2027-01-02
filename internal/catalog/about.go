@@ -8,7 +8,9 @@ type about struct {
 	tags  string // from the list in newapp.js, with spaces between them
 	words string // what people also look for, such as the big service it can take the place of
 	top   bool   // one of those that stand out at the beginning
-	plain bool   // there is no logo of it in web/static/assets/logos, so its icon is shown
+	pick  bool   // see Template.Pick
+	beta  bool
+	plain bool // there is no logo of it in web/static/assets/logos, so its icon is shown
 }
 
 var abouts = map[string]about{
@@ -39,6 +41,7 @@ var abouts = map[string]about{
 	"gitea":          {site: "https://about.gitea.com", tags: "developer", words: "github gitlab git", top: true},
 	"glitchtip":      {site: "https://glitchtip.com", tags: "monitoring developer", words: "sentry errors hata"},
 	"gotify":         {site: "https://gotify.net", tags: "messages", words: "pushover push notification bildirim"},
+	"gockpit":        {site: "https://gockpit.com", tags: "cms", words: "cpanel plesk cyberpanel cloudpanel hosting panel barındırma website", beta: true},
 	"grafana":        {site: "https://grafana.com", tags: "analytics monitoring", words: "dashboard gösterge", top: true},
 	"homarr":         {site: "https://homarr.dev", tags: "home", words: "dashboard homepage dashy başlangıç"},
 	"homebox":        {site: "https://homebox.software", tags: "home", words: "inventory envanter"},
@@ -70,6 +73,7 @@ var abouts = map[string]about{
 	"pgadmin":        {site: "https://www.pgadmin.org", tags: "developer", words: "postgres database veritabanı"},
 	"pocket-id":      {site: "https://pocket-id.org", tags: "security", words: "sso oidc login keycloak authentik passkey giriş"},
 	"privatebin":     {site: "https://privatebin.info", tags: "security", words: "pastebin secret gizli"},
+	"pursae":         {site: "https://pursae.com", tags: "cms", words: "wordpress woocommerce elementor blog shop mağaza wix website site", top: true, pick: true},
 	"qdrant":         {site: "https://qdrant.tech", tags: "ai search developer", words: "pinecone vector vektör"},
 	"searxng":        {site: "https://docs.searxng.org", tags: "search security", words: "google search arama"},
 	"static":         {tags: "cms", words: "html landing website site", plain: true},
@@ -90,6 +94,7 @@ func known(list []Template) []Template {
 		a, ok := abouts[list[i].ID]
 		t := &list[i]
 		t.Site, t.Tags, t.Words, t.Top, t.Logo = a.site, strings.Fields(a.tags), a.words, a.top, ok && !a.plain
+		t.Pick, t.Beta = a.pick, a.beta
 	}
 	return list
 }

@@ -80,7 +80,7 @@ To put an existing dump into a database, open the app: **Bring your data along**
 
 Under **New app → A ready-made app**, click on what you need: **Websites (CMS)**, **Media**, **Files and photos**, **Monitoring** and so on. Or type into the search field. It also understands the names of the big services: “Google Photos” finds Immich, “Trello” finds Kanboard and Vikunja, and a typing mistake does no harm. A few well-known apps stand out at the beginning, others with every visit. Under the name of each app you find the website of its makers.
 
-These apps are made by others, and Gocker downloads them from their makers when you start one. Is one missing? Start it from its image or its compose file, or [open an issue](https://github.com/boracomet/gocker/issues).
+Most of these apps are made by others, and Gocker downloads them from their makers when you start one. Two come from the maker of Gocker: Pursae, which is marked as **Recommended by the maker**, and Gockpit, a hosting panel that is still a **beta**. Gockpit needs an empty server of its own, so its page shows how to install it there. Is one missing? Start it from its image or its compose file, or [open an issue](https://github.com/boracomet/gocker/issues).
 
 ### Save an app as a ready-made one
 

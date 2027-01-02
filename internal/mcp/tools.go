@@ -255,7 +255,7 @@ var tools = []tool{
 		})},
 	{name: "list_alerts", title: "List warnings", looks: true, about: "The rules that watch the server and its apps, and which of them warn right now.", call: just(http.MethodGet, "/alerts")},
 	{name: "list_repositories", title: "List repositories", looks: true, about: "The connected Git repositories an app can be made from.", call: just(http.MethodGet, "/repos")},
-	{name: "list_templates", title: "List ready-made apps", looks: true, about: "Databases and apps that create_app can start from a template, with the variables they ask for.", call: just(http.MethodGet, "/catalog")},
+	{name: "list_templates", title: "List ready-made apps", looks: true, about: "Databases and apps that create_app can start from a template, with the variables they ask for. One with \"elsewhere\" needs a whole server and cannot be started.", call: just(http.MethodGet, "/catalog")},
 	{name: "create_app", title: "Create an app", about: "Creates an app and publishes it. Give exactly one of image, template and repo.",
 		args: []arg{{"name", "string", "", true, nil}, {"image", "string", "a container image, e.g. nginx:1.29", false, nil}, {"template", "string", "an id from list_templates", false, nil}, {"repo", "string", "an id from list_repositories", false, nil},
 			{"branch", "string", "for repo; its main branch when left out", false, nil}, {"folder", "string", "for repo, when the app is not at the top", false, nil},

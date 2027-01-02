@@ -59,7 +59,10 @@ export function some(items, n) {
 }
 
 // The logos belong to the makers of the apps and only say which one it is. Source: selfh.st/icons, licence CC BY 4.0
-// (https://creativecommons.org/licenses/by/4.0/), unchanged.
+// (https://creativecommons.org/licenses/by/4.0/), unchanged. Those of Pursae and Gockpit come from their own code.
 export const logo = (x) => (x.logo ? h('span', { class: 'tile logo' }, h('img', { src: `/assets/logos/${x.id}.svg`, alt: '', width: 26, height: 26, loading: 'lazy' })) : h('span', { class: 'tile warm' }, icon(x.icon)));
 
 export const site = (x) => x.site && h('a', { class: 'small', href: x.site, target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('Website of {0}', '{0} web sitesi', x.name) }, new URL(x.site).host.replace(/^www\./, ''));
+
+// marks are the words on an app that stand out.
+export const marks = (x) => (x.pick || x.beta) && h('div', { class: 'row' }, x.pick && h('span', { class: 'tag info' }, t('Recommended by the maker', 'Üreticinin tavsiyesi')), x.beta && h('span', { class: 'tag warn' }, t('Beta', 'Beta')));

@@ -20,6 +20,7 @@ func TestDescriptionsSayWhatMatters(t *testing.T) {
 		"metabase":    {first, {"trying it out", "denemek"}, {"PostgreSQL", "PostgreSQL"}},
 		"vaultwarden": {{"variable DOMAIN", "DOMAIN değişken"}, {"SIGNUPS_ALLOWED", "SIGNUPS_ALLOWED"}},
 		"adminer":     {{"PostgreSQL, MySQL and MariaDB", "PostgreSQL, MySQL ve MariaDB"}, {"“System”", "“Sistem”"}},
+		"pursae":      {{"setup code", "kurulum kodu"}, {"pursae.com its address", "pursae.com'a bildirir"}},
 		"mongodb":     {{"Raspberry Pi 4", "Raspberry Pi 4"}},
 	} {
 		tpl, ok := Get(id)
