@@ -318,7 +318,8 @@ func (s site) visitWith(browser string) (int, string) { return s.visitAt("/", br
 
 func (s site) visitAt(path, browser string) (int, string) {
 	host := s.slug + ".localhost"
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	jar, _ := cookiejar.New(nil) // a page may give a cookie and send the visitor on
+	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for hop := 0; ; hop++ {
 		req, _ := http.NewRequest("GET", "http://"+s.cfg.HTTPAddr+path, nil)
 		req.Host = host

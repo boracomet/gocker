@@ -30,12 +30,13 @@ var templateFields = map[string][]m{
 	"pgadmin":    {{"key": "email", "value": "owner@example.com"}},
 	"open-webui": {{"key": "email", "value": "owner@example.com"}},
 	"adminer":    {{"key": "server", "value": "shop-database"}},
+	"pursae":     {{"key": "setupCode", "value": "only-for-this-test"}},
 	"pocket-id":  {{"key": "address", "value": "https://id.example.com"}},
 	"static":     {{"key": "title", "value": "Opening soon"}, {"key": "text", "value": "Come back on Monday."}},
 }
 
 // firstPage is what a visitor opens of an app that has nothing at its main address.
-var firstPage = map[string]string{"typesense": "/health", "mailpit": "/livez"}
+var firstPage = map[string]string{"typesense": "/health", "mailpit": "/livez", "pursae": "/wp-admin/install?token=only-for-this-test"}
 
 // The real test takes long, so a field that it does not fill in must be noticed before.
 func TestReadyMadeAppsAreFilledIn(t *testing.T) {
@@ -125,6 +126,11 @@ func TestReadyMadeApps(t *testing.T) {
 				answers = func() { s.keepsFiles(again); again = true }
 			}
 			answers()
+			if x.ID == "pursae" { // without the code nobody can make the website theirs
+				if code, _ := s.visitAt("/", ""); code != http.StatusForbidden {
+					t.Errorf("its first page is open to everybody: %d", code)
+				}
+			}
 			s.b.call("POST", "/apps/"+s.id+"/restart", m{}, nil, 200)
 			answers()
 		})
